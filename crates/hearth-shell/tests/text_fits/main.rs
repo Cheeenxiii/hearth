@@ -594,17 +594,13 @@ fn headphones(check: &mut Check, scale: UiScale) -> Result<()> {
         Ok(console)
     };
     let mut console = pairing()?;
-    check.home(&mut console, "PairingStage", "searching for headphones");
+    check.home(&mut console, "Spinner", "searching for headphones");
     for _ in 0..30 {
         console.input(Input::Tick);
     }
-    check.home(&mut console, "PairingStage", "no headphones found yet");
+    check.home(&mut console, "Spinner", "no headphones found yet");
     console.input(Input::Bluetooth(Event::SearchFailed(Failure::Other)));
-    check.home(
-        &mut console,
-        "PairingStage",
-        "a search of headphones that failed",
-    );
+    check.home(&mut console, "UiText", "a search of headphones that failed");
     Ok(())
 }
 
