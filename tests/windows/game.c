@@ -181,7 +181,8 @@ static void draw(void)
 	ID3D11DeviceContext_ClearRenderTargetView(context, target, black);
 	ID3D11DeviceContext_OMSetRenderTargets(context, 1, &target, NULL);
 	ID3D11DeviceContext_Draw(context, 3, 0);
-	check(IDXGISwapChain_Present(swap_chain, 1, 0));
+	/* Without waiting for the screen, which shows nothing of a game that no shell puts in front. */
+	check(IDXGISwapChain_Present(swap_chain, 0, 0));
 }
 
 /* Counts the buttons of the first controller as they go down. */
