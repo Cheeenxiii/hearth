@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use super::Scale;
+use hearth_engine::levels::{Scale, Stretch};
 
 /// Play left out when a game starts, and when it comes back or is drawn at another level: the
 /// caches are cold, and the clocks of the GPU have not risen.
@@ -34,18 +34,6 @@ const HELD_BACK: Duration = Duration::from_secs(2);
 const ROOM: f64 = 0.6;
 /// The part of the frames, the lightest ones, that must have that room.
 const NEARLY_ALL: f64 = 0.95;
-
-/// How a stretch of play went.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stretch {
-    /// In time, and the GPU would draw the next level in time too.
-    Spare,
-    Steady,
-    /// Late because of the GPU.
-    GpuLate,
-    /// Late because of something else, which no level makes up for.
-    Late,
-}
 
 /// What play showed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

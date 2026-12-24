@@ -2,11 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use hearth_engine::control::Speed;
 use serde::{Deserialize, Serialize};
 
-use super::Scale;
-use super::meter::Stretch;
+use super::{Scale, Stretch};
+use crate::control::Speed;
 
 /// Stretches of play kept for a game: ten minutes of them.
 const KEPT: usize = 40;

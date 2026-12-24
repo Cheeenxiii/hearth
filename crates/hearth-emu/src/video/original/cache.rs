@@ -6,7 +6,8 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::cache::write_atomically;
+use hearth_engine::cache::write_atomically;
+
 use crate::libretro::FrameFormat;
 use crate::video::egl::gpu_strings;
 use crate::video::rendering::{Inputs, Level};

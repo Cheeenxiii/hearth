@@ -6,7 +6,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
-use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 use super::Scale;
@@ -23,8 +22,8 @@ pub struct Machine {
     pub system: String,
     /// What the GPU and its driver say they are.
     pub gpu: String,
-    /// Which build of the core draws.
-    pub core: String,
+    /// Which build of the core, or of what else runs the game, draws.
+    pub build: String,
     /// The width and height of the picture of each screen.
     pub pictures: Vec<(u32, u32)>,
 }
@@ -33,7 +32,7 @@ impl Machine {
     /// The name of its file.
     fn file_name(&self) -> String {
         let mut hasher = crc32fast::Hasher::new();
-        for part in [&self.system, &self.gpu, &self.core] {
+        for part in [&self.system, &self.gpu, &self.build] {
             hasher.update(part.as_bytes());
             hasher.update(&[0]);
         }
@@ -43,12 +42,6 @@ impl Machine {
         }
         format!("{:08x}.toml", hasher.finalize())
     }
-}
-
-/// Tells one build of a core from another.
-pub fn core_build(library: &Path) -> anyhow::Result<String> {
-    let bytes = fs::read(library).with_context(|| format!("cannot read {}", library.display()))?;
-    Ok(format!("{:08x}", crc32fast::hash(&bytes)))
 }
 
 #[derive(Deserialize)]
@@ -163,14 +156,14 @@ fn read(path: &Path) -> Option<Read> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::meter::Stretch;
+    use super::super::Stretch;
     use super::*;
 
     fn machine() -> Machine {
         Machine {
             system: "psp".to_owned(),
             gpu: "a GPU, version 1".to_owned(),
-            core: "0123abcd".to_owned(),
+            build: "0123abcd".to_owned(),
             pictures: vec![(1280, 725)],
         }
     }
@@ -208,7 +201,7 @@ mod tests {
                 ..machine()
             },
             Machine {
-                core: "0123abce".to_owned(),
+                build: "0123abce".to_owned(),
                 ..machine()
             },
             Machine {

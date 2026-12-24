@@ -3,49 +3,30 @@
 //! manifest lists, each a whole number of times the console's own size, the one a game starts
 //! with, and what its play tells of the next start.
 
-mod memory;
 mod meter;
-mod record;
 
+use std::fs;
+use std::path::Path;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use hearth_engine::PictureSettings;
 use hearth_engine::control::Speed;
+use hearth_engine::levels::{GpuPower, Memory, Play, Scale};
 
 use crate::libretro::OptionOverride;
 use crate::video::layout::{self, Rect};
 
-pub use self::memory::{Machine, Memory, core_build};
 use self::meter::{Meter, Seen};
-use self::record::Play;
-
-/// How many times the console's pixels a level draws, in both directions.
-pub type Scale = u32;
 
 /// The scale of a game that is drawn at its console's own size, whatever the machine.
 pub const CONSOLE_SIZE: Scale = 1;
 
-/// How many times the power that a level needs the GPU must have. The needs in the manifests
-/// are estimates, and the same raw power is not the same speed from one GPU to the next.
-const MARGIN: u64 = 4;
-
-/// The raw power of the GPU, in billions of operations a second, if its driver tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GpuPower(pub Option<u32>);
-
-impl FromStr for GpuPower {
-    type Err = String;
-
-    fn from_str(argument: &str) -> Result<GpuPower, String> {
-        match argument {
-            "unknown" => Ok(GpuPower(None)),
-            number => number
-                .parse()
-                .map(|power| GpuPower(Some(power)))
-                .map_err(|_| "expected a whole number or unknown".to_owned()),
-        }
-    }
+/// Tells one build of a core from another.
+pub fn core_build(library: &Path) -> anyhow::Result<String> {
+    let bytes = fs::read(library).with_context(|| format!("cannot read {}", library.display()))?;
+    Ok(format!("{:08x}", crc32fast::hash(&bytes)))
 }
 
 /// The width and height of a screen of the console, in its own pixels.
@@ -161,12 +142,7 @@ pub fn reported(
         .iter()
         .map(|shown| u64::from(shown.screen.width) * u64::from(shown.screen.height))
         .sum();
-    let fits = |level: &&&Level| {
-        let pixels = console * u64::from(level.scale).pow(2);
-        let need = pixels * u64::from(pixel_power) * MARGIN;
-        gpu.0
-            .is_some_and(|power| need <= u64::from(power) * 1_000_000)
-    };
+    let fits = |level: &&&Level| gpu.draws(console * u64::from(level.scale).pow(2), pixel_power);
     let richest = levels.iter().rfind(fits).or(levels.first())?;
     Some(richest.scale)
 }
@@ -327,6 +303,8 @@ impl Adjustment {
 
 #[cfg(test)]
 mod tests {
+    use hearth_engine::levels::Machine;
+
     use super::*;
 
     /// What the manifests of the PSP and the Nintendo 3DS say.
@@ -498,7 +476,7 @@ mod tests {
         let machine = Machine {
             system: "psp".to_owned(),
             gpu: "a GPU".to_owned(),
-            core: "a build".to_owned(),
+            build: "a build".to_owned(),
             pictures: vec![FULL_HD],
         };
         let memory = Memory::open(Some(cache), machine, "/games/a.iso".to_owned());
@@ -603,9 +581,6 @@ mod tests {
 
     #[test]
     fn arguments_are_read_as_the_manifest_writes_them() {
-        assert_eq!("1638".parse(), Ok(GpuPower(Some(1638))));
-        assert_eq!("unknown".parse(), Ok(GpuPower(None)));
-        assert!("-1".parse::<GpuPower>().is_err());
         assert_eq!("480x272".parse(), Ok(PSP));
         for size in ["480", "0x272", "480x", "480x272x1"] {
             assert!(size.parse::<Size>().is_err(), "{size}");

@@ -7,7 +7,6 @@
 
 mod app;
 mod audio;
-mod cache;
 mod discs;
 mod input;
 mod levels;
@@ -32,6 +31,7 @@ use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
 use clap::{ArgAction, Parser};
 use hearth_engine::control::{Control, State, Status};
+use hearth_engine::levels::{GpuPower, Machine, Memory as Levels};
 use hearth_engine::unit::{
     cache_directory, control_socket_path, init_logging, notify_alive, notify_ready,
     notify_stopping, notify_watchdog, runtime_directory,
@@ -41,7 +41,7 @@ use hearth_engine::{Picture, PictureSettings, Surround};
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
-use crate::levels::{CONSOLE_SIZE, GpuPower, Level, Machine, Memory as Levels, Shown, Size, Start};
+use crate::levels::{CONSOLE_SIZE, Level, Shown, Size, Start};
 use crate::libretro::{
     Controller, Core, CoreLibrary, Environment, Geometry, Memory, OptionOverride,
 };
@@ -491,7 +491,7 @@ fn choose_level<'a>(
     let machine = Machine {
         system: cli.system.clone(),
         gpu: gpu.name,
-        core: levels::core_build(&cli.core)?,
+        build: levels::core_build(&cli.core)?,
         pictures: shown
             .iter()
             .map(|shown| shown.picture(picture))
