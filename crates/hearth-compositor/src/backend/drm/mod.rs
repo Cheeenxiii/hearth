@@ -21,7 +21,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
-use smithay::backend::drm::compositor::FrameFlags;
+use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
@@ -254,6 +254,16 @@ impl Drm {
         }
         if is_empty {
             return Ok(RenderOutcome::NoDamage);
+        }
+        // The kernel waits for the end of the drawing by itself only if the drivers
+        // hand it a fence, which software rendering does not.
+        if result.needs_sync()
+            && let PrimaryPlaneElement::Swapchain(element) = &result.primary_element
+        {
+            element
+                .sync
+                .wait()
+                .context("cannot wait for the end of the drawing")?;
         }
         surface
             .drm_output
