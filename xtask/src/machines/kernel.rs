@@ -15,6 +15,8 @@ pub struct Kernel {
     /// Modules that name a device without saying that they are for it: the parts of a
     /// display controller are found by its driver.
     mentions: HashMap<String, String>,
+    /// The modules for the devices that another module creates, by the name of that one.
+    created: HashMap<String, Vec<String>>,
     firmware: PathBuf,
 }
 
@@ -32,6 +34,7 @@ impl Kernel {
             built_in: strings(&read(&root.join("boot/Image"))?).collect(),
             modules: HashMap::new(),
             mentions: HashMap::new(),
+            created: HashMap::new(),
             firmware: root.join("usr/lib/firmware"),
         };
         let built_in = read(&modules_dir.join("modules.builtin.modinfo"))?;
@@ -58,13 +61,23 @@ impl Kernel {
         for line in read_text(&modules_dir.join("modules.alias"))?.lines() {
             let mut words = line.split(' ').skip(1);
             if let (Some(alias), Some(module)) = (words.next(), words.next())
-                && let (Some(device), Some(name)) = (device(alias), names.get(module))
+                && let Some(name) = names.get(module)
             {
-                kernel.modules.insert(device, name.clone());
+                if let Some(device) = device(alias) {
+                    kernel.modules.insert(device, name.clone());
+                } else if let Some(creator) = creator(alias).and_then(|name| names.get(name)) {
+                    let created = kernel.created.entry(creator.clone()).or_default();
+                    created.push(name.clone());
+                }
             }
         }
         ensure!(!kernel.modules.is_empty(), "no module is for a device tree");
         Ok(kernel)
+    }
+
+    /// The modules for the devices that `module` creates, which no device tree lists.
+    pub fn created_by(&self, module: &str) -> &[String] {
+        self.created.get(module).map_or(&[], Vec::as_slice)
     }
 
     pub fn has_firmware(&self, name: &str) -> bool {
@@ -90,6 +103,12 @@ impl Kernel {
                 .or_else(|| connector().then_some(Driver::BuiltIn))
         })
     }
+}
+
+/// The module that creates the device `alias` stands for: `pmic_glink` for
+/// `auxiliary:pmic_glink.altmode`.
+fn creator(alias: &str) -> Option<&str> {
+    Some(alias.strip_prefix("auxiliary:")?.split_once('.')?.0)
 }
 
 /// The identifier that `alias` stands for: `qcom,adreno` for `of:N*T*Cqcom,adreno`, and

@@ -6,7 +6,7 @@ Status: accepted (2026-12-24). Amends [0050](0050-an-image-for-64-bit-arm.md): a
 0050 adds machines by families, each with its graphics drivers in the initrd and its firmware, chosen by hand. Most of that can be read: Linux publishes a device tree for each machine, which names every device and what it depends on, and a kernel lists the devices that its drivers are for. Support should grow with Linux, not with our own work ([#337](https://github.com/hearth-console/hearth/issues/337)).
 
 ## Decision
-**`cargo xtask machines` reads the packages of the kernel and of its firmware.** For each device tree it takes the storage, the USB ports, the display and the GPU, follows what they need (bus, clocks, supplies, PHYs, power domains, pins, the other end of a video link), and looks for a driver of each. All of the display must have one, but a single working storage and USB port are enough. A GPU without OpenGL ES 3, or without the firmware that its device tree names, does not count.
+**`cargo xtask machines` reads the packages of the kernel and of its firmware.** For each device tree it takes the storage, the USB ports, the display and the GPU, follows what they need (bus, clocks, supplies, PHYs, power domains, pins, the other end of a video link, the devices that a driver creates for another), and looks for a driver of each. All of the display must have one, but a single working storage and USB port are enough. A GPU without OpenGL ES 3, or without the firmware that its device tree names, does not count.
 
 It writes two files, kept in the repository:
 
@@ -19,12 +19,12 @@ It writes two files, kept in the repository:
 
 **What stays by hand is how the machine starts.** One with UEFI, or with a U-Boot in its own memory, needs nothing from Hearth but, for the first, its device tree. The others need a boot loader, as in [0057](0057-how-a-chromebook-starts.md).
 
-**The firmware of every GPU is in the image**: 1.7 MB for Qualcomm's, out of 570, and the package that holds that of Mali's, 23 MB. The initrd holds only what the modules declare. `msm` declares nothing, and loads its firmware when a program first opens the GPU, by when `/usr` is there.
+**The firmware of every GPU is in the image**: less than 2 MB for Qualcomm's, out of 221, and the package that holds that of Mali's, 23 MB. The initrd holds only what the modules declare. `msm` declares nothing, and loads its firmware when a program first opens the GPU, by when `/usr` is there.
 
 ## What was tried
 - **The command finds the list made by hand** for the Chromebooks with a Snapdragon 7c: `msm`, `qcom-refgen-regulator`, `parade-ps8640` and `panel-edp`, and nothing else.
 - It reads the 1623 device trees of Linux 7.4 in a minute.
-- It gives the Raspberry Pi 4 its two modules, and tells that the panel of the RG353P has no driver.
+- It gives the Raspberry Pi 4 its three modules, and tells that the panel of the RG353P has no driver.
 
 ## What it gets wrong
 - **It asks for a driver of each device in the way, not for a working one.** It misses what a device tree does not say, such as the USB hub of the Snapdragon 7c, which Linux switches off.

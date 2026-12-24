@@ -171,6 +171,13 @@ enum Role {
 
 impl Role {
     fn of(tree: &Tree, node: usize) -> Option<Self> {
+        let compatible = tree.compatible(node);
+        if compatible
+            .iter()
+            .any(|&id| matches!(id, "dp-connector" | "hdmi-connector"))
+        {
+            return tree.is_linked(node).then_some(Self::Screen);
+        }
         match tree.name(node) {
             "gpu" => Some(Self::Gpu),
             "mmc" | "sdhci" | "ufs" | "ufshc" => Some(Self::Storage),
@@ -179,10 +186,9 @@ impl Role {
             "displayport-controller" | "dp" | "edp" | "hdmi" | "hdmi-tx" | "panel" => {
                 Some(Self::Screen)
             }
-            "display-controller" | "display-subsystem" | "dsi" | "hvs" | "lcd-controller"
-            | "vop" | "vpu" => Some(Self::Display),
-            _ => tree
-                .compatible(node)
+            "display-controller" | "display-engine" | "display-subsystem" | "dsi" | "hvs"
+            | "lcd-controller" | "vop" | "vpu" => Some(Self::Display),
+            _ => compatible
                 .iter()
                 .any(|id| id.contains("v3d"))
                 .then_some(Self::Gpu),
@@ -218,6 +224,9 @@ impl Needs {
                 Some(Driver::BuiltIn) => {}
                 Some(Driver::Module(module)) => {
                     needs.modules.insert(module.to_owned());
+                    needs
+                        .modules
+                        .extend(kernel.created_by(module).iter().cloned());
                 }
                 None => {
                     needs.missing.insert(compatible[0].to_owned());
@@ -470,18 +479,20 @@ mod tests {
             ),
             (
                 "usr/lib/modules/7/modules.dep",
-                b"kernel/gpu-drm.ko: kernel/panel-thin.ko\nkernel/panel-thin.ko:\n",
+                b"kernel/gpu-drm.ko:\nkernel/gpu-power.ko:\nkernel/panel-thin.ko:\n",
             ),
             (
                 "usr/lib/modules/7/modules.alias",
                 b"# Aliases\nalias of:N*T*Cmaker,gpuC* gpu_drm\n\
                   alias of:N*T*Cmaker,gpu gpu_drm\nalias usb:v1 other\n\
-                  alias of:N*T*Cmaker,panel panel_thin\n",
+                  alias of:N*T*Cmaker,panel panel_thin\n\
+                  alias auxiliary:gpu_drm.power gpu_power\n",
             ),
             (
                 "usr/lib/modules/7/kernel/gpu-drm.ko",
                 b"\x7fELF\0maker,display\0",
             ),
+            ("usr/lib/modules/7/kernel/gpu-power.ko", b"\x7fELF\0"),
             ("usr/lib/modules/7/kernel/panel-thin.ko", b"\x7fELF\0"),
             ("usr/lib/firmware/maker/gpu.mbn.zst", b""),
         ] {
@@ -500,7 +511,10 @@ mod tests {
             bail!("{} machines", machines.complete.len());
         };
         assert_eq!(machine.missing, BTreeSet::new());
-        assert!(modules(&machines).ends_with("=\n        gpu-drm\n        panel-thin\n"));
+        assert!(
+            modules(&machines)
+                .ends_with("=\n        gpu-drm\n        gpu-power\n        panel-thin\n")
+        );
         let report = report(&machines);
         assert!(report.contains("all four for 1 of them"));
         assert!(report.contains("| `maker,chip` | Tablet |\n"));

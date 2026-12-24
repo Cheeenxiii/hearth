@@ -2,7 +2,7 @@
 
 Written by `cargo xtask machines` from the kernel of the image ([ADR 0059](adr/0059-arm-machines-from-device-trees.md)). The numbers count device trees: a machine may have several, one for each version of its board.
 
-505 machines have storage, a USB port, a screen or an output for one, and a GPU with OpenGL ES 3. The image has the drivers of all four for 305 of them. **None is known to work until someone tries it**, and each needs firmware that starts UEFI programs from a USB drive, its own or one that Hearth provides.
+513 machines have storage, a USB port, a screen or an output for one, and a GPU with OpenGL ES 3. The image has the drivers of all four for 312 of them. **None is known to work until someone tries it**, and each needs firmware that starts UEFI programs from a USB drive, its own or one that Hearth provides.
 
 ## Expected to start
 
@@ -16,11 +16,13 @@ Written by `cargo xtask machines` from the kernel of the image ([ADR 0059](adr/0
 | `brcm,bcm2711` | Raspberry Pi 4 Model B; Raspberry Pi 400; Raspberry Pi Compute Module 4 IO Board |
 | `mediatek,mt8183` | Google burnet board; Google cozmo board; Google damu board; Google fennel sku1 board; Google fennel sku6 board; Google fennel sku7 board; Google fennel14 sku0 board; Google fennel14 sku2 board; Google juniper sku16 board; Google kappa board; Google katsu board; Google katsu sku38 board; Google kenzo sku17 board; Google makomo sku0 board; Google makomo sku1 board; Google pico board; Google pico6 board; Google willow board sku0; Google willow board sku1; MediaTek kakadu board; MediaTek kakadu board sku22; MediaTek kodama sku16 board; MediaTek kodama sku272 board; MediaTek kodama sku288 board; MediaTek kodama sku32 board; MediaTek krane sku0 board; MediaTek krane sku176 board |
 | `mediatek,mt8186` | Google Magneton board; Google Ponyta sku0 board; Google Ponyta sku1 board; Google Rusty board; Google Steelix board; Google Tentacool board; Google Tentacruel board; Google Voltorb board; Google chinchou CZ1104CM2A/CZ1204CM2A; Google chinchou CZ1104FM2A/CZ1204FM2A; Google chinchou CZ1104FM2A/CZ1204FM2A/CZ1104CM2A/CZ1204CM2A; Google squirtle board |
+| `qcom,apq8016` | Qualcomm Technologies, Inc. APQ 8016 SBC |
 | `qcom,apq8096` | Qualcomm Technologies, Inc. DB820c |
 | `qcom,msm8916` | Samsung Galaxy Tab A 8.0 (2015); Samsung Galaxy Tab A 9.7 (2015) |
+| `qcom,qcm2290` | Qualcomm Technologies, Inc. Robotics RB1 |
 | `qcom,sc7180` | Google CoachZ (rev1 - 2); Google CoachZ (rev1 - 2) with LTE; Google CoachZ (rev3+); Google CoachZ (rev3+) with LTE; Google Homestar (rev2); Google Homestar (rev3); Google Homestar (rev4+); Google Kingoftown; Google Lazor (rev1 - 2); Google Lazor (rev1 - 2) with KB Backlight; Google Lazor (rev1 - 2) with LTE; Google Lazor (rev10+); Google Lazor (rev10+) with KB Backlight; Google Lazor (rev10+) with LTE; Google Lazor (rev3 - 8); Google Lazor (rev3 - 8) with KB Backlight; Google Lazor (rev3 - 8) with LTE; Google Lazor (rev9); Google Lazor (rev9) with KB Backlight; Google Lazor (rev9) with LTE; Google Lazor Limozeen (rev10+); Google Lazor Limozeen (rev4 - rev8); Google Lazor Limozeen (rev9); Google Lazor Limozeen without Touchscreen (rev10+); Google Lazor Limozeen without Touchscreen (rev4); Google Lazor Limozeen without Touchscreen (rev5 - rev8); Google Lazor Limozeen without Touchscreen (rev9); Google Pazquel (Parade); Google Pazquel (Parade,LTE); Google Pazquel (Parade,WIFI-only); Google Pazquel (TI); Google Pazquel (TI,LTE); Google Pompom (rev1); Google Pompom (rev1) with LTE; Google Pompom (rev2); Google Pompom (rev2) with LTE; Google Pompom (rev3+); Google Pompom (rev3+) with LTE; Google Quackingstick (rev0+); Google Quackingstick (rev0+) with LTE; Google Trogdor (rev1+); Google Trogdor (rev1+) with LTE; Google Wormdingler rev1+ (BOE, rt5682s); Google Wormdingler rev1+ (INX, rt5682s); Google Wormdingler rev1+ BOE panel board; Google Wormdingler rev1+ INX panel board; Qualcomm Technologies, Inc. SC7180 IDP |
 | `qcom,sc8280xp` | Lenovo ThinkPad X13s |
-| `qcom,sdm845` | Qualcomm Technologies, Inc. SDM845 MTP; SHIFT SHIFT6mq |
+| `qcom,sdm845` | Qualcomm Technologies, Inc. SDM845 MTP; SHIFT SHIFT6mq; Thundercomm Dragonboard 845c |
 | `qcom,x1e80100` | Dell XPS 13 9345; Lenovo ThinkPad T14s Gen 6 (LCD); Lenovo ThinkPad T14s Gen 6 (OLED); Lenovo Yoga Slim 7x; Qualcomm Technologies, Inc. Hamoa IoT EVK; Qualcomm Technologies, Inc. X1E80100 CRD; Qualcomm Technologies, Inc. X1E80100 QCP |
 | `qcom,x1p42100` | Qualcomm Technologies, Inc. Purwa IoT EVK; Qualcomm Technologies, Inc. X1P42100 CRD |
 | `rockchip,rk3326` | GameForce Chi |
@@ -97,6 +99,6 @@ By the first thing they lack in their device tree.
 |---|---|
 | Without storage | 150 |
 | Without a USB port | 64 |
-| Without a screen or an output for one | 667 |
-| Without a GPU | 24 |
-| With a GPU that stops before OpenGL ES 3 | 213 |
+| Without a screen or an output for one | 656 |
+| Without a GPU | 25 |
+| With a GPU that stops before OpenGL ES 3 | 215 |

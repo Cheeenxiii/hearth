@@ -116,7 +116,10 @@ impl Tree {
                         .unwrap_or_default();
                 }
             } else if name.ends_with("-supply")
-                || matches!(name.as_str(), "backlight" | "extcon")
+                || matches!(
+                    name.as_str(),
+                    "backlight" | "ddc" | "ddc-i2c-bus" | "extcon"
+                )
                 || is_pins(name)
             {
                 found.extend(
@@ -136,6 +139,13 @@ impl Tree {
         devices.sort_unstable();
         devices.dedup();
         devices
+    }
+
+    /// Whether a device in use is at the other end of a video link of `node`.
+    pub fn is_linked(&self, node: usize) -> bool {
+        let mut found = Vec::new();
+        self.add_linked(node, &mut found);
+        found.into_iter().any(|end| self.device_of(end).is_some())
     }
 
     /// The firmware that the parts of `node` ask for by name.
