@@ -1,6 +1,6 @@
 # 0031: Games of several files: a directory per game, one id over its data, copies that resume
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (ids, `setup/` and updates of what a recipe installs) and by [0048](0048-installers-of-windows-games.md) (a game may have `setup/` and no `content/`)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (ids, `setup/` and updates of what a recipe installs) and by [0051](0051-installers-of-windows-games.md) (a game may have `setup/` and no `content/`)
 
 ## Context
 [ADR 0018](0018-game-library.md) stores a game as one file named by its SHA-256. PC games (M4) are directories of up to hundreds of gigabytes and tens of thousands of files, some of them laid down by an installer. PlayStation games (M6) are a disc in one file (`.chd`) or a `.cue` naming its tracks, sometimes over several discs. The id names the saves of every player ([ADR 0029](0029-player-profiles.md)) and the layout is on every console from the first release, so both are settled before it.

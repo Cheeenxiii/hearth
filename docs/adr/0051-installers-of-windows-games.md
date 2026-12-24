@@ -1,4 +1,4 @@
-# 0048: Installers of Windows games: run without a display, into the game's own layer
+# 0051: Installers of Windows games: run without a display, into the game's own layer
 
 Status: accepted (2026-12-24). Completes [0037](0037-the-engine-for-windows-games.md), and amends [0031](0031-games-of-several-files.md): what an installer lays down is all in `setup/`, without a `content/`.
 
