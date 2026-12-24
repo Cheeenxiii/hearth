@@ -107,7 +107,8 @@ pub fn capture_all(
         layout.shows_home(frame)
     })?;
 
-    presses(&["ui_down", "ui_right", "ui_accept"])?;
+    // The row under the games keeps its focus on Settings.
+    presses(&["ui_down", "ui_accept"])?;
     // Network comes before System.
     for _ in 0..SETTINGS_SECTIONS {
         press(plumber, "ui_down")?;
