@@ -29,9 +29,28 @@ pub trait Game1 {
     fn save_error(&self) -> zbus::Result<String>;
 }
 
+/// A compositor that says nothing, and closes the engine's connection when it
+/// ends.
+pub struct Silent(UnixListener);
+
+impl Silent {
+    fn listen(socket: &Path) -> anyhow::Result<Silent> {
+        let listener = UnixListener::bind(socket)?;
+        listener.set_nonblocking(true)?;
+        Ok(Silent(listener))
+    }
+}
+
+impl Drop for Silent {
+    fn drop(&mut self) {
+        // Never accepted, the connection would be reset instead.
+        drop(self.0.accept());
+    }
+}
+
 /// A running engine, killed when the value is dropped. `C` stands in for the
 /// compositor, which is gone once it is dropped.
-pub struct Unit<C = UnixListener> {
+pub struct Unit<C = Silent> {
     engine: Child,
     runtime: PathBuf,
     compositor: Option<C>,
@@ -41,7 +60,7 @@ pub struct Unit<C = UnixListener> {
 impl Unit {
     /// The same as [`Unit::start_with`], with a compositor that says nothing.
     pub fn start(engine: Command, directory: &Path) -> anyhow::Result<Unit> {
-        Unit::start_with(engine, directory, |socket| Ok(UnixListener::bind(socket)?))
+        Unit::start_with(engine, directory, Silent::listen)
     }
 }
 
