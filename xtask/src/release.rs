@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
+use tempfile::TempDir;
 
 use crate::arch::Arch;
 use crate::disk::{self, BOOT_PARTITION};
@@ -87,7 +88,8 @@ fn pack(version: &str) -> Result<()> {
     }
     let medium = release.join("medium.raw");
     installer::make(&root.join(update::BUILD_DIR).join("hearth.raw"), &medium)?;
-    compress(&medium, &release.join(medium_name(version, Arch::HOST)))?;
+    update::compress(&medium, &release.join(medium_name(version, Arch::HOST)))?;
+    fs::remove_file(&medium).with_context(|| format!("failed to remove {}", medium.display()))?;
 
     let names = update::file_names(&release)?;
     ReleaseFiles::find(&names, version, Arch::HOST)?;
@@ -127,13 +129,11 @@ fn sign(args: &SignArgs) -> Result<()> {
         bail!("the signed files need a directory apart from the others");
     }
     check_boot_key(args)?;
+    recreate_dir(&args.signed)?;
     for files in &releases {
         println!("checking {} for {}", args.version, files.arch.name());
-        check_update_key(args, files)?;
-        check_system(&args.dir, files)?;
+        check_system(args, files)?;
     }
-
-    recreate_dir(&args.signed)?;
     for files in &releases {
         println!("signing {} for {}", args.version, files.arch.name());
         sign_boot_files(args, files)?;
@@ -183,16 +183,10 @@ fn check_boot_key(args: &SignArgs) -> Result<()> {
 /// Signs what the firmware checks: the kernel image, in the update and on the medium, and the
 /// boot loader of the medium.
 fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
-    // Beside the signed files, where there is room for a whole disk image.
-    let work = tempfile::tempdir_in(&args.signed).context("failed to create a directory")?;
+    let work = work_dir(args)?;
     let work = work.path();
     let medium = work.join("medium.raw");
-    run_command(
-        Command::new("zstd")
-            .args(["--quiet", "--decompress", "-o"])
-            .arg(&medium)
-            .arg(args.dir.join(&files.medium)),
-    )?;
+    decompress(&args.dir.join(&files.medium), &medium)?;
     let boot = BootPartition::open(&medium)?;
 
     let kernel_on_medium = format!("EFI/Linux/hearth_{}.efi", args.version);
@@ -221,7 +215,7 @@ fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
         sign_for_firmware(args, &copy, &signed)?;
         boot.write(&signed, &loader)?;
     }
-    compress(&medium, &args.signed.join(&files.medium))
+    update::compress(&medium, &args.signed.join(&files.medium))
 }
 
 /// Writes the EFI program `program` to `signed` with the signature of the boot key alone.
@@ -269,23 +263,45 @@ fn remove_signatures(program: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// Checks that the consoles that run this version will accept the next one: the system of
-/// `files` holds the key that signs the list.
-fn check_update_key(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
+/// Checks that the kernel image starts the system and the hash tree beside it, and that this
+/// system holds the update key.
+fn check_system(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
+    let work = work_dir(args)?;
+    let system = work.path().join("system.raw");
+    let hash_tree = work.path().join("hash-tree.raw");
+    decompress(&args.dir.join(&files.system), &system)?;
+    decompress(&args.dir.join(&files.hash_tree), &hash_tree)?;
+
+    let kernel = fs::read(args.dir.join(&files.kernel))
+        .with_context(|| format!("failed to read {}", files.kernel))?;
+    let root_hash = root_hash(&kernel).with_context(|| format!("in {}", files.kernel))?;
+    run_command(
+        Command::new("veritysetup")
+            .arg("verify")
+            .args([&system, &hash_tree])
+            .arg(&root_hash),
+    )
+    .with_context(|| format!("{} is not what {} starts", files.system, files.kernel))?;
+    check_update_key(&system, work.path(), &args.update_key)
+        .with_context(|| format!("{} does not hold the update key", files.system))
+}
+
+/// Checks that the consoles that run `system` will accept the next version: it holds the
+/// public half of the key in the GnuPG directory `home`. `work` is a directory for files.
+fn check_update_key(system: &Path, work: &Path, home: &Path) -> Result<()> {
     let output = Command::new("dump.erofs")
         .args(["--cat", &format!("--path={KEYRING}")])
-        .arg(args.dir.join(&files.system))
+        .arg(system)
         .stderr(Stdio::inherit())
         .output()
         .map_err(|err| spawn_error("dump.erofs", err))?;
     if !output.status.success() {
         bail!("`dump.erofs` failed with {}", output.status);
     }
-    let work = tempfile::tempdir().context("failed to create a directory")?;
-    let keyring = work.path().join("keyring.pgp");
-    let signature = work.path().join("signature.gpg");
+    let keyring = work.join("keyring.pgp");
+    let signature = work.join("signature.gpg");
     fs::write(&keyring, output.stdout).context("failed to write the keyring")?;
-    update::sign(&keyring, &signature, &args.update_key)?;
+    update::sign(&keyring, &signature, home)?;
     run_command(
         Command::new("gpgv")
             .arg("--quiet")
@@ -293,22 +309,21 @@ fn check_update_key(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
             .arg(&keyring)
             .args([&signature, &keyring]),
     )
-    .with_context(|| format!("{} does not hold the update key", files.system))
 }
 
-/// Checks that the kernel image starts the system and the hash tree beside it.
-fn check_system(dir: &Path, files: &ReleaseFiles) -> Result<()> {
-    let kernel = fs::read(dir.join(&files.kernel))
-        .with_context(|| format!("failed to read {}", files.kernel))?;
-    let root_hash = root_hash(&kernel).with_context(|| format!("in {}", files.kernel))?;
+/// A directory for files on the way, beside the signed ones, where there is room for a whole
+/// disk image.
+fn work_dir(args: &SignArgs) -> Result<TempDir> {
+    tempfile::tempdir_in(&args.signed).context("failed to create a directory")
+}
+
+fn decompress(compressed: &Path, file: &Path) -> Result<()> {
     run_command(
-        Command::new("veritysetup")
-            .arg("verify")
-            .arg(dir.join(&files.system))
-            .arg(dir.join(&files.hash_tree))
-            .arg(&root_hash),
+        Command::new("zstd")
+            .args(["--quiet", "--decompress", "-o"])
+            .arg(file)
+            .arg(compressed),
     )
-    .with_context(|| format!("{} is not what {} starts", files.system, files.kernel))
 }
 
 /// The hash of the system that a kernel image starts. It has a command line for each of its
@@ -402,8 +417,8 @@ impl ReleaseFiles {
         Ok(Self {
             arch,
             kernel: only(update::kernel_image(version, arch), "")?,
-            hash_tree: only(format!("{system}-verity."), ".raw")?,
-            system: only(format!("{system}."), ".raw")?,
+            hash_tree: only(format!("{system}-verity."), ".raw.zst")?,
+            system: only(format!("{system}."), ".raw.zst")?,
             medium: only(medium_name(version, arch), "")?,
         })
     }
@@ -418,16 +433,6 @@ fn medium_name(version: &str, arch: Arch) -> String {
     format!("hearth-installer_{version}.{}.raw.zst", arch.name())
 }
 
-/// Compresses `file` into `compressed` and removes it.
-fn compress(file: &Path, compressed: &Path) -> Result<()> {
-    run_command(
-        Command::new("zstd")
-            .args(["--quiet", "--force", "--rm", "-T0", "-10", "-o"])
-            .arg(compressed)
-            .arg(file),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,10 +442,10 @@ mod tests {
             "hearth-installer_1.2.0.arm64.raw.zst",
             "hearth-installer_1.2.0.x86-64.raw.zst",
             "hearth_1.2.0.arm64.efi",
-            "hearth_1.2.0.usr-arm64-verity.b1.raw",
-            "hearth_1.2.0.usr-arm64.b2.raw",
-            "hearth_1.2.0.usr-x86-64-verity.a1.raw",
-            "hearth_1.2.0.usr-x86-64.a2.raw",
+            "hearth_1.2.0.usr-arm64-verity.b1.raw.zst",
+            "hearth_1.2.0.usr-arm64.b2.raw.zst",
+            "hearth_1.2.0.usr-x86-64-verity.a1.raw.zst",
+            "hearth_1.2.0.usr-x86-64.a2.raw.zst",
             "hearth_1.2.0.x86-64.efi",
         ]
         .map(str::to_owned)
@@ -454,8 +459,8 @@ mod tests {
             files.names(),
             [
                 "hearth_1.2.0.arm64.efi",
-                "hearth_1.2.0.usr-arm64-verity.b1.raw",
-                "hearth_1.2.0.usr-arm64.b2.raw",
+                "hearth_1.2.0.usr-arm64-verity.b1.raw.zst",
+                "hearth_1.2.0.usr-arm64.b2.raw.zst",
                 "hearth-installer_1.2.0.arm64.raw.zst",
             ]
         );
@@ -466,7 +471,7 @@ mod tests {
     #[test]
     fn a_release_that_lacks_or_repeats_a_file_is_refused() {
         let mut repeated = names();
-        repeated.push("hearth_1.2.0.usr-x86-64.a3.raw".to_owned());
+        repeated.push("hearth_1.2.0.usr-x86-64.a3.raw.zst".to_owned());
         assert!(ReleaseFiles::find(&repeated, "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names()[..7], "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names(), "1.2", Arch::X86_64).is_err());

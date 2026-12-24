@@ -682,7 +682,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         .then(|| Film::start(results.film_socket(), &outputs, results.film()))
         .transpose()?;
 
-    let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
+    let update_size = args.update.as_deref().map_or(Ok(0), installed_size)?;
     let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
     let mut television =
@@ -1142,6 +1142,38 @@ fn dir_size(dir: &Path) -> Result<u64> {
         } else {
             metadata.len()
         };
+    }
+    Ok(size)
+}
+
+/// Size in bytes of the files of the update in `dir` once decompressed, as they are written to
+/// the disk.
+fn installed_size(dir: &Path) -> Result<u64> {
+    let mut size = 0;
+    for entry in fs::read_dir(dir).with_context(|| format!("failed to list {}", dir.display()))? {
+        let path = entry?.path();
+        size += if path.extension().is_some_and(|extension| extension == "zst") {
+            decompressed_size(&path)?
+        } else {
+            path.metadata()?.len()
+        };
+    }
+    Ok(size)
+}
+
+fn decompressed_size(file: &Path) -> Result<u64> {
+    let mut zstd = Command::new("zstd")
+        .args(["--quiet", "--decompress", "--stdout"])
+        .arg(file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| spawn_error("zstd", err))?;
+    let mut content = zstd.stdout.take().context("no output of `zstd`")?;
+    let size = io::copy(&mut content, &mut io::sink())
+        .with_context(|| format!("failed to read {}", file.display()))?;
+    let status = zstd.wait().context("failed to wait for `zstd`")?;
+    if !status.success() {
+        bail!("`zstd` failed with {status}");
     }
     Ok(size)
 }

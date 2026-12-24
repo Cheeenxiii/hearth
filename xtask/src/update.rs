@@ -58,8 +58,16 @@ pub fn run(args: &Args) -> Result<()> {
     let names = file_names(&output_dir)?;
     let files = update_files(&names, Arch::HOST, &args.version)?;
     for (built, published) in &files {
-        fs::copy(output_dir.join(built), update_dir.join(published))
-            .with_context(|| format!("failed to copy {built}"))?;
+        let (built, published) = (output_dir.join(built), update_dir.join(published));
+        if published
+            .extension()
+            .is_some_and(|extension| extension == "zst")
+        {
+            compress(&built, &published)?;
+        } else {
+            fs::copy(&built, &published)
+                .with_context(|| format!("failed to copy {}", built.display()))?;
+        }
     }
 
     let published: Vec<_> = files.into_iter().map(|(_, published)| published).collect();
@@ -95,6 +103,16 @@ pub fn sign(file: &Path, signature: &Path, home: &Path) -> Result<()> {
     )
 }
 
+/// Compresses `file` into `compressed`, as systemd-sysupdate reads it.
+pub fn compress(file: &Path, compressed: &Path) -> Result<()> {
+    run_command(
+        Command::new("zstd")
+            .args(["--quiet", "--force", "-T0", "-10", "-o"])
+            .arg(compressed)
+            .arg(file),
+    )
+}
+
 /// The names of the files in `dir`, sorted.
 pub fn file_names(dir: &Path) -> Result<Vec<String>> {
     let mut names = fs::read_dir(dir)
@@ -114,7 +132,8 @@ pub fn kernel_image(version: &str, arch: Arch) -> String {
 }
 
 /// The built files that make up the update to `version` for `arch`, with their names in the
-/// update. The partitions are those that `SplitName=` names after their type.
+/// update, where the partitions are compressed. They are those that `SplitName=` names after
+/// their type.
 fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(String, String)>> {
     let mut files = vec![("hearth.efi".to_owned(), kernel_image(version, arch))];
     let system = format!("usr-{}", arch.name());
@@ -126,7 +145,10 @@ fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(Stri
         };
         files.push((
             name.clone(),
-            name.replacen("hearth.", &format!("hearth_{version}."), 1),
+            format!(
+                "{}.zst",
+                name.replacen("hearth.", &format!("hearth_{version}."), 1)
+            ),
         ));
     }
     Ok(files)
@@ -220,8 +242,8 @@ mod tests {
             update_files(&built, Arch::X86_64, "1.2").map(names).ok(),
             Some(vec![
                 "hearth_1.2.x86-64.efi".to_owned(),
-                "hearth_1.2.usr-x86-64-verity.f0.raw".to_owned(),
-                "hearth_1.2.usr-x86-64.a2.raw".to_owned(),
+                "hearth_1.2.usr-x86-64-verity.f0.raw.zst".to_owned(),
+                "hearth_1.2.usr-x86-64.a2.raw.zst".to_owned(),
             ])
         );
         assert!(update_files(&built[..4], Arch::X86_64, "1.2").is_err());

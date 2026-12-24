@@ -26,11 +26,11 @@ The switch is named for updates in general, and one schedule in the shell's stat
 - A timer of systemd's with `systemd-sysupdate`: it would look during play, and the shell would have to learn what it found.
 - The files of the newest tested snapshot of `main` ([0033](0033-main-is-the-unstable-line.md)): artifacts of a run need an account to be downloaded and are kept for seven days. A channel for tests can be another component once snapshots have versions of their own.
 - One target whose address the shell changes: the transfers would have to be written at run time, with privileges.
-- Updates that carry only what changed: worth it once the size of a download is a complaint. The whole system is about 1.5 GB today.
+- Updates that carry only what changed: worth it once the size of a download is a complaint. The whole system is about 1.9 GB today.
 
 ## Consequences
 - Consoles find an update online once a first release is published, signed with the key in their image. That key is the project owner's and does not exist yet; until then GitHub has nothing to answer with, and the stage says that the console could not look.
-- A file of a release must stay under 2 GiB on GitHub. `/usr` is at about 1.4 GB; beyond the limit it has to be compressed further or moved elsewhere.
+- A file of a release must stay under 2 GiB on GitHub. With Proton in it, `/usr` is at 2.3 GB, so the partitions of an update are compressed: 1.7 GB ([0060](0060-releases-signed-outside-ci.md)).
 - One release serves every processor: each file names its own, and one signed list covers them all ([0060](0060-releases-signed-outside-ci.md)).
 - The address is part of each version: should the repository move, GitHub's redirects must hold until every console has a version with the new one.
 - A console whose clock is far off refuses the certificate of the server, until the network sets it (issue 190).
