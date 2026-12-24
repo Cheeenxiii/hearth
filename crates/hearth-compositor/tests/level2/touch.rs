@@ -117,6 +117,7 @@ fn the_shell_is_told_whether_the_primary_output_has_a_touch_screen() -> anyhow::
     compositor.control_ok(&format!("disconnect {OUTPUT}"))?;
     ensure!(primary_touch(&mut shell)? == [false, true, false, true]);
     drop(shell);
+    compositor.wait_log("shell gone")?;
 
     let mut shell = start_shell(&compositor)?;
     ensure!(primary_touch(&mut shell)? == [true], "on bind");

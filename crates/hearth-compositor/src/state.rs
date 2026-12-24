@@ -928,9 +928,10 @@ impl State {
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
     /// where the layout put it, cancels the touches it took a toplevel away
-    /// from, tells the shell of a touch screen on the primary output, forgets
-    /// the surfaces of clients that are gone, sends the events queued for
-    /// clients, and pings the watchdog if a ping is due.
+    /// from, tells the shell of the keyboards, of the posture and of a touch
+    /// screen on the primary output, forgets the surfaces of clients that are
+    /// gone, sends the events queued for clients, and pings the watchdog if a
+    /// ping is due.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         self.hearth.follow_app();
@@ -944,6 +945,7 @@ impl State {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
         self.cancel_misplaced_touches();
+        self.hearth.follow_keyboards();
         self.hearth.follow_primary_touch();
         let backend = &self.backend;
         self.hearth

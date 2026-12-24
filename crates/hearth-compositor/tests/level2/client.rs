@@ -50,7 +50,7 @@ use crate::protocols::hearth_shell::{
 pub use crate::protocols::hearth_shell::hearth_controller_input_v1::{Axis, Button};
 pub use crate::protocols::hearth_shell::hearth_controller_v1::ConnectionType;
 pub use crate::protocols::hearth_shell::hearth_shell_v1::{
-    Action, ButtonLabels, ConfirmChoice, ConfirmPlace, Role, SystemKey,
+    Action, ButtonLabels, ConfirmChoice, ConfirmPlace, Posture, Role, SystemKey,
 };
 
 /// What the shell has been told, in arrival order.
@@ -95,10 +95,12 @@ pub enum ShellEvent {
     Keyboard {
         id: u32,
         syspath: String,
+        built_in: bool,
     },
     KeyboardRemoved {
         id: u32,
     },
+    Posture(Posture),
     PrimaryTouch {
         present: bool,
     },
@@ -189,7 +191,10 @@ pub enum KeyboardEvent {
     Enter(ObjectId),
     Leave(ObjectId),
     /// A key pressed or released, by its evdev code.
-    Key(u32),
+    Key {
+        key: u32,
+        pressed: bool,
+    },
 }
 
 /// An event of `wl_touch`, with positions relative to the surface touched.
@@ -663,6 +668,11 @@ impl Client {
         self.shell()?.set_vibration(enabled.into());
         self.connection.flush()?;
         Ok(())
+    }
+
+    pub fn turn_off_built_in_keyboards(&mut self, off: bool) -> anyhow::Result<()> {
+        self.shell()?.turn_off_built_in_keyboards(off.into());
+        self.roundtrip()
     }
 
     /// Turns the motors of every controller off.
@@ -1620,8 +1630,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
             wl_keyboard::Event::Leave { surface, .. } => state
                 .keyboard_events
                 .push(KeyboardEvent::Leave(surface.id())),
-            wl_keyboard::Event::Key { key, .. } => {
-                state.keyboard_events.push(KeyboardEvent::Key(key));
+            wl_keyboard::Event::Key {
+                key,
+                state: key_state,
+                ..
+            } => {
+                let pressed = key_state == WEnum::Value(wl_keyboard::KeyState::Pressed);
+                state
+                    .keyboard_events
+                    .push(KeyboardEvent::Key { key, pressed });
             }
             _ => {}
         }
@@ -1896,10 +1913,19 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
             }
             hearth_shell_v1::Event::ControllersInterrupted => ShellEvent::ControllersInterrupted,
             hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
-            hearth_shell_v1::Event::Keyboard { id, syspath } => {
-                ShellEvent::Keyboard { id, syspath }
-            }
+            hearth_shell_v1::Event::Keyboard {
+                id,
+                syspath,
+                built_in,
+            } => ShellEvent::Keyboard {
+                id,
+                syspath,
+                built_in: built_in != 0,
+            },
             hearth_shell_v1::Event::KeyboardRemoved { id } => ShellEvent::KeyboardRemoved { id },
+            hearth_shell_v1::Event::Posture {
+                posture: WEnum::Value(posture),
+            } => ShellEvent::Posture(posture),
             hearth_shell_v1::Event::PrimaryTouch { present } => ShellEvent::PrimaryTouch {
                 present: present != 0,
             },

@@ -1711,6 +1711,10 @@
         <translation>Vibrations</translation>
     </message>
     <message>
+        <source>Turn off the keyboard when folded</source>
+        <translation>Couper le clavier une fois replié</translation>
+    </message>
+    <message>
         <source>Reduced motion</source>
         <translation>Animations réduites</translation>
     </message>
@@ -1742,6 +1746,10 @@
     <message>
         <source>Lets games make controllers vibrate.</source>
         <translation>Permet aux jeux de faire vibrer les manettes.</translation>
+    </message>
+    <message>
+        <source>The keyboard stays off while it is folded back behind the screen.</source>
+        <translation>Le clavier reste coupé tant qu’il est replié derrière l’écran.</translation>
     </message>
     <message>
         <source>Replaces movement with short fades.</source>

@@ -2753,6 +2753,7 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::FoldedKeyboard => "Turn off the keyboard when folded",
                     SettingsRow::PairHeadphones => "Pair headphones",
                     SettingsRow::Headphones(_) => "audio-device",
                     SettingsRow::PairController => "Pair a controller",
@@ -5228,6 +5229,8 @@ impl State {
             no_controller,
             // The walks have no touch screen.
             touch: _,
+            // Nor a keyboard that folds.
+            folded: _,
             displays,
             held,
             held_level_key: _,
@@ -5665,6 +5668,7 @@ impl State {
             Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
             Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
+            Some(SettingsRow::FoldedKeyboard) => preferences.turn_off_folded_keyboard,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,

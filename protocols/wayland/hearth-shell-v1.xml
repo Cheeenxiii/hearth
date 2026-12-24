@@ -46,13 +46,14 @@
       Global singleton. On bind, the compositor sends display for every
       connected display with the events of its object, output_configuration,
       primary_output, confirm_button, button_labels, controller for every
-      controller with the events of its object, then controllers_done, keyboard for every
-      keyboard, primary_touch, output_level for every output whose level is not settled at
-      1, retained_frame for every output that holds one, game_mapped for
-      every mapped game, foreground, then app_plays, so that a shell
-      restarted while a game runs recovers the current state. An output the shell binds after
-      the hearth_shell_v1 object is told its primary_output, output_level and
-      retained_frame when it binds it.
+      controller with the events of its object, then controllers_done,
+      keyboard for every keyboard, posture, primary_touch, output_level for
+      every output whose level is not settled at 1, retained_frame for every
+      output that holds one, game_mapped for every mapped game, foreground,
+      then app_plays, so that a shell restarted while a game runs recovers the
+      current state. An output the shell binds after the hearth_shell_v1
+      object is told its primary_output, output_level and retained_frame when
+      it binds it.
 
       A client that decides which displays are enabled sends
       take_output_policy right after binding. While none has, the compositor
@@ -436,16 +437,45 @@
         device. The device is the one the keyboard's kernel driver is bound
         to, as in hearth_controller_v1.device. id is unique among the
         keyboards the compositor has reported since it started and is never
-        reused.
+        reused. built_in is 1 when no connector leads to it, as with that of
+        a laptop, and 0 when one does or nothing tells.
       </description>
       <arg name="id" type="uint"/>
       <arg name="syspath" type="string"/>
+      <arg name="built_in" type="uint"/>
     </event>
 
     <event name="keyboard_removed">
       <description summary="a keyboard is gone"/>
       <arg name="id" type="uint"/>
     </event>
+
+    <enum name="posture">
+      <description summary="whether the machine is folded"/>
+      <entry name="unknown" value="0" summary="the machine does not tell"/>
+      <entry name="open" value="1"/>
+      <entry name="folded" value="2"
+             summary="its own keyboard is folded back behind the screen"/>
+    </enum>
+
+    <event name="posture">
+      <description summary="whether the machine is folded">
+        Sent on bind, and whenever it changes.
+      </description>
+      <arg name="posture" type="uint" enum="posture"/>
+    </event>
+
+    <request name="turn_off_built_in_keyboards">
+      <description summary="turn the built-in keyboards off, or on">
+        With off at 1, the keys that the built-in keyboards hold are released,
+        and those pressed do nothing, on any input device of the same
+        hardware. The volume, mute and power keys go on as before. A keyboard
+        that is off is still there: keyboard announces it, and
+        keyboard_removed does not follow. off is 0 on bind, and again when the
+        shell goes.
+      </description>
+      <arg name="off" type="uint"/>
+    </request>
 
     <event name="primary_touch">
       <description summary="whether the primary output has a touch screen">

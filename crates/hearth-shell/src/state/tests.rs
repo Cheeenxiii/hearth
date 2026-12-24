@@ -11895,6 +11895,28 @@ fn what_comes_back_by_itself_leaves_the_screen_off() -> TestResult {
 }
 
 #[test]
+fn a_folded_keyboard_that_comes_back_leaves_the_screen_off() -> TestResult {
+    let mut console = left_alone()?;
+    let built_in = Input::Keyboard(KeyboardEvent::Connected {
+        id: 1,
+        connection: Connection::BuiltIn,
+        address: None,
+    });
+    console.unplug_keyboard();
+    console.input(built_in.clone());
+    console.input(Input::TouchScreen(true));
+    console.input(Input::Folded(Some(true)));
+    assert!(console.shell.built_in_keyboards_off());
+    console.wait(3 * MINUTE_MS);
+    assert!(!console.lights().is_empty());
+    console.input(Input::ControllersInterrupted);
+    console.input(Input::Keyboard(KeyboardEvent::Removed { id: 1 }));
+    console.input(built_in);
+    assert_eq!(console.lights(), []);
+    Ok(())
+}
+
+#[test]
 fn a_game_that_comes_to_the_front_without_a_controller_is_paused() -> TestResult {
     let mut console = Console::starting(20)?;
     console.connect(1, None);
@@ -15545,5 +15567,156 @@ fn a_storage_that_fills_up_is_not_told_over_a_launch_the_first_boot_or_import() 
     assert_eq!(console.kinds(), [], "the copy goes on");
     console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
     assert!(console.kinds().contains(&NoticeKind::StorageFilled));
+    Ok(())
+}
+
+/// Home, on a machine folded back over the keyboard that it has built in.
+fn folded(len: usize) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(len)?;
+    console.unplug_keyboard();
+    console.input(Input::Keyboard(KeyboardEvent::Connected {
+        id: 1,
+        connection: Connection::BuiltIn,
+        address: None,
+    }));
+    console.input(Input::Folded(Some(true)));
+    Ok(console)
+}
+
+#[test]
+fn a_folded_keyboard_is_off_only_with_something_else_to_use() -> TestResult {
+    let mut console = folded(1)?;
+    let is_off = |console: &Console| console.shell.built_in_keyboards_off();
+    assert!(!is_off(&console), "the keyboard is the only way in");
+    assert_eq!(console.prompt(), None);
+    console.input(Input::TouchScreen(true));
+    assert!(is_off(&console));
+    console.input(Input::TouchScreen(false));
+    assert!(!is_off(&console));
+    console.connect(1, None);
+    assert!(is_off(&console));
+    for open in [Some(false), None] {
+        console.input(Input::Folded(open));
+        assert!(!is_off(&console));
+        console.input(Input::Folded(Some(true)));
+        assert!(is_off(&console));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_comes_back_as_the_last_controller_goes() -> TestResult {
+    let mut console = folded(1)?;
+    console.connect(1, None);
+    console.open_settings();
+    assert!(console.shell.built_in_keyboards_off());
+    let effects = console.disconnect(1);
+    assert!(!console.shell.built_in_keyboards_off());
+    assert!(!effects.contains(&LISTEN), "{effects:?}");
+    assert!(!effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_does_not_stand_for_a_controller() -> TestResult {
+    let mut console = folded(1)?;
+    console.input(Input::TouchScreen(true));
+    assert_eq!(console.prompt(), None, "a finger is enough on home");
+    console.tap(List::HomeButtons, 2);
+    assert!(console.prompt().is_some());
+    console.input(Input::Folded(Some(false)));
+    assert_eq!(console.prompt(), None, "opened, the keyboard drives");
+    Ok(())
+}
+
+#[test]
+fn folding_the_machine_pauses_a_game_played_on_its_keyboard() -> TestResult {
+    let mut console = folded(20)?;
+    console.input(Input::Folded(Some(false)));
+    console.input(Input::TouchScreen(true));
+    console.play(0, UNIT);
+    assert_eq!(
+        console.input(Input::Folded(Some(true))),
+        [LISTEN, Effect::MapNoController, Effect::PauseGame]
+    );
+    assert_eq!(
+        console.input(Input::Folded(Some(false))),
+        [
+            STOP_LISTENING,
+            Effect::UnmapNoController,
+            Effect::ResumeGame
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn folding_the_machine_does_not_touch_a_game_played_with_a_controller() -> TestResult {
+    let mut console = folded(20)?;
+    console.connect(1, None);
+    console.play(0, UNIT);
+    for folded in [false, true] {
+        assert_eq!(console.input(Input::Folded(Some(folded))), []);
+        assert_eq!(console.shell.built_in_keyboards_off(), folded);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_machine_that_wakes_waits_for_a_controller_only_with_a_touch_screen() -> TestResult {
+    for touch in [false, true] {
+        let mut console = folded(1)?;
+        console.open_settings();
+        console.input(Input::GoingToSleep);
+        console.input(Input::TouchScreen(touch));
+        console.input(Input::Woke);
+        assert_eq!(console.prompt(), None, "in the grace");
+        console.wait(GRACE_MS);
+        assert_eq!(console.prompt().is_some(), touch, "touch: {touch}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_stays_on_in_the_installer() -> TestResult {
+    let mut console = started_from_medium(installation::Found::Nothing)?;
+    console.connect(1, None);
+    console.input(Input::Folded(Some(true)));
+    assert!(matches!(console.screen(), Screen::Installer { .. }));
+    assert!(!console.shell.built_in_keyboards_off());
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_stays_on_until_the_first_boot_is_over() -> TestResult {
+    let mut starting = Shell::new(attended());
+    starting.handle(0, Input::TouchScreen(true));
+    starting.handle(0, Input::Folded(Some(true)));
+    assert!(!starting.built_in_keyboards_off(), "the boot scene");
+    let mut console = first_boot(Step::Language)?;
+    console.input(Input::Folded(Some(true)));
+    assert!(!console.shell.built_in_keyboards_off());
+    Ok(())
+}
+
+#[test]
+fn the_setting_of_the_folded_keyboard_shows_where_it_can_turn_off() -> TestResult {
+    let mut console = folded(1)?;
+    console.connect(1, None);
+    console.open_settings();
+    console.open_section(Section::Controllers);
+    let row = SettingsRow::FoldedKeyboard;
+    console.input(Input::Folded(None));
+    assert!(!console.shell.settings_rows().contains(&row));
+    console.input(Input::Folded(Some(true)));
+    console.focus_setting(row);
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    assert!(!console.shell.built_in_keyboards_off());
+    console.press(Action::Accept);
+    assert!(console.shell.built_in_keyboards_off());
+
+    console.input(Input::Keyboard(KeyboardEvent::Removed { id: 1 }));
+    assert!(!console.shell.settings_rows().contains(&row));
     Ok(())
 }

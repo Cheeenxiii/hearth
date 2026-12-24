@@ -263,6 +263,9 @@ pub enum Input {
     Touch(Touch),
     /// `hearth_shell_v1.primary_touch`.
     TouchScreen(bool),
+    /// `hearth_shell_v1.posture`: whether the machine is folded; none when it
+    /// does not tell.
+    Folded(Option<bool>),
     /// `hearth_shell_v1.system_key` for the power key. After 5 s, logind
     /// powers off without the shell.
     PowerKey {
@@ -1407,6 +1410,8 @@ pub struct Shell {
     controller_batteries: Vec<ControllerBattery>,
     no_controller: NoController,
     touch: Touched,
+    /// Whether the machine is folded; none when it does not tell.
+    folded: Option<bool>,
     displays: Displays,
     held: Option<Held<Direction>>,
     /// The level key that repeats; it does so whatever has the focus.
@@ -1506,6 +1511,7 @@ impl Shell {
             controller_batteries: Vec::new(),
             no_controller: NoController::default(),
             touch: Touched::default(),
+            folded: None,
             displays: Displays::new(settings.displays),
             held: None,
             held_level_key: None,
@@ -1852,6 +1858,7 @@ impl Shell {
             bluetooth: self.has_bluetooth(),
             airplane_mode: self.airplane_mode(),
             controllers: self.unpaired_controllers().count(),
+            foldable_keyboard: self.folded.is_some() && self.no_controller.has_built_in_keyboard(),
             players: self.can_order_players(),
             games: !self.storage_games().is_empty(),
             kept_saves: !self.kept_saves().is_empty(),
@@ -1972,6 +1979,21 @@ impl Shell {
     /// Whether the console is installed and its first boot is done.
     fn is_set_up(&self) -> bool {
         self.first_boot.is_none() && self.installer.is_none()
+    }
+
+    /// Whether the built-in keyboards are off.
+    pub fn built_in_keyboards_off(&self) -> bool {
+        self.no_controller.built_in_keyboards_off()
+    }
+
+    /// Whether the built-in keyboards are folded back, with something else to
+    /// use the console with.
+    fn does_without_built_in_keyboards(&self) -> bool {
+        self.folded == Some(true)
+            && self.preferences.turn_off_folded_keyboard
+            && self.screen != Screen::Starting
+            && self.is_set_up()
+            && (self.no_controller.has_controller() || self.touch.screen)
     }
 
     /// The discs that quick access lets the player change; none unless it is
@@ -2486,6 +2508,8 @@ impl Shell {
         self.settle_import();
         self.settle_storage_room();
         self.settle_critical_dialog();
+        self.no_controller
+            .turn_off_built_in_keyboards(self.does_without_built_in_keyboards());
         effects.extend(self.follow_controllers());
         self.settle_lost_dialog();
         effects.extend(self.pause_under_layers());
@@ -2911,6 +2935,10 @@ impl Shell {
             Input::Touch(touch) => self.touched(touch),
             Input::TouchScreen(present) => {
                 self.touch_screen_changed(present);
+                Vec::new()
+            }
+            Input::Folded(folded) => {
+                self.folded = folded;
                 Vec::new()
             }
             Input::PowerKey { pressed } => self.power_key(pressed),

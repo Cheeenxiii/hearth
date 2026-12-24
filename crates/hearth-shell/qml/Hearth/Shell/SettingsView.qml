@@ -275,6 +275,8 @@ Item {
             return qsTr("Interface sounds");
         case Shell.VibrationRow:
             return qsTr("Vibration");
+        case Shell.FoldedKeyboardRow:
+            return qsTr("Turn off the keyboard when folded");
         case Shell.LanguageRow:
             return qsTr("Language");
         case Shell.KeyboardLayoutRow:
@@ -363,6 +365,8 @@ Item {
             return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
+        case Shell.FoldedKeyboardRow:
+            return qsTr("The keyboard stays off while it is folded back behind the screen.");
         case Shell.KeyboardLayoutRow:
             return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
@@ -537,8 +541,8 @@ Item {
     }
 
     function toggles(row) {
-        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
-            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow, Shell.ChargeLimitRow].includes(row);
+        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.FoldedKeyboardRow, Shell.AirplaneModeRow,
+            Shell.BluetoothRow, Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow, Shell.ChargeLimitRow].includes(row);
     }
 
     function isOn(row) {
@@ -549,6 +553,8 @@ Item {
             return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
+        case Shell.FoldedKeyboardRow:
+            return shell.turnOffFoldedKeyboard;
         case Shell.AirplaneModeRow:
             return shell.airplaneMode;
         case Shell.BluetoothRow:

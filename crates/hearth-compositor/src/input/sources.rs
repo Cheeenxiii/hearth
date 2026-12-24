@@ -16,6 +16,7 @@ use smithay::reexports::udev;
 
 use crate::input::ButtonLabels;
 use crate::input::controllers::ConnectionType;
+use crate::input::keyboards::{KeyDeviceFacts, KeyDeviceKind};
 
 /// The udev property naming a controller's labels.
 const LABELS_PROPERTY: &str = "HEARTH_BUTTON_LABELS";
@@ -26,11 +27,16 @@ const HID_NAME_PROPERTY: &str = "HID_NAME";
 const HID_ID_PROPERTY: &str = "HID_ID";
 /// The attribute of an input device that holds its bus, in hexadecimal.
 const INPUT_BUS_ATTRIBUTE: &str = "id/bustype";
+/// The attribute of a USB device that tells whether the player can unplug it.
+const REMOVABLE: &str = "removable";
 
 /// The buses of `include/uapi/linux/input.h` that tell where a controller
 /// is attached.
 const BUS_USB: u16 = 0x03;
 const BUS_BLUETOOTH: u16 = 0x05;
+/// The bus of a device whose driver names no other, as the keyboard of a
+/// ChromeOS embedded controller: built in, unless a program created it.
+const BUS_VIRTUAL: u16 = 0x06;
 /// The buses a console's own controls sit on: no connector leads to them.
 const BUILT_IN_BUSES: [u16; 7] = [
     0x11, // i8042, the keyboard controller
@@ -64,6 +70,8 @@ impl ButtonLabels {
 const KEYBOARD_PROPERTY: &str = "ID_INPUT_KEYBOARD";
 /// Where the kernel puts the input devices that programs create.
 const CREATED_BY_PROGRAMS: &str = "/sys/devices/virtual/input";
+/// Where it puts every device without hardware.
+const WITHOUT_HARDWARE: &str = "/sys/devices/virtual";
 
 /// A device of a source device's chain, as the lookup reads it.
 trait Node {
@@ -93,10 +101,6 @@ impl Node for udev::Device {
 
 /// Whether `device` has the keys to type with, and is not one that a program
 /// creates.
-pub fn is_keyboard(device: &udev::Device) -> bool {
-    is_typed_on(device)
-}
-
 fn is_typed_on(device: &impl Node) -> bool {
     device.property(KEYBOARD_PROPERTY) == Some(OsStr::new("1"))
         && !device.syspath().starts_with(CREATED_BY_PROGRAMS)
@@ -130,10 +134,20 @@ pub fn lookup(paths: &[String]) -> Facts {
     describe(&chains)
 }
 
-/// The sysfs path of the device the driver of the input device `device` is
-/// bound to.
-pub fn driver_of(device: udev::Device) -> String {
-    driver_device(&chain(device))
+/// The facts about `device`, which has keys.
+pub fn key_device_facts(device: udev::Device) -> KeyDeviceFacts {
+    let typed_on = is_typed_on(&device);
+    let chain = chain(device);
+    KeyDeviceFacts {
+        syspath: driver_device(&chain),
+        hardware: hardware(&chain),
+        kind: if typed_on {
+            let built_in = connection(&chain) == ConnectionType::BuiltIn;
+            KeyDeviceKind::Keyboard { built_in }
+        } else {
+            KeyDeviceKind::Other
+        },
+    }
 }
 
 /// A device, then its parents.
@@ -193,6 +207,15 @@ fn driver_device<N: Node>(chain: &[N]) -> String {
         .unwrap_or_default()
 }
 
+/// The sysfs path of the whole device behind a chain: the USB device, whose
+/// interfaces have a driver each, or else the device the driver is bound to.
+fn hardware<N: Node>(chain: &[N]) -> String {
+    match usb_devices(chain).next() {
+        Some(device) => device.syspath().to_string_lossy().into_owned(),
+        None => driver_device(chain),
+    }
+}
+
 /// Reads a bus number written in hexadecimal.
 fn hexadecimal(value: &OsStr) -> Option<u16> {
     u16::from_str_radix(value.to_str()?.trim(), 16).ok()
@@ -212,22 +235,37 @@ fn bus<N: Node>(chain: &[N]) -> Option<u16> {
     })
 }
 
+/// The USB devices of the chain, without their interfaces: the device itself,
+/// then the hubs that lead to it.
+fn usb_devices<N: Node>(chain: &[N]) -> impl Iterator<Item = &N> {
+    chain
+        .iter()
+        .filter(|node| is_subsystem(*node, USB) && node.attribute(REMOVABLE).is_some())
+}
+
 /// How a source device is connected: by Bluetooth or USB, built into the
-/// console when it sits on one of its internal buses or on a fixed USB
-/// device, and unknown when no bus is found.
+/// console when it sits on one of its internal buses, on a fixed USB device, or
+/// on the virtual bus with hardware behind it, and unknown when no bus tells.
 fn connection<N: Node>(chain: &[N]) -> ConnectionType {
     match bus(chain) {
         Some(BUS_BLUETOOTH) => ConnectionType::Bluetooth,
         Some(BUS_USB) => {
-            let removable = chain
-                .iter()
-                .filter(|node| is_subsystem(*node, USB))
-                .find_map(|node| node.attribute("removable"));
-            if removable == Some(OsStr::new("fixed")) {
+            // A keyboard plugged in may have a hub of its own, on which it is
+            // fixed.
+            let mut removable = usb_devices(chain).map(|device| device.attribute(REMOVABLE));
+            let is_fixed = removable.next().flatten() == Some(OsStr::new("fixed"));
+            if is_fixed && !removable.any(|hub| hub == Some(OsStr::new("removable"))) {
                 ConnectionType::BuiltIn
             } else {
                 ConnectionType::Usb
             }
+        }
+        Some(BUS_VIRTUAL)
+            if !chain
+                .iter()
+                .any(|node| node.syspath().starts_with(WITHOUT_HARDWARE)) =>
+        {
+            ConnectionType::BuiltIn
         }
         Some(bus) if BUILT_IN_BUSES.contains(&bus) => ConnectionType::BuiltIn,
         _ => ConnectionType::Unknown,
@@ -468,6 +506,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_device_fixed_on_a_hub_that_can_be_unplugged_is_not_built_in() {
+        let hub = |removable| {
+            TestNode::new("usb", "/sys/devices/usb1/1-1").attribute("removable", removable)
+        };
+        for (removable, expected) in [
+            ("removable", ConnectionType::Usb),
+            ("fixed", ConnectionType::BuiltIn),
+            ("unknown", ConnectionType::BuiltIn),
+        ] {
+            let mut chain = usb_input_chain("fixed");
+            chain.push(hub(removable));
+            chain.push(TestNode::new("usb", "/sys/devices/usb1").attribute("removable", "unknown"));
+            assert_eq!(connection(&chain), expected, "{removable}");
+        }
+    }
+
+    #[test]
+    fn the_interfaces_of_a_usb_device_have_one_hardware() {
+        let chain = usb_input_chain("fixed");
+        assert_eq!(driver_device(&chain), "/sys/test/0003:045E:028E.0001");
+        assert_eq!(hardware(&chain), USB_DEVICE);
+        let i8042 = [
+            TestNode::new("input", "/sys/devices/platform/i8042/serio0/input/input4"),
+            TestNode::new("serio", "/sys/devices/platform/i8042/serio0"),
+        ];
+        assert_eq!(hardware(&i8042), "/sys/devices/platform/i8042/serio0");
+    }
+
     /// The chain of a Bluetooth controller that BlueZ exposes through uhid:
     /// an input device, and the HID device of the virtual bus.
     fn uhid_bluetooth_input_chain() -> Vec<TestNode> {
@@ -534,12 +601,28 @@ mod tests {
     }
 
     #[test]
+    fn a_keyboard_of_the_virtual_bus_is_built_in_unless_a_program_made_it() {
+        // One of a ChromeOS embedded controller, one of uinput and one of uhid.
+        for (syspath, expected) in [
+            (
+                "/sys/devices/platform/soc/a88000.spi/cros-ec-keyb/input/input3",
+                ConnectionType::BuiltIn,
+            ),
+            ("/sys/devices/virtual/input/input8", ConnectionType::Unknown),
+            (
+                "/sys/devices/virtual/misc/uhid/0006:0001:0001.0001/input/input9",
+                ConnectionType::Unknown,
+            ),
+        ] {
+            let input = TestNode::new("input", syspath).attribute("id/bustype", "0006");
+            assert_eq!(connection(&[input]), expected, "{syspath}");
+        }
+    }
+
+    #[test]
     fn a_source_without_a_known_bus_has_an_unknown_connection() {
         let none = vec![TestNode::new("input", "/sys/test/event0")];
         assert_eq!(describe(&[none]).connection, ConnectionType::Unknown);
-        let virtual_bus =
-            vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", "0006")];
-        assert_eq!(describe(&[virtual_bus]).connection, ConnectionType::Unknown);
         let unreadable =
             vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", "usb")];
         assert_eq!(describe(&[unreadable]).connection, ConnectionType::Unknown);

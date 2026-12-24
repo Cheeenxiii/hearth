@@ -12,6 +12,7 @@ mod focus;
 mod foreground;
 mod game_windows;
 mod harness;
+mod keyboards;
 mod offered_displays;
 mod output_levels;
 mod primary;

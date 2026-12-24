@@ -1,0 +1,6 @@
+# The compositor turns off a built-in keyboard that is folded back, and tells
+# the shell (ADR 0058). libinput would do it by itself, unseen, and take the
+# buttons on the side that are wired as part of the keyboard.
+[Hearth Folded Keyboard]
+MatchUdevType=keyboard
+ModelTabletModeNoSuspend=1

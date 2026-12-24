@@ -335,14 +335,19 @@ protected:
         m_host.m_controller.controllersDone();
     }
 
-    void hearth_shell_v1_keyboard(std::uint32_t id, const QString &syspath) override
+    void hearth_shell_v1_keyboard(std::uint32_t id, const QString &syspath, std::uint32_t built_in) override
     {
-        m_host.m_controller.keyboardConnected(id, syspath);
+        m_host.m_controller.keyboardConnected(id, syspath, built_in != 0);
     }
 
     void hearth_shell_v1_keyboard_removed(std::uint32_t id) override
     {
         m_host.m_controller.keyboardRemoved(id);
+    }
+
+    void hearth_shell_v1_posture(std::uint32_t posture) override
+    {
+        m_host.m_controller.postureChanged(posture != posture_unknown, posture == posture_folded);
     }
 
     void hearth_shell_v1_primary_touch(std::uint32_t present) override
@@ -639,6 +644,10 @@ bool ShellHost::bind()
     m_protocol->set_vibration(m_controller.vibration());
     connect(&m_controller, &ShellController::vibrationChanged, this,
             [this] { m_protocol->set_vibration(m_controller.vibration()); }, Qt::QueuedConnection);
+    m_protocol->turn_off_built_in_keyboards(m_controller.builtInKeyboardsOff());
+    connect(&m_controller, &ShellController::builtInKeyboardsOffChanged, this,
+            [this] { m_protocol->turn_off_built_in_keyboards(m_controller.builtInKeyboardsOff()); },
+            Qt::QueuedConnection);
     connect(&m_controller, &ShellController::vibrationStopRequested, this,
             [this] { m_protocol->stop_vibration(); }, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::playerOrderRequested, this,

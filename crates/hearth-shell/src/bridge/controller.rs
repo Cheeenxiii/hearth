@@ -220,6 +220,7 @@ pub mod ffi {
         /// One for each of `headphones`.
         HeadphonesRow,
         VibrationRow,
+        FoldedKeyboardRow,
         /// One for each of `unpaired_controllers`.
         ControllerRow,
         PlayerOrderRow,
@@ -1033,6 +1034,8 @@ pub mod ffi {
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
+        #[qproperty(bool, turn_off_folded_keyboard, READ = turn_off_folded_keyboard, NOTIFY = turn_off_folded_keyboard_changed)]
+        #[qproperty(bool, built_in_keyboards_off, READ = built_in_keyboards_off, NOTIFY = built_in_keyboards_off_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(bool, look_for_updates, READ = look_for_updates, NOTIFY = look_for_updates_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, NOTIFY = settings_sections_changed)]
@@ -1483,6 +1486,11 @@ pub mod ffi {
         fn keyboard_layout(self: &ShellController) -> QString;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
+        /// Whether the player wants the built-in keyboard off while it is
+        /// folded back.
+        fn turn_off_folded_keyboard(self: &ShellController) -> bool;
+        /// Whether the built-in keyboards are off.
+        fn built_in_keyboards_off(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
         fn reduced_motion(self: &ShellController) -> bool;
         /// Whether the console looks for updates online by itself.
@@ -1836,6 +1844,10 @@ pub mod ffi {
         #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn turn_off_folded_keyboard_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn built_in_keyboards_off_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn look_for_updates_changed(self: Pin<&mut ShellController>);
@@ -2081,9 +2093,17 @@ pub mod ffi {
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.keyboard`.
-        fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
+        fn keyboard_connected(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            syspath: &QString,
+            built_in: bool,
+        );
         /// `hearth_shell_v1.keyboard_removed`.
         fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.posture`; `folded` means nothing unless it is
+        /// `known`.
+        fn posture_changed(self: Pin<&mut ShellController>, known: bool, folded: bool);
         /// `hearth_shell_v1.primary_touch`.
         fn primary_touch(self: Pin<&mut ShellController>, present: bool);
         /// `hearth_shell_v1.display`, with the events of its object.

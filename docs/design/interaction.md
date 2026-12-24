@@ -83,7 +83,7 @@ A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folder
 
 ## Built-in keyboard
 
-To build ([ADR 0058](../adr/0058-home-by-touch.md)). While the machine says that its keyboard is folded back, no key types, in Hearth or in a program, and a key that was held is released. The power and volume keys still act. The keyboard comes back as the machine is opened. It stays on in the first boot, the installer and the failure screen, while there is neither a controller nor a touch screen on the primary output, and with "Turn off the keyboard when folded" off, in Settings > Controllers. Nothing announces the change: what the player did with the machine says it.
+While the machine says that its keyboard is folded back, no key types, in Hearth or in a program, and a key that was held is released ([ADR 0058](../adr/0058-home-by-touch.md)). The power, volume and mute keys still act. The keyboard comes back as the machine is opened. It stays on in the first boot, the installer and the failure screen, while there is neither a controller nor a touch screen on the primary output, and with "Turn off the keyboard when folded" off, in Settings > Controllers. Nothing announces the change: what the player did with the machine says it.
 
 ## Navigation repeat
 

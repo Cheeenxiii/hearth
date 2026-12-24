@@ -33,6 +33,15 @@ fi
 
 "$SRCDIR/image/third-party.sh"
 
+# libinput reads none of its quirks when one is wrong: the version of the image
+# must know those of Hearth. Not checked for ARM, whose version can be another.
+if [ "$ARCHITECTURE" = x86-64 ]; then
+    quirks=$(mktemp -d)
+    cp /usr/share/libinput/*.quirks "$SRCDIR"/image/mkosi.extra/usr/share/libinput/*.quirks "$quirks"
+    libinput quirks validate --data-dir "$quirks"
+    rm -r "$quirks"
+fi
+
 # The game titles.
 catalogs="$BUILDDIR/catalogs"
 image/fetch-catalogs.sh "$catalogs"

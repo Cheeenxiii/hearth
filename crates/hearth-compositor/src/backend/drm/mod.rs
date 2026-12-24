@@ -4,10 +4,10 @@
 //! The seat is taken through libseat (logind), so the compositor runs
 //! unprivileged in the user's session. Every display enabled at startup is
 //! configured, panel orientation included, before `Drm::new` returns,
-//! which is before the Wayland socket exists. Keyboards and touch screens are
-//! read through libinput; pointers are ignored, since Hearth never shows a
-//! cursor. System keys (volume, mute, brightness, power) and Super
-//! are taken from the keyboard stream and sent to the shell.
+//! which is before the Wayland socket exists. Keyboards, touch screens and the
+//! tablet mode switch are read through libinput; pointers are ignored, since
+//! Hearth never shows a cursor. System keys (volume, mute, brightness, power)
+//! and Super are taken from the keyboard stream and sent to the shell.
 
 mod connector;
 mod gamepads;
@@ -28,7 +28,8 @@ use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
 use smithay::backend::input::{
-    AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, TouchSlot,
+    AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, SwitchState, SwitchToggleEvent,
+    TouchSlot,
 };
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
@@ -47,6 +48,7 @@ use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags};
 use smithay::reexports::drm::control::{connector as kms, crtc};
+use smithay::reexports::input::event::switch::Switch;
 use smithay::reexports::input::event::touch::TouchEventSlot;
 use smithay::reexports::input::{DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
@@ -59,7 +61,7 @@ use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlob
 use self::gamepads::Gamepads;
 use crate::backend::{Backend, RenderOutcome};
 use crate::displays::{Description, DisplayDriver};
-use crate::input::keyboards::driver_of_keyboard;
+use crate::input::keyboards::key_device_facts;
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::retained::{Snapshots, ToplevelId};
@@ -829,17 +831,32 @@ fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
                 state.touch_screen_added(device.sysname(), device.output_name());
             }
             if device.has_capability(DeviceCapability::Keyboard)
-                && let Some(syspath) = driver_of_keyboard(device.sysname())
+                && let Some(facts) = key_device_facts(device.sysname())
             {
-                state.keyboard_added(device.sysname(), syspath);
+                state.hearth.key_device_added(device.sysname(), facts);
+            }
+            if device.has_capability(DeviceCapability::Switch)
+                && device.switch_has_switch(Switch::TabletMode) == Ok(true)
+            {
+                state.hearth.hinge_added(device.sysname());
             }
         }
         InputEvent::DeviceRemoved { device } => {
             state.touch_screen_removed(device.sysname());
-            state.keyboard_removed(device.sysname());
+            state.hearth.key_device_removed(device.sysname());
+            state.hearth.hinge_removed(device.sysname());
         }
         InputEvent::Keyboard { event } => {
-            state.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
+            let time_ms = Event::time_msec(&event);
+            let device = Event::device(&event);
+            state.keyboard_key(device.sysname(), event.key_code(), event.state(), time_ms);
+        }
+        InputEvent::SwitchToggle { event } => {
+            if event.switch() == Some(Switch::TabletMode) {
+                let folded = SwitchToggleEvent::state(&event) == SwitchState::On;
+                let device = Event::device(&event);
+                state.hearth.hinge_moved(device.sysname(), folded);
+            }
         }
         InputEvent::TouchDown { event } => {
             let device = Event::device(&event);

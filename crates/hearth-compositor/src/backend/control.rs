@@ -14,10 +14,14 @@
 //! touch NAME motion ID X Y
 //! touch NAME up ID
 //! touch NAME cancel
-//! keyboard ID SYSPATH
+//! keyboard ID SYSPATH [built-in|part]
 //! no-keyboard ID
-//! key CODE down
-//! key CODE up
+//! hinge ID
+//! hinge ID open
+//! hinge ID folded
+//! no-hinge ID
+//! key CODE down [KEYBOARD]
+//! key CODE up [KEYBOARD]
 //! ```
 //!
 //! The reply is `ok` or `error MESSAGE`. A display connected without make,
@@ -37,9 +41,13 @@
 //! up. Each `touch` command is one frame of the touch screen.
 //!
 //! `keyboard` connects a keyboard whose driver is bound to the device at
-//! SYSPATH, and `no-keyboard` disconnects it.
+//! SYSPATH, one of the machine's own with `built-in`, only the media keys of
+//! one with `part`, and `no-keyboard` disconnects it. `hinge` connects a
+//! device that tells whether the machine is folded, or has it tell, and
+//! `no-hinge` disconnects it.
 //! CODE is that of the kernel's `input-event-codes.h`: 114 is
-//! `KEY_VOLUMEDOWN`.
+//! `KEY_VOLUMEDOWN`. The key is that of KEYBOARD, or else of a keyboard that
+//! the compositor does not know.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -55,6 +63,7 @@ use smithay::utils::{Point, Raw};
 use crate::backend::Backend;
 use crate::backend::headless::VirtualOutputSpec;
 use crate::displays::Identity;
+use crate::input::keyboards::{KeyDeviceFacts, KeyDeviceKind};
 use crate::input::monotonic_ms;
 use crate::state::State;
 
@@ -66,13 +75,32 @@ pub enum Command {
     Connect(VirtualOutputSpec, Option<Identity>),
     Replace(VirtualOutputSpec, Option<Identity>),
     Disconnect(String),
-    Capture { output: String, path: PathBuf },
+    Capture {
+        output: String,
+        path: PathBuf,
+    },
     AttachTouchScreen(String),
     DetachTouchScreen(String),
-    Touch { output: String, action: TouchAction },
-    AttachKeyboard { id: String, syspath: String },
+    Touch {
+        output: String,
+        action: TouchAction,
+    },
+    AttachKeyboard {
+        id: String,
+        facts: KeyDeviceFacts,
+    },
     DetachKeyboard(String),
-    Key(Keycode, KeyState),
+    AttachHinge(String),
+    MoveHinge {
+        id: String,
+        folded: bool,
+    },
+    DetachHinge(String),
+    Key {
+        key: Keycode,
+        state: KeyState,
+        keyboard: Option<String>,
+    },
 }
 
 /// What happens on a touch screen. A finger is named by its id; its point is
@@ -110,12 +138,24 @@ impl Command {
             },
             (Some("keyboard"), Some(id), Some(syspath)) => Command::AttachKeyboard {
                 id: id.to_owned(),
-                syspath: syspath.to_owned(),
+                facts: KeyDeviceFacts {
+                    syspath: syspath.to_owned(),
+                    hardware: syspath.to_owned(),
+                    kind: parse_key_device_kind(words.next())?,
+                },
             },
             (Some("no-keyboard"), Some(id), None) => Command::DetachKeyboard(id.to_owned()),
-            (Some("key"), Some(code), Some(action)) => {
-                Command::Key(parse_key(code)?, parse_key_state(action)?)
-            }
+            (Some("hinge"), Some(id), None) => Command::AttachHinge(id.to_owned()),
+            (Some("hinge"), Some(id), Some(posture)) => Command::MoveHinge {
+                id: id.to_owned(),
+                folded: parse_folded(posture)?,
+            },
+            (Some("no-hinge"), Some(id), None) => Command::DetachHinge(id.to_owned()),
+            (Some("key"), Some(code), Some(action)) => Command::Key {
+                key: parse_key(code)?,
+                state: parse_key_state(action)?,
+                keyboard: words.next().map(str::to_owned),
+            },
             _ => anyhow::bail!("unknown command `{line}`"),
         };
         anyhow::ensure!(words.next().is_none(), "unexpected arguments in `{line}`");
@@ -148,6 +188,23 @@ fn parse_key_state(action: &str) -> anyhow::Result<KeyState> {
         "down" => Ok(KeyState::Pressed),
         "up" => Ok(KeyState::Released),
         _ => anyhow::bail!("expected down or up, got `{action}`"),
+    }
+}
+
+fn parse_key_device_kind(word: Option<&str>) -> anyhow::Result<KeyDeviceKind> {
+    match word {
+        None => Ok(KeyDeviceKind::Keyboard { built_in: false }),
+        Some("built-in") => Ok(KeyDeviceKind::Keyboard { built_in: true }),
+        Some("part") => Ok(KeyDeviceKind::Other),
+        Some(word) => anyhow::bail!("expected built-in or part, got `{word}`"),
+    }
+}
+
+fn parse_folded(posture: &str) -> anyhow::Result<bool> {
+    match posture {
+        "folded" => Ok(true),
+        "open" => Ok(false),
+        _ => anyhow::bail!("expected open or folded, got `{posture}`"),
     }
 }
 
@@ -311,16 +368,33 @@ fn execute(state: &mut State, line: &str) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Touch { output, action } => touch(state, &output, action),
-        Command::AttachKeyboard { id, syspath } => {
-            state.keyboard_added(&id, syspath);
+        Command::AttachKeyboard { id, facts } => {
+            state.hearth.key_device_added(&id, facts);
             Ok(())
         }
         Command::DetachKeyboard(id) => {
-            state.keyboard_removed(&id);
+            state.hearth.key_device_removed(&id);
             Ok(())
         }
-        Command::Key(keycode, key_state) => {
-            state.keyboard_key(keycode, key_state, monotonic_ms());
+        Command::DetachHinge(id) => {
+            state.hearth.hinge_removed(&id);
+            Ok(())
+        }
+        Command::AttachHinge(id) => {
+            state.hearth.hinge_added(&id);
+            Ok(())
+        }
+        Command::MoveHinge { id, folded } => {
+            state.hearth.hinge_moved(&id, folded);
+            Ok(())
+        }
+        Command::Key {
+            key,
+            state: key_state,
+            keyboard,
+        } => {
+            let keyboard = keyboard.unwrap_or_default();
+            state.keyboard_key(&keyboard, key, key_state, monotonic_ms());
             Ok(())
         }
     }
@@ -397,8 +471,35 @@ mod tests {
             Command::parse("keyboard kbd /sys/devices/kbd")?,
             Command::AttachKeyboard {
                 id: "kbd".into(),
-                syspath: "/sys/devices/kbd".into()
+                facts: KeyDeviceFacts {
+                    syspath: "/sys/devices/kbd".into(),
+                    hardware: "/sys/devices/kbd".into(),
+                    kind: KeyDeviceKind::Keyboard { built_in: false }
+                }
             }
+        );
+        assert_eq!(
+            Command::parse("keyboard kbd /sys/devices/kbd built-in")?,
+            Command::AttachKeyboard {
+                id: "kbd".into(),
+                facts: KeyDeviceFacts {
+                    syspath: "/sys/devices/kbd".into(),
+                    hardware: "/sys/devices/kbd".into(),
+                    kind: KeyDeviceKind::Keyboard { built_in: true }
+                }
+            }
+        );
+        assert_eq!(
+            Command::parse("hinge lid")?,
+            Command::AttachHinge("lid".into())
+        );
+        for (line, folded) in [("hinge lid folded", true), ("hinge lid open", false)] {
+            let id = "lid".to_owned();
+            assert_eq!(Command::parse(line)?, Command::MoveHinge { id, folded });
+        }
+        assert_eq!(
+            Command::parse("no-hinge lid")?,
+            Command::DetachHinge("lid".into())
         );
         assert_eq!(
             Command::parse("no-keyboard kbd")?,
@@ -422,11 +523,19 @@ mod tests {
         let volume_down = Keycode::new(122);
         assert_eq!(
             Command::parse("key 114 down")?,
-            Command::Key(volume_down, KeyState::Pressed)
+            Command::Key {
+                key: volume_down,
+                state: KeyState::Pressed,
+                keyboard: None
+            }
         );
         assert_eq!(
-            Command::parse("key 114 up")?,
-            Command::Key(volume_down, KeyState::Released)
+            Command::parse("key 114 up kbd")?,
+            Command::Key {
+                key: volume_down,
+                state: KeyState::Released,
+                keyboard: Some("kbd".into())
+            }
         );
         Ok(())
     }
@@ -461,6 +570,12 @@ mod tests {
             "touch eDP-1 up 0 0.5 0.5",
             "touch eDP-1 cancel 0",
             "keyboard kbd",
+            "keyboard kbd /sys/devices/kbd removable",
+            "hinge",
+            "hinge lid closed",
+            "hinge lid open extra",
+            "no-hinge",
+            "key 114 up kbd extra",
             "no-keyboard",
         ] {
             assert!(Command::parse(line).is_err(), "{line}");

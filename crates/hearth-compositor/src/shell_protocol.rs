@@ -96,9 +96,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         shell.confirm_button(protocol_place(state.hearth.confirm_place()));
         shell.button_labels(protocol_labels(state.hearth.button_labels));
         state.hearth.bind_controllers(&shell);
-        for keyboard in state.hearth.keyboards.connected() {
-            shell.keyboard(keyboard.id, keyboard.syspath.clone());
-        }
+        state.hearth.keyboards.tell_all(&shell);
         shell.primary_touch(state.hearth.touch.on_primary().into());
         shell.app_plays(state.hearth.app_plays().into());
         for (output, level) in state.hearth.unsettled_levels() {
@@ -235,6 +233,9 @@ impl Dispatch<HearthShellV1, ()> for State {
             hearth_shell_v1::Request::SetVibration { enabled } => {
                 state.hearth.inputplumber.set_vibration(enabled != 0);
             }
+            hearth_shell_v1::Request::TurnOffBuiltInKeyboards { off } => {
+                state.turn_off_built_in_keyboards(off != 0);
+            }
             hearth_shell_v1::Request::StopVibration => state.hearth.inputplumber.stop_vibration(),
             hearth_shell_v1::Request::SetConfirmButton { choice } => {
                 let choice = match choice.into_result() {
@@ -257,6 +258,7 @@ impl Dispatch<HearthShellV1, ()> for State {
         if state.hearth.shell.as_ref() == Some(shell) {
             tracing::info!("shell gone");
             state.hearth.shell = None;
+            state.turn_off_built_in_keyboards(false);
             state.hearth.shell_pressed.clear();
             state.hearth.controller_objects.clear();
             state.hearth.display_objects.clear();
