@@ -1,6 +1,6 @@
 # Contributing to Hearth
 
-Hearth is young and changes quickly. Before you start on anything larger than a fix, open an [issue](https://github.com/Cheeenxiii/hearth/issues) to describe it, so that it fits what is already under way.
+Hearth is young and changes quickly. Before you start on anything larger than a fix, open an [issue](https://github.com/hearth-console/hearth/issues) to describe it, so that it fits what is already under way.
 
 ## Find your way
 
