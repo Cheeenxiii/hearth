@@ -8,7 +8,6 @@ pub mod controller;
 pub mod host;
 pub mod input;
 pub mod language;
-pub mod text_entry;
 
 /// Registers the crate's Qt resources and the `Hearth.Design` and
 /// `Hearth.Shell` QML modules with Qt; called once, before Qt starts.

@@ -10,6 +10,7 @@ use anyhow::{Context, anyhow};
 use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
 use hearth_design::avatars;
+use hearth_design::text_entry::{Charset, Kind, Limit, Request};
 use hearth_games::ProfileId;
 use hearth_library::{Profile, ProfileName};
 use hearth_shell::audio;
@@ -20,7 +21,6 @@ use hearth_shell::input::now_ms;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
-use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
 use hearth_shell::state::{Input, Shell, TextSubject};
 use hearth_system::journal;
 

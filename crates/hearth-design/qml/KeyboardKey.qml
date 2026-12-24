@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // A key of the on-screen keyboard. Lit (pressed or focused) it inverts at
 // once, and fades back.
@@ -24,7 +23,7 @@ Rectangle {
     property color glyphTint: ready ? Tokens.textSecondary : Tokens.textDisabled
 
     radius: metrics.radiusMedium
-    color: kind === TextEntryView.CharacterKey || kind === TextEntryView.SpaceKey ? Tokens.bgElevated : Tokens.bgRaised
+    color: [TextEntryView.CharacterKey, TextEntryView.SpaceKey, TextEntryView.ColonKey].includes(kind) ? Tokens.bgElevated : Tokens.bgRaised
 
     states: State {
         name: "lit"
@@ -83,7 +82,7 @@ Rectangle {
                 visible: root.word !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 metrics: root.metrics
-                textStyle: UiText.Label
+                textStyle: root.kind === TextEntryView.ColonKey ? UiText.Heading : UiText.Label
                 color: root.tint
                 text: root.word
             }

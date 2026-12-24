@@ -42,14 +42,18 @@ mod settings;
 mod sound;
 #[cfg(test)]
 pub(crate) mod tests;
-pub mod text_entry;
 mod update;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use hearth_design::navigation::Direction;
+use hearth_design::navigation::Repeat;
 use hearth_design::sounds::Sound;
+use hearth_design::text_entry::{
+    self, Arrangement, Button as TextButton, Reply, Request, TextEntry,
+};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
     SaveError, SeenButtons,
@@ -79,7 +83,6 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
-use text_entry::{Arrangement, Reply, Request, TextEntry};
 
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
@@ -138,14 +141,6 @@ pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 /// not reported to cover the primary output, as when none is on.
 pub const SCENE_WAIT_MS: u64 = 1000;
 
-/// A held direction or level key repeats after `REPEAT_DELAY_MS`, then every
-/// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
-/// `REPEAT_FAST_AFTER_MS`.
-pub const REPEAT_DELAY_MS: u64 = 400;
-pub const REPEAT_INTERVAL_MS: u64 = 80;
-pub const REPEAT_FAST_AFTER_MS: u64 = 1000;
-pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
-
 /// Controller actions the shell reacts to, from `hearth_shell_v1.action`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -186,6 +181,23 @@ impl Action {
         }
     }
 
+    /// The button of text entry; none for HOME and `quick`, which act above it.
+    fn text_button(self) -> Option<TextButton> {
+        Some(match self {
+            Self::Accept => TextButton::Accept,
+            Self::Back => TextButton::Back,
+            Self::Context => TextButton::Context,
+            Self::Action => TextButton::Action,
+            Self::Option => TextButton::Option,
+            Self::L1 => TextButton::L1,
+            Self::R1 => TextButton::R1,
+            Self::L2 => TextButton::L2,
+            Self::R2 => TextButton::R2,
+            Self::Guide | Self::Quick => return None,
+            Self::Up | Self::Down | Self::Left | Self::Right => TextButton::Move(self.direction()?),
+        })
+    }
+
     /// What the action does on every screen once it acts, outside text
     /// entry; none for ≡ and Y, which belong to home, for HOME and `quick`,
     /// which act above the screens, and for the buttons that only type.
@@ -204,14 +216,6 @@ enum Act {
     Accept,
     Back,
     Move(Direction),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Direction {
-    Up,
-    Down,
-    Left,
-    Right,
 }
 
 /// Something that happened, in the order it happened.
@@ -1099,37 +1103,6 @@ enum Accepts {
 struct SpinnerShown {
     game: usize,
     since_ms: u64,
-}
-
-/// When something held repeats, on the curve of the `REPEAT_*` constants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Repeat {
-    pressed_ms: u64,
-    next_ms: u64,
-}
-
-impl Repeat {
-    fn pressed(now_ms: u64) -> Self {
-        Self {
-            pressed_ms: now_ms,
-            next_ms: now_ms + REPEAT_DELAY_MS,
-        }
-    }
-
-    /// Whether to repeat now, which sets the time of the next one. True at
-    /// most once per tick: a stall does not queue the missed repeats.
-    fn due(&mut self, now_ms: u64) -> bool {
-        if now_ms < self.next_ms {
-            return false;
-        }
-        let interval = if now_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
-            REPEAT_FAST_INTERVAL_MS
-        } else {
-            REPEAT_INTERVAL_MS
-        };
-        self.next_ms = now_ms + interval;
-        true
-    }
 }
 
 /// A held direction or level key, until it is released or reaches an edge.
@@ -2170,8 +2143,8 @@ impl Shell {
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.power_pressed_ms.map(|at| at + POWER_HOLD_MS),
             self.power_menu_sleep_ms(),
-            self.held.map(|held| held.repeat.next_ms),
-            self.held_level_key.map(|held| held.repeat.next_ms),
+            self.held.map(|held| held.repeat.next_ms()),
+            self.held_level_key.map(|held| held.repeat.next_ms()),
             self.indicator.map(|indicator| indicator.until_ms),
             self.spinner_shown
                 .filter(|_| self.launch_with_spinner().is_none())
@@ -2987,7 +2960,8 @@ impl Shell {
             _ => {}
         }
         if self.is_typing() {
-            return self.type_text(text_entry::Input::Pressed(action));
+            let button = action.text_button().map(text_entry::Input::Pressed);
+            return button.map_or_else(Vec::new, |input| self.type_text(input));
         }
         if let Some(direction) = action.direction() {
             self.held = Some(Held::new(direction, self.now_ms));
@@ -3035,7 +3009,8 @@ impl Shell {
             self.held = None;
         }
         if self.is_typing() {
-            return self.type_text(text_entry::Input::Released(action));
+            let button = action.text_button().map(text_entry::Input::Released);
+            return button.map_or_else(Vec::new, |input| self.type_text(input));
         }
         Vec::new()
     }

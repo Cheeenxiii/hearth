@@ -16,20 +16,24 @@ mod keys;
 #[cfg(test)]
 mod tests;
 mod text;
+pub(crate) mod view;
 
 use std::fmt;
 
-use super::settings::cycle;
-use super::{Action, Direction, Repeat};
+use crate::navigation::{Direction, Repeat};
 use text::Text;
 
-pub use keys::{Arrangement, COLUMNS, Face, Key, Page, Placed, ROWS};
+pub use crate::text_entry_bridge::{HardwareKey, TextEntryView, TouchPhase};
+pub(crate) use keys::Face;
+pub use keys::{Arrangement, Key, Placed};
+use keys::{COLUMNS, Page, ROWS};
+pub use view::char_index;
 
 /// The last character typed in a password shows for this long.
-pub const PASSWORD_REVEAL_MS: u64 = 1000;
+const PASSWORD_REVEAL_MS: u64 = 1000;
 
 /// What a hidden character of a password shows as.
-pub const DOT: char = '•';
+pub(crate) const DOT: char = '•';
 
 /// What a screen asks for.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -54,6 +58,9 @@ pub enum Kind {
     Text,
     /// Taken as typed, and hidden.
     Password,
+    /// Taken as typed: a web address. The keyboard has ":" in place of Space,
+    /// for [`Charset::VisibleAscii`].
+    Address,
 }
 
 /// The most a text holds.
@@ -71,14 +78,33 @@ pub enum Charset {
     /// of the text.
     Any,
     PrintableAscii,
+    /// Printable ASCII but the space.
+    VisibleAscii,
+}
+
+/// A button of a controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Button {
+    Move(Direction),
+    Accept,
+    Back,
+    /// The left face button.
+    Context,
+    /// The top face button.
+    Action,
+    /// ≡.
+    Option,
+    L1,
+    R1,
+    L2,
+    R2,
 }
 
 /// Something that happened, in the order it happened.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Input {
-    /// A button of a controller, HOME excepted.
-    Pressed(Action),
-    Released(Action),
+    Pressed(Button),
+    Released(Button),
     /// A finger on the keyboard, whose sides are 0 and 1. Outside it, the
     /// nearest key counts.
     Touch {
@@ -102,8 +128,8 @@ pub enum Input {
     Done,
     /// Escape of a hardware keyboard, or a touch on the Cancel button.
     Cancel,
-    /// The releases of what is held will not come: the console sleeps, or
-    /// input goes elsewhere.
+    /// The releases of what is held will not come: the program no longer gets
+    /// the input.
     ReleaseAll,
     /// The time given to [`TextEntry::handle`] has come.
     Tick,
@@ -164,8 +190,32 @@ impl fmt::Debug for Variants {
 }
 
 impl Input {
+    /// What a key of a hardware keyboard does: `text` is what it types. Not
+    /// for the repeats that the system makes of a held key: the state repeats
+    /// it itself.
+    pub fn of_key(key: HardwareKey, text: &str, pressed: bool) -> Vec<Self> {
+        let edit = |edit| vec![Self::Edit { edit, pressed }];
+        match key {
+            HardwareKey::Backspace => edit(Edit::Backspace),
+            HardwareKey::Delete => edit(Edit::Delete),
+            HardwareKey::Left => edit(Edit::Left),
+            HardwareKey::Right => edit(Edit::Right),
+            HardwareKey::Home => edit(Edit::Home),
+            HardwareKey::End => edit(Edit::End),
+            _ if !pressed => Vec::new(),
+            HardwareKey::Return | HardwareKey::Enter => vec![Self::Done],
+            HardwareKey::Escape => vec![Self::Cancel],
+            // The other keys without a character give none, or a control one.
+            _ => text
+                .chars()
+                .filter(|c| !c.is_control())
+                .map(Self::Typed)
+                .collect(),
+        }
+    }
+
     /// Whether the player acts, rather than lets go or time passes.
-    pub(super) fn is_press(self) -> bool {
+    pub fn is_press(self) -> bool {
         match self {
             Self::Pressed(_) | Self::PlaceCaret(_) | Self::Typed(_) | Self::Done | Self::Cancel => {
                 true
@@ -178,15 +228,16 @@ impl Input {
 }
 
 /// The key that a button presses, wherever the focus is.
-fn key_of(action: Action) -> Option<Key> {
-    match action {
-        Action::Context => Some(Key::Backspace),
-        Action::Action => Some(Key::Space),
-        Action::Option => Some(Key::Done),
-        Action::L1 => Some(Key::Left),
-        Action::R1 => Some(Key::Right),
-        Action::L2 => Some(Key::Shift),
-        Action::R2 => Some(Key::Page),
+fn key_of(button: Button, kind: Kind) -> Option<Key> {
+    match button {
+        Button::Context => Some(Key::Backspace),
+        Button::Action if kind == Kind::Address => Some(Key::Colon),
+        Button::Action => Some(Key::Space),
+        Button::Option => Some(Key::Done),
+        Button::L1 => Some(Key::Left),
+        Button::R1 => Some(Key::Right),
+        Button::L2 => Some(Key::Shift),
+        Button::R2 => Some(Key::Page),
         _ => None,
     }
 }
@@ -234,7 +285,7 @@ pub enum Reply {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Shift {
+pub(crate) enum Shift {
     Off,
     /// The next letter is a capital.
     Once,
@@ -245,7 +296,7 @@ pub enum Shift {
 /// The forms of a letter, in a row over it. They are one column wide and
 /// cover the keys under them.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Variants {
+pub(crate) struct Variants {
     pub row: u8,
     /// The column of the first form.
     pub column: u8,
@@ -277,7 +328,7 @@ impl Variants {
 /// What holds a key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Source {
-    Button(Action),
+    Button(Button),
     Finger(i32),
     Hardware(Edit),
 }
@@ -359,7 +410,7 @@ impl TextEntry {
             text: Text::new(&request.text, request.max, request.charset),
             arrangement,
             page,
-            keys: keys::layout(arrangement, page, request.kind == Kind::Password),
+            keys: keys::layout(arrangement, page, request.kind),
             shift: Shift::Off,
             starts_with_capital: request.kind == Kind::Name,
             focus: keys::START,
@@ -383,16 +434,12 @@ impl TextEntry {
         self.arrangement
     }
 
-    pub fn page(&self) -> Page {
-        self.page
-    }
-
-    pub fn shift(&self) -> Shift {
+    pub(crate) fn shift(&self) -> Shift {
         self.shift
     }
 
     /// The face that shows: letters follow the shift.
-    pub fn face(&self) -> Face {
+    pub(crate) fn face(&self) -> Face {
         match (self.page, self.shift) {
             (Page::Symbols, _) => Face::Symbols,
             (Page::Letters, Shift::Off) => Face::Letters,
@@ -401,8 +448,8 @@ impl TextEntry {
     }
 
     /// The keys of a face, [`TextEntry::keys`] when it shows.
-    pub fn keys_of(&self, face: Face) -> Vec<Placed> {
-        keys::layout(self.arrangement, face.page(), self.is_password())
+    pub(crate) fn keys_of(&self, face: Face) -> Vec<Placed> {
+        keys::layout(self.arrangement, face.page(), self.kind)
     }
 
     /// The focused key, as an index in [`TextEntry::keys`]; none while touch
@@ -415,7 +462,7 @@ impl TextEntry {
     }
 
     /// Whether holding the focused key opens the accented forms of its letter.
-    pub fn focus_has_forms(&self) -> bool {
+    pub(crate) fn focus_has_forms(&self) -> bool {
         self.focus()
             .is_some_and(|index| match self.keys[index].key {
                 Key::Char(c) => keys::forms(c).chars().any(|form| self.text.accepts(form)),
@@ -457,7 +504,7 @@ impl TextEntry {
     }
 
     /// The open row of variants.
-    pub fn variants(&self) -> Option<&Variants> {
+    pub(crate) fn variants(&self) -> Option<&Variants> {
         self.open.as_ref().map(|open| &open.variants)
     }
 
@@ -471,16 +518,20 @@ impl TextEntry {
         self.min_chars
     }
 
+    pub(crate) fn kind(&self) -> Kind {
+        self.kind
+    }
+
     pub fn is_password(&self) -> bool {
         self.kind == Kind::Password
     }
 
     /// Whether the text may hold `c`, however long it is.
-    pub fn allows(&self, c: char) -> bool {
+    pub(crate) fn allows(&self, c: char) -> bool {
         self.text.allows(c)
     }
 
-    pub fn charset(&self) -> Charset {
+    pub(crate) fn charset(&self) -> Charset {
         self.text.charset()
     }
 
@@ -490,7 +541,7 @@ impl TextEntry {
     }
 
     /// Whether the eye shows the whole password.
-    pub fn revealed(&self) -> bool {
+    pub(crate) fn revealed(&self) -> bool {
         self.revealed
     }
 
@@ -502,7 +553,7 @@ impl TextEntry {
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         [
-            self.held.map(|held| held.repeat.next_ms),
+            self.held.map(|held| held.repeat.next_ms()),
             self.last_typed.map(|last| last.until_ms),
         ]
         .into_iter()
@@ -563,11 +614,11 @@ impl TextEntry {
         }
     }
 
-    fn press_button(&mut self, button: Action) -> Reply {
+    fn press_button(&mut self, button: Button) -> Reply {
         self.held = None;
         let focus_hidden = std::mem::replace(&mut self.touch_last, false);
         let source = Source::Button(button);
-        if let Some(direction) = button.direction() {
+        if let Button::Move(direction) = button {
             // A focus that did not show is shown before it moves.
             if (focus_hidden && self.open.is_none()) || self.step(direction) {
                 self.hold(source, Does::Move(direction));
@@ -577,11 +628,11 @@ impl TextEntry {
         }
         if self.open.is_some() {
             return match button {
-                Action::Accept => {
+                Button::Accept => {
                     self.take_variant();
                     Reply::Nothing
                 }
-                Action::Back => {
+                Button::Back => {
                     self.open = None;
                     Reply::Nothing
                 }
@@ -589,14 +640,14 @@ impl TextEntry {
             };
         }
         let key = match button {
-            Action::Back => return Reply::Cancelled,
-            Action::Accept if focus_hidden => return Reply::Nothing,
-            Action::Accept => self.focus().map(|index| self.keys[index]),
+            Button::Back => return Reply::Cancelled,
+            Button::Accept if focus_hidden => return Reply::Nothing,
+            Button::Accept => self.focus().map(|index| self.keys[index]),
             _ => self
                 .keys
                 .iter()
                 .copied()
-                .find(|placed| Some(placed.key) == key_of(button)),
+                .find(|placed| Some(placed.key) == key_of(button, self.kind)),
         };
         // The symbols have no Shift.
         key.map_or(Reply::Boundary(None), |key| self.press_key(source, key))
@@ -669,6 +720,7 @@ impl TextEntry {
                 field_reply(typed)
             }
             Key::Space => field_reply(self.insert(' ')),
+            Key::Colon => field_reply(self.insert(':')),
             Key::Backspace => self.press_edit(source, Edit::Backspace),
             Key::Left => self.press_edit(source, Edit::Left),
             Key::Right => self.press_edit(source, Edit::Right),
@@ -678,12 +730,12 @@ impl TextEntry {
             }
             Key::Page => {
                 self.page = self.page.other();
-                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
+                self.keys = keys::layout(self.arrangement, self.page, self.kind);
                 Reply::Nothing
             }
             Key::Arrangement => {
-                cycle(&mut self.arrangement, &Arrangement::ALL, true);
-                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
+                self.arrangement = self.arrangement.next();
+                self.keys = keys::layout(self.arrangement, self.page, self.kind);
                 Reply::Arranged(self.arrangement)
             }
             Key::Reveal => {
@@ -722,11 +774,13 @@ impl TextEntry {
         }
     }
 
-    fn given_back(&self) -> String {
+    /// The text as Done gives it back, a password included. A program may keep
+    /// what was typed when the player cancels.
+    pub fn given_back(&self) -> String {
         let text: String = self.text.chars().iter().collect();
         match self.kind {
             Kind::Name => text.trim().to_owned(),
-            Kind::Text | Kind::Password => text,
+            Kind::Text | Kind::Password | Kind::Address => text,
         }
     }
 

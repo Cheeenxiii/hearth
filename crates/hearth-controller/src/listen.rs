@@ -78,7 +78,10 @@ impl Meanings {
             gilrs::Button::Start => Button::Menu,
             gilrs::Button::LeftTrigger => Button::Previous,
             gilrs::Button::RightTrigger => Button::Next,
-            _ if button == self.top => Button::Action,
+            gilrs::Button::LeftTrigger2 => Button::LeftTrigger,
+            gilrs::Button::RightTrigger2 => Button::RightTrigger,
+            gilrs::Button::North | gilrs::Button::West if button == self.top => Button::Action,
+            gilrs::Button::North | gilrs::Button::West => Button::Context,
             _ => return None,
         };
         self.used.contains(&meaning).then_some(meaning)
@@ -252,6 +255,9 @@ mod tests {
         Button::Confirm,
         Button::Back,
         Button::Action,
+        Button::Context,
+        Button::LeftTrigger,
+        Button::RightTrigger,
         Button::Menu,
         Button::Previous,
         Button::Next,
@@ -265,6 +271,18 @@ mod tests {
         top: gilrs::Button::North,
         used: ALL,
     };
+
+    #[test]
+    fn the_triggers_are_under_the_shoulder_buttons() {
+        for (button, meaning) in [
+            (gilrs::Button::LeftTrigger, Button::Previous),
+            (gilrs::Button::RightTrigger, Button::Next),
+            (gilrs::Button::LeftTrigger2, Button::LeftTrigger),
+            (gilrs::Button::RightTrigger2, Button::RightTrigger),
+        ] {
+            assert_eq!(MEANINGS.of_button(button), Some(meaning));
+        }
+    }
 
     #[test]
     fn a_stick_is_a_direction_until_it_is_back_near_the_middle() {
@@ -332,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn the_action_is_on_the_top_button() {
+    fn the_action_is_on_the_top_button_and_the_context_on_the_left_one() {
         use gilrs::Button::{North, West};
         const MICROSOFT: u16 = 0x045e;
         for (source, vendor, top_button, left_button) in [
@@ -345,7 +363,7 @@ mod tests {
                 ..MEANINGS
             };
             assert_eq!(meanings.of_button(top_button), Some(Button::Action));
-            assert_eq!(meanings.of_button(left_button), None);
+            assert_eq!(meanings.of_button(left_button), Some(Button::Context));
         }
     }
 

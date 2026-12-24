@@ -5,16 +5,20 @@
 //! created once per window, holds every size. `Icon` draws a vendored
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
 //! data the `Icons` and `Glyphs` singletons serve. The components that several
-//! programs use are here too (ADR 0042). `avatars` lists the pictures of the
-//! players' profiles, which the image installs as files. [`sounds`] holds the
-//! vendored interface sounds.
+//! programs use are here too (ADR 0042), with the on-screen keyboard, whose
+//! state is [`text_entry`]. `avatars` lists the pictures of the players'
+//! profiles, which the image installs as files. [`sounds`] holds the vendored
+//! interface sounds.
 
 pub mod avatars;
 pub mod bridge;
 pub mod glyphs;
 pub mod icons;
+pub mod navigation;
 pub mod sounds;
 mod svg;
+pub mod text_entry;
+mod text_entry_bridge;
 
 /// Registers the `Hearth.Design` module with Qt; called once, before Qt
 /// starts.
