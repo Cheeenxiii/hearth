@@ -444,20 +444,26 @@ HOME = [
                     event("gamepad-found", "pop", when="critical-battery-open",
                           effect="the dialog shows again, and the gamepad is paired"),
                     event("controller-connected", "pop", when="game-in-front",
-                          effect="the screen comes back, and the no-controller state under it closes"),
+                          effect="the screen comes back, and the no-controller state closes where it is open"),
                     event("gamepad-answers", "pop",
-                          effect="the screen comes back, and the no-controller state under it closes"),
+                          effect="the screen comes back, and the no-controller state closes where it is open"),
                     event("no-controller",
                           effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
-                                 "mode, or the power key where it does not ask for sleep, shows the no-controller state"),
+                                 "mode, or the power key where it does not ask for sleep, shows the no-controller "
+                                 "state, or the critical battery dialog that it waits for"),
                     event("power-key-short", "No-controller state",
-                          when="no-controller, not critical-battery-open, not sleep-available, not write-in-progress"),
+                          when="no-controller, not critical-battery-open, not sleep-available, not write-in-progress, "
+                               "not request-pending"),
                     event("power-key-short", "pop",
-                          when="no-controller, critical-battery-open, not sleep-available, not write-in-progress",
+                          when="no-controller, critical-battery-open, not sleep-available, not write-in-progress, "
+                               "not request-pending",
                           effect="the dialog shows again"),
                     event("power-key-held", "No-controller state",
-                          when="no-controller, not critical-battery-open, not write-in-progress"),
-                    event("power-key-held", "pop", when="no-controller, critical-battery-open, not write-in-progress",
+                          when="no-controller, not critical-battery-open, not write-in-progress, "
+                               "not request-pending"),
+                    event("power-key-held", "pop",
+                          when="no-controller, critical-battery-open, not write-in-progress, "
+                               "not request-pending",
                           effect="the dialog shows again"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),

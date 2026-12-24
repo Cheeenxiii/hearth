@@ -1237,7 +1237,7 @@ const PLANS: [Plan; 43] = [
         depth: 5,
         displays: false,
         can_sleep: false,
-        power_key_held: false,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
