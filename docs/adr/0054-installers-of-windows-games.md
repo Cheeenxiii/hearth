@@ -1,6 +1,6 @@
 # 0054: Installers of Windows games: run without a display, into the game's own layer
 
-Status: accepted (2026-12-24). Completes [0037](0037-the-engine-for-windows-games.md), and amends [0031](0031-games-of-several-files.md): what an installer lays down is all in `setup/`, without a `content/`.
+Status: accepted (2026-12-24). Completes [0037](0037-the-engine-for-windows-games.md), and amends [0031](0031-games-of-several-files.md): what an installer lays down is all in `setup/`, without a `content/`. Amended by [0056](0056-a-pointer-moved-by-the-controller.md): an installer that asks can be opened, and answered with the controller.
 
 ## Context
 A Windows game sold without DRM often comes as an installer: one program, or an MSI package, sometimes with its data in files beside it. [0037](0037-the-engine-for-windows-games.md) runs a game that is already a folder, and left to this record how one is installed. [0020](0020-offline-first-and-player-engines.md) sets the limit: an installer runs unattended, without a window, or it is not integrated.
@@ -54,12 +54,12 @@ Other facts from the same trials:
 - **Copying the installer to the console first**: twice the space for a game of a hundred gigabytes. The drive is read twice instead, once by the installer and once for the id, at the same time, so that what one has read serves the other.
 - **Unpacking installers without running them** (`innoextract`, `7z`): no registry, no runtime libraries, and a tool that follows the format of each version of Inno Setup.
 - **A directory of Hearth's own choosing** (`/DIR=`, `/D=`): MSI has no common name for it, and a game kept there would need a second way to start.
-- **Showing the window of an installer that asks, with a pointer moved by the controller**: excluded by 0020.
+- **Showing the window of an installer that asks, with a pointer moved by the controller**: excluded by 0020, then accepted by [0056](0056-a-pointer-moved-by-the-controller.md) for an installer that asks something without its window.
 - **The compositor's display, with the windows kept hidden**: installers ran as well there, but a program would be one mistake away from the screen, and from the controllers of the game being played.
 - **The size of what is written, for the progress**: no tool says how much it will write.
 
 ## Consequences
-- A game whose installer asks something cannot be installed on the console. It can be installed on a computer, and its folder brought instead.
+- Until [0056](0056-a-pointer-moved-by-the-controller.md) is built, a game whose installer asks something cannot be installed on the console. It can be installed on a computer, and its folder brought instead.
 - An installer that needs the internet, a store's client, or that starts another one is not supported.
 - An old game that starts through DOSBox installs, then fails for want of a program that counts, as its folder is not offered today.
 - The import takes as long as the installer, whose time does not follow the bytes: the time left is an estimate.

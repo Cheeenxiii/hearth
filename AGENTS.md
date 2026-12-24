@@ -4,7 +4,7 @@ Working rules for agents and humans.
 
 ## Principles
 
-1. **Console, not desktop.** The system is never visible: no cursor, no window appearing, no black frame. HOME always answers. Hearth decides what is on screen, who receives input and when a game runs.
+1. **Console, not desktop.** The system is never visible: no cursor, no window appearing, no black frame; the one exception is in [experience.md](docs/design/experience.md#principles), principle 5. HOME always answers. Hearth decides what is on screen, who receives input and when a game runs.
 2. **The assembled product, in the cloud, is the judge.** A milestone is done when the real image, booted in a VM by CI, passes a scenario and leaves evidence (screenshots, audio, log). Real hardware is the exception.
 3. **Isolation.** Compositor, shell and game run in separate units; any one can crash without taking down the others.
 4. **No in-house root code.** Privileged work goes through udisks2, logind, systemd-sysupdate, template units and polkit, over D-Bus.
