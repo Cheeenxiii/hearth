@@ -1,6 +1,6 @@
 # 0048: What a machine can run is read or measured, never guessed
 
-Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. Nothing of it is built: it is the plan of M24.
+Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck, and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. Nothing of it is built: it is the plan of M24.
 
 ## Context
 Hearth runs on any Linux machine, from an ARM handheld to a desktop PC, and does not adapt games to it yet:

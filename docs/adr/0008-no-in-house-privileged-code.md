@@ -1,6 +1,6 @@
 # 0008: No in-house privileged code
 
-Status: accepted (2026-12-21). Amended by [0015](0015-text-is-a-client-surface.md): one Plymouth theme script, which can only draw, is interpreted by a root process. Updates and installation are detailed by [0028](0028-updates-and-installation-by-systemd.md). Amended by [0045](0045-one-kernel-with-a-tracked-series.md): patches of the kernel's series.
+Status: accepted (2026-12-21). Amended by [0015](0015-text-is-a-client-surface.md): one Plymouth theme script, which can only draw, is interpreted by a root process. Updates and installation are detailed by [0028](0028-updates-and-installation-by-systemd.md). Amended by [0045](0045-one-kernel-with-a-tracked-series.md): patches of the kernel's series. Amended by [0047](0047-a-phone-as-second-screen.md): the service of the second screen talks to the compositor over Wayland.
 
 ## Context
 The previous plan added `hearth-sysd`, an in-house root daemon with fixed verbs and a length-prefixed JSON protocol. Each of its verbs already exists in the system.
