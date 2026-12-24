@@ -15,11 +15,12 @@ cargo build \
     --package hearth-compositor \
     --package hearth-emu \
     --package hearth-library \
+    --package hearth-machine \
     --package hearth-pc \
     --package hearth-recovery \
     --package hearth-shell
 
-for binary in hearth-compositor hearth-disc hearth-emu hearth-pc hearth-recovery hearth-shell; do
+for binary in hearth-compositor hearth-disc hearth-emu hearth-machine hearth-pc hearth-recovery hearth-shell; do
     install -D --mode=0755 "$BUILDDIR/target/release/$binary" "$DESTDIR/usr/bin/$binary"
 done
 

@@ -106,6 +106,16 @@ pub fn stretch(width: u32, height: u32) -> Rect {
     }
 }
 
+/// Where a picture of display aspect `aspect` goes on a `screen`, which it is stretched
+/// to with `fill`.
+pub fn picture(screen: (u32, u32), aspect: f32, fill: bool) -> Rect {
+    if fill {
+        stretch(screen.0, screen.1)
+    } else {
+        fit(screen.0, screen.1, aspect)
+    }
+}
+
 /// The part of the picture, as a fraction of its width and height centred
 /// on it, that covers a `screen` of another shape without distortion: the
 /// picture scaled to cover the screen, cropped where it overflows.
