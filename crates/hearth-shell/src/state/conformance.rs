@@ -2158,6 +2158,7 @@ impl Element {
                     SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::SystemUpdate => "System update",
+                    SettingsRow::LookForUpdates => "Look for updates",
                     SettingsRow::About => "About",
                     SettingsRow::FactoryReset => "Factory reset",
                 },
@@ -4726,6 +4727,7 @@ impl State {
             Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
+            Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,
             Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             Some(SettingsRow::AirplaneMode) => self.shell.airplane_mode(),
@@ -5309,6 +5311,15 @@ impl State {
                     && self.world.bluetooth.is_none()
                     && self.shell.settings_screen().place() == Place::Rows
                     && self.shell.settings_row() == Some(SettingsRow::AirplaneMode) =>
+            {
+                return None;
+            }
+            // What the console finds by itself shows in a notice, which the graph
+            // does not follow.
+            Symbol::A
+                if node == SETTINGS
+                    && self.shell.settings_screen().place() == Place::Rows
+                    && self.shell.settings_row() == Some(SettingsRow::LookForUpdates) =>
             {
                 return None;
             }
@@ -6010,6 +6021,7 @@ fn walk(
 ) -> Result<Walk, String> {
     let mut settings = Settings::default();
     settings.preferences.sleep_after = SleepAfter::Never;
+    settings.preferences.look_for_updates = false;
     (
         settings.preferences.screen_off,
         settings.preferences.sleep_after_on_tv,

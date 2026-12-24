@@ -28,7 +28,6 @@ const EVERYONE: u32 = 0o007;
 pub enum Press {
     A,
     Home,
-    Up,
     Down,
     Right,
 }
@@ -39,9 +38,6 @@ impl Press {
         match self {
             Self::A => InputEvent::new(EventType::KEY.0, KeyCode::BTN_SOUTH.0, value),
             Self::Home => InputEvent::new(EventType::KEY.0, KeyCode::BTN_MODE.0, value),
-            Self::Up => {
-                InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0Y.0, -value)
-            }
             Self::Down => {
                 InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0Y.0, value)
             }

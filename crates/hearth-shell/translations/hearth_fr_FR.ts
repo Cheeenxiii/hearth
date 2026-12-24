@@ -1706,6 +1706,14 @@
         <source>Update online or from a USB drive.</source>
         <translation>Mettez la console à jour en ligne ou depuis une clé USB.</translation>
     </message>
+    <message>
+        <source>Look for updates</source>
+        <translation>Rechercher les mises à jour</translation>
+    </message>
+    <message>
+        <source>Tells you when an update is online. Nothing is downloaded until you choose to.</source>
+        <translation>Vous prévient quand une mise à jour est en ligne. Rien n’est téléchargé sans votre accord.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -2466,6 +2474,11 @@
     <message>
         <source>The update couldn&apos;t be downloaded. This console is unchanged.</source>
         <translation>La mise à jour n’a pas pu être téléchargée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>Version %1 is available, ready to download from Settings&#xa0;›&#xa0;System</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La version %1 est disponible, à télécharger dans Paramètres&#xa0;›&#xa0;Système</translation>
     </message>
 </context>
 <context>

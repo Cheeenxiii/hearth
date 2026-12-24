@@ -100,6 +100,9 @@ pub fn capture_all(
         !layout.shows_settings(frame)
     })?;
     presses(&["ui_back"; 4])?;
+    take("update-notice", STILL, &|layout, frame| {
+        layout.shows_home(frame) && layout.shows_a_notice(frame)
+    })?;
     take("home-connected", STILL, &|layout, frame| {
         layout.shows_home(frame)
     })?;

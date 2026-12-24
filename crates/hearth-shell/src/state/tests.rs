@@ -8712,8 +8712,9 @@ impl Console {
 }
 
 #[test]
-fn an_update_online_is_looked_for_by_its_stage_only() -> TestResult {
+fn a_stage_without_an_update_looks_for_one_online() -> TestResult {
     let mut console = Console::new(3)?;
+    console.shell.preferences.look_for_updates = false;
     let looks = Effect::LookForUpdateOnline;
     assert_eq!(console.cable(true), []);
     console.open_settings();
@@ -8772,8 +8773,83 @@ fn a_look_left_and_asked_for_again_is_the_same() -> TestResult {
     console.press(Action::Back);
     console.wait(SPINNER_MINIMUM_MS);
     console.answer_online(updates::Online::Newer(NEXT.into()));
-    assert_eq!(console.shell.update_version(), None, "nobody waits for it");
+    assert_eq!(console.kinds(), [], "the notice waits for home");
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    Ok(())
+}
+
+const HOUR_MS: u64 = 60 * 60 * 1000;
+
+#[test]
+fn the_console_looks_for_an_update_by_itself_and_tells_of_it_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = Effect::LookForUpdateOnline;
+    assert_eq!(console.cable(true), std::slice::from_ref(&looks));
+    console.answer_online(updates::Online::Unanswered);
+    assert!(!console.wait(HOUR_MS - 1).contains(&looks));
+    assert!(console.wait(1).contains(&looks), "without an answer");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    assert!(!console.wait(23 * HOUR_MS).contains(&looks));
+    assert!(console.wait(HOUR_MS).contains(&looks), "a day later");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [], "told already");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_is_never_told_over_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.cable(true);
+    console.play(0, "one");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    let during = console.wait(48 * HOUR_MS);
+    assert!(!during.contains(&Effect::LookForUpdateOnline));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Guide);
+    console.input(Input::Released(Action::Guide));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn an_update_that_the_stage_showed_is_not_told_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    console.presses(Action::Back, 3);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_can_be_off() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.press(Action::Accept);
+    assert!(!console.shell.preferences().look_for_updates);
+    console.press(Action::Up);
     assert_eq!(console.press(Action::Accept), [Effect::LookForUpdateOnline]);
+    console.presses(Action::Back, 3);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert!(
+        !console
+            .wait(48 * HOUR_MS)
+            .contains(&Effect::LookForUpdateOnline)
+    );
+    assert_eq!(console.kinds(), []);
     Ok(())
 }
 
@@ -8831,6 +8907,8 @@ fn a_download_that_stops_is_told_and_can_be_started_again() -> TestResult {
 fn an_update_on_a_drive_comes_before_the_one_online() -> TestResult {
     let mut console = Console::new(3)?;
     console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
     console.offer_update(1);
     console.open_update();
     let on_drive = UpdateStep::Found(Origin::Drive(DriveId(1)));

@@ -202,7 +202,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 104] = [
+        let changes: [(bool, Notify); 105] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -561,6 +561,10 @@ impl ShellController {
             (
                 before.reduced_motion != after.reduced_motion,
                 Self::reduced_motion_changed,
+            ),
+            (
+                before.look_for_updates != after.look_for_updates,
+                Self::look_for_updates_changed,
             ),
         ];
         for (changed, notify) in changes {
@@ -1855,6 +1859,10 @@ impl ShellController {
         self.view.reduced_motion
     }
 
+    pub(crate) fn look_for_updates(&self) -> bool {
+        self.view.look_for_updates
+    }
+
     pub(crate) fn settings_sections(&self) -> QList<i32> {
         list(
             self.view
@@ -2018,6 +2026,7 @@ struct View {
     keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
+    look_for_updates: bool,
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
@@ -2441,6 +2450,7 @@ impl NoticeView {
             ) => percent.to_string(),
             (
                 NoticeKind::UpdateFound(version)
+                | NoticeKind::UpdateOnline(version)
                 | NoticeKind::Updated(version)
                 | NoticeKind::RolledBack(version),
                 _,
@@ -2689,6 +2699,7 @@ impl View {
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
+            look_for_updates: preferences.look_for_updates,
             settings_sections: shell
                 .settings_sections()
                 .into_iter()
@@ -2998,6 +3009,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
+        SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
         SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
@@ -3226,6 +3238,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
         NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
+        NoticeKind::UpdateOnline(_) => ffi::NoticeKind::UpdateOnline,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
         NoticeKind::UpdateStopped => ffi::NoticeKind::UpdateStopped,

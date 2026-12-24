@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use hearth_design::sounds::Sound;
 
 use super::{
-    Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, SPINNER_MINIMUM_MS, Shell,
-    Sleep, Subject,
+    Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, SPINNER_MINIMUM_MS, Screen,
+    Shell, Sleep, Subject,
 };
 use crate::drives::{Drive, DriveId};
 use crate::updates::{self, Failure, Report, Update};
@@ -120,16 +120,37 @@ impl Source {
     }
 }
 
-/// The look for an update online, which a stage without any asks for.
+/// How long after a look for an update online the console looks again by
+/// itself.
+const LOOK_AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
+/// The same after a look without an answer.
+const RETRY_MS: u64 = 60 * 60 * 1000;
+
+/// When the console looks for updates online by itself: when it starts, when
+/// it wakes and once a day.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Schedule {
+    due_ms: u64,
+    /// The version that a notice told of: once is enough.
+    told: Option<String>,
+}
+
+/// The look for an update online.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Online {
-    /// When the look under way started.
+    /// Whether a stage waits for it, rather than the console by itself.
+    asked: bool,
+    /// When the look under way started, or the stage that waits for it opened.
     since_ms: Option<u64>,
     /// Held while the spinner of the look has not shown long enough.
     answer: Option<updates::Online>,
 }
 
 impl Online {
+    fn is_idle(&self) -> bool {
+        self.since_ms.is_none() && self.answer.is_none()
+    }
+
     /// The answer, once the look is over.
     fn shown(&self) -> Option<&updates::Online> {
         self.answer.as_ref().filter(|_| self.since_ms.is_none())
@@ -149,6 +170,7 @@ pub struct SystemUpdate {
     /// In the order they were connected.
     sources: Vec<Source>,
     online: Online,
+    schedule: Schedule,
     progress: Progress,
 }
 
@@ -215,10 +237,15 @@ impl SystemUpdate {
     }
 
     /// When the spinner of a look that has its answer has shown long enough.
-    pub(super) fn next_deadline_ms(&self) -> Option<u64> {
+    fn spinner_end_ms(&self) -> Option<u64> {
         let online = &self.online;
         online.answer.as_ref()?;
         Some(online.since_ms? + SPINNER_MINIMUM_MS)
+    }
+
+    /// Has the console look online by itself at the next opportunity.
+    pub(super) fn look_again(&mut self) {
+        self.schedule.due_ms = 0;
     }
 
     pub(super) fn applying(&self) -> bool {
@@ -333,43 +360,104 @@ impl Shell {
         }
     }
 
-    /// Looks for an update online each time the stage opens without any, and
-    /// each time the console connects while it waits.
+    /// Looks for an update online each time the stage opens without any, each
+    /// time the console connects while it waits, and by itself at the times of
+    /// the schedule.
     pub(super) fn follow_update_online(&mut self) -> Option<Effect> {
-        let connected = self.connected();
-        let step = self.update_step();
-        let online = &mut self.update.online;
-        if !connected {
-            *online = Online::default();
+        let now_ms = self.now_ms;
+        let asked = matches!(
+            self.update_step(),
+            Some(UpdateStep::Waiting | UpdateStep::Found(Origin::Online))
+        );
+        if !self.connected() {
+            self.update.online = Online::default();
         }
+        let online = &mut self.update.online;
+        if asked && !online.asked {
+            online.since_ms = online.since_ms.map(|_| now_ms);
+        }
+        online.asked = asked;
         if online.answer.is_some() {
-            let now_ms = self.now_ms;
             online
                 .since_ms
                 .take_if(|since_ms| now_ms >= *since_ms + SPINNER_MINIMUM_MS);
         }
-        let asked = matches!(
-            step,
-            Some(UpdateStep::Waiting | UpdateStep::Found(Origin::Online))
-        );
-        if !asked && online.since_ms.is_none() {
-            online.answer = None;
+        if asked {
+            // The stage tells of it.
+            if let Some(version) = self.update.online_version() {
+                self.update.schedule.told = Some(version.to_owned());
+            }
+        } else {
+            self.tell_update_online();
         }
         self.settle_update_stage();
-        let online = &mut self.update.online;
-        let looks = connected
-            && self.sleep != Sleep::Asleep
-            && *online == Online::default()
-            && self.update_step() == Some(UpdateStep::Waiting);
+        let waits = self.update_step() == Some(UpdateStep::Waiting)
+            && self.connected()
+            && self.sleep != Sleep::Asleep;
+        let looks = self.update.online.is_idle()
+            && (waits
+                || self
+                    .next_look_online_ms()
+                    .is_some_and(|due_ms| now_ms >= due_ms));
         looks.then(|| {
-            self.update.online.since_ms = Some(self.now_ms);
+            self.update.online.since_ms = Some(now_ms);
+            self.update.schedule.due_ms = now_ms + RETRY_MS;
             Effect::LookForUpdateOnline
         })
+    }
+
+    /// Whether home shows, over a paused game or not.
+    fn at_home(&self) -> bool {
+        matches!(self.screen, Screen::Home { .. }) && self.sleep != Sleep::Asleep
+    }
+
+    /// When the console looks online by itself; none while it does not, as
+    /// during play.
+    fn next_look_online_ms(&self) -> Option<u64> {
+        let looks = self.preferences.look_for_updates
+            && self.connected()
+            && self.at_home()
+            && self.update.online.is_idle()
+            && self.update.step() == UpdateStep::Waiting;
+        looks.then_some(self.update.schedule.due_ms)
+    }
+
+    pub(super) fn update_deadline_ms(&self) -> Option<u64> {
+        let spinner = self.update.spinner_end_ms();
+        spinner.into_iter().chain(self.next_look_online_ms()).min()
+    }
+
+    /// Tells once of the version that a look found while no stage waited for
+    /// it. The notice waits for home, so that it never shows over a game.
+    fn tell_update_online(&mut self) {
+        let Some(answer) = self.update.online.shown().cloned() else {
+            return;
+        };
+        let told = match answer {
+            updates::Online::Newer(version) if self.preferences.look_for_updates => version,
+            _ => {
+                self.update.online = Online::default();
+                return;
+            }
+        };
+        if !self.at_home() {
+            return;
+        }
+        self.update.online = Online::default();
+        if self.update.step() == UpdateStep::Waiting
+            && self.update.schedule.told.as_ref() != Some(&told)
+        {
+            self.tell_update(NoticeKind::UpdateOnline(told.clone()));
+            self.update.schedule.told = Some(told);
+        }
     }
 
     /// What the stage tells of the network while it waits for an update; none
     /// without a connection.
     pub fn online_search(&self) -> Option<OnlineSearch> {
+        if self.update_step() != Some(UpdateStep::Waiting) {
+            return None;
+        }
         let online = &self.update.online;
         match online.shown() {
             None => online.since_ms.map(|_| OnlineSearch::Searching),
@@ -460,7 +548,10 @@ impl Shell {
                 self.looked(drive, Held::Untrusted, Some(NoticeKind::UpdateDamaged));
             }
             // A look that lost its connection is over.
-            Report::Online(answer) if self.update.online != Online::default() => {
+            Report::Online(answer) if !self.update.online.is_idle() => {
+                if answer != updates::Online::Unanswered {
+                    self.update.schedule.due_ms = self.now_ms + LOOK_AGAIN_MS;
+                }
                 self.update.online.answer = Some(answer);
             }
             Report::Online(_) => {}
@@ -644,8 +735,9 @@ impl Shell {
                     percent: 0,
                     from: Some(origin),
                 };
-                if let Origin::Drive(drive) = origin {
-                    self.notices.remove(Subject::UpdateOn(drive));
+                match origin {
+                    Origin::Drive(drive) => self.notices.remove(Subject::UpdateOn(drive)),
+                    Origin::Online => self.update.online = Online::default(),
                 }
                 self.show_update_step(UpdateStep::Applying);
                 vec![Effect::ApplyUpdate(update)]

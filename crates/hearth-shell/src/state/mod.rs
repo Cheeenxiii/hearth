@@ -2168,7 +2168,7 @@ impl Shell {
             self.networks
                 .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
-            self.update.next_deadline_ms(),
+            self.update_deadline_ms(),
             self.pairing_deadline_ms(),
             self.saves
                 .due_ms()
@@ -3591,6 +3591,7 @@ impl Shell {
         self.release_due = false;
         self.idle.activity(self.now_ms);
         self.no_controller.woke(self.now_ms);
+        self.update.look_again();
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());

@@ -492,6 +492,9 @@ QtObject {
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
             return qsTr("Version %1 is on the USB drive, ready to install from Settings\u00a0›\u00a0System").arg(name);
+        case Shell.UpdateOnline:
+            //: %1 is the version of the system that the update brings.
+            return qsTr("Version %1 is available, ready to download from Settings\u00a0›\u00a0System").arg(name);
         case Shell.UpdateDamaged:
             return qsTr("The update on this USB drive is damaged");
         case Shell.UpdateReady:

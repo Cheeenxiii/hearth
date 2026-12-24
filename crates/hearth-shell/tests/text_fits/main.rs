@@ -357,15 +357,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     // Online, from the look to the end of a download.
     let looks = |answer: Option<updates::Online>| -> Result<Console> {
         let mut console = open()?;
-        console.input(Input::Network(network::Event::State(Some(
-            network::State {
-                wifi: None,
-                wired: Some(network::Wired {
-                    enabled: true,
-                    link: network::WiredLink::Connected,
-                }),
-            },
-        ))));
+        console.input(cable());
         if let Some(answer) = answer {
             console.input(Input::Update(updates::Report::Online(answer)));
         }
@@ -386,7 +378,24 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     let stopped = updates::Report::Stopped(updates::Failure::NotWritten);
     console.input(Input::Update(stopped));
     check.home(&mut console, "UpdateStage", "a download that stopped");
+    console.presses(&[Action::Accept, Action::Down]);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, looking for updates",
+    );
     Ok(())
+}
+
+/// A network cable, plugged in.
+fn cable() -> Input {
+    Input::Network(network::Event::State(Some(network::State {
+        wifi: None,
+        wired: Some(network::Wired {
+            enabled: true,
+            link: network::WiredLink::Connected,
+        }),
+    })))
 }
 
 /// The pages of Settings > Language and region.
@@ -1210,6 +1219,12 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         notice(&mut console, &format!("notice of a refused {request:?}"));
     }
 
+    let mut console = Console::new(1, scale)?;
+    console.input(cable());
+    let newer = updates::Online::Newer(VERSION.to_owned());
+    console.input(Input::Update(updates::Report::Online(newer)));
+    console.input(Input::Tick);
+    notice(&mut console, "notice of an update online");
     for security in [Security::Enterprise, Security::Outdated] {
         let mut console = Console::new(1, scale)?;
         console.networks(wifi(vec![network(security, Some(Signal::Good), false)?]));
