@@ -28,6 +28,10 @@ const NOWHERE: &str = "Hearth nowhere";
 const RESTART: &str = "/run/hearth/vm-restart-network";
 /// NetworkManager joins a known network within seconds of finding it.
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
+/// The stratum of the time server of the networks, which gives the time of its own clock.
+const LOCAL_CLOCK: u32 = 1;
+/// systemd-timesyncd asks again half a minute after a question that got no answer.
+const CLOCK_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub async fn check() -> Result<()> {
     let (commands, received) = async_channel::unbounded();
@@ -80,9 +84,14 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
         bail!("the network named the console");
     }
     println!("check=name-kept");
+    wait_clock("clock-follows-network", |time| {
+        time.is_some_and(|message| stratum(message) == Some(LOCAL_CLOCK))
+    })
+    .await?;
 
     service.send(Command::Disconnect).await?;
     wait_wifi(&service, "network-left", |wifi| wifi.connection.is_none()).await?;
+    wait_clock("clock-on-its-own", |time| time.is_none()).await?;
     service
         .stays("network-left-for-good", LONG_ENOUGH, |event| {
             wifi(event).is_none_or(|wifi| wifi.connection.is_some())
@@ -227,6 +236,31 @@ async fn check_resolver() -> Result<()> {
     }
     println!("check=resolver-private");
     Ok(())
+}
+
+/// Waits for what systemd-timesyncd, which the shell starts and stops, tells of the last
+/// answer of a time server: none while it does not run.
+async fn wait_clock(what: &str, holds: impl Fn(Option<&str>) -> bool) -> Result<()> {
+    let get = "--auto-start=no get-property org.freedesktop.timesync1 /org/freedesktop/timesync1 \
+               org.freedesktop.timesync1.Manager NTPMessage";
+    let deadline = Instant::now() + CLOCK_TIMEOUT;
+    loop {
+        let message = output("busctl", get.split_whitespace());
+        if holds(message.as_deref().ok()) {
+            println!("check={what}");
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            bail!("{what}: {message:?}");
+        }
+        Timer::after(Duration::from_millis(500)).await;
+    }
+}
+
+/// The distance of the server to a reference clock, 0 before any answer: the fourth value
+/// of the message, after its signature.
+fn stratum(message: &str) -> Option<u32> {
+    message.split(' ').nth(4)?.parse().ok()
 }
 
 fn hostname() -> Result<String> {

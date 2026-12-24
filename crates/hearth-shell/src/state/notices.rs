@@ -75,6 +75,8 @@ pub enum NoticeKind {
     ResetFailed,
     /// The clock or its time zone could not be set.
     ClockFailed,
+    /// The player cannot: the network's time does.
+    NetworkSetsClock,
     /// The language could not be set.
     LanguageFailed,
     /// The picture moved to another display.
@@ -192,6 +194,7 @@ impl NoticeKind {
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::NetworkSetsClock
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked

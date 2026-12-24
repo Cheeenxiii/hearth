@@ -1,11 +1,13 @@
-//! The units of the system that the player's session may start
-//! (`docs/adr/0028-updates-and-installation-by-systemd.md`).
+//! The units of the system that the player's session may start, and those it
+//! may stop (`docs/adr/0028-updates-and-installation-by-systemd.md`).
 
 use futures_util::StreamExt;
 use zbus::{Connection, OwnedObjectPath, proxy};
 
 /// Requests a factory reset for the next start, then restarts the console.
 pub const FACTORY_RESET: &str = "systemd-factory-reset-request.service";
+/// Sets the clock from the network's time, for as long as it runs.
+pub const NETWORK_TIME: &str = "systemd-timesyncd.service";
 
 /// A unit as systemd lists it: its name, its description, whether it is loaded,
 /// its state, its state in the terms of its kind, the unit it follows, its
@@ -32,6 +34,8 @@ trait Manager {
     fn subscribe(&self) -> zbus::Result<()>;
 
     fn start_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
+    fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
 
     fn list_units_by_patterns(
         &self,
@@ -60,13 +64,32 @@ pub enum Error {
     Lost,
 }
 
-/// Starts `unit`, a oneshot, and waits until it has run. One that runs already
-/// is waited for too.
+/// Starts `unit` and waits until it is up or, for a oneshot, until it has run.
+/// One that is starting already is waited for too.
 pub async fn run(bus: &Connection, unit: &str) -> Result<(), Error> {
+    finish(bus, async |systemd| {
+        systemd.start_unit(unit, "replace").await
+    })
+    .await
+}
+
+/// Stops `unit` and waits until it has stopped.
+pub async fn stop(bus: &Connection, unit: &str) -> Result<(), Error> {
+    finish(bus, async |systemd| {
+        systemd.stop_unit(unit, "replace").await
+    })
+    .await
+}
+
+/// Waits for the end of the job that `ask` asks for.
+async fn finish(
+    bus: &Connection,
+    ask: impl AsyncFnOnce(&ManagerProxy<'_>) -> zbus::Result<OwnedObjectPath>,
+) -> Result<(), Error> {
     let manager = ManagerProxy::new(bus).await?;
     manager.subscribe().await?;
     let mut jobs = manager.receive_job_removed().await?;
-    let job = manager.start_unit(unit, "replace").await?;
+    let job = ask(&manager).await?;
     while let Some(ended) = jobs.next().await {
         let ended = ended.args()?;
         if ended.job == job {

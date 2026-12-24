@@ -1,6 +1,6 @@
 # 0036: NetworkManager for a network that stays optional
 
-Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by itself), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
+Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by itself; 2026-12-24: the network's time), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
 
 ## Context
 Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is off until the player sets it up, nothing depends on it, waits for it or speaks of its absence, and the shell drives the stack over D-Bus with polkit, without privileged code of Hearth's ([0008](0008-no-in-house-privileged-code.md)). It named two candidates: NetworkManager, and iwd with systemd-networkd.
@@ -14,6 +14,8 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 **Wi-Fi off, cable on by default, in the image's configuration.** Wi-Fi starts disabled, as it needs a network and a password. A plugged cable connects by itself, as on every console: plugging it in is the request. The image holds the one wired profile, under `/usr/lib/NetworkManager/system-connections`, and the wired toggle is its presence. Turning it off deletes the profile, which NetworkManager records in `/etc`, so it stays off across restarts and updates; turning it on writes the same profile there. Being connected downloads nothing and asks nothing outside by itself, beyond an address and, once the console follows it, the network's time ([0020](0020-offline-first-and-player-engines.md)). NetworkManager's connectivity check, which the distribution points at its own server, is off. systemd-resolved answers nothing on the local network.
 
 **Started by the shell, not by the boot.** No boot target wants the network services: the shell asks the bus for NetworkManager, which asks for systemd-resolved. The packages start neither this way: the image adds the bus activation file of NetworkManager and the alias that systemd-resolved's names. Both are ordered before `network.target`, for which logins wait, so a service that hangs at boot would hold the first screen.
+
+**The network's time, from a public server open to products.** The shell has systemd-timesyncd run while the console is connected, as no boot target wants it either. It asks `time.cloudflare.com`, which is [free for anyone to use](https://developers.cloudflare.com/time-services/ntp/). The distribution's servers are for its own systems, and the NTP Pool [asks each product for a zone of its own](https://www.ntppool.org/vendors), which the project can request once it has users.
 
 **The services hold the state.** Saved networks, their passwords and whether Wi-Fi is on belong to NetworkManager, on the state partition, in files that only root reads; a factory reset erases them. The polkit rule covers these connections, so the processes of the player's session can read a password through NetworkManager; games cannot, as their sandbox does not reach the system bus. The shell stores none of it.
 

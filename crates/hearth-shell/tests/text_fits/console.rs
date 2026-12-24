@@ -369,11 +369,20 @@ impl Console {
 
     /// Gives it a network port and an adapter for these networks.
     pub fn networks(&mut self, wifi: Wifi) {
+        self.cable(Some(wifi));
+    }
+
+    /// Connects it by cable to a network whose time its clock follows.
+    pub fn follow_network_time(&mut self) {
+        self.cable(None);
+        self.input(Input::NetworkTime(true));
+    }
+
+    fn cable(&mut self, wifi: Option<Wifi>) {
         let wired = Some(Wired {
             enabled: true,
             link: WiredLink::Connected,
         });
-        let wifi = Some(wifi);
         self.input(Input::Network(Event::State(Some(State { wifi, wired }))));
     }
 

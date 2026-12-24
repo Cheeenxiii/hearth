@@ -9776,6 +9776,70 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
     Ok(())
 }
 
+fn by_cable(link: WiredLink) -> Input {
+    Input::Network(wireless::Event::State(Some(State {
+        wifi: None,
+        wired: Some(Wired {
+            enabled: true,
+            link,
+        }),
+    })))
+}
+
+fn follow_network(follow: bool) -> Effect {
+    Effect::SetClock(ClockCommand::FollowNetwork(follow))
+}
+
+#[test]
+fn the_clock_follows_the_network_while_the_console_is_connected() -> TestResult {
+    let mut console = Console::new(1)?;
+    // It may still follow it, if the shell has restarted.
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [follow_network(false)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connecting)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Connected)),
+        [follow_network(true)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connected)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [follow_network(false)]
+    );
+    console.input(Input::ClockAnswered {
+        command: ClockCommand::FollowNetwork(false),
+        taken: false,
+    });
+    assert!(console.shell.notices().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(by_cable(WiredLink::Connected));
+    console.edit_date();
+    console.input(Input::NetworkTime(true));
+    assert_eq!(console.shell.editor(), None, "the edited value is dropped");
+
+    for row in [ClockRow::Date, ClockRow::Time] {
+        console.focus_clock_row(row);
+        let effects = console.press(Action::Accept);
+        assert!(!effects.contains(&Effect::ReadClock), "{effects:?}");
+        let last = console.shell.notices().last().map(|notice| &notice.kind);
+        assert_eq!(last, Some(&NoticeKind::NetworkSetsClock));
+    }
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+
+    console.input(by_cable(WiredLink::Unplugged));
+    console.press(Action::Up);
+    console.edit_date();
+    Ok(())
+}
+
 #[test]
 fn the_time_format_changes_from_settings() -> TestResult {
     let mut console = region_setting(SettingsRow::TimeFormat)?;
@@ -11220,7 +11284,10 @@ fn a_network_is_joined_with_its_password() -> NetworkResult {
     );
     assert_eq!(console.network_dialog(), Some(Confirm::Joining));
     assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
-    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(
+        console.is_joined(in_range, &home),
+        [follow_network(true), SCAN]
+    );
     assert_eq!(console.network_dialog(), None);
     assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));

@@ -30,6 +30,17 @@ polkit.addRule(function (action, subject) {
     }
 });
 
+// The network sets the clock while the console is connected: the shell starts
+// the service that does it, and stops it.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "systemd-timesyncd.service" &&
+        ["start", "stop"].indexOf(action.lookup("verb")) >= 0 &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+
 // The installer writes the disk the player chose. The unit refuses to
 // start outside the installer, or on the disk it runs from (ADR 0028).
 polkit.addRule(function (action, subject) {

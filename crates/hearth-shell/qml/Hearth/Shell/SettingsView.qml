@@ -221,6 +221,16 @@ Item {
         }
     }
 
+    // What the focused row says of itself, at the bottom of the rows.
+    component Description: UiText {
+        x: root.metrics.rowPadding
+        width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+        metrics: root.metrics
+        color: Tokens.textSecondary
+        wrapMode: Text.Wrap
+        visible: root.showsFocus
+    }
+
     function description(row) {
         switch (row) {
         case Shell.PairControllerRow:
@@ -237,6 +247,8 @@ Item {
             return qsTr("The console works without a network.");
         case Shell.OtherNetworkRow:
             return qsTr("Joins a network that doesn't show its name.");
+        case Shell.DateAndTimeRow:
+            return qsTr("Set here by hand, or by the network while the console is connected.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -530,16 +542,10 @@ Item {
                     }
                 }
 
-                UiText {
+                Description {
                     id: description
 
-                    x: root.metrics.rowPadding
                     y: root.contentBottom - height
-                    width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
-                    metrics: root.metrics
-                    color: Tokens.textSecondary
-                    wrapMode: Text.Wrap
-                    visible: root.showsFocus
                     text: root.description(root.focusedRow)
                 }
             }
@@ -621,6 +627,11 @@ Item {
                         metrics: root.metrics
                         focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
                     }
+                }
+
+                Description {
+                    y: root.contentBottom - parent.y - height
+                    text: root.shell.networkSetsClock ? Strings.networkSetsClock : ""
                 }
             }
 

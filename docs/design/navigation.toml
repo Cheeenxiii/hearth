@@ -2724,7 +2724,14 @@ hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:field"
+when = "not network-time"
 target = "Editing (date/time field)"
+hint = "Edit"
+[[node.action]]
+button = "A"
+on = "row:field"
+when = "network-time"
+effect = "greyed: notice The network sets the clock"
 hint = "Edit"
 [[node.action]]
 button = "left-right"

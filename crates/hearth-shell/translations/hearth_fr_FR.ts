@@ -1706,6 +1706,10 @@
         <source>A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller.</source>
         <translation>Une manette Nintendo valide avec A, à droite. «&#xa0;Bouton du bas&#xa0;» valide au même endroit sur toutes les manettes.</translation>
     </message>
+    <message>
+        <source>Set here by hand, or by the network while the console is connected.</source>
+        <translation>À régler ici, ou par le réseau quand la console est connectée.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -2462,6 +2466,10 @@
     <message>
         <source>Follow the controller</source>
         <translation>Suivre la manette</translation>
+    </message>
+    <message>
+        <source>The network sets the clock</source>
+        <translation>Le réseau règle l’horloge</translation>
     </message>
 </context>
 <context>

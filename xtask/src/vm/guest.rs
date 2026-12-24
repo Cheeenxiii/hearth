@@ -170,6 +170,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             RADIOS_BUMBLE,
             "radios/hostapd.conf",
             "radios/udhcpd.conf",
+            "radios/dnsd.conf",
             "radios/hostapd",
             "radios/iw",
             "radios/busybox",
@@ -456,7 +457,7 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 
 /// System unit of the wireless scenario: an access point on the second of two simulated
 /// Wi-Fi radios, in a network namespace of its own, so that the console reaches it only
-/// over the air.
+/// over the air. It gives addresses, and the time under the name of the console's server.
 const ACCESS_POINT_SERVICE: &str = "hearth-vm-access-point.service";
 
 const ACCESS_POINT_SERVICE_UNIT: &str = "\
@@ -481,6 +482,8 @@ ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
 ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.service && [ \"$$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)\" = \"b true\" ]; do sleep 0.2; done'
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox dnsd -d -c /run/payload/radios/dnsd.conf
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox ntpd -l
 ";
 
 /// System units of the wireless scenario: restart NetworkManager when the player's session,

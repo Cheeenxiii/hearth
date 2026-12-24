@@ -31,6 +31,22 @@ pub(super) struct Networks {
     join: Option<Join>,
 }
 
+impl Networks {
+    /// Whether a network or a cable connects the console, once it is known.
+    pub(super) fn connected(&self) -> Option<bool> {
+        self.state.as_ref().map(|state| {
+            let by_wifi = state
+                .wifi
+                .as_ref()
+                .and_then(|wifi| wifi.connection.as_ref());
+            by_wifi.is_some_and(|connection| connection.link == Link::Connected)
+                || state
+                    .wired
+                    .is_some_and(|wired| wired.link == WiredLink::Connected)
+        })
+    }
+}
+
 /// The rows of the networks. None moves once they are sorted.
 #[derive(Debug, Clone)]
 struct List {

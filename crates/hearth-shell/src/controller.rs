@@ -202,7 +202,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 104] = [
+        let changes: [(bool, Notify); 105] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -457,6 +457,10 @@ impl ShellController {
             (
                 before.first_boot.time_zone != after.first_boot.time_zone,
                 Self::time_zone_changed,
+            ),
+            (
+                before.network_sets_clock != after.network_sets_clock,
+                Self::network_sets_clock_changed,
             ),
             (
                 before.first_boot.twelve_hour != after.first_boot.twelve_hour,
@@ -1482,6 +1486,10 @@ impl ShellController {
         self.view.system_focus
     }
 
+    pub(crate) fn network_sets_clock(&self) -> bool {
+        self.view.network_sets_clock
+    }
+
     pub(crate) fn settings_open(&self) -> bool {
         self.view.settings_open
     }
@@ -1980,6 +1988,7 @@ struct View {
     first_boot: FirstBootView,
     installer: InstallerView,
     settings_open: bool,
+    network_sets_clock: bool,
     import: ImportView,
     profiles: ProfilesView,
     update: UpdateView,
@@ -2642,6 +2651,7 @@ impl View {
             first_boot: FirstBootView::of(shell),
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
+            network_sets_clock: shell.network_sets_clock(),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
             update: UpdateView::of(shell),
@@ -3213,6 +3223,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ControllerConnected => ffi::NoticeKind::ControllerConnected,
         NoticeKind::ControllerDisconnected => ffi::NoticeKind::ControllerDisconnected,
         NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
+        NoticeKind::NetworkSetsClock => ffi::NoticeKind::NetworkSetsClock,
         NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
         NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
         NoticeKind::BluetoothOff => ffi::NoticeKind::BluetoothOff,

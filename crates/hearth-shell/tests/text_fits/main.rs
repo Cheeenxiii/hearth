@@ -390,6 +390,13 @@ fn region(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.presses(&[Action::Back, Action::Down]);
     }
+    console.follow_network_time();
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, a clock that the network sets",
+    );
     Ok(())
 }
 
@@ -983,6 +990,12 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.press(Action::Back);
     }
+    console.follow_network_time();
+    check.home(
+        &mut console,
+        "FirstBootView",
+        "first boot, a clock that the network sets",
+    );
 
     check.home(
         &mut at(Step::InterfaceSize)?,
