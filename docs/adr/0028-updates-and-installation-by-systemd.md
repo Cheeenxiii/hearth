@@ -3,7 +3,7 @@
 Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md). In the image: updates and the factory reset from Settings, the installation from its medium.
 
 ## Context
-Milestone 2 brings updates from a USB drive with automatic rollback, and installation to the internal disk ([lifecycle.md](../design/lifecycle.md#update)). Record 0008 allows no privileged code of our own and left the choice between systemd's services and template units around its tools. Record 0001 noted that systemd-sysupdate verifies a signature only on a downloaded source. The pinned snapshot has systemd 262.
+"Installable and updatable" brings updates from a USB drive with automatic rollback, and installation to the internal disk ([lifecycle.md](../design/lifecycle.md#update)). Record 0008 allows no privileged code of our own and left the choice between systemd's services and template units around its tools. Record 0001 noted that systemd-sysupdate verifies a signature only on a downloaded source. The pinned snapshot has systemd 262.
 
 ## Decision
 **Updates.** Three transfers in `sysupdate.d`: the hash tree, `/usr`, then the unified kernel image, last, so that a new version can be started only once its system is complete. The kernel image is installed with three attempts, and the running version is protected from replacement.

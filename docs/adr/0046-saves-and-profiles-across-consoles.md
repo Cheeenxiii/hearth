@@ -3,7 +3,7 @@
 Status: accepted (2026-12-23), amends [0029](0029-player-profiles.md) and [0041](0041-recipes.md)
 
 ## Context
-Local sync (M15) comes after the beta, but formats only gain fields after the first release. Two questions were left open by [0029](0029-player-profiles.md): how another console recognises a profile, and which of two saves is the newer. A wrong answer loses hours of play, so both are settled before the release. How consoles find each other, pair and transfer is for the ADR of M15.
+Local sync comes after the beta, but formats only gain fields after the first release. Two questions were left open by [0029](0029-player-profiles.md): how another console recognises a profile, and which of two saves is the newer. A wrong answer loses hours of play, so both are settled before the release. How consoles find each other, pair and transfer is for the ADR of "Local sync".
 
 What makes it hard:
 - The clock of a console is set by hand and may be wrong; a console without a network never corrects it.
@@ -43,7 +43,7 @@ What others do:
 
 ### Both moved forward
 - **All are kept.** Two saves or more can wait side by side, on a console or on a machine that only stores them, and none counts against a limit of a history until the player has chosen. The question comes at the start of the game and shows them all. The choice is a new revision that comes from all of them, so no other console asks again.
-- **No save is replaced without being kept first.** That holds for the ones not chosen, for the one that a newer save replaces when it arrives, and for the current one when the player returns to an older one, which is itself a new revision that comes from the current one. What was replaced so stays for a number of later sessions of the game that the ADR of M15 sets, on whatever console they are played; neither an import nor a limit of size takes it before. Without room to keep it, nothing is replaced, and the player is told.
+- **No save is replaced without being kept first.** That holds for the ones not chosen, for the one that a newer save replaces when it arrives, and for the current one when the player returns to an older one, which is itself a new revision that comes from the current one. What was replaced so stays for a number of later sessions of the game that the ADR of "Local sync" sets, on whatever console they are played; neither an import nor a limit of size takes it before. Without room to keep it, nothing is replaced, and the player is told.
 - **A save is replaced whole**, in this order: the old one is in the history and synced; the received one is complete and synced in `saves/.arriving/`; the two directories are exchanged in one step. A power cut leaves one or the other, each with its own record. The files that an engine set aside here, which 0013 promises to keep, are carried into the directory that takes the place. A save is never replaced while its game is open.
 - **A missing save is not a deletion.** Only a deletion the player asked for everywhere is sent, as a revision without content; the other consoles keep theirs in the history.
 - **Data that several games share** ([0041](0041-recipes.md)) is a save of its own, with its revision and, if need be, its question, which gives its title. It is sent with the save of the game, but the two are not replaced in one step.
@@ -51,12 +51,12 @@ What others do:
 
 ### What a save can be read by
 - **A save belongs to a game id and to the format its engine writes.** All the saves of the first release have the first format of their system. An engine or a version that writes another one, which the present one could not read, gives it a name, sent with the save. A console that does not know the name leaves its own save as it is and says that a newer Hearth is needed.
-- **The processor is not part of it.** Saves are the original medium, the files of the console's own storage or the files of the game, not the memory of an emulator. The container is little-endian on every machine. That each core writes the same bytes on ARM is unverified: M17 proves it for each system by reading saves written on x86, before saves pass between the two.
+- **The processor is not part of it.** Saves are the original medium, the files of the console's own storage or the files of the game, not the memory of an emulator. The container is little-endian on every machine. That each core writes the same bytes on ARM is unverified: "ARM" proves it for each system by reading saves written on x86, before saves pass between the two.
 - **Save states, if they come, stay on the console that made them**: they depend on the core, its version and possibly the processor.
 - **One game may have two ids**, for a set of discs completed on one console and imported whole on the other ([0031](0031-games-of-several-files.md)). The digests of its discs, already in the library, tell that it is one game: its saves are exchanged across the two ids. When several games of one console match, the rule of 0031 picks one, and the others are left as they are. A game copied from another console keeps the id it has there, unless this one already knows the game.
 
 ### Before the beta
-The database and the container do not change: sets of ids and the play time of other consoles are new tables, added with M15, and a save without a record is one that never met another. Three names are reserved, which every version leaves alone:
+The database and the container do not change: sets of ids and the play time of other consoles are new tables, added with "Local sync", and a save without a record is one that never met another. Three names are reserved, which every version leaves alone:
 
 - `.revision` in a save directory, which no engine writes ([engine manifest](../../protocols/engine-manifest.md#saves));
 - `saves/.arriving/`, for saves being received;
@@ -84,10 +84,10 @@ The paths are those of the player's layer, below `home/` or `program/`, under th
 - **[Ludusavi's list](https://github.com/mtkennerly/ludusavi-manifest) of where PC games save**, to send only these files: Hearth already holds all that a game wrote for a player in one directory, and the list has no entry for a game it does not know.
 
 ## Consequences
-- M15 adds the tables and the record, and `hearth-library` reads the containers it only measured until now, to compare them. The format of the container moves to a crate shared with `hearth-emu`.
+- "Local sync" adds the tables and the record, and `hearth-library` reads the containers it only measured until now, to compare them. The format of the container moves to a crate shared with `hearth-emu`.
 - The list of ancestors grows by 16 bytes for each exchange that follows a change. It is never cut: a missing ancestor costs a question.
-- A game that writes a log or its settings at every start has a new revision each time. Opened on two consoles that did not meet in between, it leads to a question even if nobody saved. Wine may do so for every Windows game, since it rewrites the registry (unverified): M15 measures it first, and settles what of a Windows game's settings belongs to one machine.
-- Which files each core leaves in the save directory beside the saves is unverified for PPSSPP, melonDS DS and Azahar; M15 checks it.
+- A game that writes a log or its settings at every start has a new revision each time. Opened on two consoles that did not meet in between, it leads to a question even if nobody saved. Wine may do so for every Windows game, since it rewrites the registry (unverified): "Local sync" measures it first, and settles what of a Windows game's settings belongs to one machine.
+- Which files each core leaves in the save directory beside the saves is unverified for PPSSPP, melonDS DS and Azahar; "Local sync" checks it.
 
 ## What would change it
 A core whose saves depend on the processor; games that save so often on two consoles that the question becomes usual.

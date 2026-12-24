@@ -136,4 +136,4 @@ What a real touch panel, controller and display add is [unproven](../../ARCHITEC
 
 ## Over a program
 
-To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from quick access, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
+Not built yet ([ADR 0035](../adr/0035-on-screen-keyboard.md)): it comes with the [installers that ask questions](../adr/0056-a-pointer-moved-by-the-controller.md). The player opens the keyboard from quick access, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.

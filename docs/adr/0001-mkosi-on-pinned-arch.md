@@ -30,4 +30,4 @@ The image is designed like console firmware: immutable, verified, two slots, aut
 
 Alternatives rejected: NixOS (exact reproducibility and one system for packages, cores, image and VM tests, but a second domain to master while the project's risk lies in the compositor and UI); Buildroot (hours of CI per image, hundreds of recipes); Fedora bootc (designed around an online registry, heavy image).
 
-What would change it: more than about ten in-house recipes (cores, patches), or Arch snapshot bumps that regularly break the image, would make NixOS the better choice. A sysupdate blocker in M2 for offline installation from a USB drive would switch the transfer to RAUC.
+What would change it: more than about ten in-house recipes (cores, patches), or Arch snapshot bumps that regularly break the image, would make NixOS the better choice. A sysupdate blocker for offline installation from a USB drive would switch the transfer to RAUC.
