@@ -34,7 +34,7 @@ use self::film::Film;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
-use self::qemu::{Accel, Firmware, QEMU};
+use self::qemu::{Accel, Firmware};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
 use self::scenario::{
@@ -43,7 +43,8 @@ use self::scenario::{
 use self::sound::Sound;
 use self::television::Television;
 use self::twin::{TWINS_DIR, Twin};
-use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
+use crate::arch::Arch;
+use crate::disk::{self, BOOT_PARTITION};
 use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -171,7 +172,7 @@ impl ResultsDir {
     }
 
     fn vars(&self) -> PathBuf {
-        self.0.join("OVMF_VARS.fd")
+        self.0.join("firmware-vars.fd")
     }
 
     /// Guest journal in the Journal Export Format, readable with `journalctl --file`
@@ -524,7 +525,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     };
     let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
 
-    let firmware = Firmware::find()?;
+    let firmware = Firmware::find(Arch::HOST)?;
     let certificate = args
         .certificate
         .clone()
@@ -582,10 +583,11 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }
         _ => None,
     };
-    let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
+    let kernel_cmdline = guest::kernel_cmdline(Arch::HOST.serial_port(), args.scenario, &outputs);
     let wireless = args.scenario == Scenario::Wireless;
     let keyboard = !wireless;
     let qemu_args = qemu::args(&qemu::Config {
+        arch: Arch::HOST,
         accel,
         cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
         memory_mib: args.memory,
@@ -609,13 +611,14 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
         .with_context(|| format!("failed to create {}", log_path.display()))?;
-    let child = Command::new(QEMU)
+    let qemu = qemu::program(Arch::HOST);
+    let child = Command::new(qemu)
         .args(&qemu_args)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
         .spawn()
-        .map_err(|err| spawn_error(QEMU, err))?;
+        .map_err(|err| spawn_error(qemu, err))?;
     let mut vm = Vm(child);
     let description = match &twin {
         Some(twin) => twin.description.clone(),
@@ -1121,7 +1124,7 @@ fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
 /// erofs ignores what that sector holds and leaves it out of its own checksum, so without
 /// dm-verity the system would start as usual.
 fn damage_system(image: &Path, disk: &Path) -> Result<()> {
-    let offset = disk::partition_offset(image, SYSTEM_PARTITION)?;
+    let offset = disk::partition_offset(image, Arch::HOST.system_partition())?;
     run_command(
         Command::new("qemu-io")
             .args(["-f", "qcow2", "-c"])

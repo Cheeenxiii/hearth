@@ -1,0 +1,44 @@
+# The container that builds the image for 64-bit ARM, with the packages the image
+# is made of (ADR 0048). Arch Linux ARM publishes neither a container nor dated
+# snapshots, so this is both: whoever names it by its digest gets the same tools
+# and the same packages. The workflow `arm64-packages` builds and publishes it,
+# from what the mirrors hold that day.
+
+FROM --platform=$BUILDPLATFORM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS bootstrap
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates makepkg pacman-package-manager xz-utils zstd
+ADD --checksum=sha256:3cb36869edfe413672a6e932cc55d7f8386e1a9d3b38663cfb3bc6fe0d146e21 \
+    https://ca.us.mirror.archlinuxarm.org/aarch64/core/archlinuxarm-keyring-20240419-2-any.pkg.tar.xz /keyring.tar.xz
+COPY image/arm64/pacman.conf /etc/pacman.conf
+COPY image/arm64/mirrorlist /etc/pacman.d/mirrorlist
+RUN tar --extract --file /keyring.tar.xz --directory /usr/share --strip-components 3 \
+        usr/share/pacman/keyrings \
+    && pacman-key --init \
+    && pacman-key --populate archlinuxarm \
+    && mkdir --parents /system/var/lib/pacman \
+    && pacman --root /system --cachedir /var/cache/pacman/pkg --noconfirm --sync --refresh \
+        base archlinuxarm-keyring
+
+FROM scratch
+COPY --from=bootstrap /system /
+COPY image/arm64/pacman.conf /etc/pacman.conf
+COPY image/arm64/mirrorlist /etc/pacman.d/mirrorlist
+
+# Arch Linux ARM has an old mkosi and no UEFI firmware for a VM. Both packages are
+# for any processor: these are Arch's, from the snapshot of image/mkosi.conf.
+ADD --checksum=sha256:4d47c6b853a7b7d31dd06410e41182f5e5345330241513e71bbbc0debd407515 \
+    https://archive.archlinux.org/repos/2026/12/20/extra/os/x86_64/mkosi-27.1-1-any.pkg.tar.zst /tmp/
+ADD --checksum=sha256:c11b2747582c484609ba5e9cde3356803563c2bdbe4f46250148545747f96b6a \
+    https://archive.archlinux.org/repos/2026/12/20/extra/os/x86_64/edk2-aarch64-202611-1-any.pkg.tar.zst /tmp/
+RUN pacman-key --init \
+    && pacman-key --populate archlinuxarm \
+    && pacman --noconfirm --sync \
+        cpio dosfstools e2fsprogs erofs-utils gcc git jq kmod mtools qemu-hw-display-virtio-gpu \
+        qemu-hw-display-virtio-gpu-pci qemu-img qemu-system-aarch64 rustup systemd-ukify \
+        virt-firmware zstd \
+    && pacman --noconfirm --upgrade /tmp/*.pkg.tar.zst \
+    && rm --recursive /tmp/*.pkg.tar.zst /var/cache/pacman/pkg/*
+
+COPY image /tmp/image
+COPY image/arm64/keep-packages.sh /tmp/
+RUN /tmp/keep-packages.sh /tmp/image && rm --recursive /tmp/image /tmp/keep-packages.sh

@@ -955,9 +955,10 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     credentials
 }
 
-/// Extra kernel command line arguments, handed to systemd-stub.
-pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
-    let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
+/// Extra kernel command line arguments, handed to systemd-stub. `serial_port` takes the
+/// kernel's messages.
+pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output]) -> String {
+    let mut cmdline = format!("console={serial_port} systemd.wants={RESULTS_SERVICE}");
     match scenario {
         // The initrd reads only `rd.` options for its own units.
         Scenario::InitrdFailure => {
@@ -1103,13 +1104,13 @@ mod tests {
             parse("Virtual-2=1920x1080"),
         ];
         assert_eq!(
-            kernel_cmdline(Scenario::Boot, &outputs),
+            kernel_cmdline("ttyS0", Scenario::Boot, &outputs),
             "console=ttyS0 systemd.wants=hearth-vm-results.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
-        assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
+        assert!(!kernel_cmdline("ttyS0", Scenario::Boot, &outputs[1..]).contains("video="));
         assert!(
-            kernel_cmdline(Scenario::Games, &outputs[1..])
+            kernel_cmdline("ttyS0", Scenario::Games, &outputs[1..])
                 .ends_with(" systemd.wants=hearth-vm-payload.service")
         );
     }
@@ -1121,32 +1122,37 @@ mod tests {
             parse("Virtual-2=1920x1080"),
         ];
         assert_eq!(panel_rules(&outputs), None);
-        assert!(!kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+        assert!(
+            !kernel_cmdline("ttyS0", Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE)
+        );
         outputs[0].built_in = true;
         let rules = Credential::new(
             "udev.rules.90-hearth-vm-panels",
             "SUBSYSTEM==\"drm\", KERNEL==\"card*-Virtual-1\", ENV{HEARTH_BUILT_IN}=\"1\"\n",
         );
         assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024).contains(&rules));
-        assert!(kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+        assert!(
+            kernel_cmdline("ttyS0", Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE)
+        );
     }
 
     #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
         assert!(
-            kernel_cmdline(Scenario::InitrdFailure, &outputs)
+            kernel_cmdline("ttyS0", Scenario::InitrdFailure, &outputs)
                 .contains(" rd.systemd.wants=hearth-vm-failure.service")
         );
         assert!(
-            kernel_cmdline(Scenario::SystemFailure, &outputs)
+            kernel_cmdline("ttyS0", Scenario::SystemFailure, &outputs)
                 .contains(" systemd.wants=hearth-vm-failure.service")
         );
         assert!(
-            kernel_cmdline(Scenario::Rescue, &outputs).ends_with(" systemd.unit=rescue.target")
+            kernel_cmdline("ttyS0", Scenario::Rescue, &outputs)
+                .ends_with(" systemd.unit=rescue.target")
         );
         for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
-            let cmdline = kernel_cmdline(scenario, &outputs);
+            let cmdline = kernel_cmdline("ttyS0", scenario, &outputs);
             assert!(
                 !cmdline.contains("failure") && !cmdline.contains("systemd.unit="),
                 "{cmdline}"

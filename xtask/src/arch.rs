@@ -1,0 +1,42 @@
+//! What an image differs by from one processor to the other. An image is built, updated and
+//! started on a machine with the processor it is for.
+
+/// The processors Hearth has an image for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arch {
+    X86_64,
+    Arm64,
+}
+
+impl Arch {
+    /// That of this machine.
+    pub const HOST: Self = if cfg!(target_arch = "aarch64") {
+        Self::Arm64
+    } else {
+        Self::X86_64
+    };
+
+    /// As systemd and mkosi name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86-64",
+            Self::Arm64 => "arm64",
+        }
+    }
+
+    /// GPT type of the system partition, `usr-<name>`.
+    pub fn system_partition(self) -> &'static str {
+        match self {
+            Self::X86_64 => "8484680C-9521-48C6-9C11-B0720656F69E",
+            Self::Arm64 => "B0E01050-EE5F-4390-949A-9101B17104E9",
+        }
+    }
+
+    /// The first serial port of its virtual machine, as the kernel names it.
+    pub fn serial_port(self) -> &'static str {
+        match self {
+            Self::X86_64 => "ttyS0",
+            Self::Arm64 => "ttyAMA0",
+        }
+    }
+}

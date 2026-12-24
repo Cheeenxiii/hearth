@@ -1,0 +1,8 @@
+#!/bin/sh
+# Puts the kernel of Arch Linux ARM where Arch's is, and mkosi looks for it. The
+# rest of /boot is for boot loaders that Hearth does not use.
+set -eu
+
+modules=$(echo /usr/lib/modules/*)
+mv /boot/Image "$modules/vmlinuz"
+rm -r /boot/*
