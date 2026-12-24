@@ -16,6 +16,8 @@ inputs:
     description: The Cargo workspaces and their target directories, one per line, as "workspace -> target"
     default: .
 
+# Jobs call this action directly, not through another composite action: the runner
+# would lose its inputs by the end of the job, and nothing would be saved.
 runs:
   using: composite
   steps:

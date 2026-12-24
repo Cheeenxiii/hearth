@@ -91,8 +91,10 @@ jobs:
       - uses: ./.github/actions/workspace
         with:
           packages: libwayland-egl1 dbus-user-session fontconfig
-          cache: captures
-          save-cache: ${{ matrix.save-cache || false }}
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: captures
+          save: ${{ matrix.save-cache || false }}
       - name: Install the interface typeface
         run: |
           image/fetch-typeface.sh ~/.local/share/fonts
