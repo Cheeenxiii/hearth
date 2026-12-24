@@ -22,9 +22,9 @@ const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_READY: Event = shell("the update is ready");
 const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
-const ENGINE_PAUSED: Event = engine("paused");
-const ENGINE_RESUMED: Event = engine("resumed");
-const DISC_CHANGED: Event = engine("disc changed");
+const GAME_HOST: Engine = Engine("hearth-emu");
+const WINDOWS_ENGINE: Engine = Engine("hearth-pc");
+const DISC_CHANGED: Event = GAME_HOST.event("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
     identifier: "hearth-vm-write-update",
@@ -83,11 +83,25 @@ const fn first_boot_step(fields: &'static [(&'static str, &'static str)]) -> Eve
     }
 }
 
-const fn engine(message: &'static str) -> Event {
-    Event {
-        identifier: "hearth-emu",
-        message,
-        fields: &[],
+/// What runs the game, by the name it logs under.
+#[derive(Clone, Copy)]
+struct Engine(&'static str);
+
+impl Engine {
+    const fn event(self, message: &'static str) -> Event {
+        Event {
+            identifier: self.0,
+            message,
+            fields: &[],
+        }
+    }
+
+    const fn paused(self) -> Event {
+        self.event("paused")
+    }
+
+    const fn resumed(self) -> Event {
+        self.event("resumed")
     }
 }
 
@@ -147,6 +161,8 @@ const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits until the first Windows game of a console is in front.
+const WINDOWS_START_TIMEOUT: Duration = Duration::from_secs(300);
 /// Waits until an update is written to the disk.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits until the system is copied to a disk.
@@ -168,6 +184,7 @@ const RESULTS_DIR: &str = "/run/hearthvm";
 pub struct Driver {
     controller: Controller,
     journal: Journal,
+    engine: Engine,
 }
 
 impl Driver {
@@ -212,6 +229,7 @@ impl Driver {
         let mut driver = Self {
             controller: Controller::connect()?,
             journal,
+            engine: GAME_HOST,
         };
         driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
         if handheld {
@@ -270,6 +288,17 @@ impl Driver {
         Ok(())
     }
 
+    /// As `launch_first_game`, for a Windows game, the first of the console: the environment
+    /// it needs is prepared first.
+    pub fn launch_first_windows_game(&mut self) -> Result<()> {
+        self.engine = WINDOWS_ENGINE;
+        self.controller.press(Press::A)?;
+        self.journal
+            .wait(&[GAME_LAUNCHED, INPUT_TO_GAME], WINDOWS_START_TIMEOUT)?;
+        println!("Windows game launched");
+        Ok(())
+    }
+
     /// From Import, which the first boot opens when a USB drive holds games, imports every
     /// one of them, with a picture of each screen on the way, and goes to home, where the
     /// first of them has the focus.
@@ -297,7 +326,7 @@ impl Driver {
     /// From the game to home with a press of HOME, and back with A on its tile.
     pub fn round_trip(&mut self) -> Result<()> {
         self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])
+        self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])
             .context("a press of HOME did not show home; a slow machine can make it a hold")?;
         self.controller.press(Press::A)?;
         self.wait_for_the_game()?;
@@ -310,14 +339,14 @@ impl Driver {
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
         self.controller.hold(Press::Home)?;
-        self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
+        self.wait_without(&[INPUT_TO_SHELL], &[self.engine.paused()])
             .context("the menu did not open over the running game")?;
         self.capture("quick-access")?;
         self.journal
-            .refuse(&[ENGINE_PAUSED])
+            .refuse(&[self.engine.paused()])
             .context("the game stopped under the menu")?;
         self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, HOME_SHOWN])?;
+        self.wait(&[self.engine.paused(), HOME_SHOWN])?;
         self.capture("home")?;
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
@@ -374,7 +403,7 @@ impl Driver {
 
     /// Waits until the suspended game is back in front and running.
     fn wait_for_the_game(&mut self) -> Result<()> {
-        self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
+        self.wait(&[GAME_RESUMED, self.engine.resumed(), INPUT_TO_GAME])
     }
 
     /// Starts writing the update on the USB drive to the slot that is not running.

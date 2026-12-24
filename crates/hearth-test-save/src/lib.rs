@@ -1,8 +1,22 @@
-//! Test support: reads the engine's save container independently of the
-//! engine's code, so that a test checks the format and not only a round trip.
+//! Test support: what the test games leave in their save directory. The save
+//! container of `hearth-emu` is read independently of the engine's code, so
+//! that a test checks the format and not only a round trip.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The file that `tests/windows/game.c` writes beside its program.
+pub fn windows_picture(save_dir: &Path) -> PathBuf {
+    save_dir.join("game/picture")
+}
+
+/// The file `name` of those `tests/windows/game.c` writes in the directory
+/// Windows gives programs for their data.
+pub fn windows_data(save_dir: &Path, name: &str) -> PathBuf {
+    save_dir
+        .join("environment/drive_c/users/steamuser/AppData/Roaming/Hearth Test")
+        .join(name)
+}
 
 /// The save memory in the newest valid generation of the engine's save
 /// container (`save.0`, `save.1`): `HEARTHSV`, version, generation, media

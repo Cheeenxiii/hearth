@@ -26,6 +26,7 @@ zbus = { version = "6", features = ["p2p"] }
 [dev-dependencies]
 anyhow.workspace = true
 clap.workspace = true
+hearth-test-save = { path = "../hearth-test-save" }
 rustix = { version = "1", features = ["event", "process"] }
 sd-notify = "0.5"
 signal-hook = "0.3"

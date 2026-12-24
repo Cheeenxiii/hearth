@@ -11,6 +11,7 @@
 
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::SystemTime;
@@ -237,10 +238,30 @@ fn entries(dir: &Path) -> io::Result<Vec<fs::DirEntry>> {
 
 /// Deletes a directory with its content, if it exists.
 fn delete_dir(dir: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(dir) {
+    let deleted = match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            open_up(dir)?;
+            fs::remove_dir_all(dir)
+        }
+        result => result,
+    };
+    match deleted {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
+}
+
+/// Gives access to every directory under `dir`: overlays leave one that nobody can open in
+/// the save of a game whose engine was killed.
+fn open_up(dir: &Path) -> io::Result<()> {
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            open_up(&entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// The size of the files under `dir` and the time the last one was written; `None` without
@@ -249,7 +270,12 @@ fn measure(dir: &Path) -> io::Result<Option<(u64, SystemTime)>> {
     let mut measured: Option<(u64, SystemTime)> = None;
     let mut pending = vec![dir.to_owned()];
     while let Some(dir) = pending.pop() {
-        for entry in entries(&dir)? {
+        let listed = match entries(&dir) {
+            // Nothing a game saved: see `open_up`.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+            listed => listed?,
+        };
+        for entry in listed {
             let metadata = match entry.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,

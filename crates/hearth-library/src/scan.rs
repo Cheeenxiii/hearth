@@ -2,11 +2,12 @@
 //!
 //! The scan walks the whole drive without hashing anything, so that the list of games is
 //! known within seconds of the drive being mounted. Titles of raw files are cleaned file
-//! names; a package gives its own. A candidate whose file name and size match the source
-//! of a game installed earlier is marked as already on the console (a heuristic: the copy
-//! decides by game id). A game its console's keys still protect is refused from its
-//! headers, before the player chooses it. Covers are found by name, as [`crate::cover`]
-//! describes, and read only when shown.
+//! names; a package gives its own. The folder of a Windows game is one game, unless there
+//! are games for a console in it ([`crate::windows`]). A candidate whose file name and size
+//! match the source of a game installed earlier is marked as already on the console (a
+//! heuristic: the copy decides by game id). A game its console's keys still protect is
+//! refused from its headers, before the player chooses it. Covers are found by name, as
+//! [`crate::cover`] describes, and read only when shown.
 
 use std::collections::HashSet;
 use std::fs;
@@ -16,7 +17,7 @@ use hearth_games::SystemId;
 use tracing::{debug, warn};
 
 use crate::chd::DiscReader;
-use crate::cover::{Cover, Images};
+use crate::cover::{ArtFormat, Cover, Images};
 use crate::disc::Image;
 use crate::discs;
 use crate::files::{self, ArchiveFolder, At, DriveFolder, Found, GameFile, Names};
@@ -25,6 +26,7 @@ use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Archive, Entry, Package, PackageError};
 use crate::title;
+use crate::windows;
 
 /// Deepest folder level searched, the drive's root being level 0.
 const MAX_DEPTH: usize = 16;
@@ -55,6 +57,10 @@ pub struct Candidate {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Source {
     File {
+        path: PathBuf,
+    },
+    /// The folder of a Windows game.
+    Folder {
         path: PathBuf,
     },
     ZipEntry {
@@ -133,7 +139,9 @@ impl Candidate {
 
     pub fn file_name(&self) -> FileName {
         match &self.source {
-            Source::File { path, .. } | Source::Package { path, .. } => FileName::of(path),
+            Source::File { path } | Source::Folder { path } | Source::Package { path, .. } => {
+                FileName::of(path)
+            }
             Source::ZipEntry { path, entry } => FileName::of_entry(path, entry),
         }
     }
@@ -141,6 +149,7 @@ impl Candidate {
     pub(crate) fn path(&self) -> &Path {
         match &self.source {
             Source::File { path }
+            | Source::Folder { path }
             | Source::ZipEntry { path, .. }
             | Source::Package { path, .. } => path,
         }
@@ -149,7 +158,7 @@ impl Candidate {
     /// The archive the game is in, if it is in one.
     pub(crate) fn open_archive(&self) -> Result<Option<Archive>, PackageError> {
         match &self.source {
-            Source::File { .. } => Ok(None),
+            Source::File { .. } | Source::Folder { .. } => Ok(None),
             Source::ZipEntry { path, .. } | Source::Package { path, .. } => {
                 package::open(path).map(Some)
             }
@@ -159,7 +168,7 @@ impl Candidate {
     /// The name and size that identify the source for the duplicate heuristic.
     pub(crate) fn source_key(&self) -> (String, u64) {
         match &self.source {
-            Source::File { .. } => (self.file_name().file, self.size),
+            Source::File { .. } | Source::Folder { .. } => (self.file_name().file, self.size),
             Source::ZipEntry { entry, .. } => {
                 (format::base_name(&entry.name).to_owned(), self.size)
             }
@@ -199,7 +208,7 @@ impl From<PackageError> for Reason {
     }
 }
 
-/// A file that will not be imported, and why.
+/// A file, or the folder of a Windows game, that will not be imported, and why.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NotImported {
     pub file: FileName,
@@ -212,7 +221,7 @@ pub struct DriveContents {
     /// New games by title, then games already on the console by title. Files of the same
     /// name and size are listed once.
     pub games: Vec<Candidate>,
-    /// Packages and game files that cannot be imported.
+    /// Packages, game files and folders of Windows games that cannot be imported.
     pub refused: Vec<NotImported>,
 }
 
@@ -236,9 +245,13 @@ impl Library {
         interrupt: &Interrupt,
         mut checked: impl FnMut(u64),
     ) -> Result<Option<DriveContents>> {
-        let mut contents = DriveContents::default();
+        let mut examined: Vec<Examined> = Vec::new();
+        let mut windows_games = Vec::new();
         let mut files = 0;
-        let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
+        let mut pending: Vec<_> = mounts
+            .iter()
+            .map(|mount| (mount.clone(), 0, None))
+            .collect();
         let mut unread_mounts = 0;
         let mut unread = false;
         let disc_reader = DiscReader {
@@ -247,7 +260,7 @@ impl Library {
         };
         // The discs that a list names, which may be in folders not yet read.
         let mut claimed = HashSet::new();
-        while let Some((dir, depth)) = pending.pop() {
+        while let Some((dir, depth, cover)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
                 Err(error) => {
@@ -265,11 +278,23 @@ impl Library {
                     continue;
                 }
             };
+            // The drive itself is no game's folder, whatever programs are on it.
+            if depth > 0 && systems.contains(&SystemId::Pc) {
+                let program = windows::program_in(&dir).map_err(package::from_io);
+                if let Some(program) = program.transpose() {
+                    windows_games.push(WindowsGame {
+                        dir: dir.clone(),
+                        program,
+                        cover,
+                    });
+                }
+            }
             // The whole folder is listed first, so that a game file finds the image
             // beside it wherever the folder lists it.
             let mut folder = DriveFolder::new(dir.clone(), disc_reader);
             let mut images = Images::default();
             let mut found = Vec::new();
+            let mut folders = Vec::new();
             for entry in entries {
                 if interrupt.get().is_some() {
                     return Ok(None);
@@ -295,13 +320,17 @@ impl Library {
                     }
                 };
                 if kind.is_dir() && depth < MAX_DEPTH {
-                    pending.push((entry.path(), depth + 1));
+                    folders.push((name, entry.path()));
                 } else if kind.is_file() {
                     images.add(&name, entry.path());
                     if may_hold_games(&name) {
                         found.push((name, entry.path()));
                     }
                 }
+            }
+            for (name, path) in folders {
+                let cover = cover_of(images.beside_folder(&name), At::File);
+                pending.push((path, depth + 1, cover));
             }
             if systems.contains(&discs::SYSTEM) {
                 found.retain(|(name, _)| {
@@ -317,23 +346,50 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
+                let mut file = Examined::new(path);
                 unread |= !examine(
-                    &path,
+                    &mut file,
                     systems,
                     &mut folder,
                     &images,
                     interrupt,
                     &mut discs,
-                    &mut contents,
                 );
+                examined.push(file);
                 checked(files);
             }
-            let games = join(
-                discs,
-                |name| image_of(&images, name, At::File),
-                &mut contents.refused,
-            );
-            contents.games.extend(games);
+            // What they are together is found where the first one is.
+            if let Some(path) = discs.first().map(|disc| dir.join(&disc.name)) {
+                let mut set = Examined::new(path);
+                set.contents.games = join(
+                    discs,
+                    |name| cover_of(images.beside(name), At::File),
+                    &mut set.contents.refused,
+                );
+                examined.push(set);
+            }
+        }
+
+        // The list may be outside the folder of the discs, which were not examined.
+        for disc in claimed {
+            let At::File(path) = disc else { continue };
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            if windows_games.iter().any(|game| path.starts_with(&game.dir))
+                && is_console_disc(&path, disc_reader)
+            {
+                examined.push(Examined {
+                    has_disc: true,
+                    ..Examined::new(path)
+                });
+            }
+        }
+        for game in windows_games {
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            unread |= !game.examine(&mut examined, interrupt);
         }
 
         // The last file may have ended early.
@@ -343,6 +399,12 @@ impl Library {
         // What could not be read may be the start of a removal.
         if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
             return Ok(None);
+        }
+
+        let mut contents = DriveContents::default();
+        for mut found in examined {
+            contents.games.append(&mut found.contents.games);
+            contents.refused.append(&mut found.contents.refused);
         }
 
         // Of files with the same name and size, listed once, one with an image beside it
@@ -370,6 +432,40 @@ fn may_hold_games(name: &str) -> bool {
         )
 }
 
+/// What was found at a path of the drive.
+struct Examined {
+    path: PathBuf,
+    contents: DriveContents,
+    /// A disc that this console runs is there, whether its game is complete or not.
+    has_disc: bool,
+}
+
+impl Examined {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            contents: DriveContents::default(),
+            has_disc: false,
+        }
+    }
+}
+
+/// Whether the file at `path` is a disc that may be one of a set.
+fn is_console_disc(path: &Path, disc_reader: DiscReader<'_>) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let name = name.to_string_lossy();
+    let (Some(kind), Ok(metadata)) = (format::file_type(&name), fs::metadata(path)) else {
+        return false;
+    };
+    let found = Found::on_drive(path.to_owned(), &metadata);
+    let mut folder = DriveFolder::new(dir.to_owned(), disc_reader);
+    is_disc(kind)
+        && files::of_game(kind, &name, &found, &mut folder)
+            .is_ok_and(|(format, _)| format.system == discs::SYSTEM)
+}
+
 /// Whether such a file is one disc.
 fn is_disc(kind: FileType) -> bool {
     matches!(kind.system, System::InDisc(_))
@@ -380,13 +476,76 @@ fn is_list(name: &str) -> bool {
     format::file_type(name).is_some_and(|kind| kind.system == System::Set)
 }
 
-/// The image that shares the name of the game file `name`, if any.
-fn image_of<T: Clone>(images: &Images<T>, name: &str, at: impl Fn(T) -> At) -> Option<Cover> {
-    images.beside(name).map(|(image, art)| Cover {
+/// The cover in an image found beside a game.
+fn cover_of<T: Clone>(image: Option<(&T, ArtFormat)>, at: impl Fn(T) -> At) -> Option<Cover> {
+    image.map(|(image, art)| Cover {
         at: at(image.clone()),
         art,
         declared: false,
     })
+}
+
+/// A folder with a Windows program that may start a game.
+struct WindowsGame {
+    dir: PathBuf,
+    /// Path of the program below the folder, or why it is not known.
+    program: Result<String, PackageError>,
+    cover: Option<Cover>,
+}
+
+impl WindowsGame {
+    /// Makes the folder one game in `examined`, what the drive holds by path, in place of
+    /// what was found in it. Changes nothing if the folder is in such a game, or holds
+    /// packages, or games or discs for a console. False when the drive failed a read.
+    fn examine(self, examined: &mut Vec<Examined>, interrupt: &Interrupt) -> bool {
+        let is_no_game = examined.iter().any(|found| {
+            let is_console_game =
+                |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
+            let is_package = found
+                .path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
+            self.dir.starts_with(&found.path)
+                || (found.path.starts_with(&self.dir)
+                    && (is_package
+                        || found.has_disc
+                        || found.contents.games.iter().any(is_console_game)))
+        });
+        if is_no_game {
+            return true;
+        }
+        let mut game = Examined::new(self.dir.clone());
+        let contents = &mut game.contents;
+        let mut read = true;
+        let files = self
+            .program
+            .and_then(|program| windows::files_of(&self.dir, &program, interrupt));
+        match files {
+            Ok(Some(files)) => contents.games.push(Candidate {
+                title: title::clean(&FileName::of(&self.dir).file),
+                size: size_of(0, &files),
+                already_on_console: false,
+                format: windows::FORMAT,
+                source: Source::Folder {
+                    path: self.dir.clone(),
+                },
+                files,
+                cover: self.cover,
+            }),
+            Ok(None) => return true,
+            Err(error) => {
+                warn!(dir = %self.dir.display(), ?error, "cannot take the folder of a game");
+                read = error != PackageError::Unreadable;
+                contents.refused.push(NotImported {
+                    file: FileName::of(&self.dir),
+                    reason: error.into(),
+                });
+            }
+        }
+        examined.retain(|found| !found.path.starts_with(&self.dir));
+        examined.push(game);
+        read
+    }
 }
 
 /// A disc file, which may be one of a set.
@@ -452,23 +611,28 @@ fn join(
     games
 }
 
-/// Adds what the file at `path` holds to `contents`, or to `discs` when it is a disc that
-/// may be one of a set; false when the drive failed a read. `images` are those of its
-/// `folder`. Ends early once `interrupt` is set.
+/// Adds what the file `examined` holds to it, or to `discs` when it is a disc that may be
+/// one of a set; false when the drive failed a read. `images` are those of its `folder`.
+/// Ends early once `interrupt` is set.
 fn examine(
-    path: &Path,
+    examined: &mut Examined,
     systems: &[SystemId],
     folder: &mut DriveFolder<'_>,
     images: &Images<PathBuf>,
     interrupt: &Interrupt,
     discs: &mut Vec<Disc>,
-    contents: &mut DriveContents,
 ) -> bool {
+    let Examined {
+        path,
+        contents,
+        has_disc,
+    } = examined;
+    let path = path.as_path();
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let beside = image_of(images, &name, At::File);
+    let beside = cover_of(images.beside(&name), At::File);
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {
             file: FileName::of(path),
@@ -514,6 +678,7 @@ fn examine(
             cover: beside,
         };
         if is_disc(kind) && format.system == discs::SYSTEM {
+            *has_disc = true;
             discs.push(Disc {
                 name,
                 game: Ok((game, found)),
@@ -651,7 +816,7 @@ fn examine(
             size: size_of(entry.size, &files),
             already_on_console: false,
             files,
-            cover: image_of(&images, &name, At::Entry),
+            cover: cover_of(images.beside(&name), At::Entry),
             format,
             source: Source::ZipEntry {
                 path: path.to_owned(),
@@ -659,6 +824,7 @@ fn examine(
             },
         };
         if is_disc(kind) && format.system == discs::SYSTEM {
+            *has_disc = true;
             discs.push(Disc {
                 name,
                 game: Ok((game, found)),
@@ -670,7 +836,7 @@ fn examine(
     let apart = count - discs.len();
     let joined = join(
         discs,
-        |name| image_of(&images, name, At::Entry),
+        |name| cover_of(images.beside(name), At::Entry),
         &mut contents.refused,
     );
     // The image beside an archive is the cover of the one game it holds.

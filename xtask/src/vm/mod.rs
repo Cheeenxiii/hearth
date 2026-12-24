@@ -1071,13 +1071,18 @@ fn print_excerpt(excerpt: &Excerpt) {
     }
 }
 
-/// Total size in bytes of the files in `dir`.
+/// Total size in bytes of the files below `dir`.
 fn dir_size(dir: &Path) -> Result<u64> {
     let context = || format!("failed to list {}", dir.display());
     let mut size = 0;
     for entry in fs::read_dir(dir).with_context(context)? {
         let entry = entry.with_context(context)?;
-        size += entry.metadata().with_context(context)?.len();
+        let metadata = entry.metadata().with_context(context)?;
+        size += if metadata.is_dir() {
+            dir_size(&entry.path())?
+        } else {
+            metadata.len()
+        };
     }
     Ok(size)
 }
@@ -1104,6 +1109,7 @@ fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
     }
     run_command(
         Command::new("mcopy")
+            .arg("-s")
             .arg("-i")
             .arg(drive)
             .args(files)

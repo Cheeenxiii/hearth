@@ -3,9 +3,54 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <mmsystem.h>
+#include <xinput.h>
 #include <wchar.h>
 
+/* Timers of the window, and how often each fires. */
+#define TICK 1
 #define TICK_MS 100
+#define CONTROLLER 2
+#define CONTROLLER_MS 10
+
+/* A tone of 440 Hz: a square wave of 109 samples, over about a second. */
+#define SAMPLE_RATE 48000
+#define CYCLE_SAMPLES 109
+#define CYCLES 440
+#define LOUDNESS 4000
+
+#pragma pack(push, 1)
+static struct {
+	char riff[4];
+	DWORD size;
+	char wave[4];
+	char format_id[4];
+	DWORD format_size;
+	WORD format;
+	WORD channels;
+	DWORD rate;
+	DWORD byte_rate;
+	WORD block_size;
+	WORD bits;
+	char data_id[4];
+	DWORD data_size;
+	short samples[CYCLES * CYCLE_SAMPLES];
+} tone = {
+	.riff = {'R', 'I', 'F', 'F'},
+	.size = sizeof(tone) - 8,
+	.wave = {'W', 'A', 'V', 'E'},
+	.format_id = {'f', 'm', 't', ' '},
+	.format_size = 16,
+	.format = 1,
+	.channels = 1,
+	.rate = SAMPLE_RATE,
+	.byte_rate = SAMPLE_RATE * sizeof(short),
+	.block_size = sizeof(short),
+	.bits = 16,
+	.data_id = {'d', 'a', 't', 'a'},
+	.data_size = sizeof(tone.samples),
+};
+#pragma pack(pop)
 
 static WCHAR directory[MAX_PATH];
 static WCHAR saves[MAX_PATH];
@@ -49,6 +94,29 @@ static BOOL loopback_works(void)
 		&& received == 'h';
 }
 
+static void play_tone(void)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAYSIZE(tone.samples); i++)
+		tone.samples[i] = i % CYCLE_SAMPLES < CYCLE_SAMPLES / 2 ? LOUDNESS : -LOUDNESS;
+	PlaySoundW((const WCHAR *)&tone, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP);
+}
+
+/* Counts the buttons of the first controller as they go down. */
+static void read_controller(void)
+{
+	static WORD held;
+	XINPUT_STATE state;
+	WORD pressed;
+
+	if (XInputGetState(0, &state) != ERROR_SUCCESS)
+		return;
+	for (pressed = state.Gamepad.wButtons & ~held; pressed; pressed &= pressed - 1)
+		append(saves, L"presses");
+	held = state.Gamepad.wButtons;
+}
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
 	PAINTSTRUCT paint;
@@ -61,11 +129,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 		if (!drawn) {
 			drawn = TRUE;
 			append(directory, L"picture");
-			SetTimer(window, 1, TICK_MS, NULL);
+			SetTimer(window, TICK, TICK_MS, NULL);
+			SetTimer(window, CONTROLLER, CONTROLLER_MS, NULL);
+			play_tone();
 		}
 		return 0;
 	case WM_TIMER:
-		append(saves, L"played");
+		if (wparam == CONTROLLER)
+			read_controller();
+		else
+			append(saves, L"played");
 		return 0;
 	case WM_DESTROY:
 		PostQuitMessage(0);

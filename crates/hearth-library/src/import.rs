@@ -326,7 +326,7 @@ impl Library {
         let format = candidate.format;
         let package_title = match &candidate.source {
             Source::Package { package, .. } => Some(package.title.as_str()),
-            Source::File { .. } | Source::ZipEntry { .. } => None,
+            Source::File { .. } | Source::Folder { .. } | Source::ZipEntry { .. } => None,
         };
         let (source_name, source_size) = candidate.source_key();
         let _commit = lock(&self.commit_lock);

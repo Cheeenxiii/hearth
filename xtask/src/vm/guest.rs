@@ -116,7 +116,8 @@ pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
 pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 
 /// The Windows test game, which it expects there too.
-const WINDOWS_GAME: &str = "hearth-test.exe";
+const WINDOWS_GAME: &str = "windows/Hearth Test/hearth-test.exe";
+const WINDOWS_GAME_DATA: &str = "windows/Hearth Test/data/readme.txt";
 
 /// Files the controller scenario expects in the payload: the virtual gamepad, built from
 /// the same Arch snapshot as the image, and the recording it replays.
@@ -134,11 +135,12 @@ const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
 const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
 
-/// Folders of the payload that hold the games to import, and those of the two screens and
-/// two discs scenarios.
+/// Folders of the payload that hold the games to import, and those of the two screens, two
+/// discs and Windows game scenarios.
 const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
+const PAYLOAD_WINDOWS_GAMES: &str = "windows";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
 /// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
@@ -186,6 +188,12 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             TWO_SCREEN_TEST_ROM,
         ],
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
+        Scenario::WindowsGame => &[
+            GAMEPAD_BINARY,
+            PLAY_RECORDING,
+            WINDOWS_GAME,
+            WINDOWS_GAME_DATA,
+        ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
         Scenario::Boot
         | Scenario::Services
@@ -206,6 +214,7 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
     match scenario {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
+        Scenario::WindowsGame => PAYLOAD_WINDOWS_GAMES,
         _ => PAYLOAD_GAMES,
     }
 }
@@ -308,6 +317,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
@@ -677,7 +687,7 @@ Requisite=hearth-compositor.service
 [Service]
 Type=oneshot
 SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
-ExecStart={GAMES_CHECK_PATH} run --windows-game /run/payload/{WINDOWS_GAME} /var/lib/hearth
+ExecStart={GAMES_CHECK_PATH} run --windows-game \"/run/payload/{WINDOWS_GAME}\" /var/lib/hearth
 "
     )
 }
@@ -901,7 +911,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import => credentials.extend([
+        Scenario::Import | Scenario::WindowsGame => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{SAVES_SERVICE}"),
@@ -1001,7 +1011,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import => {
+        Scenario::Import | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1229,6 +1239,8 @@ mod tests {
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
+            (Scenario::WindowsGame, WINDOWS_GAME),
+            (Scenario::WindowsGame, WINDOWS_GAME_DATA),
         ] {
             assert!(payload_files(scenario).contains(&game));
             assert!(game.starts_with(&format!("{}/", games_folder(scenario))));
