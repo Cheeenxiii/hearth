@@ -29,6 +29,15 @@ QtObject {
         return qsTr("%Ln games", "", count);
     }
 
+    function titleCount(games, apps) {
+        if (apps === 0)
+            return gameCount(games);
+        if (games === 0)
+            return qsTr("%Ln apps", "", apps);
+        //: %Ln counts the games and the apps on the console together.
+        return qsTr("%Ln games and apps", "", games + apps);
+    }
+
     // The name the player chose for a profile, or the one it has by default.
     function profileName(profile) {
         return profile.number > 0 ? defaultName.arg(profile.number) : profile.name;
@@ -565,24 +574,31 @@ QtObject {
         }
     }
 
-    // What closing the open game loses.
-    function lostByClosing(saveError, name) {
+    // What closing the open game or app loses; empty for an app whose data is
+    // saved.
+    function lostByClosing(saveError, name, app) {
         switch (saveError) {
         case Shell.StorageFull:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data because storage is full. Its latest changes will be lost.").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save because storage is full. Progress since its last successful save will be lost.").arg(name);
         case Shell.OtherSaveError:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data. Its latest changes will be lost.").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save. Progress since its last successful save will be lost.").arg(name);
         default:
-            return qsTr("Progress since the game's last save will be lost.");
+            return app ? "" : qsTr("Progress since the game's last save will be lost.");
         }
     }
 
     // `name` is the game's title, the display's name, the battery's percentage
     // or a version; `count` and `others` are games, or `count` is a player
     // number.
-    function notice(kind, name, count, others) {
+    function notice(kind, name, app, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
             return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
@@ -679,27 +695,47 @@ QtObject {
             //: %1 is the version of the system that the update brings.
             return qsTr("The update to version %1 didn't start, so this console is back on the version before it").arg(name);
         case Shell.Crashed:
+            if (app)
+                return qsTr("%1 stopped unexpectedly").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
         case Shell.CrashedUnwatched:
-            //: %1 is the title of a game.
+            //: %1 is the title of a game or an app.
             return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 was closed when the display restarted").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 was closed because its data couldn't be saved, perhaps because storage is full").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 was closed because its progress couldn't be saved, perhaps because storage is full").arg(name);
         case Shell.NotSavedStorageFull:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("Couldn't save the data of %1: storage is full, so keep the app open and free some space").arg(name);
             //: %1 is the title of a game.
             return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
         case Shell.NotSaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save").arg(name);
         case Shell.ClosedUnsaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 closed without saving its latest data").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 closed without saving its latest progress").arg(name);
         case Shell.CrashedUnsaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 stopped unexpectedly, and its latest data couldn't be saved").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:

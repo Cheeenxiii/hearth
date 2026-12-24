@@ -65,7 +65,7 @@ WindowContent {
     function playHint(game) {
         return {
             button: HintBar.Accept,
-            label: game === shell.suspendedGame ? qsTr("Resume") : qsTr("Play")
+            label: game === shell.suspendedGame ? qsTr("Resume") : shell.titleIsApp(game) ? qsTr("Open") : qsTr("Play")
         };
     }
 
@@ -289,7 +289,7 @@ WindowContent {
                         if (root.shell.profilesOpen || firstBoot.picturesOpen)
                             return profiles.title;
                         if (root.shell.detailsOpen)
-                            return qsTr("Game details");
+                            return root.shell.titleIsApp(root.shell.optionsGame) ? qsTr("App details") : qsTr("Game details");
                         if (root.shell.buttonsOpen)
                             //: Where the buttons of a game are on the controller.
                             return qsTr("Buttons");
@@ -303,7 +303,7 @@ WindowContent {
                     metrics: metrics
                     textStyle: UiText.Label
                     color: Tokens.textTertiary
-                    text: Strings.gameCount(root.shell.libraryGames)
+                    text: root.shell.libraryTab === Shell.AppsTab ? Strings.titleCount(0, root.shell.libraryApps) : Strings.gameCount(root.shell.libraryGames)
                 }
             }
 

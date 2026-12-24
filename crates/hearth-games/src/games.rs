@@ -472,6 +472,11 @@ impl Games {
             .collect())
     }
 
+    /// The directory that holds one directory for the cache of each engine.
+    pub fn engines_cache(&self) -> PathBuf {
+        self.0.paths.engines_cache_dir().into()
+    }
+
     pub(crate) fn paths(&self) -> &RuntimePaths {
         &self.0.paths
     }

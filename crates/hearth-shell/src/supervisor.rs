@@ -46,6 +46,7 @@ use hearth_recipe::Kind;
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};
+use crate::importer::clear_caches;
 use crate::library::Library;
 use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
@@ -516,7 +517,12 @@ impl<R: Fn(Input)> Supervisor<R> {
             })
         })
         .await;
+        let is_removal = matches!(report, profiles::Report::Removed { .. });
         (self.report)(Input::Profile(report));
+        if is_removal {
+            let (library, caches) = (Arc::clone(&self.library), self.games.engines_cache());
+            blocking::unblock(move || clear_caches(&library, &caches)).detach();
+        }
     }
 
     /// Stores the settings and gives the open game its own; returns whether it

@@ -18,7 +18,7 @@ use hearth_library::{
     DriveContents, FoundRecipe, Game, GameFiles, Interrupt, Parts, Place, Play, Profile,
     ProfileName, Save, Usage,
 };
-use hearth_recipe::Recipe;
+use hearth_recipe::{Kind, Recipe};
 use hearth_shell::audio;
 use hearth_shell::bridge::controller::ffi::QAbstractListModel;
 use hearth_shell::clock::{self, Date, Time};
@@ -96,11 +96,15 @@ pub fn wifi(networks: Vec<Network>) -> Wifi {
     }
 }
 
-/// Every engine manifest of `cores/`.
+/// Every engine manifest of `cores/`, and the one of native programs.
 fn engines() -> Result<Engines, Box<dyn Error>> {
-    let cores = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cores");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = tempfile::tempdir()?;
-    for entry in fs::read_dir(cores)? {
+    fs::copy(
+        root.join("image/native/engine.toml"),
+        dir.path().join("native.toml"),
+    )?;
+    for entry in fs::read_dir(root.join("cores"))? {
         let core = entry?;
         let manifest = core.path().join("engine.toml");
         if manifest.exists() {
@@ -135,6 +139,21 @@ pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
         slow: index == 0,
     })
+}
+
+/// The same as [`game`], an app.
+fn app(index: usize) -> Result<Game, Box<dyn Error>> {
+    Ok(Game {
+        system: SystemId::Native,
+        program: Some(Kind::App),
+        ..game(index)?
+    })
+}
+
+/// What the console holds: apps, then games.
+fn titles(games: usize, apps: usize) -> Result<Vec<Game>, Box<dyn Error>> {
+    let apps_first = (0..apps).map(app).chain((apps..apps + games).map(game));
+    apps_first.collect()
 }
 
 /// The history of game `index`: the first two were played.
@@ -275,13 +294,13 @@ impl Console {
 
     /// A console without games, at `step` of the first boot.
     pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
-        Self::started(0, 1, scale, Some(Input::FirstBoot(step)), |_| {})
+        Self::started(vec![], 1, scale, Some(Input::FirstBoot(step)), |_| {})
     }
 
     /// A console that started from the installation medium.
     pub fn installer(scale: UiScale) -> Result<Self, Box<dyn Error>> {
         let found = Input::Installer(Installation::Nothing);
-        Self::started(0, 1, scale, Some(found), |_| {})
+        Self::started(vec![], 1, scale, Some(found), |_| {})
     }
 
     /// The same as [`Console::new`], with `profiles` profiles.
@@ -290,7 +309,17 @@ impl Console {
         profiles: usize,
         scale: UiScale,
     ) -> Result<Self, Box<dyn Error>> {
-        Self::started(games, profiles, scale, None, |_| {})
+        Self::started(titles(games, 0)?, profiles, scale, None, |_| {})
+    }
+
+    /// The same as [`Console::with_profiles`], with `apps` apps before the games.
+    pub fn with_apps(
+        apps: usize,
+        games: usize,
+        profiles: usize,
+        scale: UiScale,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::started(titles(games, apps)?, profiles, scale, None, |_| {})
     }
 
     /// The same as [`Console::new`], its state `prepare`d.
@@ -299,17 +328,16 @@ impl Console {
         scale: UiScale,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        Self::started(games, 1, scale, None, prepare)
+        Self::started(titles(games, 0)?, 1, scale, None, prepare)
     }
 
     fn started(
-        games: usize,
+        games: Vec<Game>,
         profiles: usize,
         scale: UiScale,
         setup: Option<Input>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
         let ids = games.iter().map(|game| game.id);
         let history = ids.enumerate().map(|(index, id)| (id, play(index)));
         let history = history.collect();

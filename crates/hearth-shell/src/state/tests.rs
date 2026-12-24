@@ -308,24 +308,34 @@ impl Console {
         }
     }
 
-    /// Focuses `game` in the library grid, from anywhere on home.
+    /// Focuses `game` in its tab of the library, from anywhere on home.
     fn focus_in_library(&mut self, game: usize) {
         if self.shell.home().view == HomeView::Recent {
             self.open_library();
         }
         assert_eq!(self.shell.home().view, HomeView::Library);
-        while self.shell.home().library_focus / COLUMNS > game / COLUMNS {
+        if !self.shell.in_tab().contains(&game) {
+            self.press(match self.shell.home().library_tab {
+                LibraryTab::Games => Action::R1,
+                LibraryTab::Apps => Action::L1,
+            });
+        }
+        let tab = self.shell.in_tab();
+        let place = tab.iter().position(|&title| title == game);
+        let place = place.unwrap_or_default();
+        while self.shell.home().library_focus / COLUMNS > place / COLUMNS {
             self.press(Action::Up);
         }
-        while self.shell.home().library_focus / COLUMNS < game / COLUMNS {
+        while self.shell.home().library_focus / COLUMNS < place / COLUMNS {
             self.press(Action::Down);
         }
-        while self.shell.home().library_focus > game {
+        while self.shell.home().library_focus > place {
             self.press(Action::Left);
         }
-        while self.shell.home().library_focus < game {
+        while self.shell.home().library_focus < place {
             self.press(Action::Right);
         }
+        assert_eq!(self.shell.focused_game(), Some(game));
     }
 
     /// The game's unit ends: the supervisor reports it, the compositor
@@ -969,6 +979,76 @@ fn a_launch_leaves_the_row_until_the_game_hides_home() -> TestResult {
         assert_eq!(console.recent()[0], game);
         assert_eq!(console.shell.home().recent_focus, 0);
     }
+    Ok(())
+}
+
+/// The library open on a console whose titles after the first `games` are apps.
+fn library_with_apps(games: usize, len: usize) -> Result<Console, InvalidGameId> {
+    let mut titles = (0..len).map(game).collect::<Result<Vec<_>, _>>()?;
+    for title in &mut titles[games..] {
+        title.program = Some(hearth_recipe::Kind::App);
+    }
+    let library = Library::new(titles, HashMap::new());
+    let mut console = Console::with(opened(library, attended()));
+    console.open_library();
+    Ok(console)
+}
+
+/// The tab of the library, what it holds and the place of its focus.
+fn tab(console: &Console) -> (LibraryTab, Vec<usize>, usize) {
+    let home = console.shell.home();
+    (home.library_tab, console.shell.in_tab(), home.library_focus)
+}
+
+#[test]
+fn games_and_apps_have_a_tab_each_in_the_library() -> TestResult {
+    let mut console = library_with_apps(11, 14)?;
+    let games: Vec<_> = (0..11).collect();
+    assert_eq!(tab(&console), (LibraryTab::Games, games.clone(), 0));
+    let left = Effect::Boundary(Some(Direction::Left));
+    assert_eq!(console.press(Action::L1), [left]);
+    console.press(Action::Right);
+    console.press(Action::R1);
+    assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
+
+    console.press(Action::Right);
+    console.input(Input::Played {
+        game: game(12)?.id,
+        play: played(1),
+    });
+    assert_eq!(
+        tab(&console),
+        (LibraryTab::Apps, vec![12, 11, 13], 0),
+        "the last opened comes first, and keeps the focus"
+    );
+    assert_eq!(console.shell.focused_game(), Some(12));
+    assert_eq!(console.shell.titles(), [&games[..], &[12, 11, 13]].concat());
+    let right = Effect::Boundary(Some(Direction::Right));
+    assert_eq!(console.press(Action::R1), [right]);
+    console.press(Action::L1);
+    assert_eq!(tab(&console), (LibraryTab::Games, games, 0));
+    Ok(())
+}
+
+#[test]
+fn a_tab_that_empties_gives_way_to_the_other() -> TestResult {
+    let mut console = library_with_apps(13, 14)?;
+    console.press(Action::R1);
+    assert_eq!(
+        remove_focused(&mut console),
+        [Effect::RemoveGame(game(13)?.id)]
+    );
+    assert_eq!(console.shell.library_tabs(), [LibraryTab::Games]);
+    assert_eq!(tab(&console), (LibraryTab::Games, (0..13).collect(), 0));
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_console_with_apps_alone_opens_the_library_on_them() -> TestResult {
+    let console = library_with_apps(0, 13)?;
+    assert_eq!(console.shell.library_tabs(), [LibraryTab::Apps]);
+    assert_eq!(tab(&console).0, LibraryTab::Apps);
     Ok(())
 }
 
@@ -15267,6 +15347,22 @@ fn a_tap_on_a_tile_does_what_accept_does_on_it() -> TestResult {
     let game = console.shell.library().rows()[7];
     assert_eq!(console.tap(List::Library, 7), [Effect::StartGame { game }]);
     assert_eq!(console.shell.home().library_focus, 7);
+    Ok(())
+}
+
+#[test]
+fn a_tap_opens_a_tab_of_the_library() -> TestResult {
+    let mut console = library_with_apps(11, 14)?;
+    console.input(Input::TouchScreen(true));
+    let apps = console.shell.library_tabs().len() - 1;
+    console.press(Action::Right);
+    assert_eq!(console.tap(List::LibraryTabs, apps), []);
+    assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
+    assert_eq!(console.tap(List::Library, 3), [], "past the last app");
+    assert_eq!(
+        console.tap(List::Library, 1),
+        [Effect::StartGame { game: 12 }]
+    );
     Ok(())
 }
 

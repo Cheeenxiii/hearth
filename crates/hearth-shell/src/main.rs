@@ -224,6 +224,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Arc::clone(&store),
                     library.systems().to_vec(),
                     finds.clone(),
+                    games.engines_cache(),
                     report.clone(),
                     stay_awake,
                 );

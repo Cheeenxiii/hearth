@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// What an output beside the primary one shows: the game focused on home,
+// What an output beside the primary one shows: the game or app focused on home,
 // or the time and date when home has none; while a game plays, the time and
 // that game's title. It takes no input, and changes with a cross-fade.
 WindowContent {
@@ -97,10 +97,17 @@ WindowContent {
         UiText {
             // Kept while the block fades out after the game has ended.
             property string title
+            property bool app: false
 
             Binding on title {
                 when: root.playing && root.shell.sessionGame >= 0
                 value: root.shell.titleName(root.shell.sessionGame)
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding on app {
+                when: root.playing && root.shell.sessionGame >= 0
+                value: root.shell.titleIsApp(root.shell.sessionGame)
                 restoreMode: Binding.RestoreNone
             }
 
@@ -110,7 +117,7 @@ WindowContent {
             color: Tokens.textTertiary
             elide: Text.ElideRight
             //: %1 is the title of a game.
-            text: qsTr("Now playing: %1").arg(title)
+            text: app ? title : qsTr("Now playing: %1").arg(title)
         }
 
         // In text: Kenney Input Prompts has a HOME glyph for single brands only.
@@ -131,6 +138,7 @@ WindowContent {
 
             required property int game
             required property string name
+            required property bool app
             required property url cover
             required property real playSeconds
             // Milliseconds since the Unix epoch, undefined for a game never
@@ -182,21 +190,26 @@ WindowContent {
                         width: parent.width
 
                         Repeater {
-                            model: entry.lastPlayed === undefined ? [
-                                {
-                                    label: qsTr("Never played"),
-                                    value: ""
-                                }
-                            ] : [
-                                {
-                                    label: qsTr("Play time"),
-                                    value: Strings.duration(entry.playSeconds)
-                                },
-                                {
-                                    label: qsTr("Last played"),
+                            model: {
+                                if (entry.lastPlayed === undefined)
+                                    return [
+                                        {
+                                            label: entry.app ? qsTr("Never opened") : qsTr("Never played"),
+                                            value: ""
+                                        }
+                                    ];
+                                const last = {
+                                    label: entry.app ? qsTr("Last opened") : qsTr("Last played"),
                                     value: WallClock.day(entry.lastPlayed, WallClock.today)
-                                }
-                            ]
+                                };
+                                return entry.app ? [last] : [
+                                    {
+                                        label: qsTr("Play time"),
+                                        value: Strings.duration(entry.playSeconds)
+                                    },
+                                    last
+                                ];
+                            }
 
                             // Its text is level with the title.
                             delegate: MenuRow {
