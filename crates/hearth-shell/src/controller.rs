@@ -54,14 +54,14 @@ use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::{
-    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver, Milestone, Mode,
-    NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest,
-    ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell,
-    Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, Touch,
-    UpdateStep, Warning,
+    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, ChargeLimit, Configuration, Confirm,
+    Connection, ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent,
+    DisplayName, Edited, Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity,
+    ImportStep, Input, KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver,
+    Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
+    Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section,
+    SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent,
+    TextSubject, Touch, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -84,6 +84,8 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
+    /// Whether the battery is to stop charging before it is full.
+    pub charge_limit: Sender<bool>,
     pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
     pub storage: Sender<storage::Command>,
@@ -436,7 +438,10 @@ impl ShellController {
             ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
-            (before.battery != after.battery, Self::battery_changed),
+            (
+                before.battery != after.battery || before.charge_limit != after.charge_limit,
+                Self::battery_changed,
+            ),
             (
                 before.brightness != after.brightness,
                 Self::brightness_changed,
@@ -690,6 +695,12 @@ impl ShellController {
             Effect::SetLanguage(language) => {
                 if self.services.language.try_send(language).is_err() {
                     error!("nothing sets the language any more");
+                }
+                return;
+            }
+            Effect::LimitCharge(on) => {
+                if self.services.charge_limit.try_send(on).is_err() {
+                    error!("nothing limits the charge any more");
                 }
                 return;
             }
@@ -1617,6 +1628,15 @@ impl ShellController {
             .is_some_and(|battery| battery.charge == Charge::Charging)
     }
 
+    pub(crate) fn charge_limited(&self) -> bool {
+        self.view.charge_limit.is_some_and(|limit| limit.is_on)
+    }
+
+    pub(crate) fn charge_limit(&self) -> i32 {
+        let percent = self.view.charge_limit.and_then(|limit| limit.percent);
+        percent.map_or(-1, i32::from)
+    }
+
     pub(crate) fn battery_tone(&self) -> ffi::Tone {
         match self.view.battery {
             Some(Battery {
@@ -2256,6 +2276,7 @@ struct View {
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
+    charge_limit: Option<ChargeLimit>,
     brightness: i32,
     session_seconds: i32,
     played_seconds: i32,
@@ -3048,6 +3069,7 @@ impl View {
             volume: percent,
             muted,
             battery: shell.battery(),
+            charge_limit: shell.charge_limit(),
             brightness,
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
@@ -3484,6 +3506,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
+        SettingsRow::ChargeLimit => ffi::SettingsRow::ChargeLimitRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
         SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
@@ -3691,6 +3714,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DriveEjected => ffi::NoticeKind::DriveEjected,
         NoticeKind::DriveNotEjected => ffi::NoticeKind::DriveNotEjected,
         NoticeKind::DriveNotForgotten => ffi::NoticeKind::DriveNotForgotten,
+        NoticeKind::ChargeLimitUnchanged => ffi::NoticeKind::ChargeLimitUnchanged,
         NoticeKind::GamesDriveUnreadable => ffi::NoticeKind::GamesDriveUnreadable,
         NoticeKind::WaitForDrive => ffi::NoticeKind::WaitForDrive,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,

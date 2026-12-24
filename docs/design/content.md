@@ -352,6 +352,8 @@ Each page in this section returns to its row with B. A list page (language, time
 
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
+| *Battery* (section) | Shows with the row under it | | | |
+| Charge limit | Toggle, off; shows where UPower says that a battery of the console has a charge limit | "Stops charging at <n> %, so that the battery stays in good condition for longer.", or "Stops charging before the battery is full, so that it stays in good condition for longer." when only the battery knows the level, or two batteries have different ones | Developer mode and polish | UPower, which keeps it |
 | *Software* (section) | | | | |
 | System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update online or from a USB drive." | Installable and updatable, then Network and wireless | systemd-sysupdate |
 | Look for updates | Toggle, on a console with the hardware for a network | On. "Tells you when an update is online. Nothing is downloaded until you choose to." | Network and wireless | shell ([lifecycle.md](lifecycle.md#update)) |

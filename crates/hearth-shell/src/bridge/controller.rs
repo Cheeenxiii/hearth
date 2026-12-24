@@ -250,6 +250,7 @@ pub mod ffi {
         DateAndTimeRow,
         HourCycleRow,
         ReducedMotionRow,
+        ChargeLimitRow,
         SystemUpdateRow,
         LookForUpdatesRow,
         AboutRow,
@@ -609,6 +610,7 @@ pub mod ffi {
         DriveEjected,
         DriveNotEjected,
         DriveNotForgotten,
+        ChargeLimitUnchanged,
         GamesDriveUnreadable,
         WaitForDrive,
         DiscNotChanged,
@@ -894,6 +896,8 @@ pub mod ffi {
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
         #[qproperty(bool, battery_charging, READ = battery_charging, NOTIFY = battery_changed)]
+        #[qproperty(bool, charge_limited, READ = charge_limited, NOTIFY = battery_changed)]
+        #[qproperty(i32, charge_limit, READ = charge_limit, NOTIFY = battery_changed)]
         #[qproperty(Tone, battery_tone, READ = battery_tone, NOTIFY = battery_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
@@ -1198,6 +1202,10 @@ pub mod ffi {
         /// The charge of the console's battery; -1 on a console without one.
         fn battery_percent(self: &ShellController) -> i32;
         fn battery_charging(self: &ShellController) -> bool;
+        /// Whether the battery stops charging before it is full.
+        fn charge_limited(self: &ShellController) -> bool;
+        /// The charge that it stops at then, in percent; -1 when it is not known.
+        fn charge_limit(self: &ShellController) -> i32;
         /// Warns of a low battery, then of one almost empty.
         fn battery_tone(self: &ShellController) -> Tone;
         /// In percent; -1 while no panel with a backlight is on.

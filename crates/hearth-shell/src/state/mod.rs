@@ -102,7 +102,7 @@ use storage::Storage;
 use touch::Touched;
 
 pub use add::AddRow;
-pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
+pub use battery::{Battery, Charge, ChargeLimit, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
 pub use controllers::{Connection, Controller, ControllerBattery, ControllerEvent, Controllers};
@@ -416,6 +416,11 @@ pub enum Input {
         command: ClockCommand,
         taken: bool,
     },
+    /// Whether the battery stops charging before it is full; none on a console whose
+    /// battery cannot.
+    ChargeLimit(Option<ChargeLimit>),
+    /// Answers [`Effect::LimitCharge`], when it changed nothing.
+    ChargeLimitUnchanged,
     /// Answers [`Effect::SetLanguage`]: the system took the language, or
     /// keeps its own.
     LanguageAnswered {
@@ -573,6 +578,9 @@ pub enum Effect {
     StoreSettings,
     /// Answered by [`Input::LanguageAnswered`].
     SetLanguage(Language),
+    /// Turns the limit of the battery's charge on or off;
+    /// [`Input::ChargeLimit`] tells of the change.
+    LimitCharge(bool),
     /// Answered by [`Input::ClockAnswered`].
     SetClock(ClockCommand),
     /// The network's time sets the clock, asked for at once, or no longer
@@ -1358,6 +1366,7 @@ pub struct Shell {
     sound_output: OutputChange,
     brightness: Option<u8>,
     battery: BatteryStatus,
+    charge_limit: Option<ChargeLimit>,
     indicator: Option<Indicator>,
     language: Language,
     session: Option<Session>,
@@ -1465,6 +1474,7 @@ impl Shell {
             sound_output: OutputChange::default(),
             brightness: None,
             battery: BatteryStatus::default(),
+            charge_limit: None,
             indicator: None,
             language: Language::default(),
             session: None,
@@ -1834,6 +1844,7 @@ impl Shell {
             places: self.has_places(),
             drives: self.games_drives().len(),
             disks: self.preparable_disks().len(),
+            charge_limit: self.charge_limit.is_some(),
             devices: listed(self.paired_devices().count()),
             headphones: listed(self.paired_headphones().count()),
         }
@@ -2134,6 +2145,11 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
+    /// The limit of the battery's charge; none where there is none.
+    pub fn charge_limit(&self) -> Option<ChargeLimit> {
+        self.charge_limit
+    }
+
     /// The console's battery; none on a console without one.
     pub fn battery(&self) -> Option<Battery> {
         self.battery.current()
@@ -2430,6 +2446,8 @@ impl Shell {
                     | Input::Display(_)
                     | Input::SleepAvailable(_)
                     | Input::Battery(_)
+                    | Input::ChargeLimit(_)
+                    | Input::ChargeLimitUnchanged
                     | Input::Drives(_)
                     | Input::GamesDrives(_)
                     | Input::Import(_)
@@ -3051,6 +3069,14 @@ impl Shell {
             }
             Input::Battery(battery) => {
                 self.battery_changed(battery);
+                Vec::new()
+            }
+            Input::ChargeLimit(limit) => {
+                self.charge_limit = limit;
+                Vec::new()
+            }
+            Input::ChargeLimitUnchanged => {
+                self.notify(NoticeKind::ChargeLimitUnchanged, Subject::Console);
                 Vec::new()
             }
             Input::GameLost => self.lost(),
@@ -5449,6 +5475,10 @@ impl Shell {
             Some(SettingsRow::Wifi) => self.switch_wifi(),
             Some(SettingsRow::AirplaneMode) => self.switch_airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
+            Some(SettingsRow::ChargeLimit) => {
+                let is_on = self.charge_limit.is_some_and(|limit| limit.is_on);
+                vec![Effect::LimitCharge(!is_on)]
+            }
             Some(SettingsRow::NewGamesPlace) => self.change_new_games_place(forward),
             Some(row) => {
                 self.preferences.change(row, forward);

@@ -132,6 +132,10 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 
 UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, which a drop-in of its service names: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; the shell follows the display device, tested against a stand-in UPower; unverified with a real battery, since the VM twins have none.
 
+### Charge limit
+
+The shell turns the limit on and off with `EnableChargeThreshold` on each battery whose `ChargeThresholdSupported` is true, and shows it from `ChargeThresholdEnabled` and `ChargeEndThreshold` ([content.md](content.md#system)). UPower keeps it across restarts, and its own polkit policy allows it to the active session. State: tested against a stand-in UPower; unverified with a real battery and in the image.
+
 ### USB mounting
 
 udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/usr/lib/hearth/mount_options.conf`, which `/etc/udisks2` links to, makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.

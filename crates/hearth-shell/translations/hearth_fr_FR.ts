@@ -2100,6 +2100,23 @@
         <source>This drive can&apos;t be read. To use it again, forget it, then erase it.</source>
         <translation>Ce disque est illisible. Pour le réutiliser, oubliez-le, puis effacez-le.</translation>
     </message>
+    <message>
+        <source>Stops charging before the battery is full, so that it stays in good condition for longer.</source>
+        <translation>Arrête la charge avant que la batterie soit pleine, pour qu’elle reste en bon état plus longtemps.</translation>
+    </message>
+    <message>
+        <source>Stops charging at %1, so that the battery stays in good condition for longer.</source>
+        <extracomment>%1 is a charge in percent, such as &quot;80 %&quot;.</extracomment>
+        <translation>Arrête la charge à %1, pour que la batterie reste en bon état plus longtemps.</translation>
+    </message>
+    <message>
+        <source>Battery</source>
+        <translation>Batterie</translation>
+    </message>
+    <message>
+        <source>Charge limit</source>
+        <translation>Limite de charge</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -3016,6 +3033,10 @@
     <message>
         <source>Not enough space for these games</source>
         <translation>Pas assez d’espace pour ces jeux</translation>
+    </message>
+    <message>
+        <source>The battery charge limit couldn&apos;t be changed</source>
+        <translation>Impossible de changer la limite de charge de la batterie</translation>
     </message>
 </context>
 <context>

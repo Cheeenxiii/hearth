@@ -74,6 +74,8 @@ pub enum NoticeKind {
     DriveRemovedInGame,
     /// The game is on the drive of this model, which is not connected.
     ConnectDrive(String),
+    /// The limit of the battery's charge stays as it was.
+    ChargeLimitUnchanged,
     /// A drive can keep games: new ones go there.
     DriveReady,
     DriveNotPrepared,
@@ -272,6 +274,7 @@ impl NoticeKind {
             | Self::DriveNotPrepared
             | Self::DriveNotEjected
             | Self::DriveNotForgotten
+            | Self::ChargeLimitUnchanged
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed

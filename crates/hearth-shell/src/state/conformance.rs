@@ -2779,6 +2779,7 @@ impl Element {
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
+                    SettingsRow::ChargeLimit => "Charge limit",
                     SettingsRow::SystemUpdate => "System update",
                     SettingsRow::LookForUpdates => "Look for updates",
                     SettingsRow::About => "About",
@@ -5178,6 +5179,8 @@ impl State {
             volume: _,
             brightness: _,
             battery,
+            // Leads nowhere.
+            charge_limit: _,
             indicator: _,
             language,
             session,
@@ -5619,6 +5622,9 @@ impl State {
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,
+            Some(SettingsRow::ChargeLimit) => {
+                self.shell.charge_limit().is_some_and(|limit| limit.is_on)
+            }
             Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             Some(SettingsRow::AirplaneMode) => self.shell.airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.shell.bluetooth_wanted(),
@@ -5645,6 +5651,8 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::LimitCharge(on) = effect {
+                self.handle(Input::ChargeLimit(Some(charge_limit(*on))));
             } else if let Effect::RemoveGame(game) = effect {
                 self.handle(Input::Import(Report::Removed {
                     id: *game,
@@ -6976,6 +6984,11 @@ impl State {
     }
 }
 
+fn charge_limit(is_on: bool) -> ChargeLimit {
+    let percent = Some(80);
+    ChargeLimit { is_on, percent }
+}
+
 /// The console's battery, critical or on its charger.
 fn battery(critical: bool) -> Battery {
     let (charge, warning) = if critical {
@@ -7321,6 +7334,7 @@ fn walk(
     }
     if plan.bluetooth {
         shell.handle(0, Input::Battery(Some(battery(false))));
+        shell.handle(0, Input::ChargeLimit(Some(charge_limit(false))));
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
         let paired = [paired_gamepad(), paired_headphones()].map(|device| bluetooth::Device {
             trusted: true,

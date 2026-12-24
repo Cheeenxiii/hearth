@@ -106,7 +106,7 @@ The kind is the `port.type` of the active route of the sink's card, but for a Bl
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/usr/lib/hearth/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` for everything in this section. It compares the percentage itself only where an update or an installation asks for a charge of its own ([lifecycle.md](lifecycle.md#update)). Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
+Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging or waiting to (`State` charging or pending-charge). A battery held at its [charge limit](content.md#system) with the charger connected is expected to wait, so to keep that icon (unverified: what each driver reports).
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -115,6 +115,7 @@ Status area: battery icon filled in five steps, the nearest quarter of the charg
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged, once per connection of the charger | Notice, success | "Battery charged" | 3 s | yes | dropped |
+| The [charge limit](content.md#system) could not be changed | Notice, danger | "The battery charge limit couldn't be changed" | 6 s | yes | — |
 
 Low and critical each show once per discharge; charging resets them. A shell that starts on a low battery only colours the icon, since it cannot tell a power on from its own restart; from the critical level, it warns. An unknown `State` keeps the one before it. Connecting the charger during a game withdraws a battery warning that still shows. All on the primary output.
 

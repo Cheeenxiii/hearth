@@ -113,6 +113,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
     let (language_choice, languages) = async_channel::unbounded();
+    let (charge_limit, charge_limits) = async_channel::unbounded();
     let (clock, clock_commands) = async_channel::unbounded();
     let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (network, network_commands) = async_channel::unbounded();
@@ -247,9 +248,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
                     ),
-                    future::join3(
+                    future::join4(
                         backlight::serve(brightnesses, report.clone()),
                         upower::watch(report.clone()),
+                        upower::limit_charge(charge_limits, report.clone()),
                         machine::watch(engines.clone(), report.clone()),
                     ),
                     future::join(
@@ -319,6 +321,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         sounds: sounds::play().context("cannot start the interface sounds")?,
         brightness,
         language: language_choice,
+        charge_limit,
         clock,
         importer,
         storage,

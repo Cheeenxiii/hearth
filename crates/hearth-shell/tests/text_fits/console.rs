@@ -284,6 +284,7 @@ impl Console {
             sounds: sounds::channel().0,
             brightness: async_channel::unbounded().0,
             language: async_channel::unbounded().0,
+            charge_limit: async_channel::unbounded().0,
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
             storage: async_channel::unbounded().0,

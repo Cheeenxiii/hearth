@@ -15102,3 +15102,41 @@ fn the_open_game_stays_when_the_drive_of_the_next_one_goes() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn the_charge_is_limited_from_the_system_section_where_the_battery_can_be() -> TestResult {
+    let limit = |is_on| {
+        Input::ChargeLimit(Some(ChargeLimit {
+            is_on,
+            percent: Some(80),
+        }))
+    };
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.open_section(Section::System);
+    let rows = |console: &Console| console.shell.settings_rows();
+    assert!(!rows(&console).contains(&SettingsRow::ChargeLimit));
+    console.input(limit(false));
+    assert_eq!(rows(&console)[0], SettingsRow::ChargeLimit);
+    console.press(Action::Up);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ChargeLimit));
+    assert_eq!(console.press(Action::Accept), [Effect::LimitCharge(true)]);
+    console.input(limit(true));
+    assert_eq!(console.press(Action::Accept), [Effect::LimitCharge(false)]);
+    console.input(Input::ChargeLimitUnchanged);
+    assert_eq!(console.kinds(), [NoticeKind::ChargeLimitUnchanged]);
+    assert!(
+        console
+            .shell
+            .charge_limit()
+            .is_some_and(|limit| limit.is_on)
+    );
+
+    // Its battery is gone, and the focus goes to the next row.
+    console.input(Input::ChargeLimit(None));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::SystemUpdate)
+    );
+    Ok(())
+}

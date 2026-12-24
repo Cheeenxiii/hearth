@@ -634,6 +634,8 @@ QtObject {
             return qsTr("The drive couldn't be ejected");
         case Shell.DriveNotForgotten:
             return qsTr("The drive couldn't be forgotten");
+        case Shell.ChargeLimitUnchanged:
+            return qsTr("The battery charge limit couldn't be changed");
         case Shell.GamesDriveUnreadable:
             return qsTr("The games on the drive can't be read");
         case Shell.WaitForDrive:
