@@ -45,8 +45,8 @@ impl Memory {
                 game: 320,
                 ..one_screen
             },
-            // Both start the Windows test game, and Proton copies files to prepare the first
-            // start. The kernel keeps more of them in memory in the one that has no shell.
+            // Both start the Windows test game: the first for the first time, when Proton copies
+            // files that the kernel keeps in memory, the second again after a restart.
             Scenario::Games => Self {
                 game: 1344,
                 ..one_screen
