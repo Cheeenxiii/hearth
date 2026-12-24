@@ -15,6 +15,7 @@ mod installation;
 mod manifest;
 mod names;
 mod profile;
+mod requirements;
 mod security_context;
 mod systemd;
 mod unit;

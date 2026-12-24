@@ -2,6 +2,9 @@
 //! ([ADR 0048](../../../docs/adr/0048-what-a-machine-can-run.md)): the report that the
 //! program `hearth-machine` writes for the shell.
 
+mod opengl_es;
+
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::io;
@@ -9,15 +12,21 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::opengl_es::OpenGlEs;
+
 /// The report, in the runtime directory of the session.
 const REPORT: &str = "hearth/machine.toml";
 
-/// What the drivers said. A field without a value is something they did not say.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+/// What the drivers and the kernel said. A field without a value is something they did not say.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Machine {
     /// The raw power of the GPU that games draw with, in billions of operations a second.
     pub gpu_power: Option<u32>,
+    /// The latest version of OpenGL ES that the driver of this GPU offers.
+    pub opengl_es: Option<OpenGlEs>,
+    /// The extensions of the processor, as the kernel names them.
+    pub processor: Option<BTreeSet<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -84,8 +93,12 @@ mod tests {
     fn a_report_is_read_as_it_was_written() -> Result<(), Error> {
         let session = tempfile::tempdir()?;
         let path = session.path().join(REPORT);
-        for gpu_power in [Some(1638), None] {
-            let machine = Machine { gpu_power };
+        let known = Machine {
+            gpu_power: Some(1638),
+            opengl_es: Some(OpenGlEs { major: 3, minor: 2 }),
+            processor: Some(BTreeSet::from(["avx".to_owned(), "sse4_2".to_owned()])),
+        };
+        for machine in [known, Machine::default()] {
             machine.write_to(&path)?;
             assert_eq!(Machine::read_from(&path)?, machine);
         }

@@ -34,6 +34,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
+| `requires` | table | Optional. What the engine cannot do without; see [Requirements](#requirements). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
@@ -274,6 +275,25 @@ layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
 asks for the table of every system of the cores Hearth ships, and the cores'
 controls test compares it with what a game reads.
+
+## Requirements
+
+```toml
+[requires]
+opengl-es = "3.2"
+processor.x86_64 = ["sse4_1", "sse4_2"]
+```
+
+| Key | Meaning |
+|---|---|
+| `opengl-es` | The oldest version of OpenGL ES with which the engine draws. |
+| `processor` | By architecture, as Rust names it: the extensions of the processor that the engine is compiled for, as `/proc/cpuinfo` names them. |
+
+`hearth-machine` asks the driver and the kernel what the console has
+([ADR 0048](../docs/adr/0048-what-a-machine-can-run.md)). When something is
+missing, the shell says that the console cannot run the games of these systems
+and starts none. What could not be read refuses nothing. An engine lists only
+what it fails without on every game.
 
 ## Saves
 

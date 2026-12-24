@@ -1392,6 +1392,7 @@ dependencies = [
  "blocking",
  "clap",
  "futures-util",
+ "hearth-machine",
  "hearth-test-save",
  "rustix 1.1.6",
  "sd-notify",
@@ -1446,12 +1447,14 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "hearth-system",
+ "khronos-egl",
  "rustix 1.1.6",
  "serde",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
  "tracing",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
 ]

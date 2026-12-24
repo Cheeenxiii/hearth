@@ -7,9 +7,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use hearth_machine::Machine;
 use serde::{Deserialize, Serialize};
 
 use crate::buttons::{ButtonsError, ConsoleButtons};
+use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
@@ -263,6 +265,7 @@ pub struct Engine {
     systems: Vec<SystemId>,
     saves: HashMap<SystemId, SystemSaves>,
     buttons: HashMap<SystemId, ConsoleButtons>,
+    requirements: Requirements,
     /// Absolute path of the program, `exec[0]`.
     program: String,
     /// `exec[1..]`.
@@ -284,6 +287,8 @@ impl Engine {
             saves: HashMap<String, SystemSaves>,
             #[serde(default)]
             buttons: HashMap<String, ConsoleButtons>,
+            #[serde(default)]
+            requires: Requirements,
         }
 
         if !is_engine_id(id) {
@@ -334,6 +339,7 @@ impl Engine {
             systems,
             saves,
             buttons,
+            requirements: raw.requires,
             program,
             args,
             install,
@@ -562,6 +568,18 @@ impl Engines {
         }
         refused.sort_by(|a, b| a.path.cmp(&b.path));
         Self { by_system, refused }
+    }
+
+    /// The systems whose engine needs something that `machine` lacks.
+    pub fn beyond(&self, machine: &Machine) -> Vec<SystemId> {
+        SystemId::ALL
+            .into_iter()
+            .filter(|&system| {
+                self.for_system(system).is_some_and(|engine| {
+                    !engine.requirements.are_met(machine, std::env::consts::ARCH)
+                })
+            })
+            .collect()
     }
 
     /// The engine that runs `system`, if one was accepted.

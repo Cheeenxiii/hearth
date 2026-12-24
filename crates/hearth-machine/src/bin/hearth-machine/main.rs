@@ -4,6 +4,8 @@
 mod compositor;
 mod drm;
 mod gpu;
+mod opengl_es;
+mod processor;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -11,6 +13,7 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use hearth_machine::Machine;
 use hearth_system::journal;
+use wayland_client::Connection;
 
 use crate::gpu::Gpu;
 
@@ -27,16 +30,30 @@ fn main() -> ExitCode {
 
 fn run() -> anyhow::Result<()> {
     Machine::forget().context("cannot remove the last report")?;
-    let device = compositor::main_device()?;
+    let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
+    let device = compositor::main_device(&connection)?;
     let power = Gpu::of_device(Path::new("/sys"), device).and_then(|gpu| gpu.power());
-    let gpu_power = match power {
-        Ok(power) => Some(power),
-        Err(error) => {
-            tracing::info!("the power of the GPU is unknown: {error:#}");
-            None
-        }
+    let mut machine = Machine {
+        gpu_power: known("the power of the GPU", power),
+        opengl_es: None,
+        processor: known(
+            "the processor",
+            processor::extensions(Path::new("/proc/cpuinfo")),
+        ),
     };
-    let machine = Machine { gpu_power };
-    tracing::info!(gpu_power, "the machine is known");
-    machine.write().context("cannot write the report")
+    // What the kernel says is kept if the driver, loaded from here on, crashes.
+    machine.write().context("cannot write the report")?;
+    machine.opengl_es = known("OpenGL ES", opengl_es::latest(&connection));
+    machine.write().context("cannot write the report")?;
+    tracing::info!(
+        gpu_power = machine.gpu_power,
+        opengl_es = machine.opengl_es.map(tracing::field::display),
+        "the machine is known"
+    );
+    Ok(())
+}
+
+fn known<T>(what: &str, read: anyhow::Result<T>) -> Option<T> {
+    read.inspect_err(|error| tracing::info!("{what} is unknown: {error:#}"))
+        .ok()
 }
