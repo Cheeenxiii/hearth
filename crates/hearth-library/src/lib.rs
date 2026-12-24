@@ -8,6 +8,7 @@
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
 //! games of several files in `docs/adr/0031-games-of-several-files.md`,
 //! recipes in `docs/adr/0041-recipes.md`,
+//! engines of the player in `docs/adr/0020-offline-first-and-player-engines.md`,
 //! profiles in `docs/adr/0029-player-profiles.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
@@ -30,6 +31,7 @@ mod library;
 mod limits;
 mod package;
 mod pe;
+mod player_engines;
 mod preparation;
 mod profiles;
 mod programs;
@@ -42,11 +44,12 @@ mod unpack;
 mod windows;
 
 pub use chd::{DISC_READER, read_disc};
-pub use format::{PACKAGE_EXTENSION, extensions};
+pub use format::{PACKAGE_EXTENSION, extensions, known_extensions};
 pub use import::{ImportEnd, ImportEvent, ImportReport, STORAGE_RESERVE};
 pub use installers::{InstallerFailed, InstallerRun, InstallerRunner};
 pub use interrupt::{Interrupt, Interruption};
 pub use library::{Error, Game, Library, Play, Result};
+pub use player_engines::{ENGINE_EXTENSION, EngineData, EngineFiles, FoundEngine};
 pub use preparation::{PreparationFailed, Preparer};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
 pub use programs::{FoundRecipe, InstallProgress, KnownProgram, NotInstalled, Parts, find_parts};

@@ -194,6 +194,11 @@ impl Games {
         })))
     }
 
+    /// Directory where the games of `engine` keep their cache, for its removal.
+    pub fn engine_cache_dir(&self, engine: &str) -> PathBuf {
+        self.0.paths.engine_cache_dir(engine).into()
+    }
+
     /// Starts a game. Returns once the engine is ready and its control socket connected.
     /// Refused while another game unit is loaded. A unit whose start fails is stopped
     /// before this returns, and so is one whose start is `cancelled` before it is ready,

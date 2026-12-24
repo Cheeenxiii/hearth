@@ -122,7 +122,7 @@ impl RuntimePaths {
     }
 
     /// The `CacheDirectory=` of the games of `engine`.
-    fn engine_cache_dir(&self, engine: &str) -> String {
+    pub(crate) fn engine_cache_dir(&self, engine: &str) -> String {
         format!("{}/{engine}", self.engines_cache_dir())
     }
 

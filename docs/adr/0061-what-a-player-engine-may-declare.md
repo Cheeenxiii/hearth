@@ -13,6 +13,7 @@ Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engin
 - **The sockets of native programs.** In its empty network, a player engine may create netlink and Internet sockets, whatever its system. SDL finds no controller without the first.
 - **One engine per declared system.** Two player engines that declare the same `x-` system are both refused, as two that declare the same extension are. Several may run a system that Hearth knows, since the player chooses.
 - **The engine in use** is the one the player chose, else Hearth's own, else the first by id. A choice whose engine is gone counts for nothing, and holds again if the engine comes back.
+- **Files imported for an engine** go flat into `import_dir`, under their own names, and replace files of the same names. The engine writes in that directory, so Hearth follows no link there, and a name that is a directory or a link is skipped and reported.
 
 ## Consequences
 - `HOME` is not set for a player engine: a program that insists on it starts from a script of the engine, which receives `{engine_data}`.

@@ -454,7 +454,7 @@ impl Engine {
     }
 
     /// Absolute path of the engine's program.
-    pub(crate) fn program(&self) -> &str {
+    pub fn program(&self) -> &str {
         &self.program
     }
 
@@ -674,8 +674,8 @@ impl Engines {
         &self.player
     }
 
-    /// The ids of the engines of the image.
-    pub(crate) fn has_engine(&self, id: &str) -> bool {
+    /// Whether `id` is that of an engine of the image.
+    pub fn has_engine(&self, id: &str) -> bool {
         self.by_system.values().any(|engine| engine.id == id)
     }
 
