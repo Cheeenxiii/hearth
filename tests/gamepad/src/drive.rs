@@ -14,6 +14,8 @@ use crate::recording::Recording;
 
 const HOME_SHOWN: Event = shell("home shown");
 const GAME_LAUNCHED: Event = shell("game launched");
+/// The unit of the game is gone.
+const GAME_ENDED: Event = shell("game ended");
 const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
 const DRIVE_READ: Event = shell("USB drive read");
@@ -25,7 +27,6 @@ const INSTALLED: Event = shell("installed");
 const GAME_HOST: Engine = Engine("hearth-emu");
 const WINDOWS_ENGINE: Engine = Engine("hearth-pc");
 const DISC_CHANGED: Event = GAME_HOST.event("disc changed");
-const GAME_SAVED: Event = GAME_HOST.event("save written; exiting");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
     identifier: "hearth-vm-write-update",
@@ -440,8 +441,8 @@ impl Driver {
         self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])?;
         // On the dialog that asks to close the game, Cancel has the focus.
         self.press_all(&[Press::Up, Press::A, side, Press::A, Press::Right, Press::A])?;
-        self.wait(&[GAME_SAVED])?;
-        // The profile changes once the unit of the game is gone, then home shows.
+        self.wait(&[GAME_ENDED])?;
+        // The shell then stores the time played and the profile, and home shows.
         thread::sleep(REST_TIME);
         Ok(())
     }

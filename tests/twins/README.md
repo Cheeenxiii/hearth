@@ -2,9 +2,8 @@
 
 A twin describes everything the guest software sees of one machine: its
 identity (DMI, CPU), its screens, whether its panel is a touch screen and how
-many controllers it has of its own.
-Twins are test data, not product code: `cargo xtask vm --twin <name>`
-boots the image in QEMU as that machine.
+many controllers it has of its own. Twins are test data, not product code:
+`cargo xtask vm --twin <name>` boots the image in QEMU as that machine.
 
 Each `<name>.toml` file holds:
 

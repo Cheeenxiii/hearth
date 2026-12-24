@@ -35,13 +35,13 @@ pub fn tap(qmp: &mut Qmp, output: &Output, point: (f64, f64)) -> Result<()> {
 /// and height of the panel.
 fn panel_point(output: &Output, point: (f64, f64)) -> (f64, f64) {
     let (width, height) = output.logical_size();
-    let (x, y) = (point.0 / f64::from(width), point.1 / f64::from(height));
-    match output.panel_orientation.unwrap_or(PanelOrientation::Normal) {
-        PanelOrientation::Normal => (x, y),
-        PanelOrientation::UpsideDown => (1.0 - x, 1.0 - y),
-        PanelOrientation::LeftSideUp => (y, 1.0 - x),
-        PanelOrientation::RightSideUp => (1.0 - y, x),
-    }
+    output
+        .panel_orientation
+        .unwrap_or(PanelOrientation::Normal)
+        .on_panel(
+            (point.0 / f64::from(width), point.1 / f64::from(height)),
+            (1.0, 1.0),
+        )
 }
 
 /// An event of the only finger. QEMU wants every field in each, and reads the axis and its

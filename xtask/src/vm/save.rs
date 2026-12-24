@@ -150,7 +150,6 @@ pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
 mod tests {
     use super::*;
 
-    /// What the test ROM keeps in its save memory.
     fn ram(numbers: [u32; 3]) -> Vec<u8> {
         let mut ram = SIGNATURE.to_vec();
         ram.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));

@@ -454,12 +454,7 @@ impl Picture {
     /// The pixel that the player sees at `(x, y)`.
     fn upright(&self, x: usize, y: usize) -> Colour {
         let (right, bottom) = (self.width - 1, self.height - 1);
-        let (x, y) = match self.orientation {
-            PanelOrientation::Normal => (x, y),
-            PanelOrientation::UpsideDown => (right - x, bottom - y),
-            PanelOrientation::LeftSideUp => (y, bottom - x),
-            PanelOrientation::RightSideUp => (right - y, x),
-        };
+        let (x, y) = self.orientation.on_panel((x, y), (right, bottom));
         self.pixels[y * self.width + x]
     }
 }

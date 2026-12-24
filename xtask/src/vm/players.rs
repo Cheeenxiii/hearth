@@ -61,9 +61,12 @@ pub fn check(data: &Path) -> Result<u32> {
         );
         ran += save.seconds;
     }
+    let last_session = Duration::from_secs(RECORDING_SECONDS.into());
     ensure!(
-        dates[0] > dates[1],
-        "the first player played last, but the last play dates are {dates:?}"
+        dates[0]
+            .duration_since(dates[1])
+            .is_ok_and(|between| between >= last_session * 9 / 10),
+        "the first player played last, for {last_session:?}, but the last play dates are {dates:?}"
     );
     ensure!(
         library.current_profile()?.as_ref() == profiles.first(),

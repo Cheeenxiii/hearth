@@ -1,6 +1,7 @@
 //! Display outputs of the virtual machine.
 
 use std::fmt;
+use std::ops::Sub;
 use std::str::FromStr;
 
 use anyhow::{Result, bail};
@@ -33,6 +34,17 @@ impl PanelOrientation {
     /// Whether the panel is mounted sideways, so its logical size has width and height swapped.
     pub fn is_sideways(self) -> bool {
         matches!(self, Self::LeftSideUp | Self::RightSideUp)
+    }
+
+    /// The place on the panel, whose last column and row are `right` and `bottom`, of the
+    /// point that the player sees at `(x, y)`.
+    pub fn on_panel<T: Sub<Output = T>>(self, (x, y): (T, T), (right, bottom): (T, T)) -> (T, T) {
+        match self {
+            Self::Normal => (x, y),
+            Self::UpsideDown => (right - x, bottom - y),
+            Self::LeftSideUp => (y, bottom - x),
+            Self::RightSideUp => (right - y, x),
+        }
     }
 }
 
