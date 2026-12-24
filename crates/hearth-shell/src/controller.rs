@@ -2482,8 +2482,9 @@ impl NoticeView {
                 Subject::Battery => -5,
                 Subject::Installation => -6,
                 Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOnline => -8,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -10),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },

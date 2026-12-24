@@ -124,7 +124,7 @@ impl Source {
 /// itself.
 const LOOK_AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
 /// The same after a look without an answer.
-const RETRY_MS: u64 = 60 * 60 * 1000;
+pub(super) const RETRY_MS: u64 = 15 * 60 * 1000;
 
 /// When the console looks for updates online by itself: when it starts, when
 /// it wakes and once a day.
@@ -196,7 +196,9 @@ impl SystemUpdate {
     /// The version online.
     fn online_version(&self) -> Option<&str> {
         match self.online.shown() {
-            Some(updates::Online::Newer(version)) => Some(version),
+            Some(updates::Online::Newer(version) | updates::Online::Tried(version)) => {
+                Some(version)
+            }
             _ => None,
         }
     }
@@ -370,7 +372,13 @@ impl Shell {
             Some(UpdateStep::Waiting | UpdateStep::Found(Origin::Online))
         );
         if !self.connected() {
-            self.update.online = Online::default();
+            let lost = std::mem::take(&mut self.update.online);
+            if lost.since_ms.is_some() && lost.answer.is_none() {
+                self.update.look_again();
+            }
+        }
+        if self.screen.shows_the_game() || self.current_launch().is_some() {
+            self.notices.remove(Subject::UpdateOnline);
         }
         let online = &mut self.update.online;
         if asked && !online.asked {
@@ -428,7 +436,8 @@ impl Shell {
     }
 
     /// Tells once of the version that a look found while no stage waited for
-    /// it. The notice waits for home, so that it never shows over a game.
+    /// it, unless the console could not start it. The notice waits for home, so
+    /// that it never shows over a game, and for the picture to be on.
     fn tell_update_online(&mut self) {
         let Some(answer) = self.update.online.shown().cloned() else {
             return;
@@ -440,14 +449,15 @@ impl Shell {
                 return;
             }
         };
-        if !self.at_home() {
+        if !self.at_home() || self.idle.is_idle() {
             return;
         }
         self.update.online = Online::default();
         if self.update.step() == UpdateStep::Waiting
             && self.update.schedule.told.as_ref() != Some(&told)
         {
-            self.tell_update(NoticeKind::UpdateOnline(told.clone()));
+            let notice = NoticeKind::UpdateOnline(told.clone());
+            self.notify(notice, Subject::UpdateOnline);
             self.update.schedule.told = Some(told);
         }
     }
@@ -463,7 +473,7 @@ impl Shell {
             None => online.since_ms.map(|_| OnlineSearch::Searching),
             Some(updates::Online::UpToDate) => Some(OnlineSearch::UpToDate),
             Some(updates::Online::Unanswered) => Some(OnlineSearch::Unanswered),
-            Some(updates::Online::Newer(_)) => None,
+            Some(updates::Online::Newer(_) | updates::Online::Tried(_)) => None,
         }
     }
 

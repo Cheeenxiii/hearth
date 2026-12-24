@@ -19,6 +19,7 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
@@ -255,6 +256,7 @@ impl Console {
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
+                | Subject::UpdateOnline
                 | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
@@ -8790,7 +8792,7 @@ fn the_console_looks_for_an_update_by_itself_and_tells_of_it_once() -> TestResul
     let looks = Effect::LookForUpdateOnline;
     assert_eq!(console.cable(true), std::slice::from_ref(&looks));
     console.answer_online(updates::Online::Unanswered);
-    assert!(!console.wait(HOUR_MS - 1).contains(&looks));
+    assert!(!console.wait(RETRY_MS - 1).contains(&looks));
     assert!(console.wait(1).contains(&looks), "without an answer");
     console.answer_online(updates::Online::Newer(NEXT.into()));
     console.wait(SPINNER_MINIMUM_MS);
@@ -8816,6 +8818,49 @@ fn an_update_online_is_never_told_over_a_game() -> TestResult {
     console.input(Input::Released(Action::Guide));
     console.settle();
     assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    console.press(Action::Accept);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.kinds(), [], "it goes with home");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_waits_for_the_picture_to_be_told() -> TestResult {
+    let mut console = left_alone()?;
+    console.cable(true);
+    console.wait(2 * MINUTE_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Right);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn a_version_online_that_did_not_start_is_offered_by_the_stage_only() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.open_update();
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    Ok(())
+}
+
+#[test]
+fn the_console_looks_again_once_connected_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = [Effect::LookForUpdateOnline];
+    assert_eq!(console.cable(true), looks);
+    console.cable(false);
+    assert_eq!(console.cable(true), looks);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.cable(false);
+    assert_eq!(console.cable(true), [], "it has its answer");
     Ok(())
 }
 
@@ -8850,6 +8895,21 @@ fn the_look_for_updates_can_be_off() -> TestResult {
             .contains(&Effect::LookForUpdateOnline)
     );
     assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_turned_on_again_looks_at_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.presses(Action::Accept, 2);
+    let back = [Action::Back, Action::Back].map(|action| console.press(action));
+    assert!(back.concat().contains(&Effect::LookForUpdateOnline));
     Ok(())
 }
 

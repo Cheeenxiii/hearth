@@ -178,6 +178,8 @@ pub enum Report {
 pub enum Online {
     /// A version newer than the one that runs.
     Newer(String),
+    /// The same, but the console holds it already: it did not start.
+    Tried(String),
     UpToDate,
     /// There was no answer, or one that nothing vouches for.
     Unanswered,
@@ -207,6 +209,8 @@ enum Error {
     Lost,
     #[error("the source does not answer")]
     NoAnswer,
+    #[error("systemd-sysupdate does not list the version that runs")]
+    NotListed,
     #[error("the version is not written whole")]
     Unfinished,
     #[error("unexpected description of a version: {0}")]
@@ -332,9 +336,9 @@ impl<R: Fn(Report)> Updates<R> {
         }
     }
 
-    /// The next command; none once their channel closes. A look online goes
-    /// on until then: it is dropped for a command and starts again after it, so
-    /// that a network that does not answer holds back no drive.
+    /// The next command; none once their channel is closed and the look online
+    /// under way is over. That look is dropped for a command and starts again
+    /// after it, so that a network that does not answer holds back no drive.
     async fn next(
         &self,
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
@@ -363,7 +367,7 @@ impl<R: Fn(Report)> Updates<R> {
         mounts: Vec<PathBuf>,
     ) -> Report {
         match in_time(self.look(connect, mounts)).await {
-            Ok(Some((version, directory))) => {
+            Ok(Some((Newer { version, .. }, directory))) => {
                 info!(version, "an update is on the USB drive");
                 Report::Found {
                     drive,
@@ -392,7 +396,7 @@ impl<R: Fn(Report)> Updates<R> {
         &self,
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
         mounts: Vec<PathBuf>,
-    ) -> Result<Option<(String, PathBuf)>, Error> {
+    ) -> Result<Option<(Newer, PathBuf)>, Error> {
         let source = unblock(move || mounts.into_iter().find(|mount| is_source(mount)));
         let Some(source) = source.await else {
             return Ok(None);
@@ -406,9 +410,13 @@ impl<R: Fn(Report)> Updates<R> {
     async fn online(&self, connect: &impl AsyncFn() -> zbus::Result<Connection>) -> Online {
         let look = in_time(async { self.newer(&connect().await?, None).await });
         match look.await {
-            Ok(Some(version)) => {
-                info!(version, "an update is online");
-                Online::Newer(version)
+            Ok(Some(Newer { version, tried })) => {
+                info!(version, tried, "an update is online");
+                if tried {
+                    Online::Tried(version)
+                } else {
+                    Online::Newer(version)
+                }
             }
             Ok(None) => {
                 info!("no newer version is online");
@@ -429,16 +437,21 @@ impl<R: Fn(Report)> Updates<R> {
         &self,
         bus: &Connection,
         directory: Option<&Path>,
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<Option<Newer>, Error> {
         let target = target(bus, directory).await?;
         let versions = target.list(0).await?;
-        for version in versions
-            .into_iter()
-            .take_while(|version| *version != self.boot.version)
-        {
-            let text = target.describe(&version, 0).await?;
-            if serde_json::from_str::<Description>(&text)?.available {
-                return Ok(Some(version));
+        let running = versions
+            .iter()
+            .position(|version| *version == self.boot.version)
+            .ok_or(Error::NotListed)?;
+        for version in &versions[..running] {
+            let text = target.describe(version, 0).await?;
+            let description: Description = serde_json::from_str(&text)?;
+            if description.available {
+                return Ok(Some(Newer {
+                    version: version.clone(),
+                    tried: matches!(description.state(), State::Installed),
+                }));
             }
         }
         Ok(None)
@@ -660,6 +673,13 @@ async fn target(bus: &Connection, directory: Option<&Path>) -> Result<TargetProx
         .find(|(class, name, _)| (class.as_str(), name.as_str()) == wanted)
         .ok_or(Error::NoTarget)?;
     Ok(TargetProxy::builder(bus).path(path).build().await?)
+}
+
+/// A version newer than the one that runs, which its source has whole.
+struct Newer {
+    version: String,
+    /// Whether the console holds it already: it did not start.
+    tried: bool,
 }
 
 /// What sysupdate knows of a version.
@@ -1036,6 +1056,18 @@ mod tests {
             let reports = console.run(&[Command::LookOnline])?;
             assert_eq!(reports, [Report::Online(expected)]);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_online_that_did_not_start_is_told_apart() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            online: Network::Holds("3"),
+            written: Written::Installed,
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::LookOnline])?;
+        assert_eq!(reports, [Report::Online(Online::Tried("3".into()))]);
         Ok(())
     }
 

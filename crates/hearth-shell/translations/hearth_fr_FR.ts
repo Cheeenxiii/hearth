@@ -1708,7 +1708,7 @@
     </message>
     <message>
         <source>Look for updates</source>
-        <translation>Rechercher les mises à jour</translation>
+        <translation>Alertes de mise à jour</translation>
     </message>
     <message>
         <source>Tells you when an update is online. Nothing is downloaded until you choose to.</source>

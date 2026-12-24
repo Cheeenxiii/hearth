@@ -4746,6 +4746,9 @@ impl Shell {
             Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
             Some(row) => {
                 self.preferences.change(row, forward);
+                if row == SettingsRow::LookForUpdates {
+                    self.update.look_again();
+                }
                 vec![Effect::StoreSettings]
             }
             None => Vec::new(),

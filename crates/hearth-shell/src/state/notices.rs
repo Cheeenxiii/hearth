@@ -308,6 +308,8 @@ pub enum Subject {
     Profiles,
     /// The update of the system.
     Update,
+    /// The update that is online.
+    UpdateOnline,
     /// The installation of the system.
     Installation,
     /// The update that a USB drive holds.
