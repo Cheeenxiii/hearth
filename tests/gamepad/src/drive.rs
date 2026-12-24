@@ -188,7 +188,7 @@ const FIRST_BOOT: [(&str, Event, &[Press]); 6] = [
 /// The shell's record of the first boot.
 const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 
-/// Waits from power on, on an emulated machine without hardware acceleration.
+/// Waits from power on.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);

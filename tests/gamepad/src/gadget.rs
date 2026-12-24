@@ -42,7 +42,7 @@ const INPUT_DEVICES: &str = "/sys/class/input";
 const HOST_CONTROLLER: &str = "/vhci_hcd.0/";
 
 /// Waits until the guest's driver has taken the controller.
-const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The device descriptor fields and strings of the wired controller.
@@ -166,9 +166,9 @@ impl Gadget {
         })
     }
 
-    /// Waits until the guest's driver has made an evdev node for the controller.
-    pub fn wait_driver(&self) -> Result<()> {
-        let deadline = Instant::now() + DRIVER_TIMEOUT;
+    /// Waits up to `limit` until the guest's driver has made an evdev node for the controller.
+    pub fn wait_driver(&self, limit: Duration) -> Result<()> {
+        let deadline = Instant::now() + limit;
         while !self.nodes()?.iter().any(|node| node.contains("event")) {
             ensure!(Instant::now() < deadline, "no driver took the gamepad");
             thread::sleep(POLL_INTERVAL);

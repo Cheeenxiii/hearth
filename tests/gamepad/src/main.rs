@@ -23,6 +23,7 @@ use clap::{Parser, Subcommand};
 
 use crate::controller::{Controller, Press};
 use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
+use crate::gadget::DRIVER_TIMEOUT;
 use crate::recording::Recording;
 
 /// Made by systemd in the boot that carried out a factory reset.
@@ -128,7 +129,7 @@ fn main() -> Result<()> {
             let recording = read(&recording)?;
             systemctl(&[], &["stop", INPUT_PLUMBER])?;
             let mut controller = Controller::connect()?;
-            controller.check_out_of_reach()?;
+            controller.check_out_of_reach(machine.wait_time(DRIVER_TIMEOUT))?;
             systemctl(&[], &["start", INPUT_PLUMBER])?;
             controller.replay(&recording)?;
         }
