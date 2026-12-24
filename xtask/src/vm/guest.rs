@@ -534,7 +534,7 @@ const LATE_NETWORK_DROPIN: &str = "\
 ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
 ";
 
-/// User unit of the wireless scenario: drives the networks and pairs headphones as the shell does.
+/// User unit of the wireless scenario: drives the networks as the shell does, and pairs headphones.
 fn wireless_unit() -> String {
     format!(
         "\

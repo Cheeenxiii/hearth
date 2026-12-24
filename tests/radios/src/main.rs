@@ -1,4 +1,4 @@
-//! Drives a cable, Wi-Fi networks and Bluetooth headphones with the clients of the shell,
+//! Drives a cable and Wi-Fi networks with the client of the shell, then pairs headphones,
 //! against the image's own NetworkManager, BlueZ and PipeWire.
 //!
 //! Runs in the player's session, so it also proves what polkit and the D-Bus policies let

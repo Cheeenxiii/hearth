@@ -55,7 +55,7 @@ HEADPHONES_NAMED = bytes(
 INQUIRY_SCAN = 0x01
 INQUIRY_UNIT_SECONDS = 1.28
 
-# What the headphones play: any stereo SBC at 48 kHz.
+# What the headphones play: SBC in joint stereo, whose silence `take_sound` can tell.
 SBC = a2dp.SbcMediaCodecInformation
 SBC_CAPABILITIES = avdtp.MediaCodecCapabilities(
     media_type=avdtp.AVDTP_AUDIO_MEDIA_TYPE,
@@ -63,7 +63,7 @@ SBC_CAPABILITIES = avdtp.MediaCodecCapabilities(
     media_codec_information=SBC(
         sampling_frequency=SBC.SamplingFrequency.SF_48000
         | SBC.SamplingFrequency.SF_44100,
-        channel_mode=SBC.ChannelMode.JOINT_STEREO | SBC.ChannelMode.STEREO,
+        channel_mode=SBC.ChannelMode.JOINT_STEREO,
         block_length=SBC.BlockLength.BL_16,
         subbands=SBC.Subbands.S_8,
         allocation_method=SBC.AllocationMethod.LOUDNESS,
@@ -136,7 +136,8 @@ class Adapter(Controller):
     event that Linux waits for.
 
     Bumble 0.0.236 answers no inquiry, encrypts no classic connection, and pairs anew each time
-    it is asked to authenticate, whatever key the host kept. It always sends the older event for
+    it is asked to authenticate, whatever key the host kept. It says that the key of a pairing is
+    of Secure Connections, which this adapter does not offer. It always sends the older event for
     a low-energy connection, even to a host that asks for the enhanced one, as Linux does of an
     adapter with extended advertising. Linux then holds its next commands for 20 s, with the
     connection half set up.
@@ -147,10 +148,7 @@ class Adapter(Controller):
     inquiry = None
 
     def on_hci_command(self, command):
-        return next(
-            (answer for kind, answer in ANSWERS.items() if isinstance(command, kind)),
-            None,
-        ) or super().on_hci_command(command)
+        return ANSWERS.get(type(command)) or super().on_hci_command(command)
 
     def on_hci_authentication_requested_command(self, command):
         self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
@@ -186,7 +184,7 @@ class Adapter(Controller):
 
     async def inquire(self, seconds):
         for device in self.link.controllers:
-            if device.classic_scan_enable & INQUIRY_SCAN:
+            if device is not self and device.classic_scan_enable & INQUIRY_SCAN:
                 self.send_hci_packet(
                     hci.HCI_Extended_Inquiry_Result_Event(
                         num_responses=1,
