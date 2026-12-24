@@ -608,7 +608,7 @@ impl ShellController {
                 };
                 Command::Start {
                     profile,
-                    game: title.clone(),
+                    game: Box::new(title.clone()),
                     program: self.shell.program_settings(),
                 }
             }

@@ -58,7 +58,7 @@ pub enum Command {
     /// Starts a game for the profile that plays it.
     Start {
         profile: ProfileId,
-        game: hearth_library::Game,
+        game: Box<hearth_library::Game>,
         program: ProgramSettings,
     },
     Pause,
