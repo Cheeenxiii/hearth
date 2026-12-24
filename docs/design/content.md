@@ -145,6 +145,8 @@ Hints: Y Reset, unless the layout is Same as Settings, which it goes back to; B 
 
 T4 Stage for the steps, notice for drive events. M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
+In M8 this button becomes "Add", a page where the USB drive is one origin among others ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)).
+
 Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 
 ### Drive events (notice layer)
