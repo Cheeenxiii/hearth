@@ -169,13 +169,14 @@ const TWO_DISCS_PICTURES: [&str; 4] = [
 const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
 
 /// The pictures it asks for in the native game scenario that show each another screen.
-const NATIVE_GAME_PICTURES: [&str; 6] = [
+const NATIVE_GAME_PICTURES: [&str; 7] = [
     "recipes",
     "recipe",
     "home-installed",
     "profile-pictures",
     "name-by-touch",
     "who-plays-first",
+    "program-keyboard",
 ];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
@@ -328,6 +329,7 @@ pub enum Scenario {
     /// native game from the recipe of a USB drive, which asks for a file that the drive has and
     /// prepares it. No player may find the save of the other. The game reaches the network that
     /// a cable brings, and no loopback address of the console, on which only the resolver listens.
+    /// The first player types into it with the on-screen keyboard at the end.
     NativeGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.

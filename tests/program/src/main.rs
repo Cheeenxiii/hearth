@@ -50,18 +50,21 @@ fn play(home: &Path) -> Result<()> {
     ensure!(prepared == ORIGINAL, "{prepared:?} was prepared");
 
     let presses = home.join("presses");
-    beside_the_window(move || controller::count_presses(|| add_a_byte(&presses)));
+    beside_the_window(move || controller::count_presses(|| append(&presses, ".")));
     beside_the_window(sound::play);
     beside_the_window(network::check);
     let played = home.join("played");
     beside_the_window(move || {
         loop {
             thread::sleep(TICK);
-            add_a_byte(&played)?;
+            append(&played, ".")?;
         }
     });
     // The program starts in its own directory.
-    window::show(|| add_a_byte(Path::new("picture")))
+    window::show(
+        || append(Path::new("picture"), "."),
+        |text| append(&home.join("typed"), text),
+    )
 }
 
 /// Runs `work` in a thread of its own; the game ends with it if it fails.
@@ -74,11 +77,11 @@ fn beside_the_window(work: impl FnOnce() -> Result<()> + Send + 'static) {
     });
 }
 
-fn add_a_byte(path: &Path) -> Result<()> {
+fn append(path: &Path, text: &str) -> Result<()> {
     OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .and_then(|mut file| file.write_all(b"."))
+        .and_then(|mut file| file.write_all(text.as_bytes()))
         .with_context(|| format!("cannot write {}", path.display()))
 }
