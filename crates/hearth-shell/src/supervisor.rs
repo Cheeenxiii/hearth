@@ -39,7 +39,7 @@ use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
     DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
-    Recovered, SaveError, SystemId,
+    Recovered, SaveError, Speed, SystemId,
 };
 use hearth_machine_report::Machine;
 use tracing::{error, info, warn};
@@ -105,8 +105,8 @@ enum Event {
     Save(zbus::Result<Option<SaveError>>),
     /// The disc drive of its console.
     Discs(zbus::Result<DiscDrive>),
-    /// Whether the console does not keep up with it.
-    Slow(zbus::Result<bool>),
+    /// Whether the console keeps up with it, if its engine can tell.
+    Speed(zbus::Result<Option<Speed>>),
     Ended(hearth_games::Result<Exit>),
 }
 
@@ -127,6 +127,8 @@ struct Session {
     running_since: Option<Instant>,
     /// Whether the console does work of its own meanwhile.
     console_busy: bool,
+    /// Whether the game has yet to learn it.
+    console_busy_owed: bool,
 }
 
 impl Session {
@@ -140,6 +142,7 @@ impl Session {
             ran: false,
             running_since: running.then(Instant::now),
             console_busy: false,
+            console_busy_owed: false,
         }
     }
 
@@ -335,8 +338,9 @@ impl<R: Fn(Input)> Supervisor<R> {
                 Either::Right(Event::Discs(Err(error))) => {
                     warn!(%error, "cannot read which disc is in the drive");
                 }
-                Either::Right(Event::Slow(Ok(slow))) => self.record_slow(slow).await,
-                Either::Right(Event::Slow(Err(error))) => {
+                Either::Right(Event::Speed(Ok(None))) => {}
+                Either::Right(Event::Speed(Ok(Some(speed)))) => self.record_speed(speed).await,
+                Either::Right(Event::Speed(Err(error))) => {
                     warn!(%error, "cannot read whether the console keeps up with the game");
                 }
                 Either::Right(Event::Ended(result)) => {
@@ -362,9 +366,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         let saves = game.save_errors().await.map(Event::Save);
         let discs = game.disc_drive().await.map(Event::Discs);
-        let slow = game.slow().await.map(Event::Slow);
+        let speed = game.speed().await.map(Event::Speed);
         let ended = async move { Event::Ended(game.ended().await) }.into_stream();
-        stream::select(stream::select(saves, discs), stream::select(slow, ended))
+        stream::select(stream::select(saves, discs), stream::select(speed, ended))
             .boxed()
             .fuse()
     }
@@ -414,13 +418,13 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::ConsoleBusy(busy) => {
-                if let Some(session) = &mut self.session {
-                    session.console_busy = busy;
-                    // Nothing is measured of a paused game, which learns it as it
-                    // resumes.
-                    self.settings_owed |= session.is_paused();
-                }
-                !self.settings_owed && self.configure().await
+                let Some(session) = &mut self.session else {
+                    return false;
+                };
+                session.console_busy = busy;
+                // Nothing is measured of a paused game, which learns it as it resumes.
+                session.console_busy_owed = session.is_paused();
+                !session.console_busy_owed && !self.settings_owed && self.configure().await
             }
             Command::ChangeDisc(place) => self.change_disc(place).await,
             Command::ReadSession => {
@@ -520,12 +524,13 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// Records whether the console does not keep up with the open game, which
-    /// its page says.
-    async fn record_slow(&self, slow: bool) {
+    /// Records whether the console keeps up with the open game, whose page says
+    /// when it does not.
+    async fn record_speed(&self, speed: Speed) {
         let Some(game) = self.current.as_ref().map(Game::id) else {
             return;
         };
+        let slow = speed == Speed::Slow;
         let library = Arc::clone(&self.library);
         match blocking::unblock(move || library.set_slow(&game, slow)).await {
             Ok(()) => (self.report)(Input::Slow { game, slow }),
@@ -730,11 +735,14 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
-        let owed = self.settings_owed.then(|| self.game_settings());
+        let session = self.session.as_ref();
+        let busy_owed = session.is_some_and(|session| session.console_busy_owed);
+        let owed = (self.settings_owed || busy_owed).then(|| self.game_settings());
         match game.resume(owed).await {
             Ok(taken) => {
                 self.settings_owed = !taken;
                 if let Some(session) = &mut self.session {
+                    session.console_busy_owed = false;
                     session.resumed();
                 }
                 false

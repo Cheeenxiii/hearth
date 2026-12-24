@@ -18,7 +18,7 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath, Variant};
 
-use crate::control::{DiscDrive, Game1Proxy, SaveError};
+use crate::control::{DiscDrive, Game1Proxy, SaveError, Speed};
 use crate::manifest::Placeholders;
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
@@ -872,8 +872,8 @@ struct GameInner {
     unit: UnitHandle,
     identity: Identity,
     /// Cached from the moment it connects: its property streams feed [`Game::events`],
-    /// [`Game::save_errors`], [`Game::slow`] and [`Game::disc_drive`], also while the engine is frozen and
-    /// cannot be asked.
+    /// [`Game::save_errors`], [`Game::speed`] and [`Game::disc_drive`], also while the engine
+    /// is frozen and cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
@@ -1087,11 +1087,11 @@ impl Game {
         changes.then(|change| async move { Ok(SaveError::from_property(&change.get().await?)) })
     }
 
-    /// Whether the console does not keep up with the game, by what the engine measured the
-    /// last times it was played: as it stands when the stream starts, then at each change.
-    pub async fn slow(&self) -> impl Stream<Item = zbus::Result<bool>> + Send + use<> {
-        let changes = self.0.watch.receive_slow_changed().await;
-        changes.then(|change| async move { change.get().await })
+    /// Whether the console keeps up with the game, or `None` while its engine cannot tell: as
+    /// it stands when the stream starts, then at each change.
+    pub async fn speed(&self) -> impl Stream<Item = zbus::Result<Option<Speed>>> + Send + use<> {
+        let changes = self.0.watch.receive_speed_changed().await;
+        changes.then(|change| async move { Ok(Speed::from_property(&change.get().await?)) })
     }
 
     /// The disc drive of the game's console, as it stands when the stream starts, then at each

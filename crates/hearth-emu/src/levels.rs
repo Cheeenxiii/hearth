@@ -11,6 +11,7 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use hearth_engine::PictureSettings;
+use hearth_engine::control::Speed;
 
 use crate::libretro::OptionOverride;
 use crate::video::layout::{self, Rect};
@@ -190,10 +191,9 @@ impl<'a> Start<'a> {
         }
     }
 
-    /// Whether the last times that the game was played say that the console cannot keep up
-    /// with it at any level.
-    pub fn is_slow(&self) -> bool {
-        self.play.is_slow()
+    /// Whether the console keeps up with the game, by the last times that it was played.
+    pub fn speed(&self) -> Option<Speed> {
+        self.play.speed()
     }
 
     pub fn level(&self) -> Option<&'a Level> {
@@ -204,10 +204,15 @@ impl<'a> Start<'a> {
             .find(|level| level.scale == scale)
     }
 
-    /// Follows the game, which shows each frame for `period`. It is remembered as started from
-    /// here on, so nothing but its level can fail between this and its first frame.
+    /// Follows the game, which shows each frame for `period`. It is remembered as started at
+    /// its level, if it has one, from here on: nothing else can fail between this and its first
+    /// frame.
     pub fn follow(mut self, period: Duration) -> Adjustment {
-        self.memory.keep(&self.play);
+        if self.levels.is_empty() {
+            self.memory.keep_in_play(&self.play);
+        } else {
+            self.memory.keep(&self.play);
+        }
         let scale = self.play.scale();
         let next = self
             .levels
@@ -282,9 +287,9 @@ impl Adjustment {
         self.meter.set_console_busy(busy);
     }
 
-    /// The same as [`Start::is_slow`], with this time included.
-    pub fn is_slow(&self) -> bool {
-        self.play.is_slow()
+    /// The same as [`Start::speed`], with this time included.
+    pub fn speed(&self) -> Option<Speed> {
+        self.play.speed()
     }
 
     /// The game comes back from a pause, which hides a change: returns the option to change
@@ -301,6 +306,11 @@ impl Adjustment {
         self.memory.keep_in_play(&self.play);
         tracing::info!(scale = level.scale, "level lowered in play");
         Some(level.option)
+    }
+
+    /// The game pauses. What was measured is kept, without holding the pause back.
+    pub fn paused(&mut self) {
+        self.memory.keep_in_play(&self.play);
     }
 
     /// Keeps what was measured so far for the next start.
@@ -578,7 +588,8 @@ mod tests {
         for before in 0..4 {
             let start = started(cache.path(), &[], CONSOLE_SIZE);
             assert_eq!(start.level(), None);
-            assert_eq!(start.is_slow(), before >= 3, "after {before} starts");
+            let slow = (before >= 3).then_some(Speed::Slow);
+            assert_eq!(start.speed(), slow, "after {before} starts");
             let mut adjustment = start.follow(Duration::from_micros(16_667));
             let start = Instant::now();
             for frame in 0..40 * 150 {

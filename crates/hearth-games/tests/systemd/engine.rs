@@ -522,7 +522,7 @@ impl Game1 {
     }
 
     #[zbus(property)]
-    fn slow(&self) -> bool {
-        false
+    fn speed(&self) -> &str {
+        ""
     }
 }

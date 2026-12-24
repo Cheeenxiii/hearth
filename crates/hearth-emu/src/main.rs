@@ -372,7 +372,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         picture,
         vibration: cli.vibration,
         discs: console.discs(),
-        slow: start.is_slow(),
+        speed: start.speed(),
         console_busy: false,
     };
     let (control, publisher) =

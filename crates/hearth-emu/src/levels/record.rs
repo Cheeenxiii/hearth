@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use hearth_engine::control::Speed;
 use serde::{Deserialize, Serialize};
 
 use super::Scale;
@@ -115,6 +116,7 @@ impl Game {
         failures.late |= late;
         Game {
             start: self.start,
+            slow_starts: self.slow_starts,
             ..Game::at(below, self.failures)
         }
     }
@@ -245,9 +247,14 @@ impl Play {
         self.game.is_late()
     }
 
-    /// Whether this start and those before it say that the console cannot keep up.
-    pub fn is_slow(&self) -> bool {
-        self.slow_starts() >= SLOW_STARTS
+    /// What this start and those before it say of the console: it keeps up since the last good
+    /// start, and does not after a few slow ones.
+    pub fn speed(&self) -> Option<Speed> {
+        if self.slow_starts() >= SLOW_STARTS {
+            Some(Speed::Slow)
+        } else {
+            (self.so_far().good_starts > 0).then_some(Speed::InTime)
+        }
     }
 
     fn slow_starts(&self) -> u32 {
@@ -557,42 +564,49 @@ mod tests {
         assert_eq!(played.start(GAME).scale(), 3);
     }
 
-    /// Whether the console cannot keep up with a game, after each of its `starts`.
-    fn slow(reported: Scale, starts: &[impl AsRef<[Stretch]>]) -> Vec<bool> {
+    /// Whether the console keeps up with a game, after each of its `starts`.
+    fn speeds(reported: Scale, starts: &[impl AsRef<[Stretch]>]) -> Vec<Option<Speed>> {
         let mut played = Played::from(reported);
         starts
             .iter()
             .map(|stretches| {
                 played.play(GAME, stretches.as_ref());
-                played.start(GAME).is_slow()
+                played.start(GAME).speed()
             })
             .collect()
     }
 
+    const SLOW: Option<Speed> = Some(Speed::Slow);
+    const IN_TIME: Option<Speed> = Some(Speed::InTime);
+
     #[test]
     fn a_game_late_at_the_lightest_level_is_slow_after_a_few_starts() {
-        assert_eq!(
-            slow(1, &[[Stretch::GpuLate; EVENING]; 3]),
-            [false, false, true]
-        );
+        let late = [Stretch::GpuLate; EVENING];
+        assert_eq!(speeds(1, &[late; 3]), [None, None, SLOW]);
         // Two starts at richer levels tell nothing of the lightest.
-        assert_eq!(
-            slow(3, &[[Stretch::GpuLate; EVENING]; 5]),
-            [false, false, false, false, true]
-        );
+        assert_eq!(speeds(3, &[late; 5]), [None, None, None, None, SLOW]);
     }
 
     #[test]
     fn a_game_that_the_processor_holds_back_is_slow_at_any_level() {
-        assert_eq!(slow(3, &[[Stretch::Late; LATE]; 3]), [false, false, true]);
+        let late = [Stretch::Late; LATE];
+        assert_eq!(speeds(3, &[late; 3]), [None, None, SLOW]);
+        // The GPU is late too now and then, which takes a level away and changes nothing else.
+        let mut both = [Stretch::Late; EVENING];
+        both[..12].fill(Stretch::GpuLate);
+        let evenings = [[Stretch::Late; EVENING]; 3];
+        assert_eq!(
+            speeds(3, &[evenings[0], evenings[1], evenings[2], both]),
+            [None, None, SLOW, SLOW]
+        );
     }
 
     #[test]
     fn a_game_now_and_then_late_is_not_slow() {
         let mut scenes = [Stretch::Steady; EVENING];
         scenes[..15].fill(Stretch::Late);
-        assert_eq!(slow(1, &[scenes; 6]), [false; 6]);
-        assert_eq!(slow(1, &[[Stretch::Late; LATE - 1]; 6]), [false; 6]);
+        assert_eq!(speeds(1, &[scenes; 6]), [None; 6]);
+        assert_eq!(speeds(1, &[[Stretch::Late; LATE - 1]; 6]), [None; 6]);
     }
 
     #[test]
@@ -600,10 +614,13 @@ mod tests {
         let late: &[Stretch] = &[Stretch::Late; EVENING];
         let good: &[Stretch] = &[Stretch::Steady; GOOD];
         assert_eq!(
-            slow(1, &[late, late, late, good, late, late, late]),
-            [false, false, true, false, false, false, true]
+            speeds(1, &[late, late, late, good, late, late, late]),
+            [None, None, SLOW, IN_TIME, None, None, SLOW]
         );
-        assert_eq!(slow(1, &[late, late, good, late]), [false; 4]);
+        assert_eq!(
+            speeds(1, &[late, late, good, late]),
+            [None, None, IN_TIME, None]
+        );
     }
 
     #[test]

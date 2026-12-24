@@ -116,7 +116,7 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         cover: None,
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-        slow: false,
+        slow: index == 0,
     })
 }
 

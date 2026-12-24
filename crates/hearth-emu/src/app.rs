@@ -358,7 +358,7 @@ impl App {
             picture: self.host.screens.settings(),
             vibration: self.host.gamepads.vibration(),
             discs: self.console.discs(),
-            slow: self.adjustment.is_slow(),
+            speed: self.adjustment.speed(),
             console_busy: self.adjustment.console_busy(),
         }
     }
@@ -617,7 +617,7 @@ impl App {
             tracing::error!("cannot pause the audio: {error:#}");
         }
         self.write_save_at_pause();
-        self.adjustment.keep();
+        self.adjustment.paused();
         tracing::info!("paused");
     }
 
@@ -671,7 +671,7 @@ impl App {
         let rate = self.pacing.shown_rate();
         match self.adjustment.frames(due, rate, now) {
             Some(Measured::Lower(option)) => self.console.core.change_option(option),
-            Some(Measured::Stretch) => self.publisher.publish_slow(self.adjustment.is_slow()),
+            Some(Measured::Stretch) => self.publisher.publish_speed(self.adjustment.speed()),
             None => {}
         }
         for _ in 0..due {

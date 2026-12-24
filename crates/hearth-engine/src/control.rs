@@ -66,6 +66,22 @@ impl State {
     }
 }
 
+/// Whether the console keeps up with a game, by the last times that it was played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    InTime,
+    Slow,
+}
+
+impl Speed {
+    fn as_str(self) -> &'static str {
+        match self {
+            Speed::InTime => "in-time",
+            Speed::Slow => "slow",
+        }
+    }
+}
+
 /// What the engine reports to its clients.
 #[derive(Clone, Copy, Debug)]
 pub struct Status {
@@ -82,9 +98,8 @@ pub struct Status {
     pub vibration: bool,
     /// The discs of the game.
     pub discs: DiscStatus,
-    /// Whether the last times that the game was played say that this console cannot keep up
-    /// with it.
-    pub slow: bool,
+    /// Whether this console keeps up with the game, once it was played enough to tell.
+    pub speed: Option<Speed>,
     /// Whether the console does work of its own, which can hold the game back.
     pub console_busy: bool,
 }
@@ -162,8 +177,8 @@ impl Publisher {
     }
 
     /// Stores what the play showed, announced like the save error.
-    pub fn publish_slow(&self, slow: bool) {
-        self.shared.update(|stored| stored.slow = slow);
+    pub fn publish_speed(&self, speed: Option<Speed>) {
+        self.shared.update(|stored| stored.speed = speed);
     }
 }
 
@@ -179,7 +194,7 @@ struct Changes {
     vibration: bool,
     disc: bool,
     disc_error: bool,
-    slow: bool,
+    speed: bool,
     console_busy: bool,
 }
 
@@ -195,7 +210,7 @@ impl Changes {
             vibration: old.vibration != new.vibration,
             disc: old.discs.disc != new.discs.disc,
             disc_error: old.discs.error != new.discs.error,
-            slow: old.slow != new.slow,
+            speed: old.speed != new.speed,
             console_busy: old.console_busy != new.console_busy,
         }
     }
@@ -210,7 +225,7 @@ impl Changes {
             || self.vibration
             || self.disc
             || self.disc_error
-            || self.slow
+            || self.speed
             || self.console_busy
     }
 }
@@ -336,8 +351,8 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     if changes.disc_error {
         game.disc_error_changed(iface.signal_emitter()).await?;
     }
-    if changes.slow {
-        game.slow_changed(iface.signal_emitter()).await?;
+    if changes.speed {
+        game.speed_changed(iface.signal_emitter()).await?;
     }
     if changes.console_busy {
         property_changed(&iface, "ConsoleBusy", game.shared.status().console_busy).await?;
@@ -500,8 +515,12 @@ impl Game {
     }
 
     #[zbus(property)]
-    async fn slow(&self) -> bool {
-        self.shared.status().slow
+    async fn speed(&self) -> String {
+        self.shared
+            .status()
+            .speed
+            .map_or("", Speed::as_str)
+            .to_owned()
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
@@ -713,7 +732,7 @@ mod tests {
         #[zbus(property)]
         fn disc_error(&self) -> zbus::Result<bool>;
         #[zbus(property)]
-        fn slow(&self) -> zbus::Result<bool>;
+        fn speed(&self) -> zbus::Result<String>;
         #[zbus(property)]
         fn console_busy(&self) -> zbus::Result<bool>;
         #[zbus(property)]
@@ -794,7 +813,7 @@ mod tests {
                 disc: 1,
                 error: false,
             },
-            slow: false,
+            speed: None,
             console_busy: false,
         }
     }
@@ -879,12 +898,12 @@ mod tests {
         let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
         run(async move {
             let game = client(&path).await?;
-            let mut heard = game.receive_slow_changed().await;
+            let mut heard = game.receive_speed_changed().await;
             let first = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
-            assert!(!first.get().await?);
-            publisher.publish_slow(true);
+            assert_eq!(first.get().await?, "");
+            publisher.publish_speed(Some(Speed::Slow));
             let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
-            assert!(change.get().await?);
+            assert_eq!(change.get().await?, "slow");
             assert!(!game.console_busy().await?);
             game.set_console_busy(true).await?;
             assert!(game.console_busy().await?);

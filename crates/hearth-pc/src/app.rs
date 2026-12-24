@@ -168,7 +168,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
             picture: PictureSettings::default(),
             vibration: run.vibration,
             discs: DiscStatus::default(),
-            slow: false,
+            speed: None,
             console_busy: false,
         },
         running_since: None,
