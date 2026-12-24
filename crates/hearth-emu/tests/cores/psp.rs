@@ -627,6 +627,12 @@ fn ppsspp_runs_a_psp_game_and_finds_its_save_again() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn ppsspp_draws_at_the_scale_of_each_level() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    Machine::check_levels(CORE, FILE_NAME, &game(None), SCREEN)
+}
+
 /// A game that quits ends the game host as the player would.
 #[test]
 fn a_game_that_quits_ends() -> anyhow::Result<()> {

@@ -189,7 +189,7 @@ mod tests {
     /// specifications, and one below them all.
     #[test]
     fn a_stronger_gpu_starts_a_game_at_a_richer_level() -> Result<(), String> {
-        for (gpu, handheld, television) in [(50, 1, 1), (441, 2, 2), (1638, 3, 4), (10_877, 3, 8)] {
+        for (gpu, handheld, television) in [(50, 1, 1), (441, 2, 2), (1638, 3, 4), (10_874, 3, 8)] {
             assert_eq!(psp(Some(gpu), HANDHELD)?, Some(handheld), "{gpu}");
             assert_eq!(psp(Some(gpu), ULTRA_HD)?, Some(television), "{gpu}");
         }

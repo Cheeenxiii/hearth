@@ -43,6 +43,12 @@ impl Machine {
         self.write_to(&report()?)
     }
 
+    /// Removes the report of this session, if there is one: a machine that cannot be asked
+    /// again must not keep the answers of a GPU that is gone.
+    pub fn forget() -> Result<(), Error> {
+        Self::forget_at(&report()?)
+    }
+
     fn read_from(path: &Path) -> Result<Machine, Error> {
         Ok(toml::from_str(&fs::read_to_string(path)?)?)
     }
@@ -55,6 +61,13 @@ impl Machine {
         fs::write(&new, toml::to_string(self)?)?;
         fs::rename(&new, path)?;
         Ok(())
+    }
+
+    fn forget_at(path: &Path) -> Result<(), Error> {
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -76,6 +89,17 @@ mod tests {
             machine.write_to(&path)?;
             assert_eq!(Machine::read_from(&path)?, machine);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_forgotten_report_is_gone() -> Result<(), Error> {
+        let session = tempfile::tempdir()?;
+        let path = session.path().join(REPORT);
+        Machine::forget_at(&path)?;
+        Machine::default().write_to(&path)?;
+        Machine::forget_at(&path)?;
+        assert!(!path.exists());
         Ok(())
     }
 

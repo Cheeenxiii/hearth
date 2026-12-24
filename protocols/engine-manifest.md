@@ -104,9 +104,9 @@ sizes it can draw, and `hearth-emu` picks one for the machine
   That of a console with two is in `--screen`, below.
 
 `hearth-emu` reads the size of its windows before it loads the core. A game starts at
-the richest level that needs less than a quarter of the GPU's power, and at none
+the richest level that needs at most a quarter of the GPU's power, and at none
 richer than the smallest that covers the picture on every screen; when the power
-is unknown, at the lightest. The log line `level chosen` tells which.
+is unknown or no level fits, at the lightest. The log line `level chosen` tells which.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of

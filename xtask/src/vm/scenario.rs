@@ -22,6 +22,9 @@ pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// User unit of the shell.
 pub const SHELL_UNIT: &str = "hearth-shell.service";
 
+/// User unit that reports on the machine each time the compositor starts.
+const MACHINE_UNIT: &str = "hearth-machine.service";
+
 /// User unit of the recovery client, which takes the shell's place once it has failed for good.
 pub const RECOVERY_UNIT: &str = "hearth-recovery.service";
 
@@ -440,6 +443,9 @@ pub struct Observations {
     pub compositor_unit: UnitEvents,
     /// What the user manager reported of the shell unit.
     pub shell_unit: UnitEvents,
+    /// How the report on the machine ended since the compositor last started, as for
+    /// `services`.
+    pub machine_report: Option<bool>,
     /// The user manager began to start the recovery client.
     pub recovery_started: bool,
     /// Times the system manager restarted the whole session.
@@ -841,7 +847,13 @@ impl Observations {
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
         } else if entry.text("USER_UNIT") == Some(RECOVERY_UNIT) {
             self.recovery_started = true;
-        } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
+        } else if let Some(finished) = unit_end(MACHINE_UNIT, entry) {
+            self.machine_report = Some(finished);
+        } else if self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
+            if unit_end(COMPOSITOR_UNIT, entry) == Some(true) {
+                self.machine_report = None;
+            }
+        } else {
             self.shell_unit.record(SHELL_UNIT, entry);
         }
     }
@@ -921,12 +933,14 @@ fn boot_and_unit(
 ///
 /// - Boot passes once one compositor process showed every output and the user manager
 ///   reported the compositor and shell units started, with no other compositor process,
-///   core dump, or failure, restart or second start of either unit, and once the
-///   compositor saw every controller built into the machine.
+///   core dump, or failure, restart or second start of either unit, and once the report on
+///   the machine is written and the compositor saw every controller built into the machine.
+///   It fails if that report does.
 /// - Crash passes once a process P1 showed every output and dumped core, and a later
 ///   process P2 showed every output, with each unit started twice, failed and restarted
 ///   at most once, and no third process: the shell, which loses its compositor, comes
-///   back once with it. Both processes see every controller built into the machine. A core
+///   back once with it. Both processes see every controller built into the machine, and the
+///   report on the machine is written again after P2 started. A core
 ///   dump of a process that had not shown every output fails: a dead process logs no more
 ///   frames. Hang is decided as Crash, and early crash too, except that the shell starts
 ///   once: it was not ready yet when the compositor died.
@@ -1231,7 +1245,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                         && shell.starts == shell_starts
                         && observations.controllers_connected >= 2 * machine.controllers
                     {
-                        Verdict::Passed
+                        reported(observations)
                     } else {
                         Verdict::Pending
                     }
@@ -1371,8 +1385,8 @@ fn reset(observations: &Observations) -> Verdict {
 
 /// Decides a session in which one compositor process showed every output, saw the
 /// machine's own controllers and started once, and the shell started `shell_starts` times,
-/// each start after the first following one failure and one restart; nothing else may fail,
-/// restart or dump core. A session without the shell has `shell_starts` 0.
+/// each start after the first following one failure and one restart, and the report on the
+/// machine was written; nothing else may fail, restart or dump core. A session without the shell has `shell_starts` 0.
 fn session(
     machine: Machine<'_>,
     observations: &Observations,
@@ -1411,7 +1425,16 @@ fn session(
     {
         Verdict::Pending
     } else {
-        Verdict::Passed
+        reported(observations)
+    }
+}
+
+/// Decides the report on the machine that follows the compositor's last start.
+fn reported(observations: &Observations) -> Verdict {
+    match observations.machine_report {
+        None => Verdict::Pending,
+        Some(true) => Verdict::Passed,
+        Some(false) => Verdict::Failed(format!("{MACHINE_UNIT} failed")),
     }
 }
 
@@ -1851,7 +1874,8 @@ mod tests {
     }
 
     /// The observations of `entries`, in which every compositor process that logs no
-    /// primary output has the first one.
+    /// primary output has the first one, and the machine is reported on unless they say how
+    /// that ended.
     fn observe(entries: &[Entry]) -> Observations {
         let mut observations = Observations::default();
         for entry in entries {
@@ -1860,6 +1884,7 @@ mod tests {
         for run in &mut observations.runs {
             run.primary.get_or_insert_with(|| "Virtual-1".to_owned());
         }
+        observations.machine_report.get_or_insert(true);
         observations
     }
 
@@ -2077,6 +2102,35 @@ mod tests {
             boot(&[frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn the_machine_is_reported_on_after_each_start_of_the_compositor() {
+        let reported = || unit_event(MACHINE_UNIT, UNIT_STARTED_MESSAGE_ID, "done");
+        let failed_report = unit_event(MACHINE_UNIT, UNIT_FAILED_MESSAGE_ID, "");
+        let report = |entries: Vec<Entry>| {
+            let mut observations = Observations::default();
+            for entry in &entries {
+                observations.record(entry);
+            }
+            super::reported(&observations)
+        };
+        assert_eq!(report(vec![started()]), Verdict::Pending);
+        assert_eq!(report(vec![started(), reported()]), Verdict::Passed);
+        assert_eq!(
+            report(vec![
+                started(),
+                reported(),
+                failed(),
+                restarted(),
+                started()
+            ]),
+            Verdict::Pending
+        );
+        assert!(matches!(
+            boot(&after_boot(vec![failed_report])),
+            Verdict::Failed(reason) if reason == "hearth-machine.service failed"
+        ));
     }
 
     #[test]

@@ -95,5 +95,5 @@ Measurements on real GPUs that do not predict the next start of a game; Wine ign
 
 ## Built
 - **The first start of the PSP and the Nintendo 3DS.** `hearth-machine` reads the power of a GPU from `amdgpu`, `i915` and `xe`, and `hearth-emu` picks the level. The windows are created before the core loads, because a core takes its size as it loads its game and the picture's is known only from them.
-- **The need of a pixel is an estimate** in both manifests: 130 thousand operations a second for the PSP, twice that for the Nintendo 3DS. A level must need less than a quarter of the GPU's power. A Steam Deck then starts a PSP game at three times the console's size on its panel, as the fixed option did, and at four on a television of 1920x1080. All of it is unverified on a real GPU.
+- **The need of a pixel is an estimate** in both manifests: 130 thousand operations a second for the PSP, twice that for the Nintendo 3DS. A level must need at most a quarter of the GPU's power. A Steam Deck then starts a PSP game at three times the console's size on its panel, as the fixed option did, and at four on a television of 1920x1080. All of it is unverified on a real GPU.
 - **Mali has no reading yet**: the width of its cores comes from its Vulkan driver, which `hearth-machine` will load once it answers `[requires]`. Until then its games start at the console's own size.

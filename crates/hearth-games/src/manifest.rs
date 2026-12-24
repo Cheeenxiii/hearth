@@ -909,6 +909,27 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     }
 
     #[test]
+    fn command_substitutes_the_power_of_the_gpu() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\"]\n",
+        )?;
+        for (gpu_power, argument) in [(Some(1638), "1638"), (None, "unknown")] {
+            let command = engine.command(&Values {
+                system: SystemId::Psp,
+                content: "/g",
+                files: "/g",
+                save_dir: "/s",
+                picture: PictureSettings::default(),
+                vibration: true,
+                gpu_power,
+            });
+            assert_eq!(command, ["/bin/e", argument]);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn command_substitutes_the_vibration_setting() -> TestResult {
         let engine = Engine::parse(
             "e",

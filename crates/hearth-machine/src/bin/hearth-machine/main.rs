@@ -26,7 +26,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> anyhow::Result<()> {
-    let gpu_power = match gpu_power() {
+    Machine::forget().context("cannot remove the last report")?;
+    let device = compositor::main_device()?;
+    let power = Gpu::of_device(Path::new("/sys"), device).and_then(|gpu| gpu.power());
+    let gpu_power = match power {
         Ok(power) => Some(power),
         Err(error) => {
             tracing::info!("the power of the GPU is unknown: {error:#}");
@@ -36,9 +39,4 @@ fn run() -> anyhow::Result<()> {
     let machine = Machine { gpu_power };
     tracing::info!(gpu_power, "the machine is known");
     machine.write().context("cannot write the report")
-}
-
-fn gpu_power() -> anyhow::Result<u32> {
-    let device = compositor::main_device()?;
-    Gpu::of_device(Path::new("/sys"), device)?.power()
 }
