@@ -45,7 +45,7 @@ impl Text {
 
 /// What is wrong with a line shown to the player, if anything.
 pub(crate) fn line_fault(line: &str) -> Option<&'static str> {
-    if line.trim().is_empty() {
+    if line.chars().all(|c| c.is_whitespace() || is_ignorable(c)) {
         Some("is empty")
     } else if line.chars().count() > TITLE_LIMIT {
         Some("is over 200 characters")
@@ -56,15 +56,38 @@ pub(crate) fn line_fault(line: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `c` has no place in a line: it shows nothing, or reorders what is around it. The
-/// two characters that join letters, or keep them apart, are a part of some scripts.
+/// Whether `c` has no place in a line: it shows nothing, or reorders what is around it. Some
+/// scripts and pictures need those that join characters, keep them apart or choose their form.
 fn is_invisible(c: char) -> bool {
-    c.is_control()
-        || is_bidi_format(c)
-        || matches!(
-            c,
-            '\u{ad}' | '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
-        )
+    let shapes_its_neighbours = matches!(
+        c,
+        '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'
+    );
+    c.is_control() || is_bidi_format(c) || (is_ignorable(c) && !shapes_its_neighbours)
+}
+
+/// Whether Unicode has `c` show nothing by itself (`Default_Ignorable_Code_Point`).
+pub(crate) fn is_ignorable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
 }
 
 /// Whether `code` has the form of a language tag, such as `fr` or `pt-BR`.
@@ -108,9 +131,21 @@ mod tests {
                 .fault()
                 .is_some()
         );
-        for line in ["", " ", "a\nb", "a\u{202e}b", "\u{200b}", &"x".repeat(201)] {
+        for line in [
+            "",
+            " ",
+            "a\nb",
+            "a\u{202e}b",
+            "\u{200b}",
+            "\u{200d}",
+            "a\u{34f}b",
+            "a\u{3164}b",
+            &"x".repeat(201),
+        ] {
             assert!(line_fault(line).is_some(), "{line:?}");
         }
-        assert_eq!(line_fault(&"é".repeat(200)), None);
+        for line in [&"é".repeat(200), "\u{2764}\u{fe0f}"] {
+            assert_eq!(line_fault(line), None, "{line:?}");
+        }
     }
 }

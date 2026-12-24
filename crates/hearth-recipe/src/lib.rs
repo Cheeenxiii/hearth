@@ -88,10 +88,9 @@ impl Recipe {
     }
 }
 
-/// Whether a name has the word "Hearth" for whoever reads it: the characters that join letters
-/// do not show.
+/// Whether a name has the word "Hearth" for whoever reads it.
 fn is_named_hearth(name: &str) -> bool {
-    name.replace(['\u{200c}', '\u{200d}'], "")
+    name.replace(text::is_ignorable, "")
         .to_lowercase()
         .contains("hearth")
 }

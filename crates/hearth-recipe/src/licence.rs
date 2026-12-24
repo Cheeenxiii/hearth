@@ -63,17 +63,22 @@ enum Expected {
 }
 
 fn is_name(word: &str) -> bool {
-    !matches!(word, "AND" | "OR" | "WITH")
-        && word
-            .strip_suffix('+')
-            .unwrap_or(word)
-            .split(['-', ':'])
-            .all(|part| {
-                !part.is_empty()
-                    && part
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
-            })
+    let of_document = word.strip_prefix("DocumentRef-").and_then(|reference| {
+        let (document, licence) = reference.split_once(':')?;
+        Some(is_plain(document) && licence.strip_prefix("LicenseRef-").is_some_and(is_plain))
+    });
+    of_document.unwrap_or_else(|| {
+        !matches!(word, "AND" | "OR" | "WITH") && is_plain(word.strip_suffix('+').unwrap_or(word))
+    })
+}
+
+fn is_plain(name: &str) -> bool {
+    name.split('-').all(|part| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
+    })
 }
 
 #[cfg(test)]
@@ -108,6 +113,7 @@ mod tests {
             "MIT WITH a WITH b",
             "(MIT) WITH a",
             "MIT/Zlib",
+            "MIT:Zlib",
             "MIT\nAND Zlib",
             "GPL v3",
             "-",

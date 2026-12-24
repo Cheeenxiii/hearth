@@ -282,6 +282,10 @@ fn what_breaks_the_format_is_refused() {
         ("home/.local/share/quest/", "home"),
         ("home/.local/share/quest/", "home/.local/share/heroes/"),
         ("home/.local/share/quest/", "home/.local/share"),
+        (
+            "[prepare]",
+            "[[file]]\nid = \"map\"\nlabel = \"Map\"\nnames = [\"a\"]\nplace = \"program/a\"\n[[file]]\nid = \"text\"\nlabel = \"Text\"\nnames = [\"b\"]\nplace = \"program/A/b\"\n[prepare]",
+        ),
         ("other = \"english\"", "other = \"a\\u0000\""),
         ("--name={player}", "{language}{player}"),
         ("QUEST_FULL", "STATE_DIRECTORY"),
@@ -364,6 +368,7 @@ fn only_hearths_own_recipes_may_bear_its_name() -> TestResult {
         ("\"Example Builds\"", "\"The Hearth Team\""),
         ("\"Example Music\"", "\"HEARTH\""),
         ("\"Example Music\"", "\"H\u{200d}earth\""),
+        ("\"Example Music\"", "\"Hea\u{fe0f}rth\""),
     ] {
         let recipe = Recipe::parse(&changed(GAME, from, to))?;
         assert!(recipe.claim_to_be_hearths().is_some(), "{to}");

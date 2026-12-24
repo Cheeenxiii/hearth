@@ -87,7 +87,8 @@ download is an AppImage, and the variables of systemd.
 ## Downloads
 
 At least one `[[download]]`. They are put together in the directory of the
-program, and may share directories, but no other path. The files of the recipe
+program, and may share directories, but no other path: a file is never where
+another has a directory. The files of the recipe
 then replace what they bring.
 
 | Key | Meaning |
@@ -103,7 +104,8 @@ then replace what they bring.
 
 ## The player's files
 
-One optional `[[file]]` for each thing the player supplies.
+One optional `[[file]]` for each thing the player supplies. No two have the same
+`place`, whatever the case, nor is one below another.
 
 | Key | Meaning |
 |---|---|
@@ -149,7 +151,7 @@ program's word for each value, and `other` for any value not listed.
 |---|---|
 | `marks` | Optional, for games: whose button marks the game shows, `xbox`, `playstation` or `nintendo`. |
 | `[[action]]` | Optional, for games: a `name`, a text; `sends`, one to four [positions](engine-manifest.md#buttons) pressed together; optionally `at`, the position of the button it is on at first. No two have the same `sends`, nor the same `at`. |
-| `[shared]` | Optional: an `id`, a `title` and a `place` under `home/`, a directory that a player's games with the same `id` share. Nothing the recipe or the player supplies goes there. |
+| `[shared]` | Optional: an `id`, a `title` and a `place` under `home/`, a directory that a player's games with the same `id` share. Nothing the recipe or the player supplies goes there, or is a file where one of its parent directories is. |
 | `[saves]` | Optional: `local`, the paths under `home/` or `program/` of what the program keeps for one console alone ([ADR 0046](../docs/adr/0046-saves-and-profiles-across-consoles.md)). |
 
 ## For authors

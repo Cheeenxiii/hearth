@@ -205,14 +205,14 @@ impl Raw {
         need(!downloads.is_empty(), || "there is no download".into())?;
         let files = numbered("file", self.file, RawFile::check)?;
         unique(files.iter().map(|file| &file.id), "two files have the id")?;
-        unique(
+        apart(
             files
                 .iter()
                 .flat_map(places)
-                .map(|place| (place.layer.as_str(), place.path.to_lowercase())),
+                .map(|place| format!("{}/{}", place.layer.as_str(), place.path.to_lowercase())),
             "two of the player's files go to",
         )?;
-        unique(
+        apart(
             downloads.iter().filter_map(single_file),
             "two downloads bring the file",
         )?;
@@ -351,6 +351,21 @@ fn unique<T: Eq + std::hash::Hash + std::fmt::Debug>(
         seen.insert(value);
     }
     Ok(())
+}
+
+/// Refuses two files at one path, and one that would have to be the directory of another.
+fn apart(paths: impl IntoIterator<Item = String>, message: &str) -> Result<()> {
+    let paths: Vec<_> = paths.into_iter().collect();
+    unique(&paths, message)?;
+    let known: HashSet<_> = paths.iter().map(String::as_str).collect();
+    let taken = paths.iter().find_map(|path| {
+        path.match_indices('/')
+            .map(|(end, _)| &path[..end])
+            .find(|directory| known.contains(directory))
+    });
+    need(taken.is_none(), || {
+        format!("{message} {:?}", taken.unwrap_or_default())
+    })
 }
 
 fn id(at: &str, id: String) -> Result<String> {
