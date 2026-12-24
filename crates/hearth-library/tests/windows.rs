@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use hearth_games::{GameId, SystemId};
-use hearth_library::{DISC_READER, DriveContents, Interrupt, Library, Reason};
+use hearth_library::{DISC_READER, DriveContents, Interrupt, Library, Place, Reason};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -82,7 +82,7 @@ fn a_game_is_its_folder_whole() -> TestResult {
 
     let report = console
         .library
-        .import(&found.games, &Interrupt::new(), |_| {});
+        .import(&found.games, Place::Console, &Interrupt::new(), |_| {});
     let digest = |bytes: &[u8]| <[u8; 32]>::from(Sha256::digest(bytes));
     let id = GameId::of_files(vec![
         digest(&start),
@@ -92,9 +92,16 @@ fn a_game_is_its_folder_whole() -> TestResult {
     ]);
     assert_eq!(report.imported, [id]);
     let games = console.library.games()?;
-    let dir = games[0].content_dir.clone().ok_or("one file")?;
+    let dir = games[0]
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert_eq!(games[0].system, SystemId::Pc);
-    assert_eq!(games[0].content, dir.join("StarQuest.exe"));
+    assert_eq!(
+        games[0].reachable_files()?.content,
+        dir.join("StarQuest.exe")
+    );
     assert_eq!(fs::read(dir.join("Data/Levels.pak"))?, data);
     assert!(!dir.join("Thumbs.db").exists());
     assert!(console.scan(SYSTEMS)?.games[0].already_on_console());
@@ -111,11 +118,18 @@ fn a_program_in_a_folder_of_programs_belongs_to_the_folder_above() -> TestResult
     let found = console.scan(SYSTEMS)?;
     console
         .library
-        .import(&found.games, &Interrupt::new(), |_| {});
+        .import(&found.games, Place::Console, &Interrupt::new(), |_| {});
     let games = console.library.games()?;
-    let dir = games[0].content_dir.clone().ok_or("one file")?;
+    let dir = games[0]
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert_eq!(games[0].title, "Quest");
-    assert_eq!(games[0].content, dir.join("Binaries/Win64/Quest.exe"));
+    assert_eq!(
+        games[0].reachable_files()?.content,
+        dir.join("Binaries/Win64/Quest.exe")
+    );
     assert!(dir.join("Content/data.pak").exists());
     Ok(())
 }

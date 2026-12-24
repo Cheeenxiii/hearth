@@ -70,6 +70,21 @@ pub enum NoticeKind {
     NotRemoved,
     /// A save could not be deleted.
     SaveNotDeleted,
+    /// The game was closed because its drive was removed.
+    DriveRemovedInGame,
+    /// The game is on the drive of this model, which is not connected.
+    ConnectDrive(String),
+    /// A drive can keep games: new ones go there.
+    DriveReady,
+    DriveNotPrepared,
+    /// A drive can be taken away.
+    DriveEjected,
+    DriveNotEjected,
+    DriveNotForgotten,
+    /// A drive for games cannot be read.
+    GamesDriveUnreadable,
+    /// The console cannot sleep or power off while a drive is prepared.
+    WaitForDrive,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -159,7 +174,7 @@ pub enum NoticeKind {
     WaitForDevice,
     /// The buttons of a controller are tested with no game open.
     CloseToTest,
-    /// The open game is removed once closed.
+    /// The open game is removed, or its drive ejected, once closed.
     CloseFirst,
     /// Neither can happen while the game is closing.
     GameClosing,
@@ -227,9 +242,14 @@ impl NoticeKind {
             | Self::CloseToTest
             | Self::CloseFirst
             | Self::GameClosing
+            | Self::ConnectDrive(_)
+            | Self::DriveReady
+            | Self::DriveEjected
+            | Self::WaitForDrive
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
+            | Self::GamesDriveUnreadable
             | Self::UpdateDamaged
             | Self::RolledBack(_)
             | Self::BatteryLow(_)
@@ -248,6 +268,10 @@ impl NoticeKind {
             | Self::CloseFailed
             | Self::NotRemoved
             | Self::SaveNotDeleted
+            | Self::DriveRemovedInGame
+            | Self::DriveNotPrepared
+            | Self::DriveNotEjected
+            | Self::DriveNotForgotten
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
@@ -299,6 +323,7 @@ impl NoticeKind {
             | Self::CloseToTest
             | Self::CloseFirst
             | Self::GameClosing
+            | Self::WaitForDrive
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
@@ -339,6 +364,8 @@ pub enum Subject {
     Sound,
     /// The import of games.
     Import,
+    /// The drives that keep games.
+    GamesDrives,
     /// The players.
     Profiles,
     /// The update of the system.
