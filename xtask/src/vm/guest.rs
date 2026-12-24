@@ -9,10 +9,10 @@ use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
 use super::scenario::{
-    DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, RECOVERY_UNIT,
-    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
-    WIRELESS_UNIT,
+    COMPOSITOR_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
+    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT,
+    MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
+    VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -800,9 +800,34 @@ fn panel_rules(outputs: &[Output]) -> Option<Credential> {
     (!rules.is_empty()).then(|| Credential::new("udev.rules.90-hearth-vm-panels", rules))
 }
 
+/// The programs that systemd restarts when they are slow to start or to answer.
+const WATCHED_UNITS: [&str; 3] = [COMPOSITOR_UNIT, SHELL_UNIT, RECOVERY_UNIT];
+
+/// Ten times the limits of the image's units, for a processor that QEMU emulates: it is many
+/// times slower than that of any machine the limits are meant for.
+const EMULATED_LIMITS: &str =
+    "[Unit]\nStartLimitIntervalSec=1500\n[Service]\nWatchdogSec=50\nTimeoutStartSec=300\n";
+
+/// The same for the graphics card, which the session waits for.
+const EMULATED_GPU_LIMIT: &str = "[Unit]\nJobRunningTimeoutSec=200\n";
+
+/// tmpfiles.d lines that give the watched units [`EMULATED_LIMITS`].
+fn emulated_limits_tmpfiles() -> String {
+    let drop_ins = WATCHED_UNITS.map(|unit| {
+        let drop_ins = format!("{RUNTIME_USER_UNITS}/{unit}.d");
+        directory(&drop_ins) + &file(&format!("{drop_ins}/50-vm-emulated.conf"), EMULATED_LIMITS)
+    });
+    directory(RUNTIME_USER_UNITS) + &drop_ins.concat()
+}
+
 /// All credentials needed to run `scenario` on `outputs`, with the journal forwarded to the host
-/// on vsock port `journal_port`.
-pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) -> Vec<Credential> {
+/// on vsock port `journal_port`. `emulated` tells that QEMU emulates the processor.
+pub fn credentials(
+    scenario: Scenario,
+    machine: Machine<'_>,
+    journal_port: u32,
+    emulated: bool,
+) -> Vec<Credential> {
     let mut credentials = vec![
         Credential::new(
             "journal.forward_to_socket",
@@ -1030,12 +1055,27 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ]);
         }
     }
+    if emulated {
+        credentials.push(Credential::new(
+            "systemd.unit-dropin.dev-hearth-gpu.device~60-vm-emulated",
+            EMULATED_GPU_LIMIT,
+        ));
+        let limits = emulated_limits_tmpfiles();
+        match credentials
+            .iter_mut()
+            .find(|credential| credential.name == "tmpfiles.extra")
+        {
+            Some(tmpfiles) => tmpfiles.value.push_str(&limits),
+            None => credentials.push(Credential::new("tmpfiles.extra", limits)),
+        }
+    }
     credentials
 }
 
-/// Extra kernel command line arguments, handed to systemd-stub.
-pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
-    let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
+/// Extra kernel command line arguments, handed to systemd-stub. `serial_port` takes the
+/// kernel's messages.
+pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output]) -> String {
+    let mut cmdline = format!("console={serial_port} systemd.wants={RESULTS_SERVICE}");
     match scenario {
         // The initrd reads only `rd.` options for its own units.
         Scenario::InitrdFailure => {
@@ -1188,14 +1228,16 @@ mod tests {
             parse("Virtual-2=1920x1080"),
         ];
         assert_eq!(
-            kernel_cmdline(Scenario::Boot, &outputs),
+            kernel_cmdline("ttyS0", Scenario::Boot, &outputs),
             "console=ttyS0 systemd.wants=hearth-vm-results.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
-        assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
-        assert!(kernel_cmdline(Scenario::Games, &outputs[1..]).ends_with(
-            " systemd.wants=hearth-vm-payload.service systemd.wants=hearth-vm-vulkan.service"
-        ));
+        assert!(!kernel_cmdline("ttyS0", Scenario::Boot, &outputs[1..]).contains("video="));
+        assert!(
+            kernel_cmdline("ttyS0", Scenario::Games, &outputs[1..]).ends_with(
+                " systemd.wants=hearth-vm-payload.service systemd.wants=hearth-vm-vulkan.service"
+            )
+        );
     }
 
     #[test]
@@ -1205,32 +1247,37 @@ mod tests {
             parse("Virtual-2=1920x1080"),
         ];
         assert_eq!(panel_rules(&outputs), None);
-        assert!(!kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+        assert!(
+            !kernel_cmdline("ttyS0", Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE)
+        );
         outputs[0].built_in = true;
         let rules = Credential::new(
             "udev.rules.90-hearth-vm-panels",
             "SUBSYSTEM==\"drm\", KERNEL==\"card*-Virtual-1\", ENV{HEARTH_BUILT_IN}=\"1\"\n",
         );
-        assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024).contains(&rules));
-        assert!(kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+        assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024, false).contains(&rules));
+        assert!(
+            kernel_cmdline("ttyS0", Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE)
+        );
     }
 
     #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
         assert!(
-            kernel_cmdline(Scenario::InitrdFailure, &outputs)
+            kernel_cmdline("ttyS0", Scenario::InitrdFailure, &outputs)
                 .contains(" rd.systemd.wants=hearth-vm-failure.service")
         );
         assert!(
-            kernel_cmdline(Scenario::SystemFailure, &outputs)
+            kernel_cmdline("ttyS0", Scenario::SystemFailure, &outputs)
                 .contains(" systemd.wants=hearth-vm-failure.service")
         );
         assert!(
-            kernel_cmdline(Scenario::Rescue, &outputs).ends_with(" systemd.unit=rescue.target")
+            kernel_cmdline("ttyS0", Scenario::Rescue, &outputs)
+                .ends_with(" systemd.unit=rescue.target")
         );
         for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
-            let cmdline = kernel_cmdline(scenario, &outputs);
+            let cmdline = kernel_cmdline("ttyS0", scenario, &outputs);
             assert!(
                 !cmdline.contains("failure") && !cmdline.contains("systemd.unit="),
                 "{cmdline}"
@@ -1273,9 +1320,33 @@ mod tests {
     }
 
     #[test]
+    fn an_emulated_machine_gets_more_time_beside_what_the_scenario_installs() {
+        for scenario in [Scenario::Boot, Scenario::Crash] {
+            let real = credentials(scenario, machine(&[], 0), 1024, false);
+            let emulated = credentials(scenario, machine(&[], 0), 1024, true);
+            let tmpfiles = |credentials: &[Credential]| -> Vec<String> {
+                credentials
+                    .iter()
+                    .filter(|credential| credential.name == "tmpfiles.extra")
+                    .map(|credential| credential.value.clone())
+                    .collect()
+            };
+            assert_eq!(
+                tmpfiles(&emulated),
+                [tmpfiles(&real).concat() + &emulated_limits_tmpfiles()]
+            );
+        }
+        let lines = emulated_limits_tmpfiles();
+        let shell =
+            "f~ /run/systemd/user/hearth-shell.service.d/50-vm-emulated.conf 0644 root root - ";
+        let content = lines.lines().find_map(|line| line.strip_prefix(shell));
+        assert_eq!(content.map(decode).as_deref(), Some(EMULATED_LIMITS));
+    }
+
+    #[test]
     fn credentials_carry_units_and_crash_tmpfiles() {
         let names = |scenario| -> Vec<String> {
-            credentials(scenario, machine(&[], 0), 1024)
+            credentials(scenario, machine(&[], 0), 1024, false)
                 .into_iter()
                 .map(|credential| credential.name)
                 .collect()
@@ -1352,7 +1423,7 @@ mod tests {
 
     #[test]
     fn journal_is_forwarded_to_the_host_over_vsock() {
-        let credentials = credentials(Scenario::Boot, machine(&[], 0), 1024);
+        let credentials = credentials(Scenario::Boot, machine(&[], 0), 1024, false);
         assert_eq!(
             credentials.first(),
             Some(&Credential::new(
