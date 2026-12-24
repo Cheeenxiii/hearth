@@ -65,6 +65,7 @@ use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
 use hearth_test_timedated::FakeTimedated;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
+use crate::cover;
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, FILL_ROW, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SCREEN_OFF_ROW,
@@ -558,7 +559,7 @@ impl Session<'_> {
                 "focus on the game with a cover",
             )?;
             failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
-            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
+            failures.extend(layout.check_cover(&covered, fixture::COVERED, cover::HALVES));
             press(plumber, "ui_left")?;
         }
 
@@ -1379,7 +1380,7 @@ impl Session<'_> {
             press(plumber, "ui_accept")?;
             let copies = |frame: &Frame| {
                 layout.shows_import_step(frame, 1)
-                    && layout.shows_imported_cover(frame, fixture::COVER_HALVES)
+                    && layout.shows_imported_cover(frame, cover::HALVES)
             };
             capture("import-copy", MOVING, &copies, "the copy, with a cover")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;

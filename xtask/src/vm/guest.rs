@@ -137,14 +137,21 @@ const GAMEPAD_RECORDING: &str = "every-control.rec";
 const PLAY_RECORDING: &str = "play.rec";
 const LIBRARY_BINARY: &str = "hearth-test-library";
 const TEST_ROM: &str = "games/hearth-test.gba";
+/// The drive of the import scenario: the same ROM with its cover, a package, and a
+/// damaged one.
+const IMPORTED_ROM: &str = "import/hearth-test.gba";
+const IMPORTED_COVER: &str = "import/hearth-test.png";
+const IMPORTED_PACKAGE: &str = "import/packaged.hearth";
+const DAMAGED_PACKAGE: &str = "import/damaged.hearth";
 
 const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
 const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
 
-/// Folders of the payload that hold the games to import, and those of the two screens, two
-/// discs and Windows game scenarios.
+/// Folders of the payload that hold the games to import, and those of the import, two
+/// screens, two discs and Windows game scenarios.
 const PAYLOAD_GAMES: &str = "games";
+const PAYLOAD_IMPORT: &str = "import";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
@@ -195,7 +202,14 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             LIBRARY_BINARY,
             TWO_SCREEN_TEST_ROM,
         ],
-        Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
+        Scenario::Import => &[
+            GAMEPAD_BINARY,
+            PLAY_RECORDING,
+            IMPORTED_ROM,
+            IMPORTED_COVER,
+            IMPORTED_PACKAGE,
+            DAMAGED_PACKAGE,
+        ],
         Scenario::WindowsGame => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -223,6 +237,7 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
         Scenario::WindowsGame => PAYLOAD_WINDOWS_INSTALLER,
+        Scenario::Import => PAYLOAD_IMPORT,
         _ => PAYLOAD_GAMES,
     }
 }
@@ -1300,7 +1315,10 @@ mod tests {
         );
         for (scenario, game) in [
             (Scenario::Play, TEST_ROM),
-            (Scenario::Import, TEST_ROM),
+            (Scenario::Import, IMPORTED_ROM),
+            (Scenario::Import, IMPORTED_COVER),
+            (Scenario::Import, IMPORTED_PACKAGE),
+            (Scenario::Import, DAMAGED_PACKAGE),
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
