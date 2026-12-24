@@ -624,24 +624,52 @@ fn numbered_discs_of_a_console_that_does_not_change_them_stay_apart() -> TestRes
 /// The discs of a set make an emulator of the folder they are in, not of the one beside them.
 #[test]
 fn a_set_is_beside_a_windows_game_or_in_an_emulator() -> TestResult {
-    let console = Console::with(&[])?;
-    for folder in ["Games", "Games/Emulator"] {
-        console.put(&[
-            (&format!("{folder}/Saga (Disc 1).chd"), &ONE),
-            (&format!("{folder}/Saga (Disc 2).chd"), &TWO),
-        ])?;
-    }
-    console.put(&[
-        ("Games/Emulator/emulator.exe", &program(300)),
+    let console = Console::with(&[
+        ("Games/Saga (Disc 1).chd", &ONE),
+        ("Games/Saga (Disc 2).chd", &TWO),
         ("Games/Castle/castle.exe", &program(300)),
         ("Games/Castle/data", b"rooms"),
+        ("Games/Emulator/emulator.exe", &program(300)),
+        ("Games/Emulator/Quest (Disc 1).chd", &ONE),
+        ("Games/Emulator/Quest (Disc 2).chd", &THREE),
     ])?;
+    let contents = scan_with_windows(&console)?;
+    assert_eq!(titles(&contents), ["Castle", "Quest", "Saga"]);
+    Ok(())
+}
+
+/// A folder is an emulator's by a disc of a set that is damaged, or whose list is elsewhere.
+#[test]
+fn a_disc_that_is_no_game_by_itself_still_makes_an_emulator() -> TestResult {
+    let damaged = Console::with(&[
+        ("Emulator/emulator.exe", &program(300)),
+        ("Emulator/Saga (Disc 1).chd", &ONE),
+        ("Emulator/Saga (Disc 2).chd", b"damaged"),
+    ])?;
+    let contents = scan_with_windows(&damaged)?;
+    assert!(contents.games.is_empty());
+    let refused: Vec<_> = contents.refused.iter().map(|it| &it.file.file).collect();
+    assert_eq!(refused, ["Saga (Disc 2).chd"]);
+
+    let listed_outside = Console::with(&[
+        ("Saga.m3u", b"Emulator/one.chd\nEmulator/two.chd\n"),
+        ("Emulator/emulator.exe", &program(300)),
+        ("Emulator/one.chd", &ONE),
+        ("Emulator/two.chd", &TWO),
+    ])?;
+    let contents = scan_with_windows(&listed_outside)?;
+    assert_eq!(titles(&contents), ["Saga"]);
+    Ok(())
+}
+
+fn scan_with_windows(console: &Console) -> Result<DriveContents, Box<dyn std::error::Error>> {
     let systems = &[SystemId::Ps1, SystemId::Pc];
-    let contents = console
+    Ok(console
         .library
         .scan(&[console.drive()], systems, &Interrupt::new(), |_| {})?
-        .ok_or("scan interrupted")?;
-    let titles: Vec<_> = contents.games.iter().map(|game| game.title()).collect();
-    assert_eq!(titles, ["Castle", "Saga"]);
-    Ok(())
+        .ok_or("scan interrupted")?)
+}
+
+fn titles(contents: &DriveContents) -> Vec<&str> {
+    contents.games.iter().map(|game| game.title()).collect()
 }

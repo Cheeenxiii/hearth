@@ -260,6 +260,8 @@ impl Library {
         };
         // The discs that a list names, which may be in folders not yet read.
         let mut claimed = HashSet::new();
+        // The discs that this console runs, whether the game they are of is complete or not.
+        let mut console_discs = Vec::new();
         while let Some((dir, depth, cover)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
@@ -359,6 +361,12 @@ impl Library {
                 examined.push((path, contents));
                 checked(files);
             }
+            console_discs.extend(
+                discs
+                    .iter()
+                    .filter(|disc| disc.game.is_ok())
+                    .map(|disc| dir.join(&disc.name)),
+            );
             // What they are together is found where the first one is.
             if let Some(path) = discs.first().map(|disc| dir.join(&disc.name)) {
                 let mut contents = DriveContents::default();
@@ -371,11 +379,15 @@ impl Library {
             }
         }
 
+        console_discs.extend(claimed.into_iter().filter_map(|disc| match disc {
+            At::File(path) => Some(path),
+            At::Entry(_) | At::Written(_) => None,
+        }));
         for game in windows_games {
             if interrupt.get().is_some() {
                 return Ok(None);
             }
-            unread |= !game.examine(&mut examined, interrupt);
+            unread |= !game.examine(&mut examined, &console_discs, interrupt);
         }
 
         // The last file may have ended early.
@@ -448,18 +460,26 @@ struct WindowsGame {
 impl WindowsGame {
     /// Makes the folder one game in `examined`, what the drive holds by path, in place of
     /// what was found in it. Changes nothing if the folder is in such a game, or holds
-    /// packages or games for a console. False when the drive failed a read.
-    fn examine(self, examined: &mut Vec<(PathBuf, DriveContents)>, interrupt: &Interrupt) -> bool {
-        let is_no_game = examined.iter().any(|(path, contents)| {
-            let is_console_game =
-                |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
-            let is_package = path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
-            self.dir.starts_with(path)
-                || (path.starts_with(&self.dir)
-                    && (is_package || contents.games.iter().any(is_console_game)))
-        });
+    /// packages, games for a console or any of `console_discs`. False when the drive failed
+    /// a read.
+    fn examine(
+        self,
+        examined: &mut Vec<(PathBuf, DriveContents)>,
+        console_discs: &[PathBuf],
+        interrupt: &Interrupt,
+    ) -> bool {
+        let holds_a_disc = console_discs.iter().any(|disc| disc.starts_with(&self.dir));
+        let is_no_game = holds_a_disc
+            || examined.iter().any(|(path, contents)| {
+                let is_console_game =
+                    |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
+                let is_package = path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
+                self.dir.starts_with(path)
+                    || (path.starts_with(&self.dir)
+                        && (is_package || contents.games.iter().any(is_console_game)))
+            });
         if is_no_game {
             return true;
         }
