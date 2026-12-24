@@ -255,8 +255,8 @@ impl Drm {
         if is_empty {
             return Ok(RenderOutcome::NoDamage);
         }
-        // The kernel waits for the end of the drawing by itself only if the drivers
-        // hand it a fence, which software rendering does not.
+        // The kernel waits for the end of the drawing by itself only if the renderer
+        // and the display driver both support fences. Software rendering does not.
         if result.needs_sync()
             && let PrimaryPlaneElement::Swapchain(element) = &result.primary_element
         {

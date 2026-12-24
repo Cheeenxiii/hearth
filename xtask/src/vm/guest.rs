@@ -782,7 +782,11 @@ const WATCHED_UNITS: [&str; 3] = [COMPOSITOR_UNIT, SHELL_UNIT, RECOVERY_UNIT];
 
 /// Ten times the limits of the image's units, for a processor that QEMU emulates: it is many
 /// times slower than that of any machine the limits are meant for.
-const EMULATED_LIMITS: &str = "[Service]\nWatchdogSec=50\nTimeoutStartSec=300\n";
+const EMULATED_LIMITS: &str =
+    "[Unit]\nStartLimitIntervalSec=1500\n[Service]\nWatchdogSec=50\nTimeoutStartSec=300\n";
+
+/// The same for the graphics card, which the session waits for.
+const EMULATED_GPU_LIMIT: &str = "[Unit]\nJobRunningTimeoutSec=200\n";
 
 /// tmpfiles.d lines that give the watched units [`EMULATED_LIMITS`].
 fn emulated_limits_tmpfiles() -> String {
@@ -1028,6 +1032,10 @@ pub fn credentials(
         }
     }
     if emulated {
+        credentials.push(Credential::new(
+            "systemd.unit-dropin.dev-hearth-gpu.device~60-vm-emulated",
+            EMULATED_GPU_LIMIT,
+        ));
         let limits = emulated_limits_tmpfiles();
         match credentials
             .iter_mut()
