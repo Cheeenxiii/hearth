@@ -361,7 +361,7 @@ fn a_removed_game_keeps_the_saves_and_history_of_every_profile() -> TestResult {
         console.save(&profile, "a", b"save")?;
         console.library.set_favourite(&profile, &id_of("a"), true)?;
     }
-    assert!(console.library.remove(&id_of("a"))?);
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
     console = console.reopen()?;
     let saves = console.saves()?;
     assert_eq!(saves.len(), 2);

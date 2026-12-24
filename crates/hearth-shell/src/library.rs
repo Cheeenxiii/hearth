@@ -161,14 +161,6 @@ impl Library {
         Some((self.games[index].id, row))
     }
 
-    /// A game that is not listed any more.
-    pub fn removed(&self, id: &GameId) -> Option<&Game> {
-        self.games
-            .iter()
-            .find(|game| game.id == *id)
-            .filter(|_| self.position(id).is_none())
-    }
-
     /// Replaces the profile's history of a game; returns the game's index if
     /// it is listed.
     pub fn set_play(&mut self, id: GameId, play: Play) -> Option<usize> {
@@ -346,12 +338,10 @@ pub(crate) mod tests {
             HashMap::new(),
         );
         let id = game(0)?.id;
-        assert_eq!(library.removed(&id), None);
         assert_eq!(library.remove(0), Some((id, 0)));
         assert_eq!(library.remove(0), None);
         assert_eq!((library.rows(), library.len()), ([1].as_slice(), 1));
         assert_eq!(library.position(&id), None);
-        assert_eq!(library.removed(&id), Some(&titled(0, "Advance Wars")?));
         assert_eq!(library.add(titled(0, "Zoo")?), Some(1));
         assert_eq!(library.rows(), [1, 0]);
         Ok(())

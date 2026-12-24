@@ -2,7 +2,7 @@
 //! steps of the Import screen, and the copy, which goes on while the screen
 //! is closed (`docs/design/content.md`, "Import").
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use hearth_games::GameId;
@@ -266,11 +266,15 @@ pub struct Import {
     visible_lines: usize,
     /// The last scan asked for.
     last_scan: ScanId,
+    /// The games that are leaving the console. The drives wait for them to be
+    /// gone, to be read only once.
+    removing: HashSet<GameId>,
 }
 
 impl Import {
-    /// Asks for a scan of `drive`, which takes the place of any before.
-    fn scan(&mut self, drive: &Drive) -> (Scan, Effect) {
+    /// A scan of `drive`, which takes the place of any before, and what asks
+    /// for it, unless it waits.
+    fn scan(&mut self, drive: &Drive) -> (Scan, Option<Effect>) {
         self.last_scan.0 += 1;
         let id = self.last_scan;
         let effect = Effect::ScanDrive {
@@ -278,6 +282,7 @@ impl Import {
             scan: id,
             mounts: drive.mounts.clone(),
         };
+        let effect = self.removing.is_empty().then_some(effect);
         (Scan::Running { id, files: 0 }, effect)
     }
 
@@ -709,7 +714,7 @@ impl Shell {
                         Scan::Unreadable
                     } else {
                         let (scan, effect) = self.import.scan(&drive);
-                        effects.push(effect);
+                        effects.extend(effect);
                         scan
                     };
                     Source {
@@ -860,8 +865,10 @@ impl Shell {
                     copying.total = total;
                 }
             }
+            // Its removal has yet to come: it goes again.
+            Report::Imported(game) if self.import.removing.contains(&game.id) => {}
             Report::Imported(game) => return self.add_game(game),
-            Report::Removed { game, removed } => return self.game_removed(game, removed),
+            Report::Removed { id, kept } => return self.game_removed(id, kept),
             Report::Finished(report) => return self.import_ended(report),
         }
         Vec::new()
@@ -911,10 +918,19 @@ impl Shell {
         self.scan_drives_again()
     }
 
-    /// The game is gone from the console's storage: a drive that holds it offers
-    /// it again. Or it could not be removed, and shows again.
-    fn game_removed(&mut self, id: GameId, removed: bool) -> Vec<Effect> {
-        if !removed && let Some(game) = self.library.removed(&id).cloned() {
+    /// A game starts to leave the console: what the drives hold is known again
+    /// once it is gone.
+    pub(super) fn import_removes(&mut self, id: GameId) {
+        self.import.removing.insert(id);
+        if self.import.copying.is_none() {
+            self.scan_drives_again();
+        }
+    }
+
+    /// The removal of a game ended; one that could not go shows again.
+    fn game_removed(&mut self, id: GameId, kept: Option<hearth_library::Game>) -> Vec<Effect> {
+        self.import.removing.remove(&id);
+        if let Some(game) = kept {
             self.add_game(game);
             if let Some(game) = self.library.position(&id) {
                 self.notify(NoticeKind::NotRemoved, Subject::Game(game));
@@ -934,7 +950,7 @@ impl Shell {
             if !source.drive.mounts.is_empty() {
                 let (scan, effect) = self.import.scan(&source.drive);
                 source.scan = scan;
-                effects.push(effect);
+                effects.extend(effect);
             }
         }
         self.import.drives = drives;

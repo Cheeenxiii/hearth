@@ -4828,8 +4828,8 @@ impl State {
                 self.handle(Input::Profile(report));
             } else if let Effect::RemoveGame(game) = effect {
                 self.handle(Input::Import(Report::Removed {
-                    game: *game,
-                    removed: true,
+                    id: *game,
+                    kept: None,
                 }));
             } else if let Effect::ChangeDisc(place) = effect {
                 self.handle(discs(*place));

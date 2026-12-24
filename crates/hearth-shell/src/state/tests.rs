@@ -4538,7 +4538,11 @@ fn the_library_closes_once_the_recent_row_holds_every_game() -> TestResult {
     remove_focused(&mut console);
     assert_eq!(console.shell.home().view, HomeView::Recent);
     assert!(!console.shell.recent().library_tile());
-    assert!(console.shell.home().recent_focus < ROW_SLOTS);
+    let slot = console
+        .shell
+        .recent()
+        .slot(console.shell.home().recent_focus);
+    assert!(matches!(slot, Some(Slot::Game(_))), "{slot:?}");
     Ok(())
 }
 
@@ -4886,13 +4890,10 @@ fn a_drive_still_plugged_in_offers_a_removed_game_again() -> ImportResult {
     let id = game(removed)?.id;
     assert_eq!(remove_focused(&mut console), [Effect::RemoveGame(id)]);
     assert_eq!(
-        console.import(Report::Removed {
-            game: id,
-            removed: true,
-        }),
+        console.import(Report::Removed { id, kept: None }),
         [Effect::ScanDrive {
             drive: DriveId(1),
-            scan: ScanId(2),
+            scan: ScanId(3),
             mounts: usb(1).mounts,
         }]
     );
@@ -4912,11 +4913,58 @@ fn a_game_that_could_not_be_removed_shows_again() -> ImportResult {
     let id = game(kept)?.id;
     remove_focused(&mut console);
     console.import(Report::Removed {
-        game: id,
-        removed: false,
+        id,
+        kept: Some(game(kept)?),
     });
     assert_eq!(console.shell.library().position(&id), Some(kept));
     assert_eq!(console.notices(), [(NoticeKind::NotRemoved, kept)]);
+    Ok(())
+}
+
+#[test]
+fn the_drives_are_read_once_every_removal_ended() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    let ids =
+        [console.recent()[0], console.recent()[1]].map(|index| game(index).map(|game| game.id));
+    let [first, second] = ids;
+    remove_focused(&mut console);
+    remove_focused(&mut console);
+    console.open_import();
+    assert_eq!(
+        console.step(),
+        Some(ImportStep::Reading),
+        "no choice to lose"
+    );
+    let gone = |id| Report::Removed { id, kept: None };
+    assert_eq!(console.import(gone(first?)), []);
+    let effects = console.import(gone(second?));
+    assert!(matches!(effects[..], [Effect::ScanDrive { .. }]));
+    console.scanned(1, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_set_that_completes_a_game_before_its_removal_goes_with_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Guide);
+    console.settle();
+    let removed = game(console.recent()[0])?;
+    let id = removed.id;
+    remove_focused(&mut console);
+    console.import(Report::Imported(removed.clone()));
+    assert_eq!(console.shell.library().position(&id), None);
+    console.import(Report::Removed { id, kept: None });
+    assert_eq!(console.shell.library().position(&id), None);
+    console.import(Report::Imported(removed));
+    assert!(
+        console.shell.library().position(&id).is_some(),
+        "copied after it"
+    );
     Ok(())
 }
 
@@ -4928,10 +4976,7 @@ fn a_game_removed_during_a_copy_leaves_the_drives_to_its_end() -> ImportResult {
     console.settle();
     let id = game(console.recent()[0])?.id;
     assert_eq!(remove_focused(&mut console), [Effect::RemoveGame(id)]);
-    let removed = Report::Removed {
-        game: id,
-        removed: true,
-    };
+    let removed = Report::Removed { id, kept: None };
     assert_eq!(console.import(removed), []);
     let effects = console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
     let scans = |effect: &&Effect| matches!(effect, Effect::ScanDrive { .. });

@@ -15,6 +15,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::MutexGuard;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
@@ -117,7 +118,8 @@ pub(crate) struct Staged {
 impl Library {
     /// Imports `candidates`, found by [`Library::scan`], until done or until `interrupt`
     /// is set, calling `on_event` as it goes. Another import waits for this one to end;
-    /// reads, updates and removals do not.
+    /// reads, updates and removals do not, but for the report of a game imported, which a
+    /// removal waits for: it must not call [`Library::remove`].
     /// When the console's own storage fails, the import ends there, and the candidates
     /// left are not imported for [`Reason::NotCopied`].
     pub fn import(
@@ -187,8 +189,9 @@ impl Library {
             }
             waited_for_removal = unreadable;
             match outcome {
-                Ok(Some(game)) => {
+                Ok(Some((game, commit))) => {
                     on_event(ImportEvent::Imported(&game));
+                    drop(commit);
                     report.imported.push(game.id);
                 }
                 Ok(None) => report.already_on_console += 1,
@@ -226,8 +229,9 @@ impl Library {
         Ok(space(self.root())?.free.saturating_add(self.kept_size()?))
     }
 
-    /// Imports one candidate: its game, or `None` when it is already installed. `progress`
-    /// gets the bytes copied, and how many of them an earlier copy left.
+    /// Imports one candidate: its game, with the lock that keeps a removal from it, or
+    /// `None` when it is already installed. `progress` gets the bytes copied, and how many
+    /// of them an earlier copy left.
     fn import_one(
         &self,
         candidate: &Candidate,
@@ -235,19 +239,20 @@ impl Library {
         catalog: &mut Catalog,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<Option<Game>, Failure> {
+    ) -> Result<Option<(Game, MutexGuard<'_, ()>)>, Failure> {
         let several = !candidate.files.is_empty();
         let staged = if several {
             self.stage_several(candidate, interrupt, progress)?
         } else {
             self.stage_one(candidate, added, interrupt, &mut |bytes| progress(bytes, 0))?
         };
+        let commit = lock(&self.commit_lock);
         let game = self.install(candidate, added, catalog, staged);
         // The copy left its staging directory, whatever the outcome.
         if several && let Err(error) = self.forget_kept() {
             warn!(%error, "the record of a copy that ended stays until the next start");
         }
-        game
+        Ok(game?.map(|game| (game, commit)))
     }
 
     /// Copies a game of one file into its staging directory. The file is dated `added`,
@@ -309,7 +314,8 @@ impl Library {
     }
 
     /// Moves a game copied into the library: the game, or `None` when it is already
-    /// installed. A set of discs that completes a game takes its place.
+    /// installed. A set of discs that completes a game takes its place. The caller holds
+    /// `commit_lock`.
     fn install(
         &self,
         candidate: &Candidate,
@@ -329,7 +335,6 @@ impl Library {
             Source::File { .. } | Source::Folder { .. } | Source::ZipEntry { .. } => None,
         };
         let (source_name, source_size) = candidate.source_key();
-        let _commit = lock(&self.commit_lock);
         let known = if format == GameFormat::SET {
             self.completed_by(&data)?
         } else {

@@ -815,6 +815,8 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
         "RemoveGameDialog",
         "removing a game of several players",
     );
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(&mut console, "RecentView", "home without the game removed");
     Ok(())
 }
 

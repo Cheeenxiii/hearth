@@ -2860,6 +2860,7 @@ impl Shell {
         if self.home.view == HomeView::Library && !row.library_tile() {
             self.home.view = HomeView::Recent;
         }
+        self.import_removes(id);
         vec![Effect::RemoveGame(id)]
     }
 

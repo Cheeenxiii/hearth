@@ -156,11 +156,11 @@ impl Options {
             .is_some()
     }
 
-    /// Focus leaves an entry that went, for the one before it.
+    /// Focus leaves an entry that went for Game details, and not for Remove
+    /// game, which may have come in its place.
     pub(super) fn settle(&mut self, conditions: GameConditions) {
-        let entries = Self::entries(conditions);
-        if let Some(&entry) = entries.iter().rfind(|&&entry| entry <= self.focus) {
-            self.focus = entry;
+        if !Self::entries(conditions).contains(&self.focus) {
+            self.focus = GameOption::Details;
         }
     }
 

@@ -87,10 +87,12 @@ pub enum Report {
     /// A game is in the library.
     Imported(Game),
     Finished(ImportReport),
-    /// The game asked for left the console, or could not.
+    /// The removal of a game ended. It comes in order with `Imported`: either
+    /// says what the library holds from then on.
     Removed {
-        game: GameId,
-        removed: bool,
+        id: GameId,
+        /// The game, when it could not be removed.
+        kept: Option<Game>,
     },
 }
 
@@ -216,19 +218,24 @@ where
                     import.stop();
                 }
             }
-            Command::Remove(game) => {
+            Command::Remove(id) => {
                 let (library, report) = (Arc::clone(&self.library), self.report.clone());
                 blocking::unblock(move || {
-                    let removed = library.remove(&game);
-                    match &removed {
-                        Ok(_) => info!(%game, "game removed"),
-                        Err(error) => error!(%game, %error, "cannot remove the game"),
+                    let removed = library.remove(&id, |removed| {
+                        let kept = match removed {
+                            Ok(_) => None,
+                            Err(_) => library.game(&id).unwrap_or_else(|error| {
+                                error!(game = %id, %error, "cannot read the game");
+                                None
+                            }),
+                        };
+                        report(Input::Import(Report::Removed { id, kept }));
+                    });
+                    match removed {
+                        Ok(_) => info!(game = %id, "game removed"),
+                        Err(error) => error!(game = %id, %error, "cannot remove the game"),
                     }
                     report_free_space(&library, &report);
-                    report(Input::Import(Report::Removed {
-                        game,
-                        removed: removed.is_ok(),
-                    }));
                 })
                 .detach();
             }
@@ -572,7 +579,7 @@ pub(crate) mod tests {
         let reports = run(&library, &Finds::default(), [remove])?;
         assert!(matches!(
             reports[..],
-            [Report::FreeSpace(_), Report::Removed { game: id, removed: true }] if id == game
+            [Report::Removed { id, kept: None }] if id == game
         ));
         assert!(library.games()?.is_empty());
         Ok(())
