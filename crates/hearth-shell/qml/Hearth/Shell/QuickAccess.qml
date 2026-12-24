@@ -58,7 +58,7 @@ Item {
             //: Opens the list of the discs of a game that comes on several.
             return qsTr("Change disc");
         case Shell.CloseGame:
-            return qsTr("Close game");
+            return shell.titleIsApp(game) ? qsTr("Close app") : qsTr("Close game");
         case Shell.ScreenRow:
             //: Which screens are on.
             return qsTr("Screen");
@@ -306,7 +306,7 @@ Item {
                 shell: root.shell
                 metrics: metrics
                 game: root.game
-                captions: [
+                captions: root.shell.titleIsApp(root.game) ? [] : [
                     //: %1 is the total time a game has been played, such as "12 h 40 min".
                     qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)),
                     //: %1 is how long a game has been played since it started, such as "47 min".

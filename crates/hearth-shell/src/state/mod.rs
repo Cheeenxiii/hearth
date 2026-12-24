@@ -67,8 +67,7 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
     ProfileId, ProgramSettings, SaveError, SeenButtons, SystemId,
 };
-use hearth_library::{Play, Profile, Transfer, TransferId};
-use hearth_recipe::Kind;
+use hearth_library::{Game, Play, Profile, Transfer, TransferId};
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
@@ -112,7 +111,7 @@ pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use first_boot::{FirstBoot, GamesButton, ProfileElement, Step};
-pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
+pub use home::{Home, HomeView, LibraryTab, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
@@ -2640,7 +2639,7 @@ impl Shell {
             });
         }
         self.home
-            .clamp(self.recent().elements(), self.library.len());
+            .clamp(self.recent().elements(), self.in_tab().len());
         if !self.system_layer_open() || !matches!(self.screen, Screen::QuickAccess { .. }) {
             self.menu_entry = self.menu_entry();
         }
@@ -2894,7 +2893,7 @@ impl Shell {
             && self
                 .session_game()
                 .and_then(|game| self.library.get(game))
-                .is_some_and(|game| game.program == Some(Kind::App))
+                .is_some_and(Game::is_app)
     }
 
     /// Whether quick access or a layer of the system is open.
@@ -2997,9 +2996,11 @@ impl Shell {
             Input::Played { game, play } => {
                 self.profiles.played(game, play);
                 let in_row = self.recent().slot(self.home.recent_focus);
+                let in_tab = self.focused_in_library();
                 let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();
                 };
+                self.follow_in_tab(in_tab);
                 self.follow_in_row(in_row);
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
                     session.unrecorded = Duration::ZERO;
@@ -3212,16 +3213,15 @@ impl Shell {
     /// stays on the same game, in the recent row and in the library.
     fn add_game(&mut self, game: hearth_library::Game) -> Vec<Effect> {
         let in_row = self.recent().slot(self.home.recent_focus);
+        let in_tab = self.focused_in_library();
         if let Some(game) = self.library.update(&game) {
             self.follow_in_row(in_row);
             return vec![Effect::TitleChanged { game }];
         }
-        let Some(row) = self.library.add(game) else {
+        if self.library.add(game).is_none() {
             return Vec::new();
-        };
-        if self.library.len() > 1 && row <= self.home.library_focus {
-            self.home.library_focus += 1;
         }
+        self.follow_in_tab(in_tab);
         self.follow_in_row(in_row);
         Vec::new()
     }
@@ -3238,12 +3238,11 @@ impl Shell {
             None
         };
         let in_row = self.recent().slot(self.home.recent_focus);
-        let Some((id, row)) = self.library.remove(game) else {
+        let in_tab = self.focused_in_library();
+        let Some((id, _)) = self.library.remove(game) else {
             return Vec::new();
         };
-        if row < self.home.library_focus {
-            self.home.library_focus -= 1;
-        }
+        self.follow_in_tab(in_tab);
         self.follow_in_row(in_row);
         let row = self.recent();
         if in_row == Some(Slot::Game(game)) && !row.library_tile() {
@@ -3258,6 +3257,21 @@ impl Shell {
         }
         self.import_removes(id);
         vec![Effect::RemoveGame(id)]
+    }
+
+    /// Moves the focus of the library, which was on `game`, to its new place
+    /// in the tab. A tab that emptied gives way to the first one.
+    fn follow_in_tab(&mut self, game: Option<usize>) {
+        let tabs = self.library_tabs();
+        if !tabs.contains(&self.home.library_tab)
+            && let Some(&first) = tabs.first()
+        {
+            self.home.show_tab(first);
+        }
+        let place = self.in_tab().iter().position(|&at| Some(at) == game);
+        if let Some(place) = place {
+            self.home.library_focus = place;
+        }
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new
@@ -3512,8 +3526,8 @@ impl Shell {
                     self.sound = acted.then_some(Sound::Accept);
                     effects
                 }
-                Action::L1 => self.change_avatar_tab(Direction::Left),
-                Action::R1 => self.change_avatar_tab(Direction::Right),
+                Action::L1 => self.change_tab(Direction::Left),
+                Action::R1 => self.change_tab(Direction::Right),
                 _ => Vec::new(),
             },
         }
@@ -3727,7 +3741,67 @@ impl Shell {
 
     /// The game focused in the library.
     fn focused_in_library(&self) -> Option<usize> {
-        self.library.rows().get(self.home.library_focus).copied()
+        self.in_tab().get(self.home.library_focus).copied()
+    }
+
+    /// The tabs of the library that hold something.
+    pub fn library_tabs(&self) -> Vec<LibraryTab> {
+        let holds = |&tab: &LibraryTab| !self.titles_of(tab).is_empty();
+        LibraryTab::ALL.into_iter().filter(holds).collect()
+    }
+
+    /// What the tab of the library holds, in its order.
+    pub fn in_tab(&self) -> Vec<usize> {
+        self.titles_of(self.home.library_tab)
+    }
+
+    /// Every title, those of each tab in its order.
+    pub fn titles(&self) -> Vec<usize> {
+        let tabs = [LibraryTab::Games, LibraryTab::Apps];
+        tabs.into_iter()
+            .flat_map(|tab| self.titles_of(tab))
+            .collect()
+    }
+
+    fn titles_of(&self, tab: LibraryTab) -> Vec<usize> {
+        match tab {
+            LibraryTab::Games => {
+                let is_game = |&&index: &&usize| !self.library.get(index).is_some_and(Game::is_app);
+                self.library
+                    .rows()
+                    .iter()
+                    .filter(is_game)
+                    .copied()
+                    .collect()
+            }
+            LibraryTab::Apps => self.library.apps_by_opening(),
+        }
+    }
+
+    /// L1 and R1 show the tab on the side `direction`.
+    fn change_tab(&mut self, direction: Direction) -> Vec<Effect> {
+        let in_library = self.screen == Screen::HOME
+            && self.home.view == HomeView::Library
+            && self.who_plays.is_none()
+            && !self.system_layer_open();
+        if !in_library {
+            return self.change_avatar_tab(direction);
+        }
+        let tabs = self.library_tabs();
+        let current = tabs.iter().position(|&tab| tab == self.home.library_tab);
+        let next = current.and_then(|current| match direction {
+            Direction::Left => current.checked_sub(1),
+            _ => current.checked_add(1),
+        });
+        if let Some(&tab) = next.and_then(|next| tabs.get(next)) {
+            self.home.show_tab(tab);
+            self.stop_repeat();
+            self.sound = self.move_sound(false);
+            Vec::new()
+        } else {
+            self.sound = Some(Sound::Boundary);
+            self.boundary(Some(direction), false)
+        }
     }
 
     /// Whether A comes just after what it does has changed.
@@ -4872,7 +4946,7 @@ impl Shell {
         if let Act::Move(direction) = action {
             let moved = match self.home.view {
                 HomeView::Recent => self.home.move_recent(direction, self.recent().elements()),
-                HomeView::Library => self.home.move_library(direction, self.library.len()),
+                HomeView::Library => self.home.move_library(direction, self.in_tab().len()),
             };
             return if moved {
                 Vec::new()
@@ -4889,7 +4963,8 @@ impl Shell {
             (HomeView::Recent, Act::Accept) => match self.recent().slot(self.home.recent_focus) {
                 Some(Slot::Game(game)) => self.activate(game),
                 Some(Slot::Library) => {
-                    self.home.open_library();
+                    let first = self.library_tabs().first().copied();
+                    self.home.open_library(first.unwrap_or_default());
                     Vec::new()
                 }
                 // Nothing acts on an empty slot, and no sound plays.

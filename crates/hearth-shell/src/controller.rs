@@ -63,12 +63,12 @@ use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
     Effect, Element, Entry, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep,
-    Input, KeyboardEvent, Level, Light, LightChange, List, Listed, MenuEntry, MenuOver, Milestone,
-    Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Phase, Place,
-    PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, RecipeRefusal, RecipeRow,
-    ResetButton, Screen, Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject,
-    Supply, SupplyFrom, SystemButton, TestEvent, TextSubject, Touch, TransferAction, TransferOrder,
-    UpdateStep, Warning,
+    Input, KeyboardEvent, Level, LibraryTab, Light, LightChange, List, Listed, MenuEntry, MenuOver,
+    Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
+    Phase, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, RecipeRefusal,
+    RecipeRow, ResetButton, Screen, Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop,
+    Subject, Supply, SupplyFrom, SystemButton, TestEvent, TextSubject, Touch, TransferAction,
+    TransferOrder, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -81,7 +81,7 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 5] = ["game", "name", "cover", "playSeconds", "lastPlayed"];
+const ROLES: [&str; 6] = ["game", "name", "app", "cover", "playSeconds", "lastPlayed"];
 
 /// What runs the effects outside the interface.
 pub struct Services {
@@ -152,7 +152,7 @@ impl ShellController {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
-                rows: shell.library().rows().to_vec(),
+                rows: shell.titles(),
                 shell,
                 services,
                 about: About::read(),
@@ -186,31 +186,39 @@ impl ShellController {
         self.schedule_tick();
     }
 
-    /// Brings the title list to the rows of the library, which keep their
-    /// order: Qt's views must know of a row before and after it comes or goes.
+    /// Brings the title list to the order of the library's tabs: Qt's views must
+    /// know of a row before and after it comes or goes.
     fn update_rows(mut self: Pin<&mut Self>) {
-        if self.rows == self.shell.library().rows() {
+        let rows = self.shell.titles();
+        if rows == self.rows {
             return;
         }
-        let list = ffi::QModelIndex::default();
-        let rows = self.shell.library().rows().to_vec();
-        let gone: Vec<_> = (0..self.rows.len())
-            .filter(|&row| !rows.contains(&self.rows[row]))
-            .collect();
-        for row in gone.into_iter().rev() {
-            self.as_mut()
-                .begin_remove_rows(&list, index(row), index(row));
-            self.as_mut().rust_mut().rows.remove(row);
-            self.as_mut().end_remove_rows();
-        }
-        for (row, game) in rows.into_iter().enumerate() {
-            if self.rows.get(row) != Some(&game) {
-                self.as_mut()
-                    .begin_insert_rows(&list, index(row), index(row));
-                self.as_mut().rust_mut().rows.insert(row, game);
-                self.as_mut().end_insert_rows();
+        for row in (0..self.rows.len()).rev() {
+            if !rows.contains(&self.rows[row]) {
+                self.as_mut().take_row(row);
             }
         }
+        for (row, game) in rows.into_iter().enumerate() {
+            if self.rows.get(row) == Some(&game) {
+                continue;
+            }
+            if let Some(moved) = self.rows.iter().position(|&listed| listed == game) {
+                self.as_mut().take_row(moved);
+            }
+            let list = ffi::QModelIndex::default();
+            self.as_mut()
+                .begin_insert_rows(&list, index(row), index(row));
+            self.as_mut().rust_mut().rows.insert(row, game);
+            self.as_mut().end_insert_rows();
+        }
+    }
+
+    fn take_row(mut self: Pin<&mut Self>, row: usize) {
+        let list = ffi::QModelIndex::default();
+        self.as_mut()
+            .begin_remove_rows(&list, index(row), index(row));
+        self.as_mut().rust_mut().rows.remove(row);
+        self.as_mut().end_remove_rows();
     }
 
     /// The first screen shows its first frame: the shell has started.
@@ -280,6 +288,18 @@ impl ShellController {
             (
                 before.library_games != after.library_games,
                 Self::library_games_changed,
+            ),
+            (
+                before.library_apps != after.library_apps,
+                Self::library_apps_changed,
+            ),
+            (
+                before.library_tabs != after.library_tabs,
+                Self::library_tabs_changed,
+            ),
+            (
+                before.library_tab != after.library_tab,
+                Self::library_tab_changed,
             ),
             (
                 before.library_focus != after.library_focus,
@@ -886,7 +906,7 @@ impl ShellController {
 
     /// Every role of the title of `game` may have changed.
     fn title_changed(self: Pin<&mut Self>, game: usize) {
-        let Some(row) = self.shell.library().row(game) else {
+        let Some(row) = self.rows.iter().position(|&listed| listed == game) else {
             return;
         };
         let title = self.index(index(row), 0, &ffi::QModelIndex::default());
@@ -896,7 +916,7 @@ impl ShellController {
     /// The play times and dates of every title may have changed.
     fn history_changed(self: Pin<&mut Self>) {
         let list = ffi::QModelIndex::default();
-        if let Some(last) = self.shell.library().len().checked_sub(1) {
+        if let Some(last) = self.rows.len().checked_sub(1) {
             let (first, last) = (self.index(0, 0, &list), self.index(index(last), 0, &list));
             self.data_changed(&first, &last, &QList::default());
         }
@@ -932,6 +952,10 @@ impl ShellController {
         self.title(game)
             .map(|title| QString::from(title.title.as_str()))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn title_is_app(&self, game: i32) -> bool {
+        self.title(game).is_some_and(|title| title.is_app())
     }
 
     pub(crate) fn title_size(&self, game: i32) -> f64 {
@@ -1377,6 +1401,18 @@ impl ShellController {
         self.view.library_games
     }
 
+    pub(crate) fn library_apps(&self) -> i32 {
+        self.view.library_apps
+    }
+
+    pub(crate) fn library_tabs(&self) -> QList<i32> {
+        list(self.view.library_tabs.iter().map(|tab| tab.repr))
+    }
+
+    pub(crate) fn library_tab(&self) -> ffi::LibraryTab {
+        self.view.library_tab
+    }
+
     pub(crate) fn library_focus(&self) -> i32 {
         self.view.library_focus
     }
@@ -1707,6 +1743,7 @@ impl ShellController {
                 QString::from("name"),
                 QVariant::from(&QString::from(shown.name.as_str())),
             );
+            notice.insert(QString::from("app"), QVariant::from(&shown.app));
             notice.insert(QString::from("count"), QVariant::from(&shown.count));
             notice.insert(QString::from("others"), QVariant::from(&shown.others));
             notices.append(QVariant::from(&notice));
@@ -2310,9 +2347,10 @@ impl ShellController {
         match role - ItemDataRole::UserRole.repr {
             0 => QVariant::from(&game),
             1 => QVariant::from(&QString::from(title.title.as_str())),
-            2 => QVariant::from(&cover_url(title)),
-            3 => QVariant::from(&self.play(game).play_time.as_secs()),
-            4 => self
+            2 => QVariant::from(&title.is_app()),
+            3 => QVariant::from(&cover_url(title)),
+            4 => QVariant::from(&self.play(game).play_time.as_secs()),
+            5 => self
                 .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
@@ -2341,6 +2379,9 @@ struct View {
     recent_slots: i32,
     library_tile: bool,
     library_games: i32,
+    library_apps: i32,
+    library_tabs: Vec<ffi::LibraryTab>,
+    library_tab: ffi::LibraryTab,
     library_focus: i32,
     library_game: i32,
     suspended_game: i32,
@@ -3288,6 +3329,13 @@ impl UpdateView {
     }
 }
 
+fn library_tab(tab: LibraryTab) -> ffi::LibraryTab {
+    match tab {
+        LibraryTab::Games => ffi::LibraryTab::GamesTab,
+        LibraryTab::Apps => ffi::LibraryTab::AppsTab,
+    }
+}
+
 fn update_step(step: UpdateStep) -> ffi::UpdateStep {
     match step {
         UpdateStep::Waiting => ffi::UpdateStep::UpdateStageWaiting,
@@ -3305,6 +3353,8 @@ struct NoticeView {
     tone: ffi::Tone,
     subject: i32,
     name: String,
+    /// Whether it is about an app.
+    app: bool,
     /// The games the notice counts, or the number of a player, and the games
     /// it sets against them.
     count: i32,
@@ -3346,6 +3396,10 @@ impl NoticeView {
                 .unwrap_or_default(),
             _ => String::new(),
         };
+        let app = match notice.subject {
+            Subject::Game(game) => library.get(game).is_some_and(Game::is_app),
+            _ => false,
+        };
         let (count, others) = match notice.kind {
             NoticeKind::GamesToImport(games) | NoticeKind::ProgramsToInstall(games) => (games, 0),
             NoticeKind::RemovedDuringImport { imported, games } => (imported, games),
@@ -3376,6 +3430,7 @@ impl NoticeView {
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
             name,
+            app,
             count: match notice.subject {
                 Subject::Controller(number) => self::count(number),
                 _ => index(count),
@@ -3418,6 +3473,7 @@ impl View {
         };
         let home = shell.home();
         let recent = shell.recent();
+        let apps = shell.library().apps_by_opening().len();
         let options = shell.options();
         let option_entries = shell.option_entries();
         let menu_entries = shell.menu_entries();
@@ -3462,9 +3518,12 @@ impl View {
             recent_focus: index(home.recent_focus),
             recent_slots: index(recent.elements()),
             library_tile: recent.library_tile(),
-            library_games: index(shell.library().len()),
+            library_games: index(shell.library().len() - apps),
+            library_apps: index(apps),
+            library_tabs: shell.library_tabs().into_iter().map(library_tab).collect(),
+            library_tab: library_tab(home.library_tab),
             library_focus: index(home.library_focus),
-            library_game: optional_index(shell.library().rows().get(home.library_focus).copied()),
+            library_game: optional_index(shell.in_tab().get(home.library_focus).copied()),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
@@ -4355,6 +4414,7 @@ fn touched_list(list: ffi::TouchedList) -> Option<List> {
         ffi::TouchedList::WhoPlaysProfiles => List::WhoPlays,
         ffi::TouchedList::RecentRow => List::RecentRow,
         ffi::TouchedList::HomeButtons => List::HomeButtons,
+        ffi::TouchedList::LibraryTabs => List::LibraryTabs,
         ffi::TouchedList::LibraryGrid => List::Library,
         _ => return None,
     })
@@ -4574,6 +4634,7 @@ mod tests {
                     tone: ffi::Tone::DangerTone,
                     subject: 6,
                     name: "0006".into(),
+                    app: false,
                     count: 0,
                     others: 0,
                 }]

@@ -203,7 +203,8 @@ Item {
                             anchors.fill: parent
                             visible: slot.library
                             metrics: root.metrics
-                            count: root.shell.libraryGames
+                            games: root.shell.libraryGames
+                            apps: root.shell.libraryApps
                             focused: slot.focused
                         }
 

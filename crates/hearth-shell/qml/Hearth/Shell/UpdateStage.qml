@@ -120,8 +120,12 @@ StageTemplate {
     warning: {
         if (step !== Shell.UpdateStageReady || shell.suspendedGame < 0)
             return "";
+        const name = shell.titleName(shell.suspendedGame);
+        if (shell.titleIsApp(shell.suspendedGame))
+            //: %1 is the title of an app.
+            return qsTr("Restarting closes %1.").arg(name);
         //: %1 is the title of a game.
-        return qsTr("Restarting closes %1. Progress since the game's last save will be lost.").arg(shell.titleName(shell.suspendedGame));
+        return qsTr("Restarting closes %1. Progress since the game's last save will be lost.").arg(name);
     }
 
     Column {

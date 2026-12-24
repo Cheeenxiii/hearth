@@ -132,6 +132,7 @@ fn fits_at(scale: UiScale) -> Result<()> {
     airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
+    apps(&mut check, scale)?;
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
@@ -217,6 +218,11 @@ impl Check {
     fn companion(&mut self, console: &mut Console, scene: &str) {
         self.view(console, "Companion", "Companion", scene);
     }
+
+    /// The companion of home with a title focused, whose art must show.
+    fn companion_title(&mut self, console: &mut Console, scene: &str) {
+        self.view(console, "Companion", "GameTile", scene);
+    }
 }
 
 /// The controller as QML takes it.
@@ -239,7 +245,7 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let mut console = Console::new(3, scale)?;
     check.home(&mut console, "RecentView", "home");
-    check.companion(&mut console, "companion with a game played");
+    check.companion_title(&mut console, "companion with a game played");
     console.presses(&[Action::Right; 2]);
     check.companion(&mut console, "companion with a game never played");
     console.press(Action::Down);
@@ -1008,6 +1014,85 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
+fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::with_apps(3, 1, 2, scale)?;
+    check.home(&mut console, "RecentView", "home on an app");
+    console.press(Action::Accept);
+    check.home(&mut console, "WhoPlaysDialog", "who opens an app");
+    console.press(Action::Back);
+    console.press(Action::Option);
+    check.home(&mut console, "GameOptions", "options of an app");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(&mut console, "GameDetails", "details of an app");
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "RemoveGameDialog",
+        "removing an app of several players",
+    );
+
+    let mut console = Console::with_apps(3, 1, 1, scale)?;
+    console.presses(&[Action::Right, Action::Right, Action::Option]);
+    check.home(
+        &mut console,
+        "GameOptions",
+        "options of an app never opened",
+    );
+    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    check.home(&mut console, "RemoveGameDialog", "removing an app");
+
+    let mut console = Console::with_apps(3, 1, 1, scale)?;
+    check.companion_title(&mut console, "companion with an app opened");
+    console.presses(&[Action::Right, Action::Right]);
+    check.companion_title(&mut console, "companion with an app never opened");
+
+    let mut console = Console::with_apps(3, 1, 1, scale)?;
+    console.play();
+    check.companion(&mut console, "companion during an app");
+    console.press(Action::Quick);
+    check.menu(&mut console, "RowList", "Quick access over an app");
+    for error in [SaveError::NoSpace, SaveError::Failed] {
+        console.input(Input::SaveError(Some(error)));
+        // Close app, above Sleep and Power.
+        console.presses(&[Action::Down; MENU_ENTRIES]);
+        console.presses(&[Action::Up, Action::Up, Action::Accept]);
+        check.menu(
+            &mut console,
+            "ConfirmDialog",
+            "closing an app that cannot save",
+        );
+        console.press(Action::Back);
+    }
+
+    let mut console = Console::with_apps(3, 1, 1, scale)?;
+    console.suspend();
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(
+        &mut console,
+        "ConfirmDialog",
+        "closing an app to open another",
+    );
+
+    let mut console = Console::with_apps(3, ROW_SLOTS, 1, scale)?;
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    check.home(
+        &mut console,
+        "RecentView",
+        "home on the Library tile, with apps",
+    );
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "LibraryView",
+        "games beside apps in the library",
+    );
+    console.press(Action::R1);
+    check.home(&mut console, "LibraryView", "apps in the library");
+    console.presses(&[Action::Back, Action::Left]);
+    check.companion_title(&mut console, "companion with a game, after the apps");
+    Ok(())
+}
+
 fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::with_profiles(3, MAX_PROFILES - 1, scale)?;
     console.press(Action::Up);
@@ -1613,6 +1698,18 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         Exit::SaveFailed,
         Exit::Crashed(Termination::Unknown),
     ] {
+        let mut console = Console::with_apps(3, 0, 1, scale)?;
+        console.input(Input::EndedUnwatched { game: 0, exit });
+        notice(&mut console, &format!("notice of an app, {exit:?}"));
+        let mut console = Console::with_apps(3, 0, 1, scale)?;
+        console.play();
+        console.input(Input::SaveError(Some(SaveError::Failed)));
+        console.input(Input::GameExited(exit));
+        notice(
+            &mut console,
+            &format!("notice of an app, {exit:?} while saves fail"),
+        );
+
         let mut console = Console::new(3, scale)?;
         console.input(Input::EndedUnwatched { game: 0, exit });
         notice(&mut console, &format!("notice of an unwatched {exit:?}"));
@@ -1652,6 +1749,12 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
             console.input(Input::GameExited(Exit::Normal));
         }
         notice(&mut console, &format!("notice of {scene}"));
+    }
+    for error in [SaveError::NoSpace, SaveError::Failed] {
+        let mut console = Console::with_apps(3, 0, 1, scale)?;
+        console.play();
+        console.input(Input::SaveError(Some(error)));
+        notice(&mut console, &format!("notice of an app, {error:?}"));
     }
     for request in [
         PowerRequest::Sleep,

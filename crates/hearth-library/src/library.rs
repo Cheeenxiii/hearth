@@ -115,6 +115,10 @@ impl Game {
     pub fn disc_numbers(&self) -> io::Result<Vec<u32>> {
         discs::numbers(&self.content)
     }
+
+    pub fn is_app(&self) -> bool {
+        self.program == Some(Kind::App)
+    }
 }
 
 /// The history a profile has of a game; the default is that of a game never played.
@@ -321,7 +325,7 @@ impl Library {
 
     /// Adds a play session of `profile` that ended at `ended` and lasted `length`, and
     /// returns the profile's new history of the game. `None` when no such game is installed
-    /// or the console has no such profile.
+    /// or the console has no such profile. An app has the date and no play time.
     pub fn record_session(
         &self,
         profile: &ProfileId,
@@ -331,7 +335,11 @@ impl Library {
     ) -> Result<Option<Play>> {
         self.write_play(
             "INSERT INTO plays (profile, game, play_seconds, last_played)
-             SELECT profiles.id, games.id, ?3, ?4 FROM profiles, games
+             SELECT profiles.id, games.id,
+                 CASE (SELECT kind FROM programs WHERE game = games.id)
+                     WHEN 'app' THEN 0 ELSE ?3 END,
+                 ?4
+             FROM profiles, games
              WHERE profiles.id = ?1 AND removed = 0 AND games.id = ?2 AND installed = 1
              ON CONFLICT (profile, game) DO UPDATE SET
                  play_seconds = play_seconds + excluded.play_seconds,

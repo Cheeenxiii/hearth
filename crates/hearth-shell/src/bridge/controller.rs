@@ -174,6 +174,7 @@ pub mod ffi {
         RecentRow,
         /// The round buttons: the profile's, then those of the system row.
         HomeButtons,
+        LibraryTabs,
         LibraryGrid,
     }
 
@@ -414,6 +415,14 @@ pub mod ffi {
     enum Surround {
         BlackBars,
         BlurredPicture,
+    }
+
+    /// The tabs of the library.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum LibraryTab {
+        GamesTab,
+        AppsTab,
     }
 
     /// The entries of quick access.
@@ -905,6 +914,9 @@ pub mod ffi {
         #[qproperty(i32, recent_slots, READ = recent_slots, NOTIFY = recent_slots_changed)]
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
         #[qproperty(i32, library_games, READ = library_games, NOTIFY = library_games_changed)]
+        #[qproperty(i32, library_apps, READ = library_apps, NOTIFY = library_apps_changed)]
+        #[qproperty(QList_i32, library_tabs, READ = library_tabs, NOTIFY = library_tabs_changed)]
+        #[qproperty(LibraryTab, library_tab, READ = library_tab, NOTIFY = library_tab_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
@@ -1150,6 +1162,10 @@ pub mod ffi {
         /// Whether the recent row ends with the Library tile.
         fn library_tile(self: &ShellController) -> bool;
         fn library_games(self: &ShellController) -> i32;
+        fn library_apps(self: &ShellController) -> i32;
+        /// The tabs that hold something, of which `library_tab` shows.
+        fn library_tabs(self: &ShellController) -> QList_i32;
+        fn library_tab(self: &ShellController) -> LibraryTab;
         fn library_focus(self: &ShellController) -> i32;
         /// The game at `library_focus`; -1 without one.
         fn library_game(self: &ShellController) -> i32;
@@ -1668,6 +1684,12 @@ pub mod ffi {
         #[qsignal]
         fn library_games_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_apps_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn library_tabs_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn library_tab_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_game_changed(self: Pin<&mut ShellController>);
@@ -1966,6 +1988,9 @@ pub mod ffi {
         /// The title of the game of this index.
         #[qinvokable]
         fn title_name(self: &ShellController, game: i32) -> QString;
+        /// Whether the game of this index is an app, which has words of its own.
+        #[qinvokable]
+        fn title_is_app(self: &ShellController, game: i32) -> bool;
         /// The bytes that the game of this index takes.
         #[qinvokable]
         fn title_size(self: &ShellController, game: i32) -> f64;
