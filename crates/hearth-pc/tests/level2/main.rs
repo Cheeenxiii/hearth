@@ -248,6 +248,114 @@ fn a_pause_answers_and_the_game_goes_on_after_it() -> TestResult {
     Ok(())
 }
 
+/// Installs a game whose program is the shell script `game`.
+fn install_quest(console: &mut Console, game: &str) -> anyhow::Result<()> {
+    let installer = format!(
+        r#"
+        mkdir -p "$prefix/drive_c/Games/Quest"
+        printf 'MZ=\n%s' '{game}' > "$prefix/drive_c/Games/Quest/quest.exe"
+        echo installed > "$prefix/drive_c/windows/runtime.dll"
+        echo registry > "$prefix/user.reg"
+        "#
+    );
+    assert_eq!(console.install("inno", &installer)?, Some(0));
+    Ok(())
+}
+
+#[test]
+fn what_an_installer_writes_is_one_layer_and_nothing_else() -> TestResult {
+    let mut console = Console::new()?;
+    install_quest(&mut console, "")?;
+    let staging = console.path("staging");
+    assert_eq!(
+        fs::read_to_string(staging.join("setup/user.reg"))?,
+        "registry\n"
+    );
+    assert!(
+        staging
+            .join("setup/drive_c/Games/Quest/quest.exe")
+            .is_file()
+    );
+    // What Proton put in the environment stays there.
+    assert!(!staging.join("setup/system.reg").exists());
+    assert_eq!(fs::read_dir(&staging)?.count(), 1);
+    assert_eq!(fs::read_dir(console.path("cache/running"))?.count(), 0);
+    let environments = fs::read_dir(console.path("cache/environments"))?;
+    for environment in environments {
+        assert!(!environment?.path().join("pfx/user.reg").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_installer_runs_silently_and_without_a_display() -> TestResult {
+    let mut console = Console::new()?;
+    assert_eq!(console.install("msi", "")?, Some(0));
+    let installer = console.path("drive/setup quest.exe");
+    let installer = installer.to_str().unwrap_or_default().replace('/', r"\");
+    assert_eq!(
+        console.log(),
+        format!(
+            r"prepared
+wineserver -w
+reg add HKCU\Software\Wine\Drivers /v Graphics /f /d null
+wineserver -k
+wineserver -w
+msiexec /i Z:{installer} /qn /norestart
+wineserver -k
+wineserver -w
+reg delete HKCU\Software\Wine\Drivers /v Graphics /f
+wineserver -k
+wineserver -w
+"
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn an_installer_that_fails_is_told_from_one_that_asks_for_a_restart() -> TestResult {
+    // 3010, as Linux gives it.
+    let restart = "exit 194";
+    let mut console = Console::new()?;
+    assert_eq!(console.install("msi", restart)?, Some(0));
+    fs::remove_dir_all(console.path("staging"))?;
+    assert_eq!(console.install("nsis", restart)?, Some(3));
+    Ok(())
+}
+
+#[test]
+fn an_installed_game_runs_where_its_installer_put_it() -> TestResult {
+    let mut console = Console::new()?;
+    install_quest(
+        &mut console,
+        r#"cat "$prefix/user.reg" ../../windows/runtime.dll ../../windows/library.dll > seen; echo changed > "$prefix/user.reg""#,
+    )?;
+    let program = "drive_c/Games/Quest/quest.exe";
+    assert_eq!(console.start_installed(program, "ann")?.status()?, 0);
+
+    let environment = console.path("saves/ann/environment");
+    assert_eq!(
+        fs::read_to_string(environment.join("drive_c/Games/Quest/seen"))?,
+        "registry\ninstalled\nlibrary\n"
+    );
+    assert_eq!(
+        fs::read_to_string(environment.join("user.reg"))?,
+        "changed\n"
+    );
+    assert_eq!(
+        fs::read_to_string(console.path("staging/setup/user.reg"))?,
+        "registry\n"
+    );
+    assert_eq!(fs::read_dir(console.path("saves/ann"))?.count(), 1);
+
+    // Another player starts from what the installer wrote.
+    assert_eq!(console.start_installed(program, "bob")?.status()?, 0);
+    let seen = console.path("saves/bob/environment/drive_c/Games/Quest/seen");
+    assert!(fs::read_to_string(seen)?.starts_with("registry\n"));
+    Ok(())
+}
+
 #[test]
 fn a_crash_cannot_be_reported_outside_a_unit() -> TestResult {
     let status = Command::new(env!("CARGO_BIN_EXE_hearth-pc"))

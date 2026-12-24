@@ -42,6 +42,9 @@ pub(crate) trait Manager {
 
     fn reset_failed_unit(&self, name: &str) -> zbus::Result<()>;
 
+    /// Adds variables to the environment of the units started from now on.
+    fn set_environment(&self, assignments: &[&str]) -> zbus::Result<()>;
+
     fn load_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
 
     fn list_units_by_patterns(
@@ -90,6 +93,10 @@ pub(crate) trait Unit {
 pub(crate) trait Service {
     #[zbus(property)]
     fn environment(&self) -> zbus::Result<Vec<String>>;
+
+    /// What the main process last said with `STATUS=`.
+    #[zbus(property)]
+    fn status_text(&self) -> zbus::Result<String>;
 
     #[zbus(property)]
     fn exec_main_code(&self) -> zbus::Result<i32>;

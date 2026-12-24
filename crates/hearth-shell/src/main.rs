@@ -21,6 +21,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
+use hearth_shell::installers::Installers;
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
@@ -217,6 +218,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 );
                 let language_report = report.clone();
                 let language_answer = report.clone();
+                let language_games = games.clone();
                 let clock_answer = report.clone();
                 let zone_report = report.clone();
                 let followed = if installs {
@@ -225,6 +227,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     drives::Kind::Usb
                 };
                 let install_report = report.clone();
+                let (recovered, recovery) = async_channel::bounded::<()>(1);
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let network_time_report = report.clone();
@@ -239,7 +242,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         upower::watch(report.clone()),
                     ),
                     future::join(
-                        language::serve(languages, move |language, taken| {
+                        language::serve(languages, language_games, move |language, taken| {
                             language_answer(Input::LanguageAnswered { language, taken });
                         }),
                         language::watch(move |language| language_report(Input::Language(language))),
@@ -254,7 +257,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                     ),
                     future::join4(
-                        importer.serve(imports),
+                        async {
+                            // An installation of a shell before this one may still write.
+                            let _ = recovery.recv().await;
+                            importer.serve(imports).await;
+                        },
                         future::join(
                             installation::serve(cli.installation, disks, move |report| {
                                 install_report(Input::Installation(report));
@@ -274,6 +281,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 // The system is followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
                     supervisor.recover(&library, player).await;
+                    drop(recovered);
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =
@@ -350,7 +358,13 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
         blocking::unblock(move || hearth_library::Library::open(&data, &catalog, &disc_reader))
             .await
             .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
-    let store = Arc::new(store);
+    let games = Games::connect(&paths.data)
+        .await
+        .context("cannot reach systemd")?;
+    let store = Arc::new(match Installers::new(games.clone(), &engines) {
+        Some(installers) => store.with_installers(installers),
+        None => store,
+    });
     let reader = Arc::clone(&store);
     let ((profiles, player), titles) = blocking::unblock(move || {
         let profiles = profiles::open(&reader)?;
@@ -358,9 +372,6 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     })
     .await
     .context("cannot read the library")?;
-    let games = Games::connect(&paths.data)
-        .await
-        .context("cannot reach systemd")?;
     Ok(Opened {
         library: Library::playable(titles, player.history, &engines),
         profiles,
