@@ -52,3 +52,14 @@ The rule of `main` on GitHub sets the queue, and two of its settings are part of
 Three entries are tested at the same time, for the 20 jobs of the free plan.
 
 A scenario that a PR breaks now shows after it joined the queue, where it delays those behind it, and GitHub does not stop the runs that this makes useless. A PR that is likely to break one therefore runs them by hand first.
+
+## Amended (2026-12-24): the runners go to the queue first
+On its first day the queue waited. From 08:51 to 10:46 UTC, 20 jobs ran at a time and up to 45 waited. Of 2,170 minutes of runners, 46 % went to `image` runs by hand, which the queue then repeated, 14 % to `main` after merges, three of them of documentation alone, and 5 % to the queue. GitHub starts jobs in the order they come and has no priority between runs, so the queue comes first only if the others ask for less:
+
+- **A branch does not run the scenarios before the queue,** unless its PR adds or rewrites one, whose first run is the likeliest to fail, or repairs a failed snapshot without changing the image, which the queue would not test. This replaces the last sentence above. A PR that breaks a scenario costs those behind it another run; each PR ran everything twice to avoid it.
+- **A run by hand makes ten power cuts,** like the others, and a hundred only when asked: they hold a runner for more than an hour.
+- **Snapshots of `main` are taken twice a day** and by hand, no longer at each merge. A defect that only a snapshot shows is found up to half a day later, among more PRs, or later still: GitHub started the first scheduled run seven hours late.
+- **`ARM` runs on `main` once a night:** each PR has run it already.
+- **What is short shares a job:** the game host is tested in the job of the cores, before them, and one job copies the four repositories to GitLab.
+
+From 07:05 UTC that day, right after the repositories moved to the organization, only five jobs ran at a time, and 20 again from 09:47. GitHub reported no incident. [Another organization](https://github.com/devantler-tech/monorepo/issues/5520) saw the same on 2026-12-20, without finding why.
