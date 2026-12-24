@@ -41,5 +41,8 @@ cp -a "$built/." "$DESTDIR/"
 # Windows games need an x86-64 processor (ADR 0050).
 case $ARCHITECTURE in
     x86-64) image/proton/install.sh ;;
-    arm64) image/arm64/chromebook/build.sh ;;
+    arm64)
+        image/arm64/chromebook/build.sh
+        image/arm64/chromebook/sound-profile.sh
+        ;;
 esac

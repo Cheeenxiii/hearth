@@ -1,0 +1,119 @@
+Subject: [PATCH] ucm2: SC7180: switch to headphones, and support every ALC5682
+
+Name the jack controls of the headphones and of the headset microphone, without
+which the sound server cannot tell that something is plugged in, and always
+prefers the headphones to the speakers.
+
+Use the same profile for the boards with two microphones and for those with the
+RT5682S, which has no switch at its headphone output and another scale for the
+gain of the headset microphone.
+
+---
+diff --git a/ucm2/Qualcomm/sc7180/rt5682-max98357a/HiFi.conf b/ucm2/Qualcomm/sc7180/rt5682-max98357a/HiFi.conf
+--- a/ucm2/Qualcomm/sc7180/rt5682-max98357a/HiFi.conf
++++ b/ucm2/Qualcomm/sc7180/rt5682-max98357a/HiFi.conf
+@@ -21,16 +21,31 @@ SectionDevice."Speaker" {
+ SectionDevice."Headphones" {
+ 	Comment "Headphones"
+ 
++	# The RT5682S has no such switches.
++	If.output_switch {
++		Condition {
++			Type ControlExists
++			Control "name='HPOL Playback Switch'"
++		}
++		True {
++			EnableSequence [
++				cset "name='HPOL Playback Switch' 1"
++				cset "name='HPOR Playback Switch' 1"
++			]
++
++			DisableSequence [
++				cset "name='HPOL Playback Switch' 0"
++				cset "name='HPOR Playback Switch' 0"
++			]
++		}
++	}
++
+ 	EnableSequence [
+-		cset "name='HPOL Playback Switch' 1"
+-		cset "name='HPOR Playback Switch' 1"
+ 		cset "name='Stereo1 DAC MIXL DAC L1 Switch' 1"
+ 		cset "name='Stereo1 DAC MIXR DAC R1 Switch' 1"
+ 	]
+ 
+ 	DisableSequence [
+-		cset "name='HPOL Playback Switch' 0"
+-		cset "name='HPOR Playback Switch' 0"
+ 		cset "name='Stereo1 DAC MIXL DAC L1 Switch' 0"
+ 		cset "name='Stereo1 DAC MIXR DAC R1 Switch' 0"
+ 	]
+@@ -41,6 +56,7 @@ SectionDevice."Headphones" {
+ 		PlaybackMasterElem "DAC1"
+ 		PlaybackMixerElem "Headphone"
+ 		PlaybackVolume "Headphone Playback Volume"
++		JackControl "Headphone Jack"
+ 	}
+ }
+ 
+@@ -97,5 +113,6 @@ SectionDevice."Headset" {
+ 		CapturePriority 200
+ 		CaptureMixerElem "STO1 ADC"
+ 		CaptureVolume "STO1 ADC Capture Volume"
++		JackControl "Headset Mic Jack"
+ 	}
+ }
+diff --git a/ucm2/Qualcomm/sc7180/rt5682-max98357a/init.conf b/ucm2/Qualcomm/sc7180/rt5682-max98357a/init.conf
+--- a/ucm2/Qualcomm/sc7180/rt5682-max98357a/init.conf
++++ b/ucm2/Qualcomm/sc7180/rt5682-max98357a/init.conf
+@@ -1,7 +1,5 @@
+ BootSequence [
+ 	# Headphone
+-	cset "name='HPOL Playback Switch' 0"
+-	cset "name='HPOR Playback Switch' 0"
+ 	cset "name='Stereo1 DAC MIXL DAC L1 Switch' 0"
+ 	cset "name='Stereo1 DAC MIXR DAC R1 Switch' 0"
+ 
+@@ -9,7 +7,6 @@ BootSequence [
+ 	cset "name='Stereo1 ADC L Mux' 0"
+ 	cset "name='STO1 ADC Capture Switch' on"
+ 	cset "name='RECMIX1L CBJ Switch' 1"
+-	cset "name='CBJ Boost Volume' 3"
+ 	cset "name='Stereo1 ADC L1 Mux' 0"
+ 	cset "name='Stereo1 ADC R1 Mux' 0"
+ 	cset "name='Stereo1 ADC MIXL ADC1 Switch' 0"
+@@ -22,3 +19,20 @@ BootSequence [
+ 	cset "name='Stereo1 ADC MIXL ADC2 Switch' 0"
+ 	cset "name='Stereo1 ADC MIXR ADC2 Switch' 0"
+ ]
++
++# The RT5682S has no switches at the headphone output, and another scale for the
++# headset microphone: both values are +30 dB.
++If.codec {
++	Condition {
++		Type ControlExists
++		Control "name='HPOL Playback Switch'"
++	}
++	True.BootSequence [
++		cset "name='HPOL Playback Switch' 0"
++		cset "name='HPOR Playback Switch' 0"
++		cset "name='CBJ Boost Volume' 3"
++	]
++	False.BootSequence [
++		cset "name='CBJ Boost Volume' 28"
++	]
++}
+diff --git a/ucm2/conf.d/SC7180/sc7180-rt5682-max98357a-2mic.conf b/ucm2/conf.d/SC7180/sc7180-rt5682-max98357a-2mic.conf
+new file mode 120000
+--- /dev/null
++++ b/ucm2/conf.d/SC7180/sc7180-rt5682-max98357a-2mic.conf
+@@ -0,0 +1 @@
++../../Qualcomm/sc7180/rt5682-max98357a/sc7180-rt5682-max98357a-1mic.conf
+\ No newline at end of file
+diff --git a/ucm2/conf.d/SC7180/sc7180-rt5682s-max98357a-1mic.conf b/ucm2/conf.d/SC7180/sc7180-rt5682s-max98357a-1mic.conf
+new file mode 120000
+--- /dev/null
++++ b/ucm2/conf.d/SC7180/sc7180-rt5682s-max98357a-1mic.conf
+@@ -0,0 +1 @@
++../../Qualcomm/sc7180/rt5682-max98357a/sc7180-rt5682-max98357a-1mic.conf
+\ No newline at end of file
