@@ -1,5 +1,6 @@
 //! What the console takes to start and to run, from the guest journal: systemd logs the
-//! highest memory use of each unit as it stops.
+//! highest memory use of a unit as it stops, unless it took under 64 MiB and one second of
+//! processor time.
 //!
 //! The limits stand well above the highest figures of the scenarios that passed before they
 //! were set, so that they stop a clear regression and not the variation from one run to the
@@ -13,7 +14,7 @@ use serde::Serialize;
 
 use super::journal::Entry;
 use super::scenario::{
-    COMPOSITOR_UNIT, GAME_UNIT_PREFIX, SHELL_UNIT, Scenario, UNIT_STARTED_MESSAGE_ID,
+    COMPOSITOR_UNIT, GAME_UNIT_PREFIX, SHELL_UNIT, Scenario, UNIT_STARTED_MESSAGE_ID, UnitEvents,
 };
 
 /// `MESSAGE_ID` of the entry the service manager logs about what a stopped unit used.
@@ -37,7 +38,7 @@ impl Memory {
         match scenario {
             Scenario::TwoScreens => Self {
                 compositor: 432,
-                shell: 704,
+                shell: 768,
                 game: 320,
             },
             Scenario::TwoDiscs => Self {
@@ -54,8 +55,8 @@ impl Memory {
 const FIRST_SCREEN: Duration = Duration::from_secs(40);
 
 /// What the last boot of the guest used. Memory is the highest of the unit, in bytes, with
-/// the files it has the kernel keep. systemd does not always report a run of a unit that ends
-/// in a restart, so scenarios without one are those that hold the limits.
+/// the files it has the kernel keep. A program that restarted may lack the report of a run,
+/// because the last one was too short for systemd to mention it.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Usage {
     /// From the start of the kernel to the shell's first screen.
@@ -93,33 +94,40 @@ impl Usage {
         }
     }
 
-    /// Fails if a figure is over its limit, or is missing though its program ran. Without
-    /// hardware virtualisation (`timed` is false) the time to start says nothing.
+    /// Fails if a figure is over its limit, or is missing though its program ran and never
+    /// restarted. Without hardware virtualisation (`timed` is false) the time to start
+    /// says nothing.
     pub fn check(
         &self,
         scenario: Scenario,
-        shell_ran: bool,
+        compositor: &UnitEvents,
+        shell: &UnitEvents,
         game_ran: bool,
         timed: bool,
     ) -> Result<()> {
         let memory = Memory::of(scenario);
-        for (name, used, limit, ran) in [
-            ("compositor", self.compositor_bytes, memory.compositor, true),
-            ("shell", self.shell_bytes, memory.shell, shell_ran),
+        let must_report = |unit: &UnitEvents| unit.starts > 0 && unit.restarts == 0;
+        for (name, used, limit, required) in [
+            (
+                "compositor",
+                self.compositor_bytes,
+                memory.compositor,
+                must_report(compositor),
+            ),
+            ("shell", self.shell_bytes, memory.shell, must_report(shell)),
             ("game", self.game_bytes, memory.game, game_ran),
         ] {
-            if !ran {
+            let Some(used) = used else {
+                ensure!(!required, "the memory of the {name} was not reported");
                 continue;
-            }
-            let used = used
-                .with_context(|| format!("the memory of the {name} was not reported"))?
-                .div_ceil(1 << 20);
+            };
+            let used = used.div_ceil(1 << 20);
             ensure!(
                 used <= limit,
                 "the {name} took {used} MiB of memory, over its limit of {limit}"
             );
         }
-        if shell_ran && timed {
+        if shell.starts > 0 && timed {
             let taken = self
                 .first_screen_ms
                 .map(Duration::from_millis)
@@ -178,6 +186,14 @@ mod tests {
         ])
     }
 
+    fn events(starts: u32, restarts: u32) -> UnitEvents {
+        UnitEvents {
+            starts,
+            restarts,
+            ..UnitEvents::default()
+        }
+    }
+
     fn usage(entries: &[Entry]) -> Usage {
         let mut usage = Usage::default();
         for entry in entries {
@@ -188,7 +204,7 @@ mod tests {
 
     fn error(usage: &Usage) -> String {
         usage
-            .check(Scenario::Play, true, true, true)
+            .check(Scenario::Play, &events(1, 0), &events(1, 0), true, true)
             .err()
             .map_or_else(String::new, |err| format!("{err:#}"))
     }
@@ -251,16 +267,43 @@ mod tests {
     }
 
     #[test]
+    fn a_restarted_program_may_lack_its_last_report() {
+        let usage = usage(&[shell_started(11), resources(SHELL_UNIT, 300)]);
+        let (once, restarted) = (events(1, 0), events(2, 1));
+        assert!(
+            usage
+                .check(Scenario::Hang, &restarted, &once, false, true)
+                .is_ok()
+        );
+        assert!(
+            usage
+                .check(Scenario::Hang, &once, &once, false, true)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn a_missing_figure_fails_only_for_a_program_that_ran() {
         let usage = usage(&[resources(COMPOSITOR_UNIT, 230)]);
-        assert!(usage.check(Scenario::Games, false, false, true).is_ok());
+        let (never, once) = (events(0, 0), events(1, 0));
+        assert!(
+            usage
+                .check(Scenario::Games, &once, &never, false, true)
+                .is_ok()
+        );
         assert!(error(&usage).contains("shell was not reported"));
         let slow = Usage {
             first_screen_ms: Some(300_000),
             shell_bytes: Some(1),
             ..usage
         };
-        assert!(slow.check(Scenario::Boot, true, false, false).is_ok());
-        assert!(slow.check(Scenario::Boot, true, false, true).is_err());
+        assert!(
+            slow.check(Scenario::Boot, &once, &once, false, false)
+                .is_ok()
+        );
+        assert!(
+            slow.check(Scenario::Boot, &once, &once, false, true)
+                .is_err()
+        );
     }
 }

@@ -755,11 +755,15 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                     .map(|err| format!("{err:#}"))
             })
             .or_else(|| {
-                let shell_ran = observations.shell_unit.starts > 0;
-                let game_ran = !observations.play.engines.is_empty();
                 observations
                     .usage
-                    .check(args.scenario, shell_ran, game_ran, accel == Accel::Kvm)
+                    .check(
+                        args.scenario,
+                        &observations.compositor_unit,
+                        &observations.shell_unit,
+                        !observations.play.engines.is_empty(),
+                        accel == Accel::Kvm,
+                    )
                     .err()
                     .map(|err| format!("{err:#}"))
             }),
