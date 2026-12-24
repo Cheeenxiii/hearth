@@ -110,7 +110,7 @@ effect = "never within 5 s of the first screen or of waking"
 [[global_event]]
 event = "controller-lost"
 phases = ["shell"]
-when = "game-in-front"
+when = "game-in-front, not request-pending"
 target = "Controller lost"
 
 [[global_event]]
@@ -3363,6 +3363,11 @@ hint = ""
 [[node.action]]
 button = "event:no-controller"
 effect = "nothing: gamepads are paired, and the no-controller state opens once the dialog closes"
+hint = ""
+[[node.action]]
+button = "event:controller-lost"
+when = "game-in-front"
+effect = "nothing: the controller lost dialog opens once this one closes"
 hint = ""
 [[node.action]]
 button = "event:charger-connected"

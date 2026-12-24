@@ -22,7 +22,7 @@ Item {
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && shell.powerFocus < 0 && shell.criticalFocus < 0 && !shell.lostDialogOpen
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && !shell.systemLayerOpen
     readonly property bool takesFocus: shell.screen === Shell.QuickAccess && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
@@ -331,7 +331,7 @@ Item {
         panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
-        active: root.shell.screen === Shell.QuickAccess && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0 && !root.shell.lostDialogOpen
+        active: root.shell.screen === Shell.QuickAccess && !root.shell.systemLayerOpen
     }
 
     DiscMenu {

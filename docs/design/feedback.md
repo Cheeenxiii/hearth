@@ -164,12 +164,12 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 
 ### Controller lost during a game
 
-When any player's controller disappears while a game is in the foreground, under quick access or not, whatever the cause (out of battery, turned off, out of range, unplugged), except for the 20 s of a [`controllers_interrupted`](#no-controller):
+When any player's controller disappears while a game is in the foreground, under quick access or not, whatever the cause (out of battery, turned off, out of range, unplugged), except while the console sleeps. One that goes in the 5 s after waking, or the 20 s after a [`controllers_interrupted`](#no-controller), counts as lost only if its player still has none when that time ends:
 
-1. The shell pauses the game (`Pause()`, then `FreezeUnit`) until the dialog closes.
-2. A T6 Dialog opens over what shows: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which closes every layer and resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "The game is paused. Turn them back on or reconnect them to continue with them.", "Continue without them". No notice shows beside the dialog. While the [critical battery](#critical-battery) dialog is open, or a request to sleep or power off waits for its answer, this one waits and opens after it.
+1. The shell pauses the game (`Pause()`, then `FreezeUnit`) until the dialog closes, also while the dialog has yet to open (2).
+2. A T6 Dialog opens over what shows: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which closes every layer and resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "The game is paused. Turn them back on or reconnect them to continue with them.", "Continue without them". No notice shows beside the dialog. While the [critical battery](#critical-battery) dialog is open, or a request to sleep or power off waits for its answer, this one waits and opens after it, whatever answered that one.
 3. B closes the dialog and the game goes on, as after "Continue without it", under quick access when it was open. HOME goes home, the game suspended; held, or `quick`: [Exceptions to quick access](navigation.md#exceptions-to-quick-access).
-4. A controller taking the lost slot closes the dialog, once every lost slot is taken again; the game goes on, and the "Controller <n> connected" notice shows.
+4. The dialog closes once every lost slot has a controller again, whichever it is; the game goes on, and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and a hold of 5 s powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 6. If the game ends under the dialog, the dialog closes and Home shows, under quick access when it was open ([End of a game](navigation.md#end-of-a-game)).
 

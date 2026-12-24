@@ -203,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 110] = [
+        let changes: [(bool, Notify); 111] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -352,6 +352,10 @@ impl ShellController {
             (
                 before.critical_focus != after.critical_focus,
                 Self::critical_focus_changed,
+            ),
+            (
+                before.system_layer_open != after.system_layer_open,
+                Self::system_layer_open_changed,
             ),
             (
                 before.critical_in_front != after.critical_in_front,
@@ -1427,6 +1431,10 @@ impl ShellController {
         self.view.critical_focus
     }
 
+    pub(crate) fn system_layer_open(&self) -> bool {
+        self.view.system_layer_open
+    }
+
     pub(crate) fn critical_in_front(&self) -> bool {
         self.view.critical_in_front
     }
@@ -2052,6 +2060,7 @@ struct View {
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
     critical_focus: i32,
+    system_layer_open: bool,
     critical_in_front: bool,
     critical_seconds: i32,
     critical_request: i32,
@@ -2701,6 +2710,7 @@ impl View {
             critical_focus: critical
                 .and_then(|dialog| dialog.buttons().position(|button| button == dialog.focus))
                 .map_or(-1, |place| i32::try_from(place).unwrap_or(i32::MAX)),
+            system_layer_open: shell.system_layer_open(),
             critical_in_front: shell.critical_dialog_in_front(),
             critical_request: critical
                 .and_then(|dialog| dialog.request)

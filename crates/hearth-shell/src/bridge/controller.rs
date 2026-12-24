@@ -790,6 +790,7 @@ pub mod ffi {
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, critical_focus, READ = critical_focus, NOTIFY = critical_focus_changed)]
+        #[qproperty(bool, system_layer_open, READ = system_layer_open, NOTIFY = system_layer_open_changed)]
         #[qproperty(bool, critical_in_front, READ = critical_in_front, NOTIFY = critical_in_front_changed)]
         #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
         #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
@@ -1046,7 +1047,10 @@ pub mod ffi {
         /// The focused button of the critical battery dialog; -1 while it is
         /// closed.
         fn critical_focus(self: &ShellController) -> i32;
-        /// Whether that dialog is the topmost layer.
+        /// Whether the power menu or a dialog that an event of the system opens
+        /// is open, over the screen and its own layers.
+        fn system_layer_open(self: &ShellController) -> bool;
+        /// Whether the dialog of a critical battery is the topmost layer.
         fn critical_in_front(self: &ShellController) -> bool;
         /// The seconds before the console sleeps or powers off.
         fn critical_seconds(self: &ShellController) -> i32;
@@ -1454,6 +1458,8 @@ pub mod ffi {
         fn power_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn system_layer_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_in_front_changed(self: Pin<&mut ShellController>);
         #[qsignal]

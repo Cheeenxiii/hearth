@@ -4,7 +4,7 @@ import Hearth.Shell
 
 // Players' controllers went during the game, which is paused until they are
 // back or the others go on.
-DialogTemplate {
+SystemDialog {
     id: root
 
     readonly property list<int> players: shell.lostPlayers
@@ -33,7 +33,7 @@ DialogTemplate {
     }
 
     shown: shell.lostDialogOpen
-    active: shown && shell.lostDialogInFront
+    inFront: shell.lostDialogInFront
     hints: [
         {
             button: HintBar.Back,
@@ -44,16 +44,6 @@ DialogTemplate {
             label: goOn
         }
     ]
-
-    // Over the power menu, unless that one opened later; it keeps its place
-    // while it fades out.
-    Binding {
-        target: root
-        property: "z"
-        value: root.shell.lostDialogInFront ? 1 : 0
-        when: root.shown
-        restoreMode: Binding.RestoreNone
-    }
 
     UiText {
         width: parent.width

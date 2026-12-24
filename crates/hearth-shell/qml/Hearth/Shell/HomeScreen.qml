@@ -57,7 +57,7 @@ WindowContent {
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
     // Whether a dialog or quick access is over what the window shows.
-    readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.powerFocus >= 0 || shell.criticalFocus >= 0
+    readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.systemLayerOpen
 
     // The primary hint on a game.
     function playHint(game) {
@@ -393,7 +393,7 @@ WindowContent {
     WhoPlaysDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.Home && root.shell.homeDialog === Shell.NoDialog && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.Home && root.shell.homeDialog === Shell.NoDialog && !root.shell.systemLayerOpen
         panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
         panelAtLeft: true
     }
@@ -404,7 +404,7 @@ WindowContent {
         kind: Shell.SwitchDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.Home && !root.shell.systemLayerOpen
         panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
         panelAtLeft: true
     }
@@ -415,7 +415,7 @@ WindowContent {
         kind: Shell.CloseDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.Home && !root.shell.systemLayerOpen
         panelWidth: metrics.overlayPanelWidth
         panelAtLeft: true
     }
@@ -426,13 +426,13 @@ WindowContent {
         kind: Shell.SwitchProfileDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.ProfilesScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.ProfilesScreen && !root.shell.systemLayerOpen
     }
 
     RemoveProfileDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.ProfilesScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.ProfilesScreen && !root.shell.systemLayerOpen
     }
 
     ChooseButtonDialog {
@@ -444,7 +444,7 @@ WindowContent {
     StopImportDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.ImportScreen && !root.shell.systemLayerOpen
     }
 
     ResetDialog {
@@ -452,52 +452,52 @@ WindowContent {
         metrics: metrics
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     InstallDialog {
         shell: root.shell
         metrics: metrics
         disk: installer.chosenDisk
-        active: root.shell.screen === Shell.InstallerScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.InstallerScreen && !root.shell.systemLayerOpen
     }
 
     ForgetNetworkDialog {
         shell: root.shell
         metrics: metrics
         network: settings.network
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     JoinDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     JoinFailedDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     ForgetDeviceDialog {
         shell: root.shell
         metrics: metrics
         device: settings.device
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     CompareCodeDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     TypeCodeDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && !root.shell.systemLayerOpen
     }
 
     CriticalBattery {

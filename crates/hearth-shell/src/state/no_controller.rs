@@ -149,6 +149,11 @@ impl NoController {
         !self.drivers.is_empty() || self.keyboards.values().any(|keyboard| keyboard.drives)
     }
 
+    /// The numbers of the players whose controllers drive the interface.
+    pub(super) fn players(&self) -> impl Iterator<Item = u32> {
+        self.drivers.values().map(|driver| driver.player)
+    }
+
     /// Whether turning Bluetooth off would take away the controller `active`,
     /// used last, or without one everything that drives the interface.
     pub(super) fn needs_bluetooth(&self, active: Option<u32>) -> bool {

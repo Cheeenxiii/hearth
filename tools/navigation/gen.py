@@ -187,7 +187,7 @@ EVENTS = [
                 effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state",
                 effect="never within 5 s of the first screen or of waking"),
-    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front"),
+    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front, not request-pending"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
@@ -895,6 +895,8 @@ SYSTEM_LAYERS = [
                    event("request-refused", effect="the matching notice; the dialog stays"),
                    event("no-controller",
                          effect="nothing: gamepads are paired, and the no-controller state opens once the dialog closes"),
+                   event("controller-lost", when="game-in-front",
+                         effect="nothing: the controller lost dialog opens once this one closes"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
     overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",

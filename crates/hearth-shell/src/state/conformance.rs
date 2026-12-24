@@ -1403,7 +1403,7 @@ const PLANS: [Plan; 43] = [
         profiles: 1,
         profile_button: false,
         options: false,
-        battery: false,
+        battery: true,
         updates: false,
         timers: ATTENDED,
         controllers: false,
@@ -5875,11 +5875,11 @@ impl State {
             }
             Symbol::SecondPlayer => {
                 let in_game = self.shell.game_in_front();
-                // The dialog about it waits for the answer of logind, and a
-                // controller that comes back after a wake is not missed.
-                if in_game && (self.shell.request_pending() || self.shell.sleep == Sleep::Asleep) {
-                    return None;
-                }
+                // The dialog about it waits for the answer of logind and for the
+                // controllers that come back after a wake.
+                let waits = self.shell.request_pending()
+                    || self.shell.sleep == Sleep::Asleep
+                    || self.shell.no_controller.in_grace();
                 let connected = self.world.players.as_mut()?;
                 *connected = !*connected;
                 let id = CONTROLLERS[1];
@@ -5899,7 +5899,11 @@ impl State {
                 self.handle(Input::Controller(ControllerEvent::Removed { id }));
                 self.handle(Input::Controller(ControllerEvent::Done));
                 if in_game {
-                    return Some(Happening::Event(&["controller-lost"]));
+                    return Some(if waits {
+                        Happening::Unseen
+                    } else {
+                        Happening::Event(&["controller-lost"])
+                    });
                 }
                 return Some(Happening::OpenersGone(if opened {
                     &OPENED_BY_SECOND_PLAYER
@@ -6582,7 +6586,8 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
 }
 
 /// The open game runs only while it is in front of an awake console that
-/// something drives, with no critical battery dialog open. What happens to it during a sleep waits for the wake.
+/// something drives, with no dialog of the system open or due. What happens to it
+/// during a sleep waits for the wake.
 fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let Some(unit) = &state.world.unit else {
         return Ok(());
@@ -6602,7 +6607,7 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let runs = state.shell.screen.shows_the_game()
         && !asleep
         && state.shell.critical_dialog.is_none()
-        && !state.shell.lost_controllers.is_open()
+        && !state.shell.lost_controllers.any()
         && state.shell.no_controller().is_none();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
@@ -6670,6 +6675,13 @@ fn step(
             .into_iter()
             .collect()
     };
+    if symbol != Symbol::SecondPlayer
+        && !state.on_stack(CONTROLLER_LOST)
+        && next.shell.lost_controllers.is_open()
+    {
+        // It waited.
+        later.push(Happening::Event(&["controller-lost"]));
+    }
     // Nothing shows it during a shutdown.
     if let Some(ProfileChange::MadeCurrent) = change
         && next.shell.screen != Screen::ShuttingDown
@@ -6686,6 +6698,7 @@ fn step(
         let later = Expect {
             stack: &outcome.stack,
             behind_home: outcome.behind_home,
+            pending: next.shell.request_pending(),
             ..expect
         }
         .outcome(happening, symbol)?;

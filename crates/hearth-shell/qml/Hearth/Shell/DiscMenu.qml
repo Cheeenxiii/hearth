@@ -10,7 +10,7 @@ DialogTemplate {
     id: root
 
     shown: shell.discFocus >= 0
-    active: shown && shell.powerFocus < 0 && shell.criticalFocus < 0 && !shell.lostDialogOpen
+    active: shown && !shell.systemLayerOpen
     hints: [
         {
             button: HintBar.Back,

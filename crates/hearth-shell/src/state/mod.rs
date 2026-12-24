@@ -1913,7 +1913,7 @@ impl Shell {
 
     /// Whether the power menu, the dialog about lost controllers or the critical
     /// battery dialog is open, over the screen and its own layers.
-    fn system_layer_open(&self) -> bool {
+    pub fn system_layer_open(&self) -> bool {
         self.power_menu.is_some()
             || self.lost_controllers.is_open()
             || self.critical_dialog.is_some()
@@ -1943,9 +1943,17 @@ impl Shell {
             .is_some_and(|dialog| dialog.over_power_menu || self.power_menu.is_none())
     }
 
-    /// Whether a dialog pauses the game in front.
+    /// Whether a dialog pauses the game in front, or is about to.
     pub fn game_held(&self) -> bool {
-        (self.critical_dialog.is_some() || self.lost_controllers.is_open()) && self.game_in_front()
+        self.dialog_holds_game() && self.game_in_front()
+    }
+
+    /// Whether the dialog of a critical battery or of lost controllers keeps a
+    /// game paused, the latter from the loss on: it may have to wait to open.
+    fn dialog_holds_game(&self) -> bool {
+        self.critical_dialog.is_some()
+            || self.lost_controllers.is_open()
+            || self.lost_controllers.any() && !self.no_controller.in_grace()
     }
 
     /// Whether a game is in front, under quick access or not.
@@ -2428,7 +2436,7 @@ impl Shell {
         }
         self.home
             .clamp(self.recent().elements(), self.library.len());
-        if !self.system_layer_open() {
+        if !self.system_layer_open() || !matches!(self.screen, Screen::QuickAccess { .. }) {
             self.menu_entry = self.menu_entry();
         }
         // Under a layer or asleep, the return gives focus back to a row that
@@ -2476,24 +2484,30 @@ impl Shell {
 
     /// Announces the controllers that came and went, but for those that come
     /// back after the start or the wake. One that goes during a game has a
-    /// dialog instead, while another or a keyboard can answer it.
+    /// dialog instead, unless another takes its place.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
-        for &number in &changes.connected {
-            if self.lost_controllers.returned(number) {
-                self.uncover_game();
-            }
-        }
-        if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
+        if self.sleep == Sleep::Asleep {
             return;
         }
-        let in_game = self.game_in_front() && !self.no_controller.is_alone();
-        for number in changes.disconnected {
-            if in_game {
+        let in_game = self.game_in_front();
+        if in_game {
+            for &number in &changes.disconnected {
                 self.lost_controllers.add(number);
-            } else {
+                self.notices.remove(Subject::Controller(number));
+            }
+        }
+        if self.lost_controllers.follow(self.no_controller.players()) {
+            self.uncover_game();
+            self.swallow_accept();
+        }
+        if self.no_controller.in_grace() {
+            return;
+        }
+        if !in_game {
+            for number in changes.disconnected {
                 self.controller_notice(NoticeKind::ControllerDisconnected, number);
             }
         }
@@ -2965,9 +2979,16 @@ impl Shell {
         }
     }
 
-    /// A dialog that closed by itself leaves the game in front, or quick access
-    /// under the power menu that opened over it.
+    /// A dialog that closed by itself leaves the other one, the game in front,
+    /// or quick access under the power menu that opened over it.
     fn uncover_game(&mut self) {
+        let under_power_menu = self
+            .critical_dialog
+            .is_some_and(|dialog| !dialog.over_power_menu)
+            || self.lost_controllers.is_open() && !self.lost_controllers.is_over_power_menu();
+        if under_power_menu {
+            return;
+        }
         if self.screen == Screen::Playing && self.power_menu.is_some() {
             self.screen = Screen::MENU_OVER_GAME;
         } else if self.playing() {
@@ -2976,15 +2997,17 @@ impl Shell {
     }
 
     /// A player's controller that went during the game in front opens a dialog,
-    /// once that of a critical battery, which is more urgent, is closed. The
-    /// no-controller layer takes its place when nothing can answer it, and it
-    /// closes when the game leaves the front.
+    /// once it had the time to come back by itself and that of a critical
+    /// battery, which is more urgent, is closed. The no-controller layer takes
+    /// its place when nothing can answer it, and it closes when the game leaves
+    /// the front.
     fn settle_lost_dialog(&mut self) {
         if !self.game_in_front() || self.no_controller.is_alone() {
-            self.lost_controllers.close();
+            self.lost_controllers.clear();
         } else if self.critical_dialog.is_none()
             && !self.request_pending()
-            && self.lost_controllers.open(self.power_menu.is_some())
+            && !self.no_controller.in_grace()
+            && self.lost_controllers.tell(self.power_menu.is_some())
         {
             self.guide_pressed_ms = None;
             self.sound = Some(Sound::Error);
@@ -3645,7 +3668,7 @@ impl Shell {
     /// given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
-        self.lost_controllers.close();
+        self.lost_controllers.clear();
         self.critical_dialog = None;
         self.editor = None;
         self.pending = None;
@@ -3937,7 +3960,7 @@ impl Shell {
         self.held = None;
         let covered = self.system_layer_open();
         self.power_menu = None;
-        self.lost_controllers.close();
+        self.lost_controllers.dismiss();
         self.dismiss_critical_dialog();
         match self.screen {
             Screen::Launching(launch)
@@ -3999,7 +4022,7 @@ impl Shell {
             return Vec::new();
         }
         self.power_menu = None;
-        self.lost_controllers.close();
+        self.lost_controllers.dismiss();
         self.dismiss_critical_dialog();
         let over = match self.screen {
             Screen::QuickAccess { over, .. } => {
@@ -4048,11 +4071,7 @@ impl Shell {
                     self.dismiss_critical_dialog();
                     if over_game && dialog.request.is_some() {
                         self.power_menu = None;
-                        // One that opened first closes too; one that waited
-                        // opens now.
-                        if self.lost_controllers.is_open() {
-                            self.lost_controllers.close();
-                        }
+                        self.lost_controllers.dismiss();
                         self.screen = Screen::Playing;
                     }
                     Vec::new()
@@ -4075,7 +4094,7 @@ impl Shell {
             }
             Act::Back => {}
         }
-        self.lost_controllers.close();
+        self.lost_controllers.dismiss();
         Vec::new()
     }
 
@@ -5092,8 +5111,7 @@ impl Shell {
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
             || !self.no_controller.is_driven()
-            || self.lost_controllers.is_open()
-            || self.critical_dialog.is_some()
+            || self.dialog_holds_game()
             || !std::mem::take(&mut self.resume_due)
         {
             return Vec::new();
