@@ -17,6 +17,9 @@ Item {
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
     readonly property var title: shell.optionTitle
     readonly property bool played: title.lastPlayed !== undefined
+    // The height that the rows, and what is under the name, leave to it.
+    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space4 - rows.height - (slow.visible ? slow.height + metrics.space1 : 0)
+    readonly property int nameLines: Math.max(1, Math.min(3, Math.floor(nameRoom / metrics.titleLine)))
 
     transform: Nudge {
         id: nudge
@@ -40,12 +43,14 @@ Item {
                 metrics: root.metrics
                 textStyle: UiText.Title
                 wrapMode: Text.Wrap
-                maximumLineCount: 3
+                maximumLineCount: root.nameLines
                 elide: Text.ElideRight
                 text: root.gameName
             }
 
             UiText {
+                id: slow
+
                 width: parent.width
                 visible: root.title.slow === true
                 metrics: root.metrics
