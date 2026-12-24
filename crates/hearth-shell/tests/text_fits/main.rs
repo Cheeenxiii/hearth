@@ -76,33 +76,41 @@ const VERSION: &str = "2027.12.28.1234";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Qt has one language and one application in a process: each language has its own,
-/// and each interface size, to share the processors.
-#[test]
-fn texts_fit_their_frames() -> Result<()> {
+/// and each interface size, to share the processors. It also has to stay on the first
+/// thread of the process, where the harness of Rust runs no test, so this program is its own.
+fn main() -> Result<()> {
+    match std::env::var(SCALE) {
+        Ok(scale) => fits_at(UiScale::ALL[scale.parse::<usize>()?]),
+        Err(_) => fits_at_every_scale(),
+    }
+}
+
+fn fits_at_every_scale() -> Result<()> {
     let checks = Language::all()
         .flat_map(|language| (0..UiScale::ALL.len()).map(move |scale| (language, scale)));
     let checks = checks.map(|(language, scale)| {
-        Command::new(std::env::current_exe()?)
-            .args(["--exact", "--ignored", "--nocapture", "at_this_scale"])
+        let check = Command::new(std::env::current_exe()?)
             .env("LC_ALL", format!("{}.UTF-8", language.locale()))
             .env(SCALE, scale.to_string())
             .env("QT_QPA_PLATFORM", "offscreen")
             .env("QT_FORCE_STDERR_LOGGING", "1")
-            .spawn()
+            .spawn()?;
+        Ok((language, scale, check))
     });
-    let checks = checks.collect::<std::io::Result<Vec<_>>>()?;
     let mut fits = true;
-    for mut check in checks {
-        fits &= check.wait()?.success();
+    for (language, scale, mut check) in checks.collect::<Result<Vec<_>>>()? {
+        let status = check.wait()?;
+        let factor = UiScale::ALL[scale].factor();
+        println!("{} at x{factor:.2}: {status}", language.locale());
+        fits &= status.success();
     }
-    assert!(fits, "texts overflow, as listed above");
+    if !fits {
+        return Err("a check failed, as listed above".into());
+    }
     Ok(())
 }
 
-#[test]
-#[ignore = "texts_fit_their_frames runs it in each language, at each interface size"]
-fn at_this_scale() -> Result<()> {
-    let scale = UiScale::ALL[std::env::var(SCALE)?.parse::<usize>()?];
+fn fits_at(scale: UiScale) -> Result<()> {
     hearth_shell::bridge::init();
     let dir = tempfile::tempdir()?;
     let mut check = Check::new(dir.path())?;
@@ -122,7 +130,9 @@ fn at_this_scale() -> Result<()> {
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
     no_controller(&mut check, scale)?;
-    assert_eq!(check.faults, 0);
+    if check.faults > 0 {
+        return Err(format!("{} texts do not fit", check.faults).into());
+    }
     Ok(())
 }
 

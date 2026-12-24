@@ -50,5 +50,10 @@ hearth-test-sysupdate = { path = "../hearth-test-sysupdate" }
 hearth-test-timedated = { path = "../hearth-test-timedated" }
 hearth-test-udisks = { path = "../hearth-test-udisks" }
 
+[[test]]
+name = "text_fits"
+path = "tests/text_fits/main.rs"
+harness = false
+
 [lints]
 workspace = true
