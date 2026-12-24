@@ -248,6 +248,19 @@ fn a_game_is_offered_a_display_that_suits_the_machine() -> TestResult {
 }
 
 #[test]
+fn proton_draws_with_opengl_only_where_no_driver_offers_vulkan() -> TestResult {
+    let mut console = Console::new()?;
+    for (vulkan, opengl) in [("true", ""), ("unknown", ""), ("false", "1")] {
+        console.vulkan = vulkan;
+        let mut game = console.play("ann", "echo \"${PROTON_USE_WINED3D-}\" > drawn")?;
+        assert_eq!(game.status()?, 0);
+        let drawn = fs::read_to_string(console.path("saves/ann/game/bin/drawn"))?;
+        assert_eq!(drawn.trim(), opengl, "{vulkan}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_pause_answers_and_the_game_goes_on_after_it() -> TestResult {
     let mut console = Console::new()?;
     let mut game = play_forever(&mut console)?;

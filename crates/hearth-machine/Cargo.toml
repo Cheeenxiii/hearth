@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 hearth-machine-report = { path = "../hearth-machine-report" }
 hearth-system = { path = "../hearth-system" }
 khronos-egl = { version = "6", features = ["static"] }

@@ -8,6 +8,7 @@ exec = [
     "--vibration", "{vibration}",
     "--gpu-power", "{gpu_power}",
     "--pixel-power", "225",
+    "--vulkan", "{vulkan}",
     "{content}",
 ]
 install = [

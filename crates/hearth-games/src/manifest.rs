@@ -101,6 +101,7 @@ pub(crate) enum Arg {
     Vibration,
     Installed,
     GpuPower,
+    Vulkan,
 }
 
 /// One argument of the command line that installs a game.
@@ -161,6 +162,7 @@ impl Arg {
             "{vibration}" => Self::Vibration,
             "{installed}" => Self::Installed,
             "{gpu_power}" => Self::GpuPower,
+            "{vulkan}" => Self::Vulkan,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
@@ -180,6 +182,8 @@ pub(crate) struct Placeholders<'a> {
     pub vibration: bool,
     /// In billions of operations a second, if it is known.
     pub gpu_power: Option<u32>,
+    /// Whether a driver offers Vulkan, if it is known.
+    pub vulkan: Option<bool>,
 }
 
 /// How the game's pixels are drawn.
@@ -429,12 +433,16 @@ impl Engine {
             Arg::FillScreen => values.picture.fill_screen.to_string(),
             Arg::Vibration => values.vibration.to_string(),
             Arg::Installed => values.installed.to_string(),
-            Arg::GpuPower => values
-                .gpu_power
-                .map_or_else(|| "unknown".to_owned(), |power| power.to_string()),
+            Arg::GpuPower => known(values.gpu_power),
+            Arg::Vulkan => known(values.vulkan),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
+}
+
+/// The value of a placeholder that the drivers may not tell.
+fn known(value: Option<impl ToString>) -> String {
+    value.map_or_else(|| "unknown".to_owned(), |value| value.to_string())
 }
 
 /// The program of a command line and its arguments, parsed by `parse`.
@@ -681,6 +689,7 @@ exec = [
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(
             command,
@@ -697,6 +706,12 @@ exec = [
                 "true",
                 "--vibration",
                 "true",
+                "--gpu-power",
+                "unknown",
+                "--pixel-power",
+                "225",
+                "--vulkan",
+                "unknown",
                 "/games/a/bin/a.exe",
             ]
         );
@@ -753,6 +768,7 @@ exec = [
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(
             command,
@@ -790,6 +806,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(
             command,
@@ -1002,6 +1019,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
@@ -1022,6 +1040,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(
             command,
@@ -1045,6 +1064,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
@@ -1061,18 +1081,22 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: chosen,
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
     }
 
     #[test]
-    fn command_substitutes_the_power_of_the_gpu() -> TestResult {
+    fn command_substitutes_what_the_drivers_tell() -> TestResult {
         let engine = Engine::parse(
             "e",
-            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\"]\n",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\", \"{vulkan}\"]\n",
         )?;
-        for (gpu_power, argument) in [(Some(1638), "1638"), (None, "unknown")] {
+        for (gpu_power, vulkan, arguments) in [
+            (Some(1638), Some(false), ["1638", "false"]),
+            (None, None, ["unknown", "unknown"]),
+        ] {
             let command = engine.command(&Placeholders {
                 system: SystemId::Psp,
                 content: "/g",
@@ -1082,8 +1106,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 picture: PictureSettings::default(),
                 vibration: true,
                 gpu_power,
+                vulkan,
             });
-            assert_eq!(command, ["/bin/e", argument]);
+            assert_eq!(command[1..], arguments);
         }
         Ok(())
     }
@@ -1103,6 +1128,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
         let off = engine.command(&Placeholders {
@@ -1114,6 +1140,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             picture: PictureSettings::default(),
             vibration: false,
             gpu_power: None,
+            vulkan: None,
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())

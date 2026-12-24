@@ -30,7 +30,7 @@ The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and 
 - **The image ships Proton-CachyOS in its `native` variant**, pinned and, but for one module of Wine ([0037](0037-the-engine-for-windows-games.md)), unpatched, without umu-launcher, Steam or its runtime.
 - **It draws on the compositor through its Wayland driver**, with no X server and no second compositor.
 - **The client says what a window is; the compositor never guesses.** For the windows of games:
-  - A window that asks for fullscreen has the size of its place, as before.
+  - A window that asks for fullscreen has the size of its place, or that of the display its engine offers it, enlarged to its place ([0048](0048-what-a-machine-can-run.md)).
   - One that does not keeps its own size. The compositor enlarges or reduces it to its place, its shape kept, with the filter it already uses for a frame of another size.
   - A window with a parent (`xdg_toplevel.set_parent`) is a dialog: centred over its main window, at that window's scale or smaller if it would not fit, and above it. A window without one is a main window, whatever the order in which windows appear.
   - A popup (`xdg_popup`), which Proton uses for menus, lists and tooltips, is above its window, at its scale and where the game puts it. It takes the touches on it, and never the keyboard.

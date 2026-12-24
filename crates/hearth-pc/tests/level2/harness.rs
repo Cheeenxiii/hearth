@@ -45,6 +45,7 @@ pub struct Console {
     units: u32,
     /// What the driver tells of the GPU.
     pub gpu_power: &'static str,
+    pub vulkan: &'static str,
 }
 
 impl Console {
@@ -53,6 +54,7 @@ impl Console {
             dir: tempfile::tempdir()?,
             units: 0,
             gpu_power: "unknown",
+            vulkan: "unknown",
         };
         for directory in ["proton/files/bin", "content/bin", "cache", "saves"] {
             fs::create_dir_all(console.path(directory))?;
@@ -163,6 +165,7 @@ impl Console {
             .arg(self.path(files))
             .args(["--installed", &installed.to_string()])
             .args(["--gpu-power", self.gpu_power, "--pixel-power", "225"])
+            .args(["--vulkan", self.vulkan])
             .arg(self.path(files).join(program))
             .env("RUNTIME_DIRECTORY", &runtime)
             .env("CACHE_DIRECTORY", self.path("cache"))

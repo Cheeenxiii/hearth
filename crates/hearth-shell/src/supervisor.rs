@@ -789,6 +789,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
                     gpu_power: machine.gpu_power,
+                    vulkan: machine.vulkan,
                 },
                 cancelled,
             )

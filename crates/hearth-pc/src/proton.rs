@@ -17,6 +17,8 @@ use crate::crash;
 #[derive(Debug)]
 pub struct Proton {
     directory: PathBuf,
+    /// No driver offers Vulkan.
+    without_vulkan: bool,
 }
 
 /// What `wineserver` is asked about an environment.
@@ -32,7 +34,15 @@ impl Proton {
     pub fn new(directory: &Path) -> Proton {
         Proton {
             directory: directory.to_owned(),
+            without_vulkan: false,
         }
+    }
+
+    /// Has it draw Direct3D with OpenGL, since no driver offers Vulkan. Its script does
+    /// not find that by itself.
+    pub fn without_vulkan(mut self) -> Proton {
+        self.without_vulkan = true;
+        self
     }
 
     /// Its name and build, as one word: `1797544394-cachyos-11.0-20261204-native`.
@@ -79,6 +89,9 @@ impl Proton {
             // game; SDL then follows /dev/input (ADR 0032).
             .env("SDL_JOYSTICK_DISABLE_UDEV", "1")
             .env("WINEDEBUG", crash::WINE_DEBUG);
+        if self.without_vulkan {
+            command.env("PROTON_USE_WINED3D", "1");
+        }
         command
     }
 

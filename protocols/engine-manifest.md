@@ -50,6 +50,7 @@ there, one per core, and the image installs each as
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
 | `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
+| `{vulkan}` | Whether a driver offers Vulkan 1.1 or later, `true` or `false` as `hearth-machine` found, or `unknown`. |
 
 `{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
@@ -122,6 +123,11 @@ when it is far behind because of the GPU; the log line is then `level lowered in
 play`. `hearth-emu` keeps its measurements per game, `HEARTH_GAME`, in the
 directory `levels` of `$CACHE_DIRECTORY`, in a file for each system, GPU,
 driver, build of the core and size of the picture.
+
+`hearth-pc` picks the size of the display that a Windows game is offered in the
+same way: 720, 1080, 1440 or 2160 lines, or the real display. It takes
+`--gpu-power`, `--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`,
+Proton draws Direct3D with OpenGL. The log line is `size of display chosen`.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
@@ -461,9 +467,9 @@ game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
-exits with status 6. `hearth-pc` does the same with a connection that it opens
-for that alone; each Windows program of the game opens its own besides, so the
-end of one says nothing of the game, which is gone when its unit has ended.
+exits with status 6. `hearth-pc` does the same; each Windows program of the
+game opens a connection of its own besides, so the end of one says nothing of
+the game, which is gone when its unit has ended.
 
 ## Sandbox
 

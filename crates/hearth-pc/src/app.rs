@@ -27,7 +27,7 @@ use crate::environment::{Environment, Preparation};
 use crate::gpu::Usage;
 use crate::layers::{Content, Directory, Layers, Saves, Scratch};
 use crate::proton::{Proton, Server, ServerWatch};
-use crate::{Run, namespace};
+use crate::{Run, Vulkan, namespace};
 
 /// How often the player's files are synced while the game runs.
 const SYNC_INTERVAL: Duration = Duration::from_secs(5);
@@ -277,7 +277,10 @@ impl Game {
             .context("RUNTIME_DIRECTORY has no name")
             .status(Exit::FAILURE)?;
         let scratch = Scratch::create(&cache, name).status(Exit::FAILURE)?;
-        let proton = Proton::new(&run.proton);
+        let proton = match run.vulkan {
+            Vulkan::False => Proton::new(&run.proton).without_vulkan(),
+            Vulkan::True | Vulkan::Unknown => Proton::new(&run.proton),
+        };
         let environment = Environment::of(&proton, &cache).status(Exit::FAILURE)?;
         Ok(Game {
             proton,

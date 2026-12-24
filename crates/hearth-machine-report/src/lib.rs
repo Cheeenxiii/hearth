@@ -26,6 +26,8 @@ pub struct Machine {
     pub gpu_power: Option<u32>,
     /// The latest version of OpenGL ES that the driver of this GPU offers.
     pub opengl_es: Option<OpenGlEs>,
+    /// Whether a driver offers Vulkan 1.1 or later.
+    pub vulkan: Option<bool>,
     /// The extensions of the processor, as the kernel names them.
     pub processor: Option<BTreeSet<String>>,
 }
@@ -98,6 +100,7 @@ mod tests {
         let known = Machine {
             gpu_power: Some(1638),
             opengl_es: Some(OpenGlEs { major: 3, minor: 2 }),
+            vulkan: Some(false),
             processor: Some(BTreeSet::from(["avx".to_owned(), "sse4_2".to_owned()])),
         };
         for machine in [known, Machine::default()] {

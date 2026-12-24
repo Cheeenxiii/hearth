@@ -137,6 +137,7 @@ impl Run {
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         };
         let start = self.games.start(launch, std::future::pending());
         let game = within(START_LIMIT, start).await?.map_err(fail)?;

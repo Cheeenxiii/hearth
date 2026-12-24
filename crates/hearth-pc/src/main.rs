@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, ensure};
-use clap::{ArgAction, Args, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use hearth_engine::levels::GpuPower;
 use hearth_engine::unit::init_logging;
 
@@ -53,6 +53,14 @@ enum Command {
         #[arg(value_name = "NUMBER")]
         _debugger: Vec<String>,
     },
+}
+
+/// What the drivers tell of Vulkan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Vulkan {
+    True,
+    False,
+    Unknown,
 }
 
 #[derive(Debug, Args)]
@@ -85,6 +93,10 @@ pub struct Run {
     /// Power that a pixel of a game takes, in thousands of operations a second.
     #[arg(long, value_name = "NUMBER")]
     pixel_power: u32,
+
+    /// Whether a driver offers Vulkan 1.1, or `unknown`.
+    #[arg(long, value_enum)]
+    vulkan: Vulkan,
 
     /// The Windows program to start, in the directory of the game's files.
     content: PathBuf,

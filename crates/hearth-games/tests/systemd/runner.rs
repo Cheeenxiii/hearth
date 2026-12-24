@@ -473,6 +473,7 @@ impl Run {
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            vulkan: None,
         };
         let game = self.games.start(launch, cancelled).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);

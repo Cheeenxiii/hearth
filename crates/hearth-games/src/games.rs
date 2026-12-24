@@ -109,6 +109,8 @@ pub struct Launch<'a> {
     pub vibration: bool,
     /// The raw power of the GPU in billions of operations a second, if known.
     pub gpu_power: Option<u32>,
+    /// Whether a driver offers Vulkan 1.1, if it is known.
+    pub vulkan: Option<bool>,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -197,6 +199,7 @@ impl Games {
             picture,
             vibration,
             gpu_power,
+            vulkan,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -245,6 +248,7 @@ impl Games {
                 picture,
                 vibration,
                 gpu_power,
+                vulkan,
             }),
             game,
             profile,

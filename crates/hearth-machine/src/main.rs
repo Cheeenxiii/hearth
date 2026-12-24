@@ -6,6 +6,7 @@ mod drm;
 mod gpu;
 mod opengl_es;
 mod processor;
+mod vulkan;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -46,9 +47,12 @@ fn run() -> anyhow::Result<()> {
     machine.write().context("cannot write the report")?;
     machine.opengl_es = known("OpenGL ES", opengl_es::latest(&connection));
     machine.write().context("cannot write the report")?;
+    machine.vulkan = known("Vulkan", vulkan::is_offered());
+    machine.write().context("cannot write the report")?;
     tracing::info!(
         gpu_power = machine.gpu_power,
         opengl_es = machine.opengl_es.map(tracing::field::display),
+        vulkan = machine.vulkan,
         "the machine is known"
     );
     Ok(())
