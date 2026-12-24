@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hearth_games::SystemId;
+use hearth_games::{InstallerKind, SystemId};
 use tracing::{debug, warn};
 
 use crate::chd::DiscReader;
@@ -22,6 +22,7 @@ use crate::disc::Image;
 use crate::discs;
 use crate::files::{self, ArchiveFolder, At, DriveFolder, Found, GameFile, Names};
 use crate::format::{self, FileType, GameFormat, PACKAGE_EXTENSION, System, ZIP_EXTENSION};
+use crate::installers;
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Archive, Entry, Package, PackageError};
@@ -42,9 +43,9 @@ const ARCHIVE_READ_LIMIT: usize = 1_000;
 /// A game found on a drive.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Candidate {
-    title: String,
-    size: u64,
-    already_on_console: bool,
+    pub(crate) title: String,
+    pub(crate) size: u64,
+    pub(crate) already_on_console: bool,
     pub(crate) format: GameFormat,
     pub(crate) source: Source,
     /// The files of a game of several, the one the engine opens first; empty for a game of
@@ -62,6 +63,11 @@ pub(crate) enum Source {
     /// The folder of a Windows game.
     Folder {
         path: PathBuf,
+    },
+    /// The installer of a Windows game.
+    Installer {
+        path: PathBuf,
+        kind: InstallerKind,
     },
     ZipEntry {
         path: PathBuf,
@@ -109,7 +115,8 @@ impl Candidate {
         &self.title
     }
 
-    /// Size of the game on the console, in bytes, as the drive declares it.
+    /// Size of the game on the console, in bytes, as the drive declares it; for a game to be
+    /// installed, that of its installer.
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -139,9 +146,10 @@ impl Candidate {
 
     pub fn file_name(&self) -> FileName {
         match &self.source {
-            Source::File { path } | Source::Folder { path } | Source::Package { path, .. } => {
-                FileName::of(path)
-            }
+            Source::File { path }
+            | Source::Folder { path }
+            | Source::Installer { path, .. }
+            | Source::Package { path, .. } => FileName::of(path),
             Source::ZipEntry { path, entry } => FileName::of_entry(path, entry),
         }
     }
@@ -150,6 +158,7 @@ impl Candidate {
         match &self.source {
             Source::File { path }
             | Source::Folder { path }
+            | Source::Installer { path, .. }
             | Source::ZipEntry { path, .. }
             | Source::Package { path, .. } => path,
         }
@@ -158,7 +167,7 @@ impl Candidate {
     /// The archive the game is in, if it is in one.
     pub(crate) fn open_archive(&self) -> Result<Option<Archive>, PackageError> {
         match &self.source {
-            Source::File { .. } | Source::Folder { .. } => Ok(None),
+            Source::File { .. } | Source::Folder { .. } | Source::Installer { .. } => Ok(None),
             Source::ZipEntry { path, .. } | Source::Package { path, .. } => {
                 package::open(path).map(Some)
             }
@@ -168,7 +177,9 @@ impl Candidate {
     /// The name and size that identify the source for the duplicate heuristic.
     pub(crate) fn source_key(&self) -> (String, u64) {
         match &self.source {
-            Source::File { .. } | Source::Folder { .. } => (self.file_name().file, self.size),
+            Source::File { .. } | Source::Folder { .. } | Source::Installer { .. } => {
+                (self.file_name().file, self.size)
+            }
             Source::ZipEntry { entry, .. } => {
                 (format::base_name(&entry.name).to_owned(), self.size)
             }
@@ -188,6 +199,8 @@ pub enum Reason {
     NotRecognised,
     /// "Encrypted game": the keys of its console still protect it.
     Encrypted,
+    /// "Can't be installed here": its installer fails, or needs an answer.
+    NotInstalled,
     /// "Couldn't be read".
     Unreadable,
     /// "Not enough space".
@@ -247,6 +260,8 @@ impl Library {
     ) -> Result<Option<DriveContents>> {
         let mut examined: Vec<Examined> = Vec::new();
         let mut windows_games = Vec::new();
+        let mut programs = Vec::new();
+        let installs = self.installers.is_some() && systems.contains(&SystemId::Pc);
         let mut files = 0;
         let mut pending: Vec<_> = mounts
             .iter()
@@ -294,6 +309,7 @@ impl Library {
             let mut folder = DriveFolder::new(dir.clone(), disc_reader);
             let mut images = Images::default();
             let mut found = Vec::new();
+            let mut beside = Vec::new();
             let mut folders = Vec::new();
             for entry in entries {
                 if interrupt.get().is_some() {
@@ -323,6 +339,9 @@ impl Library {
                     folders.push((name, entry.path()));
                 } else if kind.is_file() {
                     images.add(&name, entry.path());
+                    if installs && installers::may_be_installer(&name) {
+                        beside.push((name.clone(), entry.path()));
+                    }
                     if may_hold_games(&name) {
                         found.push((name, entry.path()));
                     }
@@ -332,6 +351,10 @@ impl Library {
                 let cover = cover_of(images.beside_folder(&name), At::File);
                 pending.push((path, depth + 1, cover));
             }
+            programs.extend(beside.into_iter().map(|(name, path)| {
+                let cover = cover_of(images.beside(&name), At::File);
+                (path, cover)
+            }));
             if systems.contains(&discs::SYSTEM) {
                 found.retain(|(name, _)| {
                     !is_list(name)
@@ -390,6 +413,26 @@ impl Library {
                 return Ok(None);
             }
             unread |= !game.examine(&mut examined, interrupt);
+        }
+        for (path, cover) in programs {
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            let is_of_a_game = examined
+                .iter()
+                .any(|found| path != found.path && path.starts_with(&found.path));
+            if is_of_a_game {
+                continue;
+            }
+            let mut installer = Examined::new(path);
+            match installers::examine(installer.path.clone(), cover) {
+                Ok(game) => installer.contents.games.extend(game),
+                Err(error) => {
+                    warn!(path = %installer.path.display(), ?error, "cannot read a program");
+                    unread |= error == PackageError::Unreadable;
+                }
+            }
+            examined.push(installer);
         }
 
         // The last file may have ended early.
@@ -888,7 +931,7 @@ fn folder_of<'a>(
 }
 
 /// The size of a game: of its one file, or of all its files.
-fn size_of(one: u64, files: &[GameFile]) -> u64 {
+pub(crate) fn size_of(one: u64, files: &[GameFile]) -> u64 {
     if files.is_empty() {
         return one;
     }

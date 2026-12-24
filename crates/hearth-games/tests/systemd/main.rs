@@ -11,6 +11,7 @@
 
 mod compositor;
 mod engine;
+mod installer;
 mod runner;
 
 use std::path::PathBuf;
@@ -54,6 +55,8 @@ enum Mode {
     },
     /// The probe engine, run by game units.
     Engine(engine::Options),
+    /// The probe engine, run by installation units.
+    Install(installer::Options),
     /// A child of the probe engine that ignores SIGTERM.
     StubbornChild,
 }
@@ -71,6 +74,7 @@ fn main() -> ExitCode {
             options,
         } => runner::start_and_leave(player_data, root, options),
         Mode::Engine(options) => engine::run(options).map(|()| true),
+        Mode::Install(options) => installer::run(&options).map(|()| true),
         Mode::StubbornChild => engine::stubborn_child().map(|()| true),
     };
     match outcome {

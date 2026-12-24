@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="6d0a4b0c-7a0f-4d0b-9f53-2f1f8e2c5a71" Name="Hearth Test" Manufacturer="Hearth" Version="1.0.0" Language="1033">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine"/>
+    <Media Id="1" Cabinet="game.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Hearth Test">
+          <Component Id="Program" Guid="f0f2b0c5-8d6e-4a53-9a0c-0d8b5f0a4c11" Win64="yes">
+            <File Id="Program" Name="hearth-test.exe" Source="$(var.program)" KeyPath="yes">
+              <Shortcut Id="Shortcut" Directory="ProgramMenuFolder" Name="Hearth Test" WorkingDirectory="INSTALLDIR"/>
+            </File>
+          </Component>
+          <Directory Id="Data" Name="data">
+            <Component Id="Readme" Guid="1b0c9a4e-35f5-4d07-8a39-61f6b7c2e0d2" Win64="yes">
+              <File Id="Readme" Name="readme.txt" Source="$(var.data)" KeyPath="yes"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Game" Level="1">
+      <ComponentRef Id="Program"/>
+      <ComponentRef Id="Readme"/>
+    </Feature>
+  </Product>
+</Wix>
