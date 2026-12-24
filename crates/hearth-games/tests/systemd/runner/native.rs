@@ -104,6 +104,7 @@ impl Run {
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
             program: &program_settings(),
         };
         let start = self.games.start(launch, std::future::pending());
