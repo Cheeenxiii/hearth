@@ -1,90 +1,32 @@
 //! The engine's main thread: the programs of a game, from the preparation of
 //! their environment to their end, and its control.
 
-use std::io::{ErrorKind, Read as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Context as _;
-use calloop::channel::Sender;
 use calloop::generic::Generic;
 use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
-use hearth_engine::control::{self, Control, Publisher, Request, State, Status};
-use hearth_engine::unit::{
-    cache_directory, control_socket_path, extend_start, notify_ready, notify_stopping,
-    runtime_directory,
-};
-use hearth_engine::{DiscStatus, PictureSettings, SaveError};
+use hearth_engine::control::Request;
+use hearth_engine::unit::{cache_directory, extend_start, notify_stopping, runtime_directory};
+use hearth_engine::{PictureSettings, SaveError};
+use hearth_program::child::spawn;
+use hearth_program::layers::{Saves, Scratch};
+use hearth_program::{Compositor, Exit, Failure, Session, StatusContext as _, namespace};
 use rustix::process::{WaitOptions, waitpid};
 
-use crate::child::spawn;
+use crate::Run;
 use crate::crash::Reports;
 use crate::environment::{Environment, Preparation};
-use crate::layers::{Content, Layers, Saves, Scratch};
+use crate::layers::{Content, Layers, PLAYER_LAYERS};
 use crate::proton::{Proton, Server, ServerWatch};
-use crate::{Run, namespace};
-
-/// How often the player's files are synced while the game runs.
-const SYNC_INTERVAL: Duration = Duration::from_secs(5);
-
-/// Time the Windows programs have to end once told to, within the unit's
-/// `TimeoutStopSec=`.
-const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Time Proton may take to prepare the environment, beyond the unit's
 /// `TimeoutStartSec=`. It takes seconds; a slow storage has room.
 const PREPARATION_TIMEOUT: Duration = Duration::from_secs(300);
-
-/// How the process ends; the statuses of `protocols/engine-manifest.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exit {
-    /// The player closed the game, or the game ended by itself.
-    Ended,
-    /// The compositor is gone.
-    WaylandLost,
-    /// The game ended and its files may not be on the storage.
-    SaveFailed,
-    /// A crash ended the game.
-    Crashed,
-}
-
-impl Exit {
-    pub const FAILURE: u8 = 1;
-    pub const CONTENT: u8 = 2;
-
-    pub fn status(self) -> u8 {
-        match self {
-            Exit::Ended => 0,
-            Exit::Crashed => 3,
-            Exit::WaylandLost => 6,
-            Exit::SaveFailed => 7,
-        }
-    }
-}
-
-/// A failure, with the exit status that tells the shell what happened.
-#[derive(Debug)]
-pub struct Failure {
-    pub status: u8,
-    pub error: anyhow::Error,
-}
-
-pub trait StatusContext<T> {
-    fn status(self, status: u8) -> Result<T, Failure>;
-}
-
-impl<T, E: Into<anyhow::Error>> StatusContext<T> for Result<T, E> {
-    fn status(self, status: u8) -> Result<T, Failure> {
-        self.map_err(|error| Failure {
-            status,
-            error: error.into(),
-        })
-    }
-}
 
 /// What the child process of the moment does.
 #[derive(Debug)]
@@ -121,12 +63,7 @@ struct App {
     child: Child,
     /// How the engine ends, once it does.
     exit: Option<Result<Exit, Failure>>,
-    status: Status,
-    /// Since when the game has been running, `None` while paused.
-    running_since: Option<Instant>,
-    /// The control socket, from the start of the game on.
-    control: Option<(Control, Publisher)>,
-    requests: Sender<Request>,
+    session: Session,
     reports: Reports,
     signal: LoopSignal,
     handle: LoopHandle<'static, App>,
@@ -142,7 +79,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
 
     tracing::info!(content = %run.content.display(), "starting");
-    let compositor = connect_to_compositor().status(Exit::WaylandLost.status())?;
+    let compositor = Compositor::connect().status(Exit::WaylandLost.status())?;
     let reports = Reports::listen().status(Exit::FAILURE)?;
     let reported = reports.socket().status(Exit::FAILURE)?;
     let game = Game::new(run)?;
@@ -161,23 +98,14 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         stage,
         child,
         exit: None,
-        status: Status {
-            state: State::Running,
-            play_time: Duration::ZERO,
-            save_error: None,
-            picture: PictureSettings::default(),
-            vibration: run.vibration,
-            discs: DiscStatus::default(),
-        },
-        running_since: None,
-        control: None,
-        requests,
+        session: Session::new(requests, PictureSettings::default(), run.vibration),
         reports,
         signal: event_loop.get_signal(),
         handle: handle.clone(),
     };
     if app.layers.is_some() {
-        app.started().status(Exit::FAILURE)?;
+        app.session.listen().status(Exit::FAILURE)?;
+        app.session.started();
     }
 
     handle
@@ -201,7 +129,14 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     handle
         .insert_source(
             Generic::new(compositor, Interest::READ, Mode::Level),
-            |_, compositor, app| Ok(app.compositor_readable(compositor)),
+            |_, compositor, app| {
+                if !compositor.is_gone() {
+                    return Ok(PostAction::Continue);
+                }
+                tracing::warn!("the compositor is gone");
+                app.stop(Exit::WaylandLost);
+                Ok(PostAction::Remove)
+            },
         )
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
@@ -209,17 +144,20 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         .insert_source(
             Generic::new(reported, Interest::READ, Mode::Level),
             |_, _, app| {
-                app.reports.collect(app.play_time());
+                app.reports.collect(app.session.play_time());
                 Ok(PostAction::Continue)
             },
         )
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
     handle
-        .insert_source(Timer::from_duration(SYNC_INTERVAL), |_, (), app| {
-            app.sync();
-            TimeoutAction::ToDuration(SYNC_INTERVAL)
-        })
+        .insert_source(
+            Timer::from_duration(Session::SYNC_INTERVAL),
+            |_, (), app| {
+                app.session.sync(&app.game.saves);
+                TimeoutAction::ToDuration(Session::SYNC_INTERVAL)
+            },
+        )
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
     // A child that ended before the loop watched for it.
@@ -237,7 +175,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
 
 impl Game {
     fn new(run: &Run) -> Result<Game, Failure> {
-        let saves = Saves::open(&run.save_dir).status(Exit::SaveFailed.status())?;
+        let saves = Saves::open(&run.save_dir, PLAYER_LAYERS).status(Exit::SaveFailed.status())?;
         let cache = cache_directory()
             .context("CACHE_DIRECTORY is not set")
             .status(Exit::FAILURE)?;
@@ -310,24 +248,6 @@ impl Game {
 }
 
 impl App {
-    /// The game's program was started.
-    fn started(&mut self) -> anyhow::Result<()> {
-        let path = control_socket_path()?;
-        self.control = Some(Control::listen(&path, self.status, self.requests.clone())?);
-        self.running_since = Some(Instant::now());
-        notify_ready();
-        tracing::info!("game started");
-        Ok(())
-    }
-
-    /// Time the game has been running, pauses excluded.
-    fn play_time(&self) -> Duration {
-        self.status.play_time
-            + self
-                .running_since
-                .map_or(Duration::ZERO, |since| since.elapsed())
-    }
-
     /// Collects every process that has ended: as PID 1 of the unit, the engine
     /// is given those whose parent is gone.
     fn reap(&mut self) {
@@ -368,7 +288,8 @@ impl App {
                 self.layers = Some(layers);
                 self.child = child;
                 self.stage = stage;
-                self.started().status(Exit::FAILURE)?;
+                self.session.listen().status(Exit::FAILURE)?;
+                self.session.started();
             }
             Stage::Playing(mut watch) => {
                 if !status.success() && !watch.saw_server().status(Exit::FAILURE)? {
@@ -380,7 +301,7 @@ impl App {
             }
             Stage::Emptying => {
                 succeeded(status, "cannot tell whether Windows programs are left")?;
-                let play_time = self.play_time();
+                let play_time = self.session.play_time();
                 self.reports.collect(play_time);
                 let crashed = self.reports.ended_the_game(play_time);
                 self.end(Ok(if crashed { Exit::Crashed } else { Exit::Ended }));
@@ -406,7 +327,7 @@ impl App {
                 self.child = child;
                 self.stage = Stage::Stopping;
                 self.handle
-                    .insert_source(Timer::from_duration(STOP_TIMEOUT), |_, (), app| {
+                    .insert_source(Timer::from_duration(Session::STOP_TIMEOUT), |_, (), app| {
                         tracing::warn!("the Windows programs did not end in time");
                         app.signal.stop();
                         TimeoutAction::Drop
@@ -431,76 +352,17 @@ impl App {
             .map_or(self.game.environment.path(), Layers::data)
     }
 
-    /// The compositor says nothing to a client that asks nothing: the
-    /// connection only tells that it is there.
-    fn compositor_readable(&mut self, mut compositor: &UnixStream) -> PostAction {
-        let mut ignored = [0; 256];
-        match compositor.read(&mut ignored) {
-            Ok(length) if length > 0 => PostAction::Continue,
-            Err(error)
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) =>
-            {
-                PostAction::Continue
-            }
-            _ => {
-                tracing::warn!("the compositor is gone");
-                self.stop(Exit::WaylandLost);
-                PostAction::Remove
-            }
-        }
-    }
-
-    /// Obeys a control request and answers it. Once the engine is exiting,
-    /// none is answered: a pause must not report success while the game ends.
+    /// Obeys a control request. Once the engine is exiting, none is answered:
+    /// a pause must not report success while the game ends.
     fn control(&mut self, request: Request) {
-        if self.exit.is_some() {
-            return;
-        }
-        match request.command() {
-            // The shell freezes the unit once the call returns: that is the
-            // pause, since Windows has none a game must obey.
-            control::Command::Pause => {
-                self.sync();
-                self.status.play_time = self.play_time();
-                self.running_since = None;
-                self.status.state = State::Paused;
-                tracing::info!("paused");
-            }
-            control::Command::Resume => {
-                self.running_since.get_or_insert_with(Instant::now);
-                self.status.state = State::Running;
-                tracing::info!("resumed");
-            }
-            // A Windows game draws its own picture.
-            control::Command::Picture(picture) => self.status.picture.picture = picture,
-            control::Command::Surround(surround) => self.status.picture.surround = surround,
-            control::Command::FillScreen(fill) => self.status.picture.fill_screen = fill,
-            control::Command::Vibration(vibration) => self.status.vibration = vibration,
-            // Refused before it gets here: the game has no disc to change.
-            control::Command::Disc(_) => {}
-        }
-        request.reply(self.status);
-    }
-
-    /// Puts what the game wrote on the storage. A failure stays reported until
-    /// the game ends: a later sync can succeed without the lost data.
-    fn sync(&mut self) {
-        if let Err(error) = self.game.saves.sync() {
-            tracing::error!("{error:#}");
-            self.status
-                .save_error
-                .get_or_insert_with(|| SaveError::of(&error));
-            if let Some((_, publisher)) = &self.control {
-                publisher.publish_save_error(self.status.save_error);
-            }
+        if self.exit.is_none() {
+            self.session.answer(request, &self.game.saves);
         }
     }
 
-    /// Leaves the player's files on the storage and nothing in the cache. The
-    /// control socket stays open until then, so that a pending call only ends
-    /// with the process.
+    /// Leaves the player's files on the storage and nothing in the cache.
     fn finish(mut self) -> Result<Exit, Failure> {
-        self.sync();
+        self.session.sync(&self.game.saves);
         if let Some(layers) = self.layers.take()
             && let Err(error) = layers
                 .unmount()
@@ -512,12 +374,7 @@ impl App {
             tracing::warn!("{error:#}");
         }
         let exit = self.exit.unwrap_or(Ok(Exit::Ended))?;
-        let exit = match self.status.save_error {
-            Some(_) => Exit::SaveFailed,
-            None => exit,
-        };
-        tracing::info!(?exit, "exiting");
-        Ok(exit)
+        Ok(self.session.end(exit))
     }
 }
 
@@ -526,15 +383,4 @@ fn succeeded(status: ExitStatus, failure: &'static str) -> Result<(), Failure> {
         return Ok(());
     }
     Err(anyhow::anyhow!("{failure}: {status}")).status(Exit::FAILURE)
-}
-
-/// Connects as a Wayland client that never asks for anything.
-fn connect_to_compositor() -> anyhow::Result<UnixStream> {
-    let display = std::env::var_os("WAYLAND_DISPLAY").context("WAYLAND_DISPLAY is not set")?;
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    let path = Path::new(&runtime).join(display);
-    let stream = UnixStream::connect(&path)
-        .with_context(|| format!("cannot connect to {}", path.display()))?;
-    stream.set_nonblocking(true)?;
-    Ok(stream)
 }

@@ -2,7 +2,7 @@
 # is ready. The merge queue takes them again, and plays every scenario if the PR
 # changes how the image is built, started, installed, updated or tested, or how
 # real displays are driven. Main runs all of it twice a day, on everything merged
-# since its last run.
+# since its last run, and also after a merge that changes the keys of its caches.
 name: image
 
 on:
@@ -15,9 +15,27 @@ on:
         description: Power cuts during updates, 100 for a milestone
         type: number
         default: 10
-  # These runs also save the caches that the others use.
+  # Only the runs of main save the caches that the others use.
   schedule:
     - cron: "17 3,15 * * *"
+  # What the keys of the packages, the third-party software and Proton are made
+  # from. Until these are saved again, every other run gets or compiles them anew.
+  push:
+    branches: [main]
+    paths:
+      - cores/*/patches/*
+      - cores/*/recipe.toml
+      - image/inputplumber/**
+      - image/mkosi.conf
+      - image/mkosi.conf.d/x86-64/**
+      - image/mkosi.initrd.conf/**
+      - image/mkosi.profiles/**
+      - image/proton/*.sh
+      - image/proton/patches/*
+      - image/third-party.sh
+      - rust-toolchain.toml
+      - xtask/src/cores/*.rs
+      - xtask/src/licenses/*.rs
 
 concurrency:
   group: image-${{ github.ref }}
@@ -345,6 +363,10 @@ jobs:
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --payload out/payload --timeout 300
+
+      - name: Update downloaded from the latest release
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario online-update --label online-update --update out/update --payload out/payload --timeout 300
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}

@@ -281,6 +281,11 @@ impl Shell {
             .is_some_and(|connection| connection.link == Link::Connected)
     }
 
+    /// Whether the console is on a network, by cable or Wi-Fi.
+    pub(super) fn connected(&self) -> bool {
+        self.wifi_connected() || self.wired().1
+    }
+
     pub fn wifi_on(&self) -> bool {
         self.networks
             .wifi()

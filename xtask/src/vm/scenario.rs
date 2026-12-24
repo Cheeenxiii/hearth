@@ -231,6 +231,9 @@ pub enum Scenario {
     /// installed version is back and applies the update again. The new version then shows the
     /// first screen, which ends its trial.
     Update,
+    /// The player's session finds the update online, with a cable plugged in, downloads it
+    /// and restarts. The new version shows the first screen, which ends its trial.
+    OnlineUpdate,
     /// The player's session applies the update on a USB drive and restarts, but the shell
     /// cannot start in a version on trial; after three attempts the previous version is back,
     /// with its session.
@@ -387,7 +390,11 @@ impl Scenario {
     pub fn updates(self) -> bool {
         matches!(
             self,
-            Self::Update | Self::Rollback | Self::PowerCuts | Self::FactoryReset
+            Self::Update
+                | Self::OnlineUpdate
+                | Self::Rollback
+                | Self::PowerCuts
+                | Self::FactoryReset
         )
     }
 
@@ -398,7 +405,9 @@ impl Scenario {
 
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || self.imports() || matches!(self, Self::Services | Self::Install)
+        (self.updates() && self != Self::OnlineUpdate)
+            || self.imports()
+            || matches!(self, Self::Services | Self::Install)
     }
 
     /// Whether the guest restarts by itself.
@@ -1143,7 +1152,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 verdict => verdict,
             }
         }
-        Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
+        Scenario::Update | Scenario::OnlineUpdate | Scenario::Rollback | Scenario::PowerCuts => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -1303,7 +1312,8 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
 }
 
 /// Decides the boots of the update scenarios. In update: the installed version twice, as the
-/// first update is lost, then the new one with its trial ended. In rollback: the installed
+/// first update is lost, then the new one with its trial ended. In online update: each once.
+/// In rollback: the installed
 /// version, then the new one as often as its trial allows, before the installed one is back.
 /// The last boot tells the player which it is.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
@@ -1314,7 +1324,7 @@ fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
-    let lost = if scenario == Scenario::Rollback { 0 } else { 1 };
+    let lost = usize::from(scenario == Scenario::Update);
     let Some(&new) = versions.iter().find(|&&version| version != installed) else {
         return if versions.len() > lost + 1 {
             Verdict::Failed("the update never starts".to_owned())
@@ -1325,7 +1335,7 @@ fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let expected = if scenario == Scenario::Rollback {
         [&[installed][..], &[new; TRIAL_BOOTS], &[installed]].concat()
     } else {
-        vec![installed, installed, new]
+        [&[installed][..], &vec![installed; lost], &[new]].concat()
     };
     if !expected.starts_with(&versions) {
         return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
@@ -3038,7 +3048,7 @@ mod tests {
         let ended = [new("c"), up(), vec![confirmed("c")]].concat();
         assert_eq!(update(ended.clone()), Verdict::Pending, "nothing tells it");
         assert_eq!(
-            update([ended, vec![told("c", UPDATED)]].concat()),
+            update([ended.clone(), vec![told("c", UPDATED)]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
@@ -3052,6 +3062,17 @@ mod tests {
             ),
             "the first update was not lost"
         );
+        let online =
+            |last: Vec<Entry>| decide(Scenario::OnlineUpdate, vec![installed.clone(), last]);
+        assert_eq!(online(ended.clone()), Verdict::Pending);
+        assert_eq!(
+            online([ended, vec![told("c", UPDATED)]].concat()),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            online(vec![version("b", "1")]),
+            Verdict::Failed(reason) if reason.contains("never starts")
+        ));
 
         let refused = |boot_id: &str| {
             [

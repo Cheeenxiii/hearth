@@ -12,12 +12,13 @@ anyhow.workspace = true
 calloop = { version = "0.14", features = ["signals"] }
 clap.workspace = true
 hearth-engine = { path = "../hearth-engine" }
+hearth-program = { path = "../hearth-program" }
 inotify = { version = "0.11", default-features = false }
-libc = "0.2"
-rustix = { version = "1", features = ["fs", "mount", "param", "process", "thread"] }
+rustix = { version = "1", features = ["process"] }
 tracing.workspace = true
 
 [dev-dependencies]
+hearth-test-unit = { path = "../hearth-test-unit" }
 tempfile.workspace = true
 zbus = { version = "6", features = ["p2p"] }
 

@@ -219,6 +219,7 @@ pub mod ffi {
         HourCycleRow,
         ReducedMotionRow,
         SystemUpdateRow,
+        LookForUpdatesRow,
         AboutRow,
         FactoryResetRow,
     }
@@ -431,6 +432,7 @@ pub mod ffi {
         Nintendo3ds,
         PlayStationPortable,
         Pc,
+        Native,
     }
 
     /// The rows of the power menu.
@@ -571,6 +573,7 @@ pub mod ffi {
         ConnectToUpdate,
         ConnectToInstall,
         UpdateFound,
+        UpdateOnline,
         UpdateDamaged,
         UpdateReady,
         UpdateStopped,
@@ -614,6 +617,16 @@ pub mod ffi {
         UpdateStageStopped,
     }
 
+    /// What the look for an update online came to.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateSearch {
+        NoUpdateSearch,
+        SearchingUpdate,
+        NoNewerUpdate,
+        UpdateSearchFailed,
+    }
+
     /// How the last update ended.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -621,6 +634,7 @@ pub mod ffi {
         NoEnd,
         ReadyToRestart,
         UpdateDriveRemoved,
+        UpdateNotDownloaded,
         UpdateFilesDamaged,
         UpdateNotWritten,
     }
@@ -846,6 +860,8 @@ pub mod ffi {
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
         #[qproperty(bool, update_needs_charger, READ = update_needs_charger, NOTIFY = update_changed)]
         #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
+        #[qproperty(bool, update_online, READ = update_online, NOTIFY = update_changed)]
+        #[qproperty(UpdateSearch, update_search, READ = update_search, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -912,6 +928,7 @@ pub mod ffi {
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
+        #[qproperty(bool, look_for_updates, READ = look_for_updates, NOTIFY = look_for_updates_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, NOTIFY = settings_sections_changed)]
         #[qproperty(bool, wired_on, READ = wired_on, NOTIFY = network_changed)]
         #[qproperty(bool, wired_connected, READ = wired_connected, NOTIFY = network_changed)]
@@ -1269,6 +1286,9 @@ pub mod ffi {
         fn update_needs_charger(self: &ShellController) -> bool;
         /// Whether the only update there is, on a drive, is damaged.
         fn update_damaged(self: &ShellController) -> bool;
+        /// Whether the update offered or being applied comes from the network.
+        fn update_online(self: &ShellController) -> bool;
+        fn update_search(self: &ShellController) -> UpdateSearch;
         fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
@@ -1313,6 +1333,8 @@ pub mod ffi {
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
         fn reduced_motion(self: &ShellController) -> bool;
+        /// Whether the console looks for updates online by itself.
+        fn look_for_updates(self: &ShellController) -> bool;
         /// The sections of the Settings screen, as `SettingsSection` values.
         fn settings_sections(self: &ShellController) -> QList_i32;
         /// Whether the wired connection is on.
@@ -1605,6 +1627,8 @@ pub mod ffi {
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn look_for_updates_changed(self: Pin<&mut ShellController>);
 
         /// The focused element was pressed and acts. Comes before the change
         /// it makes, while the element still has the focus.

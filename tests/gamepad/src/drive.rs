@@ -29,6 +29,7 @@ const TWO_OF_THREE_IMPORTED: Event = Event {
     ..IMPORT_FINISHED
 };
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
+const UPDATE_ONLINE: Event = shell("an update is online");
 const UPDATE_READY: Event = shell("the update is ready");
 const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
@@ -563,9 +564,30 @@ impl Driver {
 
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
+        self.open_update()?;
+        self.accept_update()
+    }
+
+    /// From home, once the console told of an update online, has Settings find it, and
+    /// applies it.
+    pub fn apply_update_online(&mut self) -> Result<()> {
+        self.wait(&[UPDATE_ONLINE])?;
+        self.capture("update-online-notice")?;
+        self.open_update()?;
+        self.wait(&[UPDATE_ONLINE])?;
+        self.capture("update-online")?;
+        self.accept_update()
+    }
+
+    /// From home: System update in Settings, the first row of its section.
+    fn open_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, then Update on its stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
+        self.controller.press(Press::A)
+    }
+
+    /// Update on its stage, until it is ready.
+    fn accept_update(&mut self) -> Result<()> {
+        self.controller.press(Press::A)?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
@@ -581,19 +603,19 @@ impl Driver {
         self.controller.press(Press::A)
     }
 
-    /// From home: Settings, its last section, the last row of it.
+    /// From home: Settings, its last section, the first row of it.
     fn open_system_settings(&mut self) -> Result<()> {
         // Settings is under the recent row, right of Add.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])?;
-        self.controller.press(Press::Right)?;
-        self.press_all(&[Press::Down; LIST_END])
+        self.controller.press(Press::Right)
     }
 
     /// From home: the last row of Settings, Factory reset, the button that erases, then the
     /// same one in the dialog, which takes the focus.
     pub fn open_reset_dialog(&mut self) -> Result<()> {
         self.open_system_settings()?;
+        self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::A, Press::Down, Press::A, Press::Right])
     }
 
