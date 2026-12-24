@@ -245,7 +245,7 @@ impl Library {
         interrupt: &Interrupt,
         mut checked: impl FnMut(u64),
     ) -> Result<Option<DriveContents>> {
-        let mut examined: Vec<(PathBuf, DriveContents)> = Vec::new();
+        let mut examined: Vec<Examined> = Vec::new();
         let mut windows_games = Vec::new();
         let mut files = 0;
         let mut pending: Vec<_> = mounts
@@ -260,8 +260,6 @@ impl Library {
         };
         // The discs that a list names, which may be in folders not yet read.
         let mut claimed = HashSet::new();
-        // The discs that this console runs, whether the game they are of is complete or not.
-        let mut console_discs = Vec::new();
         while let Some((dir, depth, cover)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
@@ -348,46 +346,50 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
-                let mut contents = DriveContents::default();
+                let mut file = Examined::new(path);
                 unread |= !examine(
-                    &path,
+                    &mut file,
                     systems,
                     &mut folder,
                     &images,
                     interrupt,
                     &mut discs,
-                    &mut contents,
                 );
-                examined.push((path, contents));
+                examined.push(file);
                 checked(files);
             }
-            console_discs.extend(
-                discs
-                    .iter()
-                    .filter(|disc| disc.game.is_ok())
-                    .map(|disc| dir.join(&disc.name)),
-            );
             // What they are together is found where the first one is.
             if let Some(path) = discs.first().map(|disc| dir.join(&disc.name)) {
-                let mut contents = DriveContents::default();
-                contents.games = join(
+                let mut set = Examined::new(path);
+                set.contents.games = join(
                     discs,
                     |name| cover_of(images.beside(name), At::File),
-                    &mut contents.refused,
+                    &mut set.contents.refused,
                 );
-                examined.push((path, contents));
+                examined.push(set);
             }
         }
 
-        console_discs.extend(claimed.into_iter().filter_map(|disc| match disc {
-            At::File(path) => Some(path),
-            At::Entry(_) | At::Written(_) => None,
-        }));
+        // The list may be outside the folder of the discs, which were not examined.
+        for disc in claimed {
+            let At::File(path) = disc else { continue };
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            if windows_games.iter().any(|game| path.starts_with(&game.dir))
+                && is_console_disc(&path, disc_reader)
+            {
+                examined.push(Examined {
+                    has_disc: true,
+                    ..Examined::new(path)
+                });
+            }
+        }
         for game in windows_games {
             if interrupt.get().is_some() {
                 return Ok(None);
             }
-            unread |= !game.examine(&mut examined, &console_discs, interrupt);
+            unread |= !game.examine(&mut examined, interrupt);
         }
 
         // The last file may have ended early.
@@ -400,9 +402,9 @@ impl Library {
         }
 
         let mut contents = DriveContents::default();
-        for (_, mut part) in examined {
-            contents.games.append(&mut part.games);
-            contents.refused.append(&mut part.refused);
+        for mut found in examined {
+            contents.games.append(&mut found.contents.games);
+            contents.refused.append(&mut found.contents.refused);
         }
 
         // Of files with the same name and size, listed once, one with an image beside it
@@ -428,6 +430,40 @@ fn may_hold_games(name: &str) -> bool {
             format::extension_of(name).as_deref(),
             Some(PACKAGE_EXTENSION | ZIP_EXTENSION)
         )
+}
+
+/// What was found at a path of the drive.
+struct Examined {
+    path: PathBuf,
+    contents: DriveContents,
+    /// A disc that this console runs is there, whether its game is complete or not.
+    has_disc: bool,
+}
+
+impl Examined {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            contents: DriveContents::default(),
+            has_disc: false,
+        }
+    }
+}
+
+/// Whether the file at `path` is a disc that may be one of a set.
+fn is_console_disc(path: &Path, disc_reader: DiscReader<'_>) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let name = name.to_string_lossy();
+    let (Some(kind), Ok(metadata)) = (format::file_type(&name), fs::metadata(path)) else {
+        return false;
+    };
+    let found = Found::on_drive(path.to_owned(), &metadata);
+    let mut folder = DriveFolder::new(dir.to_owned(), disc_reader);
+    is_disc(kind)
+        && files::of_game(kind, &name, &found, &mut folder)
+            .is_ok_and(|(format, _)| format.system == discs::SYSTEM)
 }
 
 /// Whether such a file is one disc.
@@ -460,30 +496,26 @@ struct WindowsGame {
 impl WindowsGame {
     /// Makes the folder one game in `examined`, what the drive holds by path, in place of
     /// what was found in it. Changes nothing if the folder is in such a game, or holds
-    /// packages, games for a console or any of `console_discs`. False when the drive failed
-    /// a read.
-    fn examine(
-        self,
-        examined: &mut Vec<(PathBuf, DriveContents)>,
-        console_discs: &[PathBuf],
-        interrupt: &Interrupt,
-    ) -> bool {
-        let holds_a_disc = console_discs.iter().any(|disc| disc.starts_with(&self.dir));
-        let is_no_game = holds_a_disc
-            || examined.iter().any(|(path, contents)| {
-                let is_console_game =
-                    |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
-                let is_package = path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
-                self.dir.starts_with(path)
-                    || (path.starts_with(&self.dir)
-                        && (is_package || contents.games.iter().any(is_console_game)))
-            });
+    /// packages, or games or discs for a console. False when the drive failed a read.
+    fn examine(self, examined: &mut Vec<Examined>, interrupt: &Interrupt) -> bool {
+        let is_no_game = examined.iter().any(|found| {
+            let is_console_game =
+                |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
+            let is_package = found
+                .path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
+            self.dir.starts_with(&found.path)
+                || (found.path.starts_with(&self.dir)
+                    && (is_package
+                        || found.has_disc
+                        || found.contents.games.iter().any(is_console_game)))
+        });
         if is_no_game {
             return true;
         }
-        let mut contents = DriveContents::default();
+        let mut game = Examined::new(self.dir.clone());
+        let contents = &mut game.contents;
         let mut read = true;
         let files = self
             .program
@@ -510,8 +542,8 @@ impl WindowsGame {
                 });
             }
         }
-        examined.retain(|(path, _)| !path.starts_with(&self.dir));
-        examined.push((self.dir, contents));
+        examined.retain(|found| !found.path.starts_with(&self.dir));
+        examined.push(game);
         read
     }
 }
@@ -579,18 +611,23 @@ fn join(
     games
 }
 
-/// Adds what the file at `path` holds to `contents`, or to `discs` when it is a disc that
-/// may be one of a set; false when the drive failed a read. `images` are those of its
-/// `folder`. Ends early once `interrupt` is set.
+/// Adds what the file `examined` holds to it, or to `discs` when it is a disc that may be
+/// one of a set; false when the drive failed a read. `images` are those of its `folder`.
+/// Ends early once `interrupt` is set.
 fn examine(
-    path: &Path,
+    examined: &mut Examined,
     systems: &[SystemId],
     folder: &mut DriveFolder<'_>,
     images: &Images<PathBuf>,
     interrupt: &Interrupt,
     discs: &mut Vec<Disc>,
-    contents: &mut DriveContents,
 ) -> bool {
+    let Examined {
+        path,
+        contents,
+        has_disc,
+    } = examined;
+    let path = path.as_path();
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -641,6 +678,7 @@ fn examine(
             cover: beside,
         };
         if is_disc(kind) && format.system == discs::SYSTEM {
+            *has_disc = true;
             discs.push(Disc {
                 name,
                 game: Ok((game, found)),
@@ -786,6 +824,7 @@ fn examine(
             },
         };
         if is_disc(kind) && format.system == discs::SYSTEM {
+            *has_disc = true;
             discs.push(Disc {
                 name,
                 game: Ok((game, found)),

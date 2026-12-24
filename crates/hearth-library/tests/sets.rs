@@ -662,6 +662,41 @@ fn a_disc_that_is_no_game_by_itself_still_makes_an_emulator() -> TestResult {
     Ok(())
 }
 
+/// The discs of a set in an archive count too.
+#[test]
+fn a_damaged_set_in_an_archive_makes_an_emulator() -> TestResult {
+    let set = zip(&[
+        ("Saga (Disc 1).cue", &cue("one.bin")),
+        ("one.bin", &bin(1)),
+        ("Saga (Disc 2).cue", &cue("two.bin")),
+    ])?;
+    let console = Console::with(&[
+        ("Emulator/emulator.exe", &program(300)),
+        ("Emulator/Saga.zip", &set),
+    ])?;
+    let contents = scan_with_windows(&console)?;
+    assert!(contents.games.is_empty());
+    let refused: Vec<_> = contents.refused.iter().map(|it| &it.file.entry).collect();
+    assert_eq!(refused, [&Some("Saga (Disc 2).cue".to_owned())]);
+    Ok(())
+}
+
+/// A Windows game may come with a list of its music.
+#[test]
+fn a_list_of_music_makes_no_emulator() -> TestResult {
+    let music = b"FILE \"track.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
+    let console = Console::with(&[
+        ("Quest/Quest.exe", &program(300)),
+        ("Quest/music.m3u", b"soundtrack.cue\n"),
+        ("Quest/soundtrack.cue", music),
+        ("Quest/track.wav", b"notes"),
+    ])?;
+    let contents = scan_with_windows(&console)?;
+    assert_eq!(titles(&contents), ["Quest"]);
+    assert!(contents.refused.is_empty());
+    Ok(())
+}
+
 fn scan_with_windows(console: &Console) -> Result<DriveContents, Box<dyn std::error::Error>> {
     let systems = &[SystemId::Ps1, SystemId::Pc];
     Ok(console
