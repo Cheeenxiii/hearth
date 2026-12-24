@@ -23,7 +23,8 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+    Carrier, DISC_READER, Hold, ImportEnd, ImportReport, Interruption, Library, MAX_PROFILES, Need,
+    NotImported, STORAGE_RESERVE, Transfer, TransferFailure, TransferProgress, TransferRequest,
 };
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
@@ -34,7 +35,7 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, Warning,
+    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, TransferEvent, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -117,6 +118,7 @@ fn at_this_scale() -> Result<()> {
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
+    downloads(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
@@ -1008,6 +1010,103 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             not_imported,
         }));
         check.home(&mut console, "ImportView", scene);
+    }
+    Ok(())
+}
+
+/// Transfers in the list, in each state and with the entries of each.
+fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let library = Library::open(
+        &dir.path().join("library"),
+        &dir.path().join("catalog"),
+        Path::new(DISC_READER),
+    )?;
+    let asked = |carrier| -> Result<Transfer> {
+        let transfer = library.add_transfer(&TransferRequest {
+            title: GAME.to_owned(),
+            cover: None,
+            origin: NETWORK.to_owned(),
+            subject: String::new(),
+            carrier,
+            resumable: true,
+            size: 987_654_321,
+            room: 1000,
+        })?;
+        transfer.ok_or_else(|| "no room for a transfer".into())
+    };
+    let first = asked(Carrier::Network)?;
+    let transfers = [first.clone(), asked(Carrier::Network)?];
+    let id = first.id;
+    let open = |transfers: &[Transfer]| -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.input(Input::Transfers(transfers.to_vec()));
+        console.presses(&[Action::Down, Action::Accept, Action::Accept]);
+        Ok(console)
+    };
+    let received = TransferEvent::Progress(TransferProgress {
+        received: 7_340_032,
+        to_write: 1,
+    });
+
+    let mut console = open(&transfers)?;
+    for _ in 0..3 {
+        console.input(Input::Tick);
+    }
+    console.input(Input::Transfer(id, received));
+    check.home(&mut console, "AddView", "downloads");
+    console.press(Action::Accept);
+    check.home(&mut console, "TransferOptions", "options of a download");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "RemoveTransferDialog",
+        "a download being removed",
+    );
+
+    let told = |event| -> Result<Console> {
+        let mut console = open(&transfers)?;
+        console.input(Input::Transfer(id, event));
+        Ok(console)
+    };
+    let mut scenes = vec![
+        (
+            "waiting for the network".to_owned(),
+            told(TransferEvent::OriginGone)?,
+        ),
+        ("installing".to_owned(), told(TransferEvent::Installing)?),
+    ];
+    for hold in Hold::ALL {
+        let held = Transfer {
+            hold: Some(hold),
+            ..first.clone()
+        };
+        scenes.push((format!("{hold:?}"), open(&[held])?));
+    }
+    for (scene, mut console) in scenes {
+        check.home(&mut console, "AddView", &format!("a download, {scene}"));
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "TransferOptions",
+            &format!("options of a download, {scene}"),
+        );
+    }
+
+    for event in [
+        TransferEvent::Done,
+        TransferEvent::Needs(Need::OtherFiles),
+        TransferEvent::Failed(TransferFailure::DamagedFile),
+    ] {
+        let mut console = Console::new(1, scale)?;
+        console.input(Input::Transfers(transfers.to_vec()));
+        console.input(Input::Transfer(id, event));
+        check.view(
+            &mut console,
+            "NoticeLayer",
+            "NoticeLayer",
+            &format!("notice of a download, {event:?}"),
+        );
     }
     Ok(())
 }

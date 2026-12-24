@@ -73,6 +73,10 @@
         <source>Choose where your games come from.</source>
         <translation>Choisissez d’où viennent vos jeux.</translation>
     </message>
+    <message>
+        <source>You can go back home and play while games are added.</source>
+        <translation>Vous pouvez revenir à l’accueil et jouer pendant l’ajout des jeux.</translation>
+    </message>
 </context>
 <context>
     <name>AvatarGrid</name>
@@ -661,17 +665,9 @@
         <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -1194,6 +1190,17 @@
     </message>
 </context>
 <context>
+    <name>OptionsPanel</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+</context>
+<context>
     <name>PairingStage</name>
     <message>
         <source>Back</source>
@@ -1441,6 +1448,22 @@
         <source>Delete %1?</source>
         <extracomment>%1 is the name of a profile.</extracomment>
         <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+</context>
+<context>
+    <name>RemoveTransferDialog</name>
+    <message>
+        <source>Remove</source>
+        <translation>Retirer</translation>
+    </message>
+    <message>
+        <source>Stop adding %1?</source>
+        <extracomment>%1 is the title of a game or an app being downloaded.</extracomment>
+        <translation>Arrêter l’ajout de %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>What was downloaded is deleted.</source>
+        <translation>Ce qui a été téléchargé sera supprimé.</translation>
     </message>
 </context>
 <context>
@@ -2594,6 +2617,65 @@
         <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
         <translation>Environ %1</translation>
     </message>
+    <message>
+        <source>USB drive “%1”</source>
+        <extracomment>Where a transfer comes from: %1 is the name of the USB drive.</extracomment>
+        <translation>Clé USB «&#xa0;%1&#xa0;»</translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <extracomment>A download that waits for the one before it.</extracomment>
+        <translation>En attente</translation>
+    </message>
+    <message>
+        <source>Waiting for the network</source>
+        <translation>En attente du réseau</translation>
+    </message>
+    <message>
+        <source>Paused · %1</source>
+        <extracomment>A download that the player paused; %1 is the percentage done.</extracomment>
+        <translation>En pause · %1</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Needs other files</source>
+        <extracomment>Another set of files than those that the player chose is needed to go on.</extracomment>
+        <translation>Autres fichiers requis</translation>
+    </message>
+    <message>
+        <source>Needs the drive it was asked from</source>
+        <translation>Clé USB d’origine requise</translation>
+    </message>
+    <message>
+        <source>The drive can&apos;t be read</source>
+        <translation>La clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be prepared</source>
+        <translation>Préparation impossible</translation>
+    </message>
+    <message>
+        <source>%1 was added</source>
+        <extracomment>%1 is the title of a game or an app that was downloaded: it is on the console.</extracomment>
+        <translation>%1&#xa0;: ajout terminé</translation>
+    </message>
+    <message>
+        <source>%1 needs you to continue</source>
+        <extracomment>%1 is the title of a game or an app whose installation waits for the player.</extracomment>
+        <translation>%1&#xa0;: votre aide est nécessaire</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t be added</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>%1&#xa0;: ajout impossible</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -2617,15 +2699,27 @@
     </message>
 </context>
 <context>
-    <name>TransferRow</name>
+    <name>TransferOptions</name>
     <message>
-        <source>USB drive “%1”</source>
-        <extracomment>Where a transfer comes from: %1 is the name of the USB drive.</extracomment>
-        <translation>Clé USB «&#xa0;%1&#xa0;»</translation>
+        <source>Pause</source>
+        <translation>Mettre en pause</translation>
     </message>
     <message>
-        <source>USB drive</source>
-        <translation>Clé USB</translation>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <extracomment>Takes a transfer off the list.</extracomment>
+        <translation>Retirer</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Continuer</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
     </message>
 </context>
 <context>

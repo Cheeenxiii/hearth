@@ -149,7 +149,7 @@ Entry point: Home > Add (system row). Title "Add", body "Choose where your games
 
 | Row | Shown | Value | Opens |
 |---|---|---|---|
-| Transfers, icon `download-simple` `caret-right` | While a copy runs | The share copied ("42 %") | [Transfers](#transfers) |
+| Transfers, icon `download-simple` `caret-right` | While the list holds a transfer | The share of all the transfers that is done ("42 %") | [Transfers](#transfers) |
 | USB drive, icon `usb` `caret-right` | Always | "<n> new games" or "No new games" once the drives are read, those that cannot be read aside; nothing without a readable drive, nor while a copy runs | [Import](#import), in the state the drives lead to |
 
 Hints: B Back, A Choose. When the copy ends while the page shows, the row Transfers goes, and the focus on it moves to USB drive.
@@ -164,19 +164,19 @@ Hints: B Back, A Choose. When the last transfer ends, the list closes and Add sh
 
 ### A download
 
-A transfer that comes over a network, or from a recipe, has a row of the same shape. The title and the size stay; the second line names its origin, and the third tells its state:
+A transfer that comes over a network, or from a recipe, has a row of the same shape. The title and the size stay; the second line names its origin, and the third tells its state, on as many lines as it takes:
 
 | State | Third line | Entries of its options |
 |---|---|---|
 | For its turn | "Waiting" | Remove |
-| For its origin | "Waiting for the network", or "Waiting for <console>" | Remove |
+| For its origin | "Waiting for the network" | Remove |
 | Copying | "<percent> %", and "About <duration>" at the right | Pause (for a network it can go on from), Remove |
 | Paused | "Paused · <percent> %" | Resume, Remove |
 | Installing | "Installing" | Remove |
 | Needs the player, in `warning` | "Needs other files", or "Needs the drive it was asked from" | Continue, Remove |
 | Failed, in `warning` | "Damaged file", "Not enough space", "Needs a newer Hearth", "The drive can't be read" or "Couldn't be prepared" | Try again, Remove |
 
-- **Options.** A on the row opens a T5 Panel from the left with these entries, focus on the first one. An action closes the panel; an entry that no longer applies leaves it, by stable focus. The panel closes when its transfer ends.
+- **Options.** A on the row opens a T5 Panel from the left, under the cover, the title, the origin and the size, with these entries: Pause `pause`, Resume and Continue `play`, Try again `arrow-clockwise`, Remove `trash`. Focus is on the first one. An action closes the panel; an entry that no longer applies leaves it, by stable focus. The panel closes when its transfer ends.
 - **Remove** takes the transfer off the list at once while nothing was received. Otherwise it asks first, in a T6 dialog: "Stop adding <title>?", "What was downloaded is deleted.", buttons Cancel (focused), Remove.
 - **Body.** The sentence about the USB drive shows only while a transfer copies from one. Otherwise the body is "You can go back home and play while games are added."
 - **Room.** What does not fit, with what the others have still to write, is refused where it is asked, with the text of [Import](#import)'s Choose.

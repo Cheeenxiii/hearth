@@ -121,6 +121,36 @@ pub mod ffi {
         UsbDriveRow,
     }
 
+    /// What becomes of a transfer. From `TransferNeedsFiles` on, it waits for
+    /// the player.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TransferState {
+        TransferWaiting,
+        TransferWaitingForNetwork,
+        TransferCopying,
+        TransferPaused,
+        TransferInstalling,
+        TransferNeedsFiles,
+        TransferNeedsDrive,
+        TransferDamaged,
+        TransferTooLarge,
+        TransferTooRecent,
+        TransferDriveUnreadable,
+        TransferNotPrepared,
+    }
+
+    /// An entry of the options of a transfer.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TransferOption {
+        ResumeTransfer,
+        ContinueTransfer,
+        RetryTransfer,
+        PauseTransfer,
+        RemoveTransfer,
+    }
+
     /// The round buttons of home: those of its system row, and the current
     /// profile's.
     #[qenum]
@@ -855,6 +885,11 @@ pub mod ffi {
         #[qproperty(i32, add_focus, READ = add_focus, NOTIFY = add_changed)]
         #[qproperty(i32, add_new_games, READ = add_new_games, NOTIFY = add_changed)]
         #[qproperty(QList_QVariant, transfers, READ = transfers, NOTIFY = add_changed)]
+        #[qproperty(i32, transfer_focus, READ = transfer_focus, NOTIFY = add_changed)]
+        #[qproperty(bool, transfer_options_open, READ = transfer_options_open, NOTIFY = add_changed)]
+        #[qproperty(QMap_QString_QVariant, option_transfer, READ = option_transfer, NOTIFY = add_changed)]
+        #[qproperty(QList_i32, transfer_options, READ = transfer_options, NOTIFY = add_changed)]
+        #[qproperty(i32, transfer_option_focus, READ = transfer_option_focus, NOTIFY = add_changed)]
         #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
         #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
@@ -1183,11 +1218,21 @@ pub mod ffi {
         fn add_focus(self: &ShellController) -> i32;
         /// How many new games the USB drives hold; -1 while it is not known.
         fn add_new_games(self: &ShellController) -> i32;
-        /// The transfers, each `{ title: string, games: int, cover: string, drive:
-        /// string, copied: real, total: real, remaining: int }`: `title` is empty
-        /// for several games, `drive` for a drive without a label, and `remaining`
-        /// is in seconds, -1 while it is not known.
+        /// The transfers, each `{ title: string, games: int, cover: string, origin:
+        /// string, drive: string, fromDrive: bool, state: TransferState, copied:
+        /// real, total: real, remaining: int }`: `title` is empty for several
+        /// games, `origin` for an import, `drive` for a drive without a label, and
+        /// `remaining` is in seconds, -1 while it is not known.
         fn transfers(self: &ShellController) -> QList_QVariant;
+        /// A position among them; -1 while the list is closed.
+        fn transfer_focus(self: &ShellController) -> i32;
+        fn transfer_options_open(self: &ShellController) -> bool;
+        /// The transfer whose options are open, or were last, as in `transfers`.
+        fn option_transfer(self: &ShellController) -> QMap_QString_QVariant;
+        /// The entries of its options, as `TransferOption`.
+        fn transfer_options(self: &ShellController) -> QList_i32;
+        /// A position among these entries.
+        fn transfer_option_focus(self: &ShellController) -> i32;
         fn import_open(self: &ShellController) -> bool;
         fn import_step(self: &ShellController) -> ImportStep;
         fn import_drives(self: &ShellController) -> QList_QVariant;

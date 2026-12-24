@@ -78,6 +78,50 @@ QtObject {
         return percent(wholePercent(done, total));
     }
 
+    // Where an import comes from.
+    function drive(label) {
+        //: Where a transfer comes from: %1 is the name of the USB drive.
+        return label !== "" ? qsTr("USB drive “%1”").arg(label) : qsTr("USB drive");
+    }
+
+    // Whether a transfer goes on only once the player does something.
+    function transferNeedsPlayer(state) {
+        return state >= Shell.TransferNeedsFiles;
+    }
+
+    // What becomes of a transfer, as `ShellController.transfers` has it.
+    function transferState(transfer) {
+        switch (transfer.state) {
+        case Shell.TransferWaiting:
+            //: A download that waits for the one before it.
+            return qsTr("Waiting");
+        case Shell.TransferWaitingForNetwork:
+            return qsTr("Waiting for the network");
+        case Shell.TransferPaused:
+            //: A download that the player paused; %1 is the percentage done.
+            return qsTr("Paused · %1").arg(share(transfer.copied, transfer.total));
+        case Shell.TransferInstalling:
+            return qsTr("Installing");
+        case Shell.TransferNeedsFiles:
+            //: Another set of files than those that the player chose is needed to go on.
+            return qsTr("Needs other files");
+        case Shell.TransferNeedsDrive:
+            return qsTr("Needs the drive it was asked from");
+        case Shell.TransferDamaged:
+            return qsTr("Damaged file");
+        case Shell.TransferTooLarge:
+            return qsTr("Not enough space");
+        case Shell.TransferTooRecent:
+            return qsTr("Needs a newer Hearth");
+        case Shell.TransferDriveUnreadable:
+            return qsTr("The drive can't be read");
+        case Shell.TransferNotPrepared:
+            return qsTr("Couldn't be prepared");
+        default:
+            return share(transfer.copied, transfer.total);
+        }
+    }
+
     function timeLeft(seconds) {
         //: Time left; %1 is a length of time, such as "12 min".
         return qsTr("About %1").arg(duration(60 * Math.max(1, Math.round(seconds / 60))));

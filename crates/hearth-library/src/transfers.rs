@@ -94,7 +94,7 @@ pub enum Hold {
 }
 
 impl Hold {
-    const ALL: [Self; 8] = [
+    pub const ALL: [Self; 8] = [
         Self::Paused,
         Self::Needs(Need::OtherFiles),
         Self::Needs(Need::Drive),

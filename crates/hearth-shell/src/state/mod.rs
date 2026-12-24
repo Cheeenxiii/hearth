@@ -117,7 +117,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
-pub use transfers::REMAINING_AFTER_MS;
+pub use transfers::{Entry, Event as TransferEvent, Phase, REMAINING_AFTER_MS};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.

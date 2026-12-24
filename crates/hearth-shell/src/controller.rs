@@ -29,7 +29,10 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
 };
-use hearth_library::{Candidate, Game, NotImported, Play, Profile, ProfileName, Reason};
+use hearth_library::{
+    Candidate, Carrier, Game, Hold, Need, NotImported, Play, Profile, ProfileName, Reason,
+    TransferFailure,
+};
 use hearth_wireless::{bluetooth, network};
 use tracing::{debug, error, info};
 
@@ -55,11 +58,12 @@ use crate::sounds::SoundSender;
 use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
-    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
-    Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
+    Effect, Entry, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
+    KeyboardEvent, Level, Light, LightChange, Listed, MenuEntry, MenuOver, Milestone, Mode,
+    NetworkRow, Notice, NoticeKind, NoticeTone, Outcome, Phase, Place, PowerRequest, ProfileRow,
+    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
+    Shell, Side, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, TransferAction,
+    UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
@@ -1626,7 +1630,32 @@ impl ShellController {
 
     pub(crate) fn transfers(&self) -> QList<QVariant> {
         let transfers = self.view.add.transfers.iter();
-        transfers.map(TransferView::to_qt).collect()
+        let transfers = transfers.map(TransferView::to_qt);
+        transfers
+            .map(|transfer| QVariant::from(&transfer))
+            .collect()
+    }
+
+    pub(crate) fn transfer_focus(&self) -> i32 {
+        self.view.add.transfer_focus
+    }
+
+    pub(crate) fn transfer_options_open(&self) -> bool {
+        self.view.add.options.is_open
+    }
+
+    pub(crate) fn option_transfer(&self) -> QMap<QMapPair_QString_QVariant> {
+        let transfer = self.view.add.options.transfer.as_ref();
+        transfer.map(TransferView::to_qt).unwrap_or_default()
+    }
+
+    pub(crate) fn transfer_options(&self) -> QList<i32> {
+        let entries = self.view.add.options.entries.iter();
+        entries.map(|entry| entry.repr).collect()
+    }
+
+    pub(crate) fn transfer_option_focus(&self) -> i32 {
+        self.view.add.options.focus
     }
 
     pub(crate) fn import_open(&self) -> bool {
@@ -2199,19 +2228,87 @@ struct AddView {
     /// -1 while it is not known.
     new_games: i32,
     transfers: Vec<TransferView>,
+    /// A position among them; -1 while the list is closed.
+    transfer_focus: i32,
+    options: TransferOptionsView,
 }
 
 impl AddView {
     fn of(shell: &Shell) -> Self {
         let rows = shell.add_rows();
         let focus = shell.add_focus();
+        let listed = shell.listed();
         Self {
             open: shell.add_open(),
             list: shell.transfers_open(),
             rows: rows.iter().copied().map(add_row).collect(),
             focus: optional_index(rows.iter().position(|&row| Some(row) == focus)),
             new_games: optional_index(shell.import().counted_new_games()),
-            transfers: TransferView::of_import(shell).into_iter().collect(),
+            transfers: listed
+                .iter()
+                .filter_map(|&listed| TransferView::of(shell, listed))
+                .collect(),
+            transfer_focus: optional_index(
+                listed
+                    .iter()
+                    .position(|&listed| Some(listed) == shell.listed_focus()),
+            ),
+            options: TransferOptionsView::of(shell),
+        }
+    }
+
+    fn after(self, before: &Self) -> Self {
+        if !self.open {
+            return Self {
+                open: false,
+                options: TransferOptionsView {
+                    is_open: false,
+                    ..before.options.clone()
+                },
+                ..before.clone()
+            };
+        }
+        Self {
+            options: self.options.after(&before.options),
+            ..self
+        }
+    }
+}
+
+/// The options of a transfer, which stay as they were while they close.
+#[derive(Clone, Default, PartialEq)]
+struct TransferOptionsView {
+    is_open: bool,
+    transfer: Option<TransferView>,
+    entries: Vec<ffi::TransferOption>,
+    focus: i32,
+}
+
+impl TransferOptionsView {
+    fn of(shell: &Shell) -> Self {
+        let Some((entry, focus)) = shell.transfer_options() else {
+            return Self::default();
+        };
+        let entries = TransferAction::of(entry);
+        Self {
+            is_open: true,
+            transfer: TransferView::of(shell, Listed::Transfer(entry.transfer.id)),
+            entries: entries
+                .iter()
+                .map(|&action| transfer_option(action, entry.transfer.hold))
+                .collect(),
+            focus: optional_index(entries.iter().position(|&action| action == focus)),
+        }
+    }
+
+    fn after(self, before: &Self) -> Self {
+        if self.is_open {
+            self
+        } else {
+            Self {
+                is_open: false,
+                ..before.clone()
+            }
         }
     }
 }
@@ -2225,14 +2322,44 @@ struct TransferView {
     /// The scan that found the game being copied, and its position there if the
     /// drive holds a cover for it.
     cover: Option<(u32, usize)>,
-    /// The label of the drive.
+    /// Empty for an import.
+    origin: String,
+    /// The label of the drive of an import.
     drive: String,
+    from_drive: bool,
+    state: ffi::TransferState,
     copied_bytes: f64,
     total_bytes: f64,
     remaining_seconds: i32,
 }
 
 impl TransferView {
+    fn of(shell: &Shell, listed: Listed) -> Option<Self> {
+        match listed {
+            Listed::Import => Self::of_import(shell),
+            Listed::Transfer(id) => {
+                let entry = shell.transfers().get(id)?;
+                Some(Self::of_entry(entry, shell.transfer_remaining(id)))
+            }
+        }
+    }
+
+    fn of_entry(entry: &Entry, remaining: Option<u64>) -> Self {
+        let transfer = &entry.transfer;
+        Self {
+            title: transfer.title.clone(),
+            games: 1,
+            cover: None,
+            origin: transfer.origin.clone(),
+            drive: String::new(),
+            from_drive: transfer.carrier == Carrier::Drive,
+            state: transfer_state(entry),
+            copied_bytes: bytes(transfer.progress.received),
+            total_bytes: bytes(transfer.size),
+            remaining_seconds: optional_seconds(remaining),
+        }
+    }
+
     fn of_import(shell: &Shell) -> Option<Self> {
         let copying = shell.import().copying()?;
         let found = copying.found();
@@ -2248,14 +2375,17 @@ impl TransferView {
                 .game()
                 .filter(|&at| game(at).is_some_and(Candidate::has_cover))
                 .map(|at| (found.scan.0, at)),
+            origin: String::new(),
             drive: copying.label().unwrap_or_default().into(),
+            from_drive: true,
+            state: ffi::TransferState::TransferCopying,
             copied_bytes: bytes(copied),
             total_bytes: bytes(total),
             remaining_seconds: import_remaining(shell),
         })
     }
 
-    fn to_qt(&self) -> QVariant {
+    fn to_qt(&self) -> QMap<QMapPair_QString_QVariant> {
         let cover = self
             .cover
             .map(|(scan, game)| format!("image://drive/{scan}/{game}"))
@@ -2266,22 +2396,57 @@ impl TransferView {
             ("title", text(&self.title)),
             ("games", QVariant::from(&self.games)),
             ("cover", text(&cover)),
+            ("origin", text(&self.origin)),
             ("drive", text(&self.drive)),
+            ("fromDrive", QVariant::from(&self.from_drive)),
+            ("state", QVariant::from(&self.state.repr)),
             ("copied", QVariant::from(&self.copied_bytes)),
             ("total", QVariant::from(&self.total_bytes)),
             ("remaining", QVariant::from(&self.remaining_seconds)),
         ] {
             transfer.insert(QString::from(name), value);
         }
-        QVariant::from(&transfer)
+        transfer
     }
 }
 
 /// -1 until the rate is steady.
 fn import_remaining(shell: &Shell) -> i32 {
-    shell
-        .import_remaining()
-        .map_or(-1, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX))
+    optional_seconds(shell.import_remaining())
+}
+
+/// -1 for none.
+fn optional_seconds(seconds: Option<u64>) -> i32 {
+    seconds.map_or(-1, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX))
+}
+
+fn transfer_state(entry: &Entry) -> ffi::TransferState {
+    match (entry.transfer.hold, entry.phase) {
+        (Some(Hold::Paused), _) => ffi::TransferState::TransferPaused,
+        (Some(Hold::Needs(Need::OtherFiles)), _) => ffi::TransferState::TransferNeedsFiles,
+        (Some(Hold::Needs(Need::Drive)), _) => ffi::TransferState::TransferNeedsDrive,
+        (Some(Hold::Failed(failure)), _) => match failure {
+            TransferFailure::DamagedFile => ffi::TransferState::TransferDamaged,
+            TransferFailure::NotEnoughSpace => ffi::TransferState::TransferTooLarge,
+            TransferFailure::NeedsNewerHearth => ffi::TransferState::TransferTooRecent,
+            TransferFailure::UnreadableDrive => ffi::TransferState::TransferDriveUnreadable,
+            TransferFailure::CannotPrepare => ffi::TransferState::TransferNotPrepared,
+        },
+        (None, Phase::Waiting) => ffi::TransferState::TransferWaiting,
+        (None, Phase::WaitingForOrigin) => ffi::TransferState::TransferWaitingForNetwork,
+        (None, Phase::Copying) => ffi::TransferState::TransferCopying,
+        (None, Phase::Installing) => ffi::TransferState::TransferInstalling,
+    }
+}
+
+fn transfer_option(action: TransferAction, hold: Option<Hold>) -> ffi::TransferOption {
+    match (action, hold) {
+        (TransferAction::Pause, _) => ffi::TransferOption::PauseTransfer,
+        (TransferAction::Remove, _) => ffi::TransferOption::RemoveTransfer,
+        (TransferAction::GoOn, Some(Hold::Failed(_))) => ffi::TransferOption::RetryTransfer,
+        (TransferAction::GoOn, Some(Hold::Needs(_))) => ffi::TransferOption::ContinueTransfer,
+        (TransferAction::GoOn, _) => ffi::TransferOption::ResumeTransfer,
+    }
 }
 
 /// The Import screen.
@@ -2903,12 +3068,7 @@ impl View {
         }
         self.first_boot = self.first_boot.after(&before.first_boot);
         self.network = self.network.after(&before.network);
-        if !self.add.open {
-            self.add = AddView {
-                open: false,
-                ..before.add.clone()
-            };
-        }
+        self.add = self.add.after(&before.add);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
