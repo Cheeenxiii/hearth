@@ -38,7 +38,7 @@ fi
 
 cp -a "$built/." "$DESTDIR/"
 
-# Windows games need an x86-64 processor (ADR 0048).
+# Windows games need an x86-64 processor (ADR 0050).
 if [ "$ARCHITECTURE" = x86-64 ]; then
     image/proton/install.sh
 fi

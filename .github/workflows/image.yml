@@ -48,7 +48,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|ci|tests)\.yml$
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes
@@ -67,7 +67,7 @@ jobs:
             ^tests/
             ^xtask/src/(cores|licenses|vm)/
             ^xtask/src/[^/]+\.rs$
-          unrelated: \.md$
+          unrelated: \.md$|^image/(arm64|mkosi\.conf\.d/arm64)/
 
   shell-screens:
     name: Shell captures (${{ matrix.output }})

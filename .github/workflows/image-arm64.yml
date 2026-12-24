@@ -1,4 +1,4 @@
-# The image for 64-bit ARM, built on an ARM machine and started in a VM (ADR 0048).
+# The image for 64-bit ARM, built on an ARM machine and started in a VM (ADR 0050).
 # No merge waits for it: these runners have no KVM, so everything the VM does is
 # emulated.
 name: image-arm64
@@ -11,6 +11,9 @@ on:
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
   workflow_dispatch:
+  # For the changes of what both images share.
+  schedule:
+    - cron: "17 5 * * *"
 
 concurrency:
   group: image-arm64-${{ github.ref }}
@@ -55,6 +58,10 @@ jobs:
         with:
           name: vm-arm64
           path: |
-            out/vm
-            !out/vm/**/disk.qcow2
+            out/vm/*/summary.json
+            out/vm/*/*.png
+            out/vm/*/*.log
+            out/vm/*/journal.*
+            out/vm/*/guest/
           if-no-files-found: ignore
+          retention-days: 14

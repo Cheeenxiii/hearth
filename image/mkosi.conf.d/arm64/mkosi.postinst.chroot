@@ -1,6 +1,6 @@
 #!/bin/sh
 # Puts the kernel of Arch Linux ARM where Arch's is, and mkosi looks for it. The
-# rest of /boot is for boot loaders that Hearth does not use.
+# device trees beside it come with the first machine that needs one (ADR 0050).
 set -eu
 
 modules=$(echo /usr/lib/modules/*)

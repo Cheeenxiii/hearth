@@ -136,7 +136,7 @@ pub struct Config<'a> {
     pub arch: Arch,
     pub accel: Accel,
     /// CPU model and properties of the machine. By default the host's with KVM; without, all
-    /// that QEMU emulates, or for ARM the oldest processor that the image supports (ADR 0048).
+    /// that QEMU emulates, or for ARM the oldest processor that the image supports (ADR 0050).
     pub cpu_model: Option<&'a str>,
     pub memory_mib: u32,
     pub cpus: u32,

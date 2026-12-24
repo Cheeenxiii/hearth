@@ -12,8 +12,10 @@ impl Arch {
     /// That of this machine.
     pub const HOST: Self = if cfg!(target_arch = "aarch64") {
         Self::Arm64
-    } else {
+    } else if cfg!(target_arch = "x86_64") {
         Self::X86_64
+    } else {
+        panic!("Hearth has no image for this processor")
     };
 
     /// As systemd and mkosi name it.

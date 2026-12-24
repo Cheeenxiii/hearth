@@ -512,6 +512,11 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             }
         );
     }
+    if args.scenario == Scenario::AlteredKernel && Arch::HOST == Arch::Arm64 {
+        bail!(
+            "the firmware of an ARM machine is built without Secure Boot, which this scenario tests"
+        );
+    }
     results.prepare()?;
 
     let accel = match args.accel {

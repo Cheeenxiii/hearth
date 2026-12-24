@@ -29,7 +29,7 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in the `translations/` of its crate.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
+- One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one, except for M17, which the project owner wants worked on beside the others. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
 - Few agents in parallel, never two on the same component.
 - `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
@@ -84,6 +84,8 @@ The queue tests several PRs at once and merges them in order. One that fails lea
 A PR that changes the boot, the partitions, updates or a scenario, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch: a failure there holds up nobody.
 
 `ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
+
+`image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: what breaks it is repaired by a PR of its own. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
 
 Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot or a libretro core, run both by hand on `main`, or every run compiles everything until the night.
 
