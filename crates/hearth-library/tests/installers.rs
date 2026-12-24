@@ -292,6 +292,9 @@ fn an_installer_that_leaves_no_game_or_fails_is_refused_and_leaves_nothing() -> 
             // As the kernel makes the work directory of a layer, which stays when the
             // installer is ended.
             let locked = run.staging_dir.join("setup.work/work");
+            // More folders in each other than a process may open.
+            let deep = "d/".repeat(1500);
+            fs::create_dir_all(setup.join(&deep))?;
             fs::create_dir_all(&locked)?;
             fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
             Ok(installs)
@@ -369,9 +372,11 @@ fn links_pipes_and_closed_folders_of_an_installer_are_passed_over() -> TestResul
             Mode::RWXU,
             0,
         )?;
-        let closed = setup.join("drive_c/closed");
-        fs::create_dir(&closed)?;
-        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000))?;
+        for (name, mode) in [("closed", 0o000), ("listed", 0o600)] {
+            let folder = setup.join("drive_c").join(name);
+            write_in(&folder, &[("game.exe", &program(300))])?;
+            fs::set_permissions(&folder, fs::Permissions::from_mode(mode))?;
+        }
         Ok(true)
     })?;
     console.put(&[("setup.exe", &nsis())])?;
@@ -388,8 +393,8 @@ fn folders_are_told_apart_by_their_whole_names() -> TestResult {
         write_in(
             &run.staging_dir.join("setup"),
             &[
-                ("drive_c/windowsgames/Quest 2/quest.exe", &program(300)),
-                ("drive_c/windowsgames/Quest/quest.exe", &program(900)),
+                ("drive_c/windowsgames/Quest 2/quest.exe", &program(900)),
+                ("drive_c/windowsgames/Quest/quest.exe", &program(300)),
                 (
                     "drive_c/proton_shortcuts/a.desktop",
                     shortcut("Quest", "windowsgames/Quest", "quest.exe").as_bytes(),

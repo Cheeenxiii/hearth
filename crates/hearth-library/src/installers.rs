@@ -359,7 +359,8 @@ impl Contents {
         let mut contents = Self::default();
         let mut pending = vec![(setup.to_owned(), String::new())];
         while let Some((dir, below)) = pending.pop() {
-            let entries = match fs::read_dir(&dir) {
+            let entries = match fs::read_dir(&dir).and_then(Iterator::collect::<io::Result<Vec<_>>>)
+            {
                 Err(error) if !below.is_empty() => {
                     debug!(dir = %dir.display(), %error, "passing over a folder of an installer");
                     continue;
@@ -370,16 +371,17 @@ impl Contents {
             let is_system = holds(SYSTEM_DIR);
             let is_shortcuts = holds(SHORTCUTS_DIR);
             for entry in entries {
-                let entry = entry?;
-                let kind = entry.file_type()?;
+                let Ok(metadata) = entry.metadata() else {
+                    continue;
+                };
                 // A game that such a name would lead to could not be recorded.
                 let Ok(name) = entry.file_name().into_string() else {
                     continue;
                 };
-                if kind.is_dir() {
+                if metadata.is_dir() {
                     pending.push((entry.path(), format!("{below}{name}/")));
-                } else if kind.is_file() {
-                    contents.size += entry.metadata()?.len();
+                } else if metadata.is_file() {
+                    contents.size += metadata.len();
                     if is_shortcuts {
                         contents.shortcuts.extend(Shortcut::read(&entry.path()));
                     } else if !is_system {

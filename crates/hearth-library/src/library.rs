@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
-use std::os::fd::{AsFd as _, BorrowedFd};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -34,8 +34,6 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags};
-use rustix::path::Arg;
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
@@ -779,31 +777,46 @@ pub(crate) fn decoded<T>(value: rusqlite::Result<T>) -> rusqlite::Result<Option<
     }
 }
 
-/// Deletes a directory with what it holds, even directories that nobody may open, such as
-/// those an installation leaves when it is ended.
+/// Deletes a directory with everything it holds, even folders that nobody may open, such as
+/// those an installation leaves when it is ended, and folders too deep to be walked.
 pub(crate) fn remove_tree(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            open_up(CWD, dir)?;
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            flatten(dir)?;
             fs::remove_dir_all(dir)
         }
         removed => removed,
     }
 }
 
-/// Gives its owner access to every directory of a tree.
-fn open_up(parent: BorrowedFd<'_>, name: impl Arg + Copy) -> io::Result<()> {
-    rustix::fs::chmodat(parent, name, Mode::RWXU, AtFlags::empty())?;
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let dir = rustix::fs::openat(parent, name, flags, Mode::empty())?;
-    for entry in Dir::read_from(&dir)? {
-        let entry = entry?;
-        let is_itself = matches!(entry.file_name().to_bytes(), b"." | b"..");
-        if entry.file_type() == FileType::Directory && !is_itself {
-            open_up(dir.as_fd(), entry.file_name())?;
+/// Moves every folder of a tree to its root, and gives its owner access to it.
+fn flatten(root: &Path) -> io::Result<()> {
+    let mut places = (0u64..).map(|number| root.join(number.to_string()));
+    let mut folders = open_folders(root)?;
+    while let Some(folder) = folders.pop() {
+        for inner in open_folders(&folder)? {
+            let is_free = |place: &PathBuf| fs::symlink_metadata(place).is_err();
+            let place = places.find(is_free).ok_or(io::ErrorKind::StorageFull)?;
+            fs::rename(inner, &place)?;
+            folders.push(place);
         }
     }
     Ok(())
+}
+
+/// The folders in `dir`, to all of which their owner gets access.
+fn open_folders(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let open = |dir: &Path| fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    open(dir)?;
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            open(&entry.path())?;
+            folders.push(entry.path());
+        }
+    }
+    Ok(folders)
 }
 
 /// Makes the entries of a directory durable.

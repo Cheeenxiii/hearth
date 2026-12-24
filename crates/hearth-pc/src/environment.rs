@@ -16,11 +16,6 @@ use crate::crash;
 use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
 
-/// Time Proton may take to prepare the environment, beyond the
-/// `TimeoutStartSec=` of a game's unit. It takes seconds; a slow storage has
-/// room.
-pub const PREPARATION_TIMEOUT: Duration = Duration::from_secs(300);
-
 /// Changes when the engine prepares environments differently.
 const REVISION: u32 = 1;
 
@@ -40,13 +35,14 @@ impl Environment {
     }
 
     /// Prepares the environment, unless it is there, and waits until it is.
-    pub fn ensure(&self, proton: &Proton, scratch: &Path) -> anyhow::Result<()> {
+    /// Fails if a step takes longer than `limit`.
+    pub fn ensure(&self, proton: &Proton, scratch: &Path, limit: Duration) -> anyhow::Result<()> {
         if self.is_prepared() {
             return Ok(());
         }
         let preparation = Preparation::new(scratch, &std::env::current_exe()?)?;
         for mut step in [preparation.prepare(proton), preparation.settle(proton)] {
-            let status = wait_within(spawn(&mut step)?, PREPARATION_TIMEOUT)?;
+            let status = wait_within(spawn(&mut step)?, limit)?;
             anyhow::ensure!(
                 status.success(),
                 "Proton could not prepare the environment: {status}"

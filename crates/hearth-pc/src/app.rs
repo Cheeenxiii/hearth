@@ -23,7 +23,7 @@ use rustix::process::{WaitOptions, waitpid};
 
 use crate::child::spawn;
 use crate::crash::Reports;
-use crate::environment::{Environment, PREPARATION_TIMEOUT, Preparation};
+use crate::environment::{Environment, Preparation};
 use crate::layers::{Content, Layers, Saves, Scratch};
 use crate::proton::{Proton, Server, ServerWatch};
 use crate::{Run, namespace};
@@ -34,6 +34,10 @@ const SYNC_INTERVAL: Duration = Duration::from_secs(5);
 /// Time the Windows programs have to end once told to, within the unit's
 /// `TimeoutStopSec=`.
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Time Proton may take to prepare the environment, beyond the unit's
+/// `TimeoutStartSec=`. It takes seconds; a slow storage has room.
+const PREPARATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
