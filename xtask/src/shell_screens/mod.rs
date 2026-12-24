@@ -1630,8 +1630,12 @@ pub(crate) fn start_compositor(
 /// Presses and releases a button of the controller, by the name of its
 /// `InputEvent` (`ui_accept`, `ui_guide`, ...).
 pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
+    press_on(plumber, CONTROLLER, event)
+}
+
+fn press_on(plumber: &FakeInputPlumber, controller: u32, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
-        plumber.emit_intercepted(CONTROLLER, event, value)?;
+        plumber.emit_intercepted(controller, event, value)?;
         thread::sleep(PRESS);
     }
     Ok(())

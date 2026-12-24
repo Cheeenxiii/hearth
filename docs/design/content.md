@@ -264,11 +264,12 @@ The three "Game picture" settings are global; the picture itself is described in
 |---|---|---|---|---|---|
 | *Connected* (section) | One row per connected controller that is not among the paired devices: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
+| *All controllers* (section) | Heads the rows that follow, down to the paired devices, while *Connected* shows | — | — | M1 | — |
 | Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
 | Confirm button | Follow the controller, Bottom button | Follow the controller | "A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller." | M3 | shell; compositor ([ADR 0044](../adr/0044-confirm-follows-the-controller.md)) |
 | Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | M3 | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; compositor; game host |
-| Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
+| Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3; in the image, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
 | Pair a controller † `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing); greyed while airplane mode keeps Bluetooth off, with the reason line "Bluetooth is off in airplane mode", which A shows as a notice | — | "Connects a wireless controller or keyboard by Bluetooth." (hidden without a Bluetooth adapter) | M7 | BlueZ |
 | *Paired devices* (section) † | One row per controller or keyboard paired by Bluetooth, by name: the icon of its type, its name, value "Controller <n>" while it plays, "Connected" or "Not connected", `caret-right`; opens its [page](#controller-page) | — | shown while Bluetooth is on and any is paired; the last rows, since the list grows | M7 | BlueZ |
 
@@ -334,26 +335,26 @@ Pages of Settings > Controllers. T3. M1.
 
 Opened from the row of a controller or of a paired keyboard. Heading, in heading type: the device's name for a paired one, or else "Controller <n>". Rows, focus on the first:
 
-- "Test buttons" `caret-right`: opens the [controller test](#controller-test).
+- "Test buttons" `caret-right` (shown while the controller is connected): opens the [controller test](#controller-test).
 - "Forget this device" (shown for a paired device): opens [Forget a device](#forget-a-device).
 
-B returns to the row. The page of a paired device closes with its row, when the device is forgotten or Bluetooth turns off. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
+B returns to the row. The page closes with its row: that of a paired device when the device is forgotten or Bluetooth turns off, any other when the controller goes. The row follows a controller that is paired while its page is open. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
 
 ### Controller test
 
-Opened from "Test buttons". Heading "Controller <n> · Test buttons", in heading type. Content, top to bottom, start-aligned in the content column:
+Opened from "Test buttons". Heading "Test buttons", in heading type; under it, in caption type, the controller: "Controller <n> · <name> · <battery>" ("Controller 2 · 8BitDo Pro 2 · 80 %"). Content, top to bottom, start-aligned in the content column:
 
 - A wrapping line of [ButtonGlyph](design-system.md#components) images, one for every button: D-pad up, down, left and right; A, B, X, Y; L, R, L3, R3; menu; view. Each is shown at rest in `bgElevated` with `textSecondary`, and lit (`focusFill`) while held.
 - Rows "L2" and "R2", each with a ProgressBar without percentage, `controlTrack` wide, and the value in percent in a `sliderValueWidth` box, right-aligned, in tabular figures.
 - Rows "Left stick" and "Right stick", with the values "X <n> · Y <n>" in tabular figures.
-- A caption line `space4` under the last row: "<controller name> · <battery>" ("8BitDo Pro 2 · 80 %").
 
-Description: "Press buttons and move the sticks: each value changes when the controller reports it."
+The four rows share the height left above the description when it is short of `rowHeight` each. Description: "Press the buttons and move the sticks."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Hold for menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: a press goes home, a hold opens quick access, so the page never traps a controller. The hint names the hold because a player who presses HOME learns the press at once. Every other button only lights its glyph.
-- Controller disconnected while open: the test and the controller page close ([opener gone](navigation.md#navigation-stack)), and the notice of [feedback.md](feedback.md#controllers) shows.
-- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, the controller page stays reachable and its "Test buttons" row is greyed ([controller page](#controller-page)).
+- B leaves (pressing it proves it works) and returns to the controller page. It is the button that goes back on this controller ([interaction.md](interaction.md#confirm-button)), whichever the hint of the last used one shows. The hints are "HOME Hold for menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: a press goes home, a hold opens quick access, so the page never traps a controller. The hint names the hold because a player who presses HOME learns the press at once. Every other button only lights its glyph.
+- Controller disconnected while open: the test closes, and the controller page with it unless the device is paired ([opener gone](navigation.md#navigation-stack)), and the notice of [feedback.md](feedback.md#controllers) shows.
+- When the compositor cannot read the controller, the test closes with the notice "The controller's buttons can't be tested right now".
+- Uses the [raw input of one controller](technical-needs.md#raw-input-of-one-controller). The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, the controller page stays reachable and its "Test buttons" row is greyed ([controller page](#controller-page)).
 
 ### Headphones page
 
@@ -365,7 +366,7 @@ T6 Dialog over the controller page or the headphones page. M7. Title "Forget <na
 
 ### Change player order
 
-T4 Stage. Opened from the row "Change player order". Title "Change player order". Body: "Press A on the controller for player 1", then "Press A on the controller for player 2", and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, one row per connected controller. Each row starts with its [player dot](design-system.md#sizes), assigned or not, and shows the name of the controller that took the slot once it has pressed A. A from each controller assigns it the next number. When every controller is assigned, the stage closes itself and returns to the row. Hints: B Back, A Assign. B goes back to the row and keeps the previous order. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
+T4 Stage. Opened from the row "Change player order". Title "Change player order". Body: "Press this button on the controller for player 1.", with the glyph of the button that confirms under it, as in [first boot](lifecycle.md#first-boot), then the same for player 2, and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, one row per connected controller. Each row starts with its [player dot](design-system.md#sizes), assigned or not, and the name of the controller that takes the slot replaces its text once A is pressed on it. A keyboard takes none. A from each controller assigns it the next number. When every controller is assigned, the stage closes itself and returns to the row. Hints: B Back, A Assign. B goes back to the row and keeps the previous order. A controller that connects meanwhile adds a row, one that goes takes its own away, and with fewer than two left the stage closes. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
 
 ### Button layout
 

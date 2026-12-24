@@ -42,6 +42,8 @@ pub mod ffi {
         type DisplayInfo = crate::bridge::input::DisplayInfo;
         type ShellAction = crate::bridge::input::ShellAction;
         type SystemKey = crate::bridge::input::SystemKey;
+        type RawButton = crate::bridge::input::RawButton;
+        type RawAxis = crate::bridge::input::RawAxis;
     }
 
     // SAFETY: a type of the text entry bridge, declared with its header.
@@ -150,7 +152,9 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtNetwork,
-        AtDevice,
+        AtController,
+        AtControllerTest,
+        AtPlayerOrder,
         AtPairing,
         AtLanguage,
         AtDateAndTime,
@@ -186,6 +190,9 @@ pub mod ffi {
         VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
+        /// One for each of `unpaired_controllers`.
+        ControllerRow,
+        PlayerOrderRow,
         PairControllerRow,
         /// One for each of `devices`.
         DeviceRow,
@@ -206,6 +213,14 @@ pub mod ffi {
         LookForUpdatesRow,
         AboutRow,
         FactoryResetRow,
+    }
+
+    /// The rows of the page of a controller or of a paired device.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerPageRow {
+        TestButtonsRow,
+        ForgetDeviceRow,
     }
 
     /// What a network is to the console.
@@ -560,6 +575,9 @@ pub mod ffi {
         DeviceConnecting,
         WaitForDevice,
         DeviceNotForgotten,
+        CloseToTest,
+        GameClosing,
+        TestFailed,
     }
 
     /// What the colour of an icon says.
@@ -908,6 +926,15 @@ pub mod ffi {
         #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
         #[qproperty(QString, coded_device, READ = coded_device, NOTIFY = devices_changed)]
         #[qproperty(QString, pairing_code, READ = pairing_code, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, unpaired_controllers, READ = unpaired_controllers, NOTIFY = connected_changed)]
+        #[qproperty(QList_i32, controller_page_rows, READ = controller_page_rows, NOTIFY = connected_changed)]
+        #[qproperty(QMap_QString_QVariant, focused_controller, READ = focused_controller, NOTIFY = connected_changed)]
+        #[qproperty(i32, test_blocker, READ = test_blocker, NOTIFY = connected_changed)]
+        #[qproperty(bool, test_blocker_closes, READ = test_blocker_closes, NOTIFY = connected_changed)]
+        #[qproperty(i32, player_order_length, READ = player_order_length, NOTIFY = connected_changed)]
+        #[qproperty(QStringList, player_order, READ = player_order, NOTIFY = connected_changed)]
+        #[qproperty(QList_i32, test_held, READ = test_held, NOTIFY = test_changed)]
+        #[qproperty(QList_i32, test_axes, READ = test_axes, NOTIFY = test_changed)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
         #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
@@ -1305,6 +1332,30 @@ pub mod ffi {
         /// The name of the device whose pairing asks for a code, and the code.
         fn coded_device(self: &ShellController) -> QString;
         fn pairing_code(self: &ShellController) -> QString;
+        /// The controllers connected otherwise than as a paired device, in the
+        /// order of their rows, as maps: `player`, `name`, `battery` in
+        /// percent, or -1, and `labels` (a `ButtonLabels`).
+        fn unpaired_controllers(self: &ShellController) -> QList_QVariant;
+        /// `ControllerPageRow` values, those of the page of the focused
+        /// controller or device.
+        fn controller_page_rows(self: &ShellController) -> QList_i32;
+        /// The controller of the focused row, or that its device is, as one of
+        /// them; empty for none.
+        fn focused_controller(self: &ShellController) -> QMap_QString_QVariant;
+        /// The game to close before a controller can be tested, or -1, and
+        /// whether it is closing.
+        fn test_blocker(self: &ShellController) -> i32;
+        fn test_blocker_closes(self: &ShellController) -> bool;
+        /// How many numbers the order being chosen gives; 0 while none is.
+        fn player_order_length(self: &ShellController) -> i32;
+        /// The names of the controllers that took the first ones.
+        fn player_order(self: &ShellController) -> QStringList;
+        /// The buttons that the controller tested holds, as
+        /// `ControllerButton` values.
+        fn test_held(self: &ShellController) -> QList_i32;
+        /// In percent: the left stick across, positive to the right, and up,
+        /// then the right one, L2 and R2.
+        fn test_axes(self: &ShellController) -> QList_i32;
         /// The version of the system; empty when unknown.
         fn console_version(self: &ShellController) -> QString;
         /// The processor's name; empty when unknown.
@@ -1492,6 +1543,10 @@ pub mod ffi {
         #[qsignal]
         fn devices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn connected_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn test_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
@@ -1579,6 +1634,15 @@ pub mod ffi {
         /// `Effect::StopVibration`.
         #[qsignal]
         fn vibration_stop_requested(self: Pin<&mut ShellController>);
+        /// `Effect::StartTest`.
+        #[qsignal]
+        fn test_requested(self: Pin<&mut ShellController>, controller: u32);
+        /// `Effect::StopTest`.
+        #[qsignal]
+        fn test_over(self: Pin<&mut ShellController>);
+        /// `Effect::SetPlayerOrder`.
+        #[qsignal]
+        fn player_order_requested(self: Pin<&mut ShellController>, controllers: &QList_u32);
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);
@@ -1709,6 +1773,13 @@ pub mod ffi {
         );
         /// `hearth_controller_v1.device`.
         fn controller_device(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
+        /// `hearth_controller_v1.button_labels`.
+        fn controller_labels(self: Pin<&mut ShellController>, id: u32, labels: ButtonLabels);
+        /// The events of a `hearth_controller_input_v1`.
+        fn test_confirms_right(self: Pin<&mut ShellController>, right: bool);
+        fn test_button(self: Pin<&mut ShellController>, button: RawButton, pressed: bool);
+        fn test_axis(self: Pin<&mut ShellController>, axis: RawAxis, value: f64);
+        fn test_ended(self: Pin<&mut ShellController>);
         /// `hearth_controller_v1.active`.
         fn controller_active(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_controller_v1.player`.

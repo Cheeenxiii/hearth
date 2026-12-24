@@ -14,6 +14,7 @@ use crate::input::raw::{Axis, Button, RawEvent};
 use crate::protocols::hearth_shell::hearth_controller_input_v1::{self, HearthControllerInputV1};
 use crate::protocols::hearth_shell::hearth_controller_v1::{self, HearthControllerV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
+use crate::shell_protocol::{protocol_labels, protocol_place};
 use crate::state::{Hearth, State};
 
 const VERSION: u32 = 1;
@@ -145,15 +146,15 @@ impl Hearth {
                 }
                 Delta::Removed(id) => {
                     tracing::info!(id, "controller removed");
+                    if let Some(controller) = self.controller_objects.get(&id) {
+                        controller.removed();
+                    }
                     if self
                         .input_stream
                         .as_ref()
                         .is_some_and(|stream| stream.controller == id)
                     {
                         self.end_input(true);
-                    }
-                    if let Some(controller) = self.controller_objects.get(&id) {
-                        controller.removed();
                     }
                 }
                 Delta::Player { id, number } => {
@@ -177,7 +178,7 @@ impl Hearth {
     }
 
     /// Creates the object of controller `id` for `shell` and sends its
-    /// name, connection and device.
+    /// name, connection, device and labels.
     fn create_controller(
         &mut self,
         shell: &HearthShellV1,
@@ -197,6 +198,7 @@ impl Hearth {
         controller.name(info.name.clone());
         controller.connection(protocol_connection(info.connection));
         controller.device(info.syspath.clone());
+        controller.button_labels(protocol_labels(info.labels));
         self.controller_objects.insert(id, controller.clone());
         Some(controller)
     }
@@ -215,13 +217,16 @@ impl Hearth {
             );
             return;
         }
-        let device = match self.controllers.info(id) {
-            Some(info) if self.shell.is_some() && self.games.is_empty() => info.path.clone(),
+        let (device, labels) = match self.controllers.info(id) {
+            Some(info) if self.shell.is_some() && self.games.is_empty() => {
+                (info.path.clone(), info.labels)
+            }
             _ => {
                 input.ended();
                 return;
             }
         };
+        input.confirm_button(protocol_place(self.confirm.place(labels)));
         let stream = self.next_input_stream;
         self.next_input_stream += 1;
         self.controllers.stream_started();

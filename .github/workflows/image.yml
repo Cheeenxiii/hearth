@@ -1,28 +1,26 @@
 # The shell and the image, assembled and run. A PR gets the shell captures once it
 # is ready. The merge queue takes them again, and plays every scenario if the PR
 # changes how the image is built, started, installed, updated or tested, or how
-# real displays are driven. Main runs all of it, on everything merged since its
-# last run.
+# real displays are driven. Main runs all of it twice a day, on everything merged
+# since its last run.
 name: image
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   workflow_dispatch:
     inputs:
       cuts:
-        description: Power cuts during updates
+        description: Power cuts during updates, 100 for a milestone
         type: number
-        default: 100
-  # The night's run also saves the caches that the day's runs use.
+        default: 10
+  # These runs also save the caches that the others use.
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3,15 * * *"
 
 concurrency:
-  group: image-${{ github.event_name }}-${{ github.ref }}
+  group: image-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -466,7 +464,7 @@ jobs:
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
+    timeout-minutes: ${{ inputs.cuts > 10 && 180 || 45 }}
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -557,7 +555,7 @@ jobs:
 
   report:
     name: Report the state of main
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     needs: [shell-screens, build, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -7,6 +7,9 @@
 //! twice.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use hearth_games::ButtonMarks;
 
 /// The `hearth_shell_v1` and `hearth_controller_v1` events the shell acts
 /// on.
@@ -18,8 +21,12 @@ pub enum ControllerEvent {
     Named { id: u32, name: String },
     /// `hearth_controller_v1.connection`.
     Connection { id: u32, connection: Connection },
+    /// `hearth_controller_v1.device`.
+    Device { id: u32, syspath: PathBuf },
     /// Its Bluetooth address, read from the device it names, once known.
     Address { id: u32, address: String },
+    /// `hearth_controller_v1.button_labels`.
+    Marks { id: u32, marks: ButtonMarks },
     /// `hearth_controller_v1.player`.
     Player { id: u32, number: u32 },
     /// `hearth_controller_v1.active`.
@@ -49,8 +56,35 @@ pub struct Controller {
     /// The name the device reports.
     pub name: String,
     pub connection: Connection,
+    /// Its device in sysfs; empty when unknown.
+    pub syspath: PathBuf,
     /// Of its Bluetooth device, in lower case.
     pub address: Option<String>,
+    /// Those on its face buttons.
+    pub marks: ButtonMarks,
+}
+
+/// The battery of a controller, as UPower describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ControllerBattery {
+    /// Its device in sysfs; empty for one that BlueZ reads.
+    pub syspath: PathBuf,
+    /// The serial number, which is the Bluetooth address for one that BlueZ
+    /// reads.
+    pub serial: String,
+    pub percent: u8,
+}
+
+impl ControllerBattery {
+    pub(super) fn is_of(&self, controller: &Controller) -> bool {
+        let below = self.syspath.strip_prefix(&controller.syspath);
+        !controller.syspath.as_os_str().is_empty()
+            && below.is_ok_and(|below| below.parent() == Some(Path::new("power_supply")))
+            || controller
+                .address
+                .as_ref()
+                .is_some_and(|address| self.serial.eq_ignore_ascii_case(address))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -82,6 +116,16 @@ impl Controllers {
             ControllerEvent::Connection { id, connection } => {
                 if let Some(controller) = self.pending.get_mut(&id) {
                     controller.connection = connection;
+                }
+            }
+            ControllerEvent::Device { id, syspath } => {
+                if let Some(controller) = self.pending.get_mut(&id) {
+                    controller.syspath = syspath;
+                }
+            }
+            ControllerEvent::Marks { id, marks } => {
+                if let Some(controller) = self.pending.get_mut(&id) {
+                    controller.marks = marks;
                 }
             }
             ControllerEvent::Address { id, address } => {
@@ -130,6 +174,12 @@ impl Controllers {
             .iter()
             .map(|controller| controller.id)
             .collect()
+    }
+
+    /// Whether the controller `id` is there, also before the change that
+    /// brought or took it is complete.
+    pub fn is_connected(&self, id: u32) -> bool {
+        self.pending.contains_key(&id)
     }
 
     /// The controller of the last press; none if it is gone, or if a
@@ -217,9 +267,29 @@ mod tests {
             number: 1,
             name: "Xbox Wireless Controller".into(),
             connection: Connection::Usb,
-            address: None,
+            ..Controller::default()
         };
         assert_eq!(controllers.as_slice(), [controller]);
+    }
+
+    #[test]
+    fn a_battery_is_that_of_the_controller_whose_device_or_address_it_has() {
+        let hid = "/sys/devices/virtual/misc/uhid/0005:045E:0B13.0002";
+        let controller = Controller {
+            syspath: hid.into(),
+            address: Some("aa:bb:cc:dd:ee:ff".into()),
+            ..Controller::default()
+        };
+        let battery = |syspath: &str, serial: &str| ControllerBattery {
+            syspath: syspath.into(),
+            serial: serial.into(),
+            percent: 80,
+        };
+        assert!(battery(&format!("{hid}/power_supply/xpadneo"), "").is_of(&controller));
+        assert!(battery("", "AA:BB:CC:DD:EE:FF").is_of(&controller));
+        assert!(!battery(&format!("{hid}/child/power_supply/other"), "").is_of(&controller));
+        assert!(!battery("", "11:22:33:44:55:66").is_of(&controller));
+        assert!(!battery("/sys/power_supply/BAT0", "").is_of(&Controller::default()));
     }
 
     #[test]

@@ -23,7 +23,9 @@ Item {
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
-    readonly property bool inDevice: shell.settingsPlace === Shell.AtDevice
+    readonly property bool inController: shell.settingsPlace === Shell.AtController
+    readonly property bool inControllerTest: shell.settingsPlace === Shell.AtControllerTest
+    readonly property int firstController: shell.settingsRows.indexOf(Shell.ControllerRow)
     // The place of the first row of the list of networks, with "Other
     // network" at its end.
     readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
@@ -41,9 +43,18 @@ Item {
             button: HintBar.Back,
             label: qsTr("Back")
         };
+        if (inControllerTest)
+            return [
+                {
+                    button: HintBar.Home,
+                    //: What a button does when it is held: it opens the menu.
+                    label: qsTr("Hold for menu")
+                },
+                back
+            ];
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || inDevice || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
+        if (inSections || inZones || inLanguages || inNetwork || inController || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -57,7 +68,7 @@ Item {
                     label: Strings.switches(isOn(focusedRow))
                 }
             ];
-        if (value(focusedRow, network, device) !== "")
+        if (value(focusedRow, network, device, null) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
@@ -76,6 +87,11 @@ Item {
     // The device of the row at `index`; null for another row.
     function deviceAt(index) {
         return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+    }
+
+    // The controller of the row at `index`; null for another row.
+    function controllerAt(index) {
+        return shell.settingsRows[index] === Shell.ControllerRow ? shell.unpairedControllers[index - firstController] ?? null : null;
     }
 
     function signalIcon(network) {
@@ -150,8 +166,12 @@ Item {
         }
     }
 
-    function label(row, network, device) {
+    function label(row, network, device, controller) {
         switch (row) {
+        case Shell.ControllerRow:
+            return Strings.controllerNumber(controller?.player ?? 0);
+        case Shell.PlayerOrderRow:
+            return Strings.changePlayerOrder;
         case Shell.PairControllerRow:
             return qsTr("Pair a controller");
         case Shell.DeviceRow:
@@ -225,6 +245,10 @@ Item {
 
     function description(row) {
         switch (row) {
+        case Shell.ControllerRow:
+            return qsTr("Test its buttons.");
+        case Shell.PlayerOrderRow:
+            return qsTr("Choose which controller is player 1, 2 and so on.");
         case Shell.PairControllerRow:
             return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
         case Shell.AirplaneModeRow:
@@ -292,14 +316,15 @@ Item {
         }
     }
 
-    function value(row, network, device) {
+    function value(row, network, device, controller) {
         switch (row) {
+        case Shell.ControllerRow:
+            return controller ? Strings.connectedController(controller) : "";
         case Shell.DeviceRow:
             if (!device)
                 return "";
             if (device.player > 0)
-                //: %1 is the number of a player, from 1.
-                return qsTr("Controller %L1").arg(device.player);
+                return Strings.controllerNumber(device.player);
             return device.connected ? qsTr("Connected") : qsTr("Not connected");
         case Shell.PairControllerRow:
             return shell.bluetoothOn ? "" : Strings.bluetoothOff;
@@ -373,7 +398,7 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
+        return [Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
             Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
@@ -468,6 +493,12 @@ Item {
                             readonly property string header: {
                                 if (index === root.firstNetwork)
                                     return qsTr("Networks");
+                                if (index === root.firstController)
+                                    //: The header of the controllers connected to the console.
+                                    return qsTr("Connected", "controllers");
+                                if (root.firstController >= 0 && modelData === Shell.ConfirmButtonRow)
+                                    //: The header of what applies to every controller.
+                                    return qsTr("All controllers");
                                 if (index === root.firstDevice)
                                     //: The header of the controllers and keyboards paired.
                                     return qsTr("Paired devices");
@@ -476,6 +507,7 @@ Item {
                             readonly property bool headed: header !== ""
                             readonly property var network: root.networkAt(index)
                             readonly property var device: root.deviceAt(index)
+                            readonly property var controller: root.controllerAt(index)
                             // Whether the search stands in the place of the networks.
                             readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
 
@@ -489,9 +521,9 @@ Item {
                                     return Strings.deviceIcon(device);
                                 return network ? root.signalIcon(network) : "";
                             }
-                            text: root.label(modelData, network, device)
+                            text: root.label(modelData, network, device, controller)
                             textElide: Text.ElideRight
-                            value: root.value(modelData, network, device)
+                            value: root.value(modelData, network, device, controller)
                             cycles: value !== "" && !toggles && !opensPage && !network
                             aligned: network !== null
                             mark: network?.secured ? "lock-simple" : ""
@@ -574,13 +606,30 @@ Item {
                 visible: root.inNetwork
             }
 
-            DevicePage {
+            ControllerPage {
                 y: root.metrics.contentTop
                 width: parent.width
                 metrics: root.metrics
-                device: root.device
-                focused: root.inDevice && root.showsFocus
-                visible: root.inDevice
+                title: root.device?.name ?? Strings.controllerNumber(root.shell.focusedController.player ?? 0)
+                rows: root.shell.controllerPageRows
+                focusedRow: root.inController && root.showsFocus ? root.shell.settingsPageFocus : -1
+                testBlocker: {
+                    if (root.shell.testBlocker < 0)
+                        return "";
+                    const reason = root.shell.testBlockerCloses ? Strings.gameClosing : Strings.closeToTest;
+                    return reason.arg(root.shell.titleName(root.shell.testBlocker));
+                }
+                visible: root.inController
+            }
+
+            ControllerTestPage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                shell: root.shell
+                metrics: root.metrics
+                controller: root.shell.focusedController
+                visible: root.inControllerTest
             }
 
             ChoicePage {

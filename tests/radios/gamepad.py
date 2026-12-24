@@ -59,6 +59,32 @@ class Link(LocalLink):
             )
 
 
+class Adapter(Controller):
+    """Reports a connection by the event that Linux waits for.
+
+    Bumble 0.0.236 always sends the older event, even to a host that asks for the enhanced one,
+    as Linux does of an adapter with extended advertising. Linux then holds its next commands
+    for 20 s, with the connection half set up.
+    """
+
+    def send_hci_packet(self, packet):
+        if isinstance(packet, hci.HCI_LE_Connection_Complete_Event):
+            packet = hci.HCI_LE_Enhanced_Connection_Complete_Event(
+                status=packet.status,
+                connection_handle=packet.connection_handle,
+                role=packet.role,
+                peer_address_type=packet.peer_address_type,
+                peer_address=packet.peer_address,
+                local_resolvable_private_address=hci.Address.ANY_RANDOM,
+                peer_resolvable_private_address=hci.Address.ANY_RANDOM,
+                connection_interval=packet.connection_interval,
+                peripheral_latency=packet.peripheral_latency,
+                supervision_timeout=packet.supervision_timeout,
+                central_clock_accuracy=packet.central_clock_accuracy,
+            )
+        super().send_hci_packet(packet)
+
+
 def characteristic(uuid, value, properties=gatt.Characteristic.Properties.READ,
                    permissions=gatt.Characteristic.READABLE, descriptors=()):
     return gatt.Characteristic(uuid, properties, permissions, value, descriptors)
@@ -67,7 +93,7 @@ def characteristic(uuid, value, properties=gatt.Characteristic.Properties.READ,
 async def main(socket):
     transport = await open_transport(f"unix-server:{socket}")
     link = Link()
-    Controller(
+    Adapter(
         "console",
         host_source=transport.source,
         host_sink=transport.sink,

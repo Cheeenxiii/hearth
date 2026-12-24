@@ -291,6 +291,32 @@ QtObject {
     //: What a button does to a setting that is off.
     readonly property string turnOn: qsTr("Turn on")
 
+    readonly property string testButtons: qsTr("Test buttons")
+    readonly property string changePlayerOrder: qsTr("Change player order")
+
+    function controllerNumber(player) {
+        //: %1 is the number of a player, from 1.
+        return qsTr("Controller %L1").arg(player);
+    }
+
+    function percent(value) {
+        //: %1 is a percentage.
+        return qsTr("%L1 %").arg(value);
+    }
+
+    // What tells one of the shell's `unpairedControllers` from its like: its
+    // name and its battery.
+    function connectedController(controller) {
+        const battery = controller.battery ?? -1;
+        return [controller.name ?? "", battery >= 0 ? percent(battery) : ""].filter(part => part !== "").join(" · ");
+    }
+
+    //: Why the buttons of a controller can't be tested: %1 is the title of
+    //: the open game.
+    readonly property string closeToTest: qsTr("Close %1 to test buttons")
+    //: %1 is the title of a game.
+    readonly property string gameClosing: qsTr("%1 is closing")
+
     // For one of the shell's `devices` or `foundDevices`.
     function deviceIcon(device) {
         return device.keyboard ? "keyboard" : "game-controller";
@@ -609,6 +635,12 @@ QtObject {
             return waitForDevice;
         case Shell.DeviceNotForgotten:
             return qsTr("The device couldn't be forgotten");
+        case Shell.CloseToTest:
+            return closeToTest.arg(name);
+        case Shell.GameClosing:
+            return gameClosing.arg(name);
+        case Shell.TestFailed:
+            return qsTr("The controller's buttons can't be tested right now");
         default:
             return "";
         }

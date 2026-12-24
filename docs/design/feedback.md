@@ -139,7 +139,7 @@ Sound: `error` when the dialog opens.
 
 ## Controllers
 
-Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
+Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports, or by the Bluetooth address for one that BlueZ reads (unverified on a controller).
 
 Player numbers are the compositor's ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number; during a game a freed number goes to the next gamepad that appears; when InputPlumber restarts, each controller comes back to its place; and outside a game the numbers are closed up and a handheld's built-in controls are the last player. Player 1 is therefore the oldest gamepad the player connected, or the built-in controls while there is none; a gamepad connected during a game goes before them when the game ends. Home shows, at the bottom left, one `game-controller` icon, then one numbered dot per player, in order ([Home](experience.md#home)). The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
 

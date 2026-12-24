@@ -104,6 +104,7 @@ QtObject {
     readonly property real sliderTrack: 8 * unit
     readonly property real sliderKnob: 28 * unit
     readonly property real sliderValueWidth: 112 * unit
+    readonly property real controlTrack: 240 * unit
     readonly property real meterHeight: 12 * unit
     readonly property real hintGlyphGap: 12 * unit
     readonly property real hintGap: 36 * unit
