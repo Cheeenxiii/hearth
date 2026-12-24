@@ -687,6 +687,11 @@ QtObject {
         case Shell.BatteryAlmostEmpty:
             //: %1 is a percentage.
             return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.StorageAlmostFull:
+            //: %1 is a size, such as "1.4 GB".
+            return qsTr("Storage almost full: %1 left").arg(size(Number(name)));
+        case Shell.StorageFilled:
+            return qsTr("Storage full: remove games in Settings to free space");
         case Shell.Charging:
             //: %1 is a percentage.
             return qsTr("Charging: %1 %").arg(name);

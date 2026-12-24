@@ -95,6 +95,11 @@ impl Drives {
         self.free = free.into_iter().collect();
     }
 
+    /// Bytes free in a place, once known.
+    pub(super) fn free(&self, place: GamesPlace) -> Option<u64> {
+        self.free.get(&place).copied()
+    }
+
     /// The disk being prepared.
     pub(super) fn preparing(&self) -> Option<&Disk> {
         self.preparing.as_ref().map(|preparing| &preparing.disk)
@@ -190,13 +195,13 @@ impl Shell {
     /// Bytes that games may still take where the new ones go, once known.
     pub fn free_for_games(&self) -> Option<u64> {
         let place = self.new_games_place();
-        let free = self.drives.free.get(&place)?;
+        let free = self.drives.free(place)?;
         Some(free.saturating_sub(place.reserve()))
     }
 
     /// Bytes free on a drive, while it is connected.
     pub fn free_on_drive(&self, id: GamesDriveId) -> Option<u64> {
-        self.drives.free.get(&GamesPlace::Drive(id)).copied()
+        self.drives.free(GamesPlace::Drive(id))
     }
 
     /// The drive to connect to play the game; none while its files are within reach.

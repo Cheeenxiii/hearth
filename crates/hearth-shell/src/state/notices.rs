@@ -189,6 +189,9 @@ pub enum NoticeKind {
     BatteryAlmostEmpty(u8),
     Charging(u8),
     Charged,
+    /// So many bytes are left on the console's storage.
+    StorageAlmostFull(u64),
+    StorageFilled,
 }
 
 /// How a notice reads: the colour of its icon
@@ -255,7 +258,9 @@ impl NoticeKind {
             | Self::UpdateDamaged
             | Self::RolledBack(_)
             | Self::BatteryLow(_)
-            | Self::BatteryAlmostEmpty(_) => Class::Warning,
+            | Self::BatteryAlmostEmpty(_)
+            | Self::StorageAlmostFull(_)
+            | Self::StorageFilled => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -382,6 +387,8 @@ pub enum Subject {
     /// A USB drive.
     Drive(DriveId),
     Battery,
+    /// The console's storage.
+    Storage,
     /// A controller, by its player number.
     Controller(u32),
 }

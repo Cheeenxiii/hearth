@@ -2470,6 +2470,7 @@ impl Shell {
         let storage_was_shown = self.storage_shown();
         let mut effects = self.dispatch(input);
         self.settle_import();
+        self.settle_storage_room();
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         self.settle_lost_dialog();

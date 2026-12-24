@@ -3051,6 +3051,15 @@
         <source>Manage storage</source>
         <translation>Gérer le stockage</translation>
     </message>
+    <message>
+        <source>Storage almost full: %1 left</source>
+        <extracomment>%1 is a size, such as &quot;1.4 GB&quot;.</extracomment>
+        <translation>Stockage presque plein&#xa0;: il reste %1</translation>
+    </message>
+    <message>
+        <source>Storage full: remove games in Settings to free space</source>
+        <translation>Stockage plein&#xa0;: supprimez des jeux dans Paramètres pour libérer de l’espace</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>

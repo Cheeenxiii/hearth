@@ -650,6 +650,8 @@ pub mod ffi {
         ProfileNotRemoved,
         BatteryLow,
         BatteryAlmostEmpty,
+        StorageAlmostFull,
+        StorageFilled,
         Charging,
         Charged,
         WaitForUpdate,

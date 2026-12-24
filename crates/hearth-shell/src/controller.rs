@@ -2894,6 +2894,7 @@ impl NoticeView {
                 | NoticeKind::RolledBack(version),
                 _,
             ) => version.clone(),
+            (NoticeKind::StorageAlmostFull(free), _) => free.to_string(),
             (NoticeKind::ConnectDrive(drive), _) => drive.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
@@ -2925,8 +2926,9 @@ impl NoticeView {
                 Subject::UpdateOnline => -8,
                 Subject::Sound => -9,
                 Subject::GamesDrives => -10,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -11),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::Storage => -11,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -13),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -3768,6 +3770,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ProfileNotRemoved => ffi::NoticeKind::ProfileNotRemoved,
         NoticeKind::BatteryLow(_) => ffi::NoticeKind::BatteryLow,
         NoticeKind::BatteryAlmostEmpty(_) => ffi::NoticeKind::BatteryAlmostEmpty,
+        NoticeKind::StorageAlmostFull(_) => ffi::NoticeKind::StorageAlmostFull,
+        NoticeKind::StorageFilled => ffi::NoticeKind::StorageFilled,
         NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,

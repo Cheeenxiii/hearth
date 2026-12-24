@@ -294,7 +294,7 @@ Source: udisks2, as above, for the partitions of the type that Hearth gives them
 
 ## Storage
 
-Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) every 60 s, after each import and after each failed save. No service is involved.
+Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) when it starts, every 60 s, when Import opens, and after each read of a drive, each import and each removal of a game. No service is involved.
 
 | Threshold | Value |
 |---|---|
@@ -309,6 +309,6 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 | Save failed for lack of space | Notice, danger, `hard-drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
 | Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
-Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
+Almost full and full show each time free space crosses the threshold downward, the start of the shell included. They wait for the end of the first boot, of the installer, of a launch, of a copy from a drive and of the Import screen, which says itself what does not fit. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 
 A failed save leaves the game running: its save is still in memory, and the engine tries again at its next write and every 5 s while the game runs. The failure notice repeats after 5 minutes of play while saves keep failing, and never sooner; a suspended game tries no save, so the 5 minutes start anew when it resumes. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost.", without "because storage is full" for another cause; the [power menu](lifecycle.md#power-menu) says the same in place of its last sentence. The engine reports the failure through `SaveError` ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.

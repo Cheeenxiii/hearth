@@ -1728,6 +1728,15 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         &mut console,
         "notice of a charge limit that stays as it was",
     );
+    for (free, scene) in [(1_400_000_000, "almost full"), (0, "full")] {
+        let mut console = Console::new(3, scale)?;
+        let free = vec![(Place::Console, free)];
+        console.input(Input::Import(Report::FreeSpace(free)));
+        notice(
+            &mut console,
+            &format!("notice of a storage that is {scene}"),
+        );
+    }
 
     let mut console = Console::new(3, scale)?;
     console.connect_display();

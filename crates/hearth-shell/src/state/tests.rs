@@ -276,6 +276,7 @@ impl Console {
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
                 | Subject::GamesDrives
+                | Subject::Storage
                 | Subject::Battery => None,
             })
             .collect()
@@ -5426,10 +5427,7 @@ fn the_drives_are_read_once_every_removal_ended() -> ImportResult {
     let gone = |id| Report::Removed { id, kept: None };
     assert_eq!(console.import(gone(first?)), []);
     let effects = console.import(gone(second?));
-    assert!(matches!(
-        effects[..],
-        [Effect::ScanDrive { .. }, Effect::ReadFreeSpace]
-    ));
+    assert!(matches!(effects[..], [Effect::ScanDrive { .. }]));
     console.scanned(1, Some(&games));
     assert_eq!(console.step(), Some(ImportStep::Choose));
     Ok(())
@@ -5603,8 +5601,7 @@ fn room_is_made_for_the_games_chosen_without_leaving_the_import() -> ImportResul
     assert!(console.shell.makes_room(), "others may go too");
     console.press(Action::Back);
     assert_eq!(console.step(), Some(ImportStep::Reading));
-    let effects = console.import(Report::Removed { id, kept: None });
-    assert!(effects.contains(&Effect::ReadFreeSpace));
+    console.import(Report::Removed { id, kept: None });
     console.import(free(size(0) + size(1)));
     console.scanned(1, Some(&games));
     let import = console.shell.import();
@@ -5652,7 +5649,10 @@ fn the_games_left_out_by_a_full_storage_are_chosen_once_there_is_room() -> Impor
     console.import(Report::Removed { id, kept: None });
     console.scanned(1, Some(&games));
     assert_eq!(console.step(), Some(ImportStep::Choose));
-    assert!(!console.shell.import().is_included(0), "it was imported");
+    assert!(
+        console.shell.import().is_included(0),
+        "skipped, it is not on the console either"
+    );
     assert!(console.shell.import().is_included(1));
     Ok(())
 }
@@ -5674,7 +5674,13 @@ fn the_drive_of_the_import_takes_the_page_that_makes_room_with_it() -> ImportRes
     assert!(console.shell.makes_room());
     console.drives(&[]);
     assert_eq!(*console.screen(), Screen::Add);
-    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    assert_eq!(
+        console.kinds(),
+        [
+            NoticeKind::StorageAlmostFull(STORAGE_RESERVE),
+            NoticeKind::DriveRemoved
+        ]
+    );
 
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
@@ -15309,5 +15315,80 @@ fn the_charge_is_limited_from_the_system_section_where_the_battery_can_be() -> T
         console.shell.settings_row(),
         Some(SettingsRow::SystemUpdate)
     );
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_is_told_once_until_there_is_room_again() -> TestResult {
+    let mut console = Console::new(1)?;
+    let mut left = |bytes| {
+        let free = vec![(GamesPlace::Console, bytes)];
+        console.input(Input::Import(Report::FreeSpace(free)));
+        let kinds = console.kinds();
+        console.wait(6_000);
+        kinds
+    };
+    assert_eq!(left(2_000_000_000), []);
+    assert_eq!(
+        left(1_400_000_000),
+        [NoticeKind::StorageAlmostFull(1_400_000_000)]
+    );
+    assert_eq!(left(1_300_000_000), []);
+    assert_eq!(left(STORAGE_RESERVE - 1), [NoticeKind::StorageFilled]);
+    assert_eq!(left(1_300_000_000), []);
+    assert_eq!(left(STORAGE_RESERVE - 1), [NoticeKind::StorageFilled]);
+    assert_eq!(left(2_000_000_000), []);
+    assert_eq!(
+        left(1_999_999_999),
+        [NoticeKind::StorageAlmostFull(1_999_999_999)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_during_a_game_is_told_once_home_shows() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let free = |bytes| Input::Import(Report::FreeSpace(vec![(GamesPlace::Console, bytes)]));
+    console.input(free(0));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Guide);
+    assert_eq!(console.kinds(), [NoticeKind::StorageFilled]);
+
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(free(0));
+    console.input(free(2_000_000_000));
+    console.press(Action::Guide);
+    assert_eq!(console.kinds(), [], "there is room again");
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_is_not_told_over_a_launch_the_first_boot_or_import() -> ImportResult {
+    let free = |bytes| Input::Import(Report::FreeSpace(vec![(GamesPlace::Console, bytes)]));
+    let mut console = launching(0)?;
+    console.input(free(0));
+    assert_eq!(console.kinds(), []);
+
+    let mut console = first_boot(Step::Language)?;
+    console.hold_home();
+    assert!(matches!(
+        console.screen(),
+        Screen::QuickAccess {
+            over: MenuOver::FirstBoot,
+            ..
+        }
+    ));
+    console.input(free(0));
+    assert_eq!(console.kinds(), [], "the first boot goes on under the menu");
+
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.input(free(0));
+    console.leave_import();
+    assert_eq!(console.kinds(), [], "the copy goes on");
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
+    assert!(console.kinds().contains(&NoticeKind::StorageFilled));
     Ok(())
 }
