@@ -55,7 +55,7 @@ This record covers the picture and the choice of Proton. The engine that starts 
 ### Size
 Proton-CachyOS takes 582 MiB, compressed as in the image (erofs, zstd), with .NET (wine-mono), HTML views (wine-gecko), DXVK and vkd3d-proton inside. The parts of plain Wine that do the same take 513 MiB. Proton is under many licences, listed in its [source](https://github.com/CachyOS/proton-cachyos); the record of the engine lists them before it ships, and leaves out the parts Hearth has no use for.
 
-Vulkan drivers and the libraries of Proton that the image lacks come on top; those for AMD and Intel are about 62 MiB before compression. `/usr` took 2 GiB before compression at the end of M1, and [0027](0027-verified-system-in-two-slots.md) reconsiders its slots near 6 GiB. It runs 32-bit games without 32-bit Linux libraries.
+Vulkan drivers and the libraries of Proton that the image lacks come on top; those for AMD and Intel are about 62 MiB before compression. `/usr` took 2 GiB before compression at the end of "One game", and [0027](0027-verified-system-in-two-slots.md) reconsiders its slots near 6 GiB. It runs 32-bit games without 32-bit Linux libraries.
 
 ## Alternatives rejected
 - **Xwayland.** With one X screen for the whole game, the compositor cannot tell a small game from its dialog. With one window per X window, it would have to be an X11 window manager, which 0006 excludes.

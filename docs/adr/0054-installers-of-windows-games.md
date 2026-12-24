@@ -48,7 +48,7 @@ Other facts from the same trials:
 
 ### The registry
 - **The first installation settles nothing**: no player has a registry yet, and each gets the installer's as the start of their own. When the game was removed and is installed again, from the same installer since the id is the same, the player's own registry is kept, with the same entries.
-- **A patch or an extension is not installed.** Its entries would have to reach the registry of every player who has one. Those that come as an installer show in the list as games, and fail there, since they find no game to change. [0055](0055-updates-and-add-ons-of-imported-games.md) decides it, for M8.
+- **A patch or an extension is not installed.** Its entries would have to reach the registry of every player who has one. Those that come as an installer show in the list as games, and fail there, since they find no game to change. [0055](0055-updates-and-add-ons-of-imported-games.md) decides it, for "Developer mode and polish".
 
 ## Alternatives rejected
 - **Copying the installer to the console first**: twice the space for a game of a hundred gigabytes. The drive is read twice instead, once by the installer and once for the id, at the same time, so that what one has read serves the other.

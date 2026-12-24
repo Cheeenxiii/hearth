@@ -1,6 +1,6 @@
 # 0047: A phone, a tablet or a laptop as the second screen
 
-Status: accepted (2026-12-24), to be delivered after the beta, as M11, amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
+Status: accepted (2026-12-24), to be delivered after the beta, as "Companion screen", amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
 
 ## Context
 Games of two screens are played on one display side by side, or on two ([multi-screen.md](../design/multi-screen.md)). A console in a dock often has one display, the television, and no touch screen in reach. Its player usually has one in a pocket.
@@ -68,7 +68,7 @@ On a cloud machine of 4 cores without a GPU, which also ran the browser, with 60
 - **An exception to "GPU end to end"** ([AGENTS.md](../../AGENTS.md)): the software encoder reads each picture in memory, so the compositor copies it out of the GPU. It concerns the remote display alone; the console's own displays keep their path. The cost of this copy on a GPU is not measured. Encoding by the GPU, from the same buffer, removes it and saves power on a portable console; it can come later without changing the rest.
 - The level 3 scenario that checks that nothing listens (0020) has more than one state. With no device added, nothing listens, except while that page of Settings is open. With one, a device that was not added, a game with the network and a website of another origin are refused.
 - Level 2 can cover the whole path without a network or a browser, by a client of the protocol and one of WebRTC.
-- The pairing and the listening rule serve M20 as they are. M15 and M21 pair consoles and servers, whose own programs can check each other: their ADRs reuse the code, the key and the refusal of others, not the web page.
+- The pairing and the listening rule serve "Play on another screen" as they are. "Local sync" and "Home service" pair consoles and servers, whose own programs can check each other: their ADRs reuse the code, the key and the refusal of others, not the web page.
 - To settle before delivery: whether H.264 can be distributed in the image under its patents, for which VP8 is the fallback that every browser plays.
 
 ## What would change it

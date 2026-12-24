@@ -46,7 +46,7 @@ Proposed, for after the beta. The same pointer can serve a game that is played w
 - **The player turns it on for a game, in its options.** Nothing tells reliably that a game wants a mouse, and Hearth holds no list of them. The choice is kept with the game, like its button layout.
 - **It is enough for games played with a mouse alone**: adventures, strategy, management. A game that hides the pointer to turn a camera also needs `pointer-constraints` and `relative-pointer`, which Wine uses.
 - **It is not enough for games that need a keyboard as well.** Giving keys to the buttons is a larger piece, which needs its own record.
-- **It comes with the stores (M9)**, which bring most of these games.
+- **It comes with the stores**, which bring most of these games.
 
 ## Alternatives rejected
 - **Showing the window from the start**: most installers need no answer, and the player would see Windows for nothing.
@@ -60,7 +60,7 @@ Proposed, for after the beta. The same pointer can serve a game that is played w
 - **The keyboard over a program has to be built first.** 0035 planned it with the engine for Windows games, which came without it.
 - An installer that takes long, then asks, is run twice.
 - A program made with another tool than the three of 0054 is still not offered. This makes it possible, since the player could answer it, but nothing yet tells such an installer from any other program.
-- The installers come in M8, whose list of transfers they need, before the beta. In its scenario, an installer of the tests that refuses to go on without a click and a typed word is installed with a controller alone, and no capture before or after shows a pointer.
+- The installers come in "Developer mode and polish", whose list of transfers they need, before the beta. In its scenario, an installer of the tests that refuses to go on without a click and a typed word is installed with a controller alone, and no capture before or after shows a pointer.
 - Unverified: a click or a typed word in an installer under Proton; the speed that suits a stick; controllers of several players at once; installers that need Direct3D to draw their window.
 
 ## What would change it

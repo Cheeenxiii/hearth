@@ -1,9 +1,9 @@
 # 0051: One place to add games and apps, one list of transfers
 
-Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Amended by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks something). Built: the page with the USB drive, and the list while an import copies. The rest is the plan of M8, which M9, M15, M21 and M25 join.
+Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Amended by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks something). Built: the page with the USB drive, and the list while an import copies. The rest is the plan of "Developer mode and polish", which "Stores", "Local sync", "Home service" and "Games of a computer" join.
 
 ## Context
-Games and apps will reach the console in several ways, each designed on its own: a USB drive (M3), recipes from a drive or a source ([0041](0041-recipes.md), M8), PC stores (M9), another console or the preparation tool (M15, [#244](https://github.com/hearth-console/hearth/issues/244)) and a home server (M21, [#245](https://github.com/hearth-console/hearth/issues/245)). Left apart, they would give the player as many pages, as many progress bars and as many ways to pause.
+Games and apps will reach the console in several ways, each designed on its own: a USB drive (Library and import), recipes from a drive or a source ([0041](0041-recipes.md), "Developer mode and polish"), PC stores ("Stores"), another console or the preparation tool ("Local sync", [#244](https://github.com/hearth-console/hearth/issues/244)) and a home server ("Home service", [#245](https://github.com/hearth-console/hearth/issues/245)). Left apart, they would give the player as many pages, as many progress bars and as many ways to pause.
 
 The project owner expects them handled together. The engines underneath can stay separate: they have different protocols, rights and failures.
 
@@ -13,13 +13,13 @@ The button "Import" of Home's system row becomes "Add" and opens one page, a lis
 
 | Row | Shown | Opens | From |
 |---|---|---|---|
-| Transfers | While the list below is not empty, first | [The list](#the-list-of-transfers) | M8 |
-| USB drive | Always | [Import](../design/content.md#import), in the state the drives lead to, as today | M8 |
-| Hearth apps | Once the image holds a list of them | The apps of [0052](0052-hearths-own-apps.md) | M8 |
-| Each paired console or server, by its name, or "Another console" while none is | Always | Its games that are not here. "Another console" opens the pairing, in Settings | M15, M21 |
-| Each store the player turned on, or "Stores" while none is | Always | Its games. "Stores" opens the page that turns one on | M9 |
-| Each paired computer, paired in Settings | Once one is | Its games, which take a tile ([#309](https://github.com/hearth-console/hearth/issues/309)) | M25 |
-| Catalogues | Always | The catalogues the player added, which 0041 calls sources, each by its name, and "Add a catalogue" ([0053](0053-catalogues-for-every-player.md)) | M8 |
+| Transfers | While the list below is not empty, first | [The list](#the-list-of-transfers) | Developer mode and polish |
+| USB drive | Always | [Import](../design/content.md#import), in the state the drives lead to, as today | Developer mode and polish |
+| Hearth apps | Once the image holds a list of them | The apps of [0052](0052-hearths-own-apps.md) | Developer mode and polish |
+| Each paired console or server, by its name, or "Another console" while none is | Always | Its games that are not here. "Another console" opens the pairing, in Settings | Local sync; Home service |
+| Each store the player turned on, or "Stores" while none is | Always | Its games. "Stores" opens the page that turns one on | Stores |
+| Each paired computer, paired in Settings | Once one is | Its games, which take a tile ([#309](https://github.com/hearth-console/hearth/issues/309)) | Games of a computer |
+| Catalogues | Always | The catalogues the player added, which 0041 calls sources, each by its name, and "Add a catalogue" ([0053](0053-catalogues-for-every-player.md)) | Developer mode and polish |
 
 - **A milestone that brings an origin adds a row**, and the page behind it. It adds no button on Home, no list of transfers and no notice of its own.
 - **Origins are never mixed.** Each has its own page, under its own name. There is no list of everything, no search across them and nothing put forward, so what a stranger publishes never looks like something Hearth offers.
@@ -55,7 +55,7 @@ Everything the player asked to bring to the console, or to send to another one, 
 - **The player is asked at the start.** A recipe that needs the player's files asks for them before the download, not after it as in 0041, and copies those of a drive first. The rest then goes on alone. If the preparation refuses them, the entry "needs the player", with one notice.
 - **Notices.** One when an entry ends, in the words of the import, and one when it fails or needs the player; none for a start or a pause. They follow the [rules](../design/feedback.md#notice-rules) of every notice during a game.
 - **Play comes first.** Transfers have a low priority for the processor and the disk. Those of a network wait while a program that uses the network is in front.
-- **Power.** A copy from a drive blocks sleep and power off, as today. A transfer from a network blocks neither: the player's sleep, restart or power off interrupts it at once, and it goes on later, or starts over if it cannot resume. [Writes in progress](../design/navigation.md#system-events) gains this distinction with M8. The sleep timer waits while one receives data and the console is not on its battery, and dimming goes on as usual. "Installing" starts over after a cut and holds back only the sleep timer, since only a whole game or app is moved into the library.
+- **Power.** A copy from a drive blocks sleep and power off, as today. A transfer from a network blocks neither: the player's sleep, restart or power off interrupts it at once, and it goes on later, or starts over if it cannot resume. [Writes in progress](../design/navigation.md#system-events) gains this distinction with "Developer mode and polish". The sleep timer waits while one receives data and the console is not on its battery, and dimming goes on as usual. "Installing" starts over after a cut and holds back only the sleep timer, since only a whole game or app is moved into the library.
 
 **Not in the list:** saves, which are exchanged without a word (#244), and the update of the system, which has [its own stage](../design/lifecycle.md#update).
 
@@ -68,10 +68,10 @@ Everything the player asked to bring to the console, or to send to another one, 
 - **One engine for all transfers**: a drive, a web server, a paired console and a store share nothing but what the list shows.
 
 ## Consequences
-- M8 builds the page, the list and its table in the database, with the import and the downloads of recipes as its first two carriers. The states, texts and the navigation graph are written with it, from the tables above.
+- "Developer mode and polish" builds the page, the list and its table in the database, with the import and the downloads of recipes as its first two carriers. The states, texts and the navigation graph are written with it, from the tables above.
 - Import takes one more press than today, to choose the drive.
-- M15 keeps Settings > Consoles for pairing and players; the games of a paired console are listed here, and "Send to <console>" stays in a game's details. What another device sends arrives as an entry.
-- To prove in the scenario of M8: a download paused and resumed, one cut by a restart that goes on by itself, an import from a drive during a download, and an entry that waits for a network without a notice.
+- "Local sync" keeps Settings > Consoles for pairing and players; the games of a paired console are listed here, and "Send to <console>" stays in a game's details. What another device sends arrives as an entry.
+- To prove in the scenario of "Developer mode and polish": a download paused and resumed, one cut by a restart that goes on by itself, an import from a drive during a download, and an entry that waits for a network without a notice.
 
 ## What would change it
 An origin that cannot tell its progress or be stopped; a player who misses a transfer that failed because nothing on home shows it.

@@ -32,7 +32,7 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 
 **Two screens.** Both outputs show the standby fill, then the boot scene. When the first screen is ready, the primary output shows the shell's screen and the secondary its companion ([multi-screen.md](multi-screen.md)).
 
-**Boot after an update** (M2). The shell records the version it applies ([Update](#update)). With the first screen:
+**Boot after an update**. The shell records the version it applies ([Update](#update)). With the first screen:
 
 | Booted version | Notice | Sound |
 |---|---|---|
@@ -41,7 +41,7 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
 
-**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, its unit is ready, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot whose shell reaches its start limit before its first screen, or that does not reach one within 120 s, restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+**Confirming a boot**. A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, its unit is ready, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot whose shell reaches its start limit before its first screen, or that does not reach one within 120 s, restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
 **Back, HOME.** No effect until the first screen; presses are not queued ([Exceptions to B](navigation.md#exceptions-to-b), [Exceptions to HOME](navigation.md#exceptions-to-home)). While a game is being played after the shell failed, HOME, pressed or held, is what brings the failure screen up ([Unrecoverable failure](#unrecoverable-failure)).
 
@@ -187,7 +187,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 ## Update
 
-System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Updates over the network join it in M7 and are not specified yet. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
+System update from a USB drive, the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Updates over the network join it in "Network and wireless" and are not specified yet. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
 **Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
@@ -288,7 +288,7 @@ The installer ends with Power off rather than Restart because the running system
 
 Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
 
-**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 150 s, each at most 30 s long), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
+**1. The shell cannot start**. `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 150 s, each at most 30 s long), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
 
 While a game is being played, the recovery client shows nothing and the player keeps playing; a game that the shell left paused under its menu goes on. On HOME, pressed or held, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen. A restart or a power off meanwhile waits for the game to stop, as in [Power off and restart](#power-off-and-restart).
 
@@ -301,7 +301,7 @@ The wordmark moves up by half the text block's height so wordmark and text toget
 
 **Controllers on the failure screen.** The screen answers any controller that connects: paired controllers reconnect by themselves (they are trusted in BlueZ, which runs without the shell), and a wired one answers as it is plugged in. The recovery client registers no pairing agent and shows no [no-controller state](feedback.md#no-controller), so a controller that was never paired cannot be paired here; the power long press is the way out then (exception (c) of [principle 7](experience.md#principles)). The screen answers A, B and the directions only.
 
-**2. A new version cannot start** (M2). Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
+**2. A new version cannot start**. Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
 
 **3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read: this is exception (c) of [principle 7](experience.md#principles), since no program that reads a controller can run, and the sentence names the power button for that reason.
 
