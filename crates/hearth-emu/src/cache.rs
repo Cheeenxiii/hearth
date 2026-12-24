@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// Writes `contents` to the file `name` of `directory`, which is made if it is absent, through
 /// a file beside it that is renamed, so that a reader sees the old file or the new, never a
-/// part of one. The new one is on the disk when this returns.
+/// part of one. The new one is on the disk when this returns, unless the directory is new.
 pub fn write_atomically(directory: &Path, name: &str, contents: &str) -> io::Result<()> {
     fs::create_dir_all(directory)?;
     let temporary = directory.join(format!("{name}.{}.tmp", std::process::id()));

@@ -559,9 +559,9 @@ impl App {
         }
         drop(console);
         match adjustment {
-            // The level may be why.
-            Some(mut adjustment) if exit == Some(Exit::Gpu) => adjustment.keep(),
-            Some(adjustment) => adjustment.end(),
+            Some(adjustment) if exit == Some(Exit::Stopped) => adjustment.end(),
+            // The level may be why: the compositor draws with the same GPU.
+            Some(mut adjustment) => adjustment.keep(),
             None => {}
         }
         // Tries a failed commit again, so its result is that of every save.

@@ -87,11 +87,38 @@ impl Timer {
             // An event such as a reset or a change of clock makes the times taken across it
             // wrong, whenever the GPU finishes them. Reading the flag clears it, so it comes
             // after the results that it tells of.
-            if gl.get_parameter_i32(GPU_DISJOINT) != 0 {
-                self.awaited.iter_mut().for_each(|(_, good)| *good = false);
-                read.clear();
-            }
-            self.times.extend(read);
+            let disjoint = gl.get_parameter_i32(GPU_DISJOINT) != 0;
+            let pending = self.awaited.iter_mut().map(|(_, good)| good);
+            self.times.extend(trusted(read, pending, disjoint));
         }
+    }
+}
+
+/// Those of the times `read` that can be trusted. After a `disjoint` event none can, nor the
+/// `pending` ones.
+fn trusted<'a>(
+    read: Vec<Duration>,
+    pending: impl Iterator<Item = &'a mut bool>,
+    disjoint: bool,
+) -> Vec<Duration> {
+    if disjoint {
+        pending.for_each(|good| *good = false);
+        return Vec::new();
+    }
+    read
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disjoint_event_spoils_the_times_read_and_those_to_come() {
+        let read = vec![Duration::from_millis(5)];
+        let mut pending = [true, true];
+        assert_eq!(trusted(read.clone(), pending.iter_mut(), false), read);
+        assert_eq!(pending, [true, true]);
+        assert_eq!(trusted(read, pending.iter_mut(), true), []);
+        assert_eq!(pending, [false, false]);
     }
 }

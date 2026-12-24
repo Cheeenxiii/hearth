@@ -141,7 +141,7 @@ impl Meter {
         }
         let elapsed = self.stretch.frames(played, now);
         if self.moment.frames(played, now) >= MOMENT {
-            let moment = std::mem::replace(&mut self.moment, Span::since(now));
+            let moment = std::mem::replace(&mut self.moment, Span::without_threads(now));
             if moment.missed(rate, now) >= BADLY_MISSED && moment.is_beyond_the_gpu(self.period) {
                 return Some(Seen::BadlyLate);
             }
@@ -156,7 +156,7 @@ impl Meter {
     fn measure_from(&mut self, now: Instant) {
         self.latest = Some(now);
         self.stretch = Span::since(now);
-        self.moment = Span::since(now);
+        self.moment = Span::without_threads(now);
     }
 
     fn judge(&self, stretch: Span, rate: f64, now: Instant) -> Stretch {
@@ -194,8 +194,14 @@ struct Span {
 impl Span {
     fn since(now: Instant) -> Span {
         Span {
-            since: Some(now),
             threads: Threads::read(now),
+            ..Span::without_threads(now)
+        }
+    }
+
+    fn without_threads(now: Instant) -> Span {
+        Span {
+            since: Some(now),
             ..Span::default()
         }
     }
