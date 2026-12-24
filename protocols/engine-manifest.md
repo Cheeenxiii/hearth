@@ -386,6 +386,28 @@ installer are the only ones of their directory that it sees, read-only, in
 The library then keeps `setup/` in the directory of the game, whose
 `{content_dir}` it is.
 
+What a recipe downloads is unpacked in such a unit too, without an engine: it
+sees the archive and an empty directory, and may create no socket but
+`AF_UNIX` ones. `bsdtar` or `unsquashfs` reads the archive.
+
+An engine whose manifest has `prepare` has the programs of its systems prepare
+the player's files, when a recipe says so:
+
+```toml
+prepare = [
+    "/usr/bin/hearth-native", "prepare",
+    "--content-dir", "{content_dir}",
+    "{content}",
+]
+```
+
+Both placeholders are those of `exec`, for what is about to be installed. It
+runs in such a unit too, without the engine's cache. It sees `{content_dir}`
+read-only but for `setup/`, empty at first, and says how far it is as an
+installer does. It exits with status 0 once the files are prepared, 2 if the
+recipe or what it installs cannot be used, and 3 if the program refused the
+files: `setup/output` then has the end of what it said.
+
 ## Exit statuses
 
 | Status | Meaning |
@@ -403,7 +425,8 @@ Any other status, or a signal, is a crash.
 The shell drives game units through the `hearth-games` library.
 
 1. The shell creates a Wayland security context (`wp_security_context_v1`)
-   with sandbox engine `org.hearth`, app id the engine id, and instance id
+   with sandbox engine `org.hearth`, or `org.hearth.app` for an app
+   ([recipe](recipe.md)), app id the engine id, and instance id
    the unit name, listening on `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
    It keeps the context's `close_fd` open until the unit has ended, or until
    it stops tracking the game, then deletes the socket.
@@ -490,6 +513,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
+| `/run/media`, the mounted USB drives | none, but for an app whose recipe has `drives`: read-only, in `/run/hearth/drives` (`BindReadOnlyPaths=`). A drive plugged in later comes there too, with the options of its mount, which are read-only |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |

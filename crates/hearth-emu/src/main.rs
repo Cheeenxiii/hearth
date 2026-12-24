@@ -35,7 +35,7 @@ use hearth_engine::unit::{
     cache_directory, control_socket_path, init_logging, notify_alive, notify_ready,
     notify_stopping, notify_watchdog, runtime_directory,
 };
-use hearth_engine::{Picture, PictureSettings, Surround};
+use hearth_engine::{ControllerHints, Picture, PictureSettings, Surround};
 
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
@@ -371,6 +371,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
+        controller: ControllerHints::default(),
         discs: console.discs(),
     };
     let (control, publisher) =

@@ -403,6 +403,7 @@ impl Library {
             } else {
                 &[]
             },
+            program: None,
         };
         if on_console.is_some() {
             info!(game = %id, "a set of discs completes a game");
@@ -412,13 +413,15 @@ impl Library {
             staging.sync()?;
             return Ok(Some(self.replace(
                 &game,
-                (&source_name, source_size),
+                Some((&source_name, source_size)),
                 || staging.exchange(&place),
             )?));
         }
         self.record(&game)?;
         staging.commit(&self.game_dir(&id), &self.incoming_dir())?;
-        Ok(Some(self.mark_installed(&id, (&source_name, source_size))?))
+        Ok(Some(
+            self.mark_installed(&id, Some((&source_name, source_size)))?,
+        ))
     }
 
     /// The game on discs that a set whose data files are `data` completes, one whose data
@@ -486,6 +489,11 @@ impl Staging {
         sync_dir(&self.path)
     }
 
+    /// Makes everything in the staging directory durable, with the rest of its file system.
+    pub(crate) fn sync_all(&self) -> io::Result<()> {
+        Ok(rustix::fs::syncfs(File::open(&self.path)?)?)
+    }
+
     /// Copies `kept`, the cover of the game that this one completes, in place of `cover`,
     /// the one staged. One that cannot be opened leaves the game with the other.
     fn keep_cover(&self, kept: &Path, cover: Option<ArtFormat>) -> io::Result<Option<ArtFormat>> {
@@ -512,7 +520,7 @@ impl Staging {
     }
 
     /// Swaps the staging directory with `place`, in one step.
-    fn exchange(&self, place: &Path) -> io::Result<()> {
+    pub(crate) fn exchange(&self, place: &Path) -> io::Result<()> {
         Ok(renameat_with(
             CWD,
             &self.path,
@@ -524,7 +532,7 @@ impl Staging {
 
     /// Syncs the staging directory and moves it to `destination` durably. A directory
     /// already there has no installed row (an earlier database was lost): it is replaced.
-    fn commit(mut self, destination: &Path, incoming: &Path) -> io::Result<()> {
+    pub(crate) fn commit(mut self, destination: &Path, incoming: &Path) -> io::Result<()> {
         sync_dir(&self.path)?;
         if destination.exists() {
             let replaced = incoming.join("replaced");
@@ -679,6 +687,8 @@ fn is_storage_full(error: &io::Error) -> bool {
 pub(crate) struct Space {
     /// Bytes available to the session user.
     pub free: u64,
+    /// Files that can still be created, where the file system has a limit.
+    pub files: Option<u64>,
     block: u64,
 }
 
@@ -694,6 +704,7 @@ pub(crate) fn space(path: &Path) -> io::Result<Space> {
     let stats = statvfs(path)?;
     Ok(Space {
         free: stats.f_bavail.saturating_mul(stats.f_frsize),
+        files: (stats.f_files > 0).then_some(stats.f_favail),
         block: stats.f_frsize.max(1),
     })
 }
@@ -722,9 +733,10 @@ mod tests {
             size: 1,
             added: SystemTime::UNIX_EPOCH,
             disc_files: &[],
+            program: None,
         };
         library.record(&game("Old"))?;
-        let old = library.mark_installed(&game("Old").id, ("old.chd", 1))?;
+        let old = library.mark_installed(&game("Old").id, Some(("old.chd", 1)))?;
 
         // Without its directory, `games/` cannot be synced.
         let (games, aside) = (library.root().join("games"), dir.path().join("aside"));
@@ -736,7 +748,7 @@ mod tests {
                 fs::rename(&games, &aside)
             }
         };
-        let replaced = library.replace(&game("New"), ("new.chd", 2), exchange);
+        let replaced = library.replace(&game("New"), Some(("new.chd", 2)), exchange);
         assert!(replaced.is_err());
         assert!(!swapped.get());
         assert_eq!(library.game(&old.id)?, Some(old));

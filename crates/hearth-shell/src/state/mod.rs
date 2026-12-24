@@ -58,10 +58,11 @@ use hearth_design::text_entry::{
     self, Arrangement, Button as TextButton, Reply, Request, TextEntry,
 };
 use hearth_games::{
-    ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
-    ProgramSettings, SaveError, SeenButtons,
+    ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
+    ProfileId, ProgramSettings, SaveError, SeenButtons,
 };
 use hearth_library::{Play, Profile};
+use hearth_recipe::Kind;
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
@@ -104,7 +105,8 @@ pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_M
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
 pub use network::{JoinError, SEARCH_MS, Search, Standing};
 pub use no_controller::{
-    CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
+    CONNECT_MS, FAILED_MS, FILM_GRACE_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS,
+    Prompt,
 };
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, NoticeTone, Notices,
@@ -407,6 +409,11 @@ pub enum Input {
     Display(DisplayEvent),
     /// The USB drives, after each change of them.
     Drives(Vec<Drive>),
+    /// `ext_idle_notification_v1`: whether no input has come for a while, the
+    /// input of a program included.
+    InputIdle(bool),
+    /// `hearth_shell_v1.app_plays`.
+    AppPlays(bool),
     /// The disks that the installer may erase.
     Disks(Vec<Disk>),
     /// How the installation goes.
@@ -521,6 +528,9 @@ pub enum Effect {
     },
     /// `hearth_shell_v1.set_output_level`, on the output of a display.
     LightDisplay(LightChange),
+    /// [`Shell::controller_hints`] changed: the game that is open, or starting,
+    /// takes them.
+    TellController,
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
@@ -1302,6 +1312,8 @@ pub struct Shell {
     power_pressed_ms: Option<u64>,
     sleep: Sleep,
     idle: Idle,
+    input_idle: bool,
+    app_plays: bool,
     /// The reports that wait, in order.
     waiting_reports: Vec<Input>,
     /// Whether the game in front was paused by a sleep, or by a shell that
@@ -1385,6 +1397,8 @@ impl Shell {
             power_pressed_ms: None,
             sleep: Sleep::Awake,
             idle: Idle::default(),
+            input_idle: false,
+            app_plays: false,
             waiting_reports: Vec::new(),
             resume_due: false,
             now_ms: 0,
@@ -2437,9 +2451,15 @@ impl Shell {
     /// Pairs any gamepad found while nothing drives the interface, under a
     /// layer that takes every input. The layer does not light a screen that
     /// idle has dimmed: a controller that turns itself off is not a player. It
-    /// waits for the critical battery dialog to close, which is more urgent.
+    /// waits for the critical battery dialog to close, which is more urgent,
+    /// and for a film to end.
     fn follow_controllers(&mut self) -> Vec<Effect> {
+        if !self.app_in_front() {
+            self.no_controller.film_left();
+        }
+        let watched = !self.no_controller.is_open() && self.film_plays();
         let listening = self.no_controller.is_alone()
+            && !watched
             && !self.recovering
             && self.sleep != Sleep::Asleep
             && !self.screen.is_boot_scene();
@@ -2557,14 +2577,21 @@ impl Shell {
         self.chosen_language.unwrap_or(self.language)
     }
 
+    /// The buttons of the controller last used, as the hints show them.
+    pub fn controller_hints(&self) -> ControllerHints {
+        ControllerHints {
+            marks: self.marks,
+            confirms_right: self.confirms_right,
+        }
+    }
+
     /// What a native program is told as it starts, for the current profile.
     pub fn program_settings(&self) -> ProgramSettings {
         ProgramSettings {
             language: self.language().code(),
             interface_size: self.preferences().ui_scale.as_str(),
             reduced_motion: self.preferences().reduced_motion,
-            button_marks: self.marks,
-            confirms_right: self.confirms_right,
+            controller: self.controller_hints(),
             player: self.profiles.current_name().unwrap_or_default(),
         }
     }
@@ -2589,10 +2616,28 @@ impl Shell {
             | Screen::QuickAccess {
                 over: MenuOver::Game,
                 ..
-            } => self.no_controller.is_listening(),
+            } => {
+                self.no_controller.is_listening()
+                    || self.app_in_front() && self.input_idle && !self.film_plays()
+            }
             Screen::QuickAccess { over, .. } => !matches!(over, MenuOver::Launching(_)),
             Screen::Starting | Screen::Launching(_) | Screen::ShuttingDown => false,
         }
+    }
+
+    /// Whether somebody may watch the app in front. One that Hearth paused
+    /// still says that it plays.
+    fn film_plays(&self) -> bool {
+        self.app_in_front() && self.app_plays && !self.resume_due
+    }
+
+    /// Whether an app is in front, under quick access or not.
+    fn app_in_front(&self) -> bool {
+        self.screen.shows_the_game()
+            && self
+                .session_game()
+                .and_then(|game| self.library.get(game))
+                .is_some_and(|game| game.program == Some(Kind::App))
     }
 
     /// Whether quick access, the power menu or the critical battery dialog
@@ -2753,13 +2798,34 @@ impl Shell {
                 self.language = language;
                 Vec::new()
             }
-            Input::Marks(marks) => {
-                self.marks = marks;
+            Input::InputIdle(idle) => {
+                self.input_idle = idle;
+                if !idle && self.app_in_front() && self.sleep != Sleep::Asleep {
+                    self.idle.activity(self.now_ms);
+                }
                 Vec::new()
             }
-            Input::ConfirmsRight(confirms_right) => {
-                self.confirms_right = confirms_right;
+            Input::AppPlays(plays) => {
+                let played = self.film_plays();
+                self.app_plays = plays;
+                if played && !plays {
+                    self.no_controller.film_ended(self.now_ms);
+                }
                 Vec::new()
+            }
+            Input::Marks(marks) => {
+                let changed = std::mem::replace(&mut self.marks, marks) != marks;
+                changed
+                    .then_some(Effect::TellController)
+                    .into_iter()
+                    .collect()
+            }
+            Input::ConfirmsRight(right) => {
+                let changed = std::mem::replace(&mut self.confirms_right, right) != right;
+                changed
+                    .then_some(Effect::TellController)
+                    .into_iter()
+                    .collect()
             }
             Input::TimeZone(id) => {
                 self.time_zone = id;

@@ -6,7 +6,10 @@
 //! <data>/library/library.sqlite.damaged-<n>  a database found damaged, set aside
 //! <data>/library/library.sqlite.new  its replacement, complete, until it takes its place
 //! <data>/library/games/<game id>/game.<extension>
-//! <data>/library/games/<game id>/content/  the files of a game of several, instead
+//! <data>/library/games/<game id>/content/  the files of a game of several, or what a
+//!                                           recipe installed, instead
+//! <data>/library/games/<game id>/content/setup/  what a program prepared of the player's
+//!                                                 files
 //! <data>/library/games/<game id>/setup/  what the installer of a game wrote, instead
 //! <data>/library/games/<game id>/cover.<png|jpg>
 //! <data>/library/games/<game id>/sha1  SHA-1 of a game file the catalog did not know
@@ -18,10 +21,10 @@
 //! not installed, then moves the synced directory into `games/`, then marks the row
 //! installed; a removal moves the directory out to `incoming/` and deletes it before
 //! marking the row removed. [`Library::open`] completes either after a crash. A game
-//! completed by a set of discs swaps its directory in one step, with its row in the same
-//! transaction. Rows are never deleted: a removed game keeps its title, which names its
-//! saves, and its favourites and play times, which come back if it is imported again, as its
-//! saves do.
+//! completed by a set of discs, or a program that a recipe updates, swaps its directory in
+//! one step, with its row in the same transaction. Rows are never deleted: a removed game
+//! keeps its title, which names its saves, and its favourites and play times, which come
+//! back if it is imported again, as its saves do.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,6 +36,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
+use hearth_recipe::Kind;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
@@ -46,7 +50,11 @@ use crate::files::{self, DriveFolder, Found};
 use crate::format::{self, GameFormat};
 use crate::installers::InstallerRunner;
 use crate::interrupt::Interrupt;
+use crate::preparation::Preparer;
 use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
+use crate::programs;
+use crate::tree::{self, Unreadable};
+use crate::unpack::Unpacker;
 
 /// The directory of the files of a game of several, in the game's own.
 pub(crate) const CONTENT_DIR: &str = "content";
@@ -55,7 +63,8 @@ pub(crate) const CONTENT_DIR: &str = "content";
 pub(crate) const SETUP_DIR: &str = "setup";
 
 const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added,
-    EXISTS (SELECT 1 FROM setups WHERE game = id) AS is_setup";
+    EXISTS (SELECT 1 FROM setups WHERE game = id) AS is_setup,
+    (SELECT kind FROM programs WHERE game = id) AS program";
 
 const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
 
@@ -87,6 +96,8 @@ pub struct Game {
     pub content_dir: Option<PathBuf>,
     /// Whether an installer wrote that directory.
     pub installed: bool,
+    /// What a native program is, according to its recipe.
+    pub program: Option<Kind>,
     /// The cover image (PNG or JPEG), when the game came with one.
     pub cover: Option<PathBuf>,
     /// Size of the game's files, in bytes.
@@ -126,6 +137,17 @@ pub(crate) struct Installed<'a> {
     pub added: SystemTime,
     /// For a game on discs, the digests of its data files.
     pub disc_files: &'a [[u8; 32]],
+    /// For what a recipe installed.
+    pub program: Option<ProgramRecord>,
+}
+
+/// What the library keeps of a recipe that it installed.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct ProgramRecord {
+    pub kind: Kind,
+    /// Where the recipe came from.
+    pub origin: String,
+    pub revision: u64,
 }
 
 /// The game library. Methods take `&self` and may be called from several threads: an
@@ -137,6 +159,8 @@ pub struct Library {
     /// The program that reads CHD files.
     pub(crate) disc_reader: PathBuf,
     pub(crate) installers: Option<Box<dyn InstallerRunner>>,
+    pub(crate) unpacker: Option<Box<dyn Unpacker>>,
+    pub(crate) preparer: Option<Box<dyn Preparer>>,
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
@@ -175,6 +199,8 @@ impl Library {
             catalog: catalog.to_owned(),
             disc_reader: disc_reader.to_owned(),
             installers: None,
+            unpacker: None,
+            preparer: None,
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
             importing: AtomicBool::new(false),
@@ -194,6 +220,24 @@ impl Library {
     pub fn with_installers(self, installers: impl InstallerRunner + 'static) -> Self {
         Self {
             installers: Some(Box::new(installers)),
+            ..self
+        }
+    }
+
+    /// The library with a way to unpack what recipes download. Without one it installs no
+    /// recipe whose program is in an archive.
+    pub fn with_unpacker(self, unpacker: impl Unpacker + 'static) -> Self {
+        Self {
+            unpacker: Some(Box::new(unpacker)),
+            ..self
+        }
+    }
+
+    /// The library with a way to prepare the player's files. Without one it installs no
+    /// recipe that has a preparation.
+    pub fn with_preparer(self, preparer: impl Preparer + 'static) -> Self {
+        Self {
+            preparer: Some(Box::new(preparer)),
             ..self
         }
     }
@@ -400,6 +444,55 @@ impl Library {
             .is_some())
     }
 
+    /// What the recipe of a program was, whether it is still installed or not.
+    pub(crate) fn program_record(&self, id: &GameId) -> Result<Option<ProgramRecord>> {
+        let record = |row: &Row<'_>| {
+            Ok(ProgramRecord {
+                kind: kind_of(&row.get::<_, String>("kind")?),
+                origin: row.get("origin")?,
+                revision: row.get::<_, i64>("revision")?.cast_unsigned(),
+            })
+        };
+        Ok(self
+            .db()
+            .query_row(
+                "SELECT kind, origin, revision FROM programs WHERE game = ?1",
+                [id.to_string()],
+                |row| decoded(record(row)),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Makes the record of an installed program that of the version in its directory: an
+    /// update cut short may have put it there, and a damaged database may have lost it.
+    fn record_version(&self, game: &Game) -> Result<()> {
+        let dir = self.game_dir(&game.id);
+        let Some((recipe, cover)) = programs::installed_in(game.id, &dir) else {
+            return Ok(());
+        };
+        let known = self.program_record(&game.id)?;
+        let installed = programs::of_recipe(game.id, &recipe, cover, game.added);
+        let is_whole = known.as_ref().is_some_and(|known| {
+            (known.kind, known.revision) == (recipe.kind, recipe.revision)
+                && game.title == installed.title
+                && game.cover == cover.map(|art| dir.join(art.file_name()))
+        });
+        if is_whole {
+            return Ok(());
+        }
+        info!(game = %game.id, revision = recipe.revision, "recording a program again");
+        let program = installed.program.map(|program| ProgramRecord {
+            origin: known.map_or(program.origin, |known| known.origin),
+            ..program
+        });
+        self.record(&Installed {
+            size: tree::measure(&dir.join(CONTENT_DIR), Unreadable::Fail)?.bytes,
+            program,
+            ..programs::of_recipe(game.id, &recipe, cover, game.added)
+        })
+    }
+
     fn set_installed(&self, id: &GameId, installed: bool) -> Result<()> {
         self.db().execute(
             "UPDATE games SET installed = ?2 WHERE id = ?1",
@@ -466,13 +559,15 @@ impl Library {
     pub(crate) fn replace(
         &self,
         game: &Installed<'_>,
-        source: (&str, u64),
+        source: Option<(&str, u64)>,
         exchange: impl Fn() -> io::Result<()>,
     ) -> Result<Game> {
         let mut db = self.db();
         let transaction = db.transaction()?;
         write_game(&transaction, game)?;
-        write_source(&transaction, &game.id, source)?;
+        if let Some(source) = source {
+            write_source(&transaction, &game.id, source)?;
+        }
         exchange()?;
         if let Err(error) = sync_dir(&self.root.join("games"))
             .map_err(Error::from)
@@ -488,14 +583,16 @@ impl Library {
 
     /// Marks installed a game whose directory was moved into place, and records the file
     /// it came from.
-    pub(crate) fn mark_installed(&self, id: &GameId, source: (&str, u64)) -> Result<Game> {
+    pub(crate) fn mark_installed(&self, id: &GameId, source: Option<(&str, u64)>) -> Result<Game> {
         let mut db = self.db();
         let transaction = db.transaction()?;
         transaction.execute(
             "UPDATE games SET installed = 1 WHERE id = ?1",
             [id.to_string()],
         )?;
-        write_source(&transaction, id, source)?;
+        if let Some(source) = source {
+            write_source(&transaction, id, source)?;
+        }
         transaction.commit()?;
         drop(db);
         self.game(id)?
@@ -511,6 +608,7 @@ impl Library {
     fn reconcile(&self) -> Result<()> {
         let mut recorded: HashSet<String> = HashSet::new();
         let mut interrupted = Vec::new();
+        let mut programs = Vec::new();
         {
             let db = self.db();
             let mut statement =
@@ -525,6 +623,9 @@ impl Library {
                     continue;
                 };
                 let present = game.content.is_file();
+                if present && game.system == SystemId::Native {
+                    programs.push(game.clone());
+                }
                 if decoded(row.get("installed"))? != Some(present) {
                     interrupted.push((game.id, present));
                 }
@@ -534,6 +635,11 @@ impl Library {
             info!(game = %id, installed = present, "completing an interrupted change");
             if let Err(error) = self.set_installed(&id, present) {
                 warn!(game = %id, %error, "cannot complete an interrupted change");
+            }
+        }
+        for program in programs {
+            if let Err(error) = self.record_version(&program) {
+                warn!(game = %program.id, %error, "cannot complete an interrupted update");
             }
         }
         let mut catalog = Catalog::new(&self.catalog);
@@ -558,9 +664,17 @@ impl Library {
         Ok(())
     }
 
-    /// Records as installed the game in `dir`, which has no row. False when the catalog
-    /// does not know it.
+    /// Records as installed the game in `dir`, which has no row. False when neither a recipe
+    /// nor the catalog tells what it is.
     fn record_again(&self, id: GameId, dir: &Path, catalog: &mut Catalog) -> Result<bool> {
+        if let Some((recipe, cover)) = programs::installed_in(id, dir) {
+            self.record(&Installed {
+                size: tree::measure(&dir.join(CONTENT_DIR), Unreadable::Fail)?.bytes,
+                ..programs::of_recipe(id, &recipe, cover, fs::metadata(dir)?.modified()?)
+            })?;
+            self.set_installed(&id, true)?;
+            return Ok(true);
+        }
         let Some(game) = Unrecorded::identify(dir, catalog, &self.disc_reader)? else {
             return Ok(false);
         };
@@ -575,6 +689,7 @@ impl Library {
             size: game.size,
             added: game.added,
             disc_files: &[],
+            program: None,
         })?;
         self.set_installed(&id, true)?;
         Ok(true)
@@ -610,6 +725,10 @@ impl Library {
                 None => dir.join(format!("game.{extension}")),
             },
             installed,
+            program: row
+                .get::<_, Option<String>>("program")?
+                .as_deref()
+                .map(kind_of),
             cover: cover
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
@@ -617,6 +736,14 @@ impl Library {
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
         }))
+    }
+}
+
+/// The kind of a program by its name in the table `programs`.
+fn kind_of(name: &str) -> Kind {
+    match name {
+        "app" => Kind::App,
+        _ => Kind::Game,
     }
 }
 
@@ -644,6 +771,18 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
     db.execute("DELETE FROM setups WHERE game = ?1", [&id])?;
     if game.is_setup {
         db.execute("INSERT INTO setups (game) VALUES (?1)", [&id])?;
+    }
+    db.execute("DELETE FROM programs WHERE game = ?1", [&id])?;
+    if let Some(program) = &game.program {
+        db.execute(
+            "INSERT INTO programs (game, kind, origin, revision) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id,
+                program.kind.as_str(),
+                program.origin,
+                program.revision.cast_signed()
+            ],
+        )?;
     }
     db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
     if !game.disc_files.is_empty() {

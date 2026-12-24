@@ -39,7 +39,9 @@ use zbus::{Connection, Guid, Variant, fdo, interface};
 
 use crate::discs::DiscStatus;
 use crate::save_error::SaveError;
-use crate::settings::{Picture, PictureSettings, Surround};
+use crate::settings::{
+    ButtonLabels, ConfirmButton, ControllerHints, Picture, PictureSettings, Surround,
+};
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -80,6 +82,8 @@ pub struct Status {
     pub picture: PictureSettings,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
+    /// The buttons of the player's controller.
+    pub controller: ControllerHints,
     /// The discs of the game.
     pub discs: DiscStatus,
 }
@@ -99,6 +103,10 @@ pub enum Command {
     FillScreen(bool),
     /// A write of `Vibration`.
     Vibration(bool),
+    /// A write of `ButtonLabels`.
+    ButtonLabels(ButtonLabels),
+    /// A write of `ConfirmButton`.
+    ConfirmButton(ConfirmButton),
     /// A write of `Disc`, one of the game's.
     Disc(u32),
 }
@@ -165,6 +173,8 @@ struct Changes {
     surround: bool,
     fill_screen: bool,
     vibration: bool,
+    button_labels: bool,
+    confirm_button: bool,
     disc: bool,
     disc_error: bool,
 }
@@ -179,6 +189,8 @@ impl Changes {
             surround: old.picture.surround != new.picture.surround,
             fill_screen: old.picture.fill_screen != new.picture.fill_screen,
             vibration: old.vibration != new.vibration,
+            button_labels: old.controller.button_labels != new.controller.button_labels,
+            confirm_button: old.controller.confirm_button != new.controller.confirm_button,
             disc: old.discs.disc != new.discs.disc,
             disc_error: old.discs.error != new.discs.error,
         }
@@ -192,6 +204,8 @@ impl Changes {
             || self.surround
             || self.fill_screen
             || self.vibration
+            || self.button_labels
+            || self.confirm_button
             || self.disc
             || self.disc_error
     }
@@ -311,6 +325,15 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     }
     if changes.vibration {
         property_changed(&iface, "Vibration", game.shared.status().vibration).await?;
+    }
+    let controller = game.shared.status().controller;
+    if changes.button_labels {
+        let value = controller.button_labels.as_str().to_owned();
+        property_changed(&iface, "ButtonLabels", value).await?;
+    }
+    if changes.confirm_button {
+        let value = controller.confirm_button.as_str().to_owned();
+        property_changed(&iface, "ConfirmButton", value).await?;
     }
     if changes.disc {
         property_changed(&iface, "Disc", game.shared.status().discs.disc).await?;
@@ -449,6 +472,33 @@ impl Game {
     #[zbus(property)]
     async fn set_vibration(&self, value: bool) {
         self.forward(Command::Vibration(value)).await;
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn button_labels(&self) -> String {
+        let controller = self.shared.status().controller;
+        controller.button_labels.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_button_labels(&self, value: String) -> fdo::Result<()> {
+        let labels = ButtonLabels::parse(&value).ok_or_else(|| invalid("ButtonLabels", &value))?;
+        self.forward(Command::ButtonLabels(labels)).await;
+        Ok(())
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn confirm_button(&self) -> String {
+        let controller = self.shared.status().controller;
+        controller.confirm_button.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_confirm_button(&self, value: String) -> fdo::Result<()> {
+        let button =
+            ConfirmButton::parse(&value).ok_or_else(|| invalid("ConfirmButton", &value))?;
+        self.forward(Command::ConfirmButton(button)).await;
+        Ok(())
     }
 
     #[zbus(property(emits_changed_signal = "const"))]
@@ -668,6 +718,14 @@ mod tests {
         #[zbus(property)]
         fn set_vibration(&self, value: bool) -> zbus::Result<()>;
         #[zbus(property)]
+        fn button_labels(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_button_labels(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn confirm_button(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_confirm_button(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
         fn disc(&self) -> zbus::Result<u32>;
         #[zbus(property)]
         fn set_disc(&self, value: u32) -> zbus::Result<()>;
@@ -723,6 +781,12 @@ mod tests {
                             status.picture.fill_screen = fill_screen
                         }
                         Command::Vibration(vibration) => status.vibration = vibration,
+                        Command::ButtonLabels(labels) => {
+                            status.controller.button_labels = labels;
+                        }
+                        Command::ConfirmButton(button) => {
+                            status.controller.confirm_button = button;
+                        }
                         Command::Disc(disc) => status.discs.disc = disc,
                     }
                     match behaviour {
@@ -743,6 +807,7 @@ mod tests {
             save_error: None,
             picture: PictureSettings::default(),
             vibration: true,
+            controller: ControllerHints::default(),
             discs: DiscStatus {
                 discs: 2,
                 disc: 1,
@@ -820,6 +885,33 @@ mod tests {
             assert!(!change.get().await?);
             caller.set_vibration(true).await?;
             assert!(caller.vibration().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn the_buttons_of_the_controller_are_written_and_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let caller = client(&path).await?;
+            let listener = client(&path).await?;
+            let mut labels = listener.receive_button_labels_changed().await;
+            let mut buttons = listener.receive_confirm_button_changed().await;
+            labels.next().await;
+            buttons.next().await;
+            assert_eq!(caller.button_labels().await?, "position");
+            caller.set_button_labels("nintendo").await?;
+            let change = labels.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "nintendo");
+            assert!(caller.set_button_labels("Xbox").await.is_err());
+
+            assert_eq!(caller.confirm_button().await?, "bottom");
+            caller.set_confirm_button("right").await?;
+            let change = buttons.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "right");
+            assert!(caller.set_confirm_button("left").await.is_err());
             Ok(())
         });
         Ok(())

@@ -301,6 +301,22 @@ pub(crate) fn files_of(
     program: &str,
     interrupt: &Interrupt,
 ) -> Result<Option<Vec<GameFile>>, PackageError> {
+    let Some(mut files) = files_in(dir, interrupt)? else {
+        return Ok(None);
+    };
+    if files.iter().any(is_cartridge) {
+        return Ok(None);
+    }
+    files.sort_by(|a, b| (a.path != program, &a.path).cmp(&(b.path != program, &b.path)));
+    Ok(Some(files))
+}
+
+/// The files in the folder `dir`, without those computers add. `None` once `interrupt` is
+/// set.
+pub(crate) fn files_in(
+    dir: &Path,
+    interrupt: &Interrupt,
+) -> Result<Option<Vec<GameFile>>, PackageError> {
     let mut files = Vec::new();
     let mut pending: Vec<(PathBuf, String, usize)> = vec![(dir.to_owned(), String::new(), 0)];
     while let Some((dir, below, depth)) = pending.pop() {
@@ -333,10 +349,6 @@ pub(crate) fn files_of(
             }
         }
     }
-    if files.iter().any(is_cartridge) {
-        return Ok(None);
-    }
-    files.sort_by(|a, b| (a.path != program, &a.path).cmp(&(b.path != program, &b.path)));
     files::distinct(files).map(Some)
 }
 

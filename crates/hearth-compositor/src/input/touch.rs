@@ -138,6 +138,7 @@ impl State {
         point: Point<f64, Raw>,
         time_ms: u32,
     ) {
+        self.hearth.player_active();
         // A cancellation that is due would also end the touch that starts.
         self.cancel_misplaced_touches();
         let hearth = &self.hearth;
@@ -177,6 +178,7 @@ impl State {
     }
 
     pub fn touch_motion(&mut self, slot: TouchSlot, point: Point<f64, Raw>, time_ms: u32) {
+        self.hearth.player_active();
         let Some(finger) = self.hearth.touch.fingers.get(&slot) else {
             return;
         };
@@ -201,6 +203,7 @@ impl State {
     }
 
     pub fn touch_up(&mut self, slot: TouchSlot, time_ms: u32) {
+        self.hearth.player_active();
         let Some(finger) = self.hearth.touch.fingers.remove(&slot) else {
             return;
         };

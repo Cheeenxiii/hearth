@@ -1,11 +1,13 @@
 //! Native programs, run by the installed `hearth-native`.
 
 use std::fs::{self, Permissions};
+use std::future;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use hearth_games::{
-    Engine, Engines, Exit, Game, GameId, Launch, PictureSettings, SystemId, Termination,
+    App, Engine, Engines, Error, Exit, Game, GameId, Launch, PictureSettings, Preparation,
+    SystemId, Termination,
 };
 
 use super::windows::{ENGINES_DIR, PLAY_LIMIT, START_LIMIT, wait_for};
@@ -64,7 +66,43 @@ impl Run {
         }
         .await;
         self.record("native-crash", crashed);
+        let prepared = self.prepared(engine).await;
+        self.record("native-preparation", prepared);
         self.clean_up();
+    }
+
+    /// Has a program prepare a file it can only read, then refuse it.
+    async fn prepared(&self, engine: &Engine) -> Outcome {
+        let content_dir = self.root.join("native-preparation");
+        let recipe = content_dir.join("recipe.toml");
+        let setup = content_dir.join("setup");
+        let prepare = async |script: &str| {
+            let install = || -> std::io::Result<()> {
+                install(&content_dir, script)?;
+                fs::create_dir_all(content_dir.join("files/given"))?;
+                fs::write(content_dir.join("files/given/original.exa"), "original")?;
+                fs::create_dir(&setup)
+            };
+            install().map_err(fail)?;
+            let preparation = Preparation {
+                engine,
+                content: &recipe,
+                content_dir: &content_dir,
+            };
+            let prepare = self.games.prepare(preparation, |_| (), future::pending());
+            within(START_LIMIT, prepare).await
+        };
+        let script = "#!/bin/sh\necho changed 2> /dev/null > \"$1\"\ncat \"$1\" > ~/prepared\n";
+        prepare(script).await?.map_err(fail)?;
+        let prepared = fs::read_to_string(setup.join("home/prepared")).map_err(fail)?;
+        if prepared != "original" {
+            return Err(format!("the program prepared {prepared:?}"));
+        }
+        fs::remove_dir_all(&setup).map_err(fail)?;
+        match prepare("#!/bin/sh\necho 'not this file'\nexit 1\n").await? {
+            Err(Error::PreparationRefused(why)) if why == "not this file" => self.no_unit_left(),
+            other => Err(format!("a refusal gave {other:?}")),
+        }
     }
 
     /// Installs the script `program` in the directory `name` and starts it: the
@@ -79,16 +117,11 @@ impl Run {
         let content_dir = self.root.join(name);
         let save_dir = self.root.join(format!("{name}-save"));
         let recipe = content_dir.join("recipe.toml");
-        let program_dir = content_dir.join("content/program");
         let install = || -> std::io::Result<()> {
-            for directory in [&program_dir, &content_dir.join("content/home"), &save_dir] {
-                fs::create_dir_all(directory)?;
-            }
-            fs::write(&recipe, include_str!("native/recipe.toml"))?;
-            fs::write(program_dir.join("program"), program)?;
-            fs::set_permissions(program_dir.join("program"), Permissions::from_mode(0o755))?;
+            install(&content_dir, program)?;
+            fs::create_dir_all(&save_dir)?;
             if on_image {
-                fs::write(program_dir.join("offers"), OFFERS)?;
+                fs::write(content_dir.join("content/program/offers"), OFFERS)?;
             }
             Ok(())
         };
@@ -106,11 +139,26 @@ impl Run {
             vibration: true,
             gpu_power: None,
             program: &program_settings(),
+            app: on_image.then_some(App { drives: true }),
         };
-        let start = self.games.start(launch, std::future::pending());
+        let start = self.games.start(launch, future::pending());
         let game = within(START_LIMIT, start).await?.map_err(fail)?;
         Ok((game, save_dir))
     }
+}
+
+/// Puts the recipe and the script `program` in `content_dir`.
+fn install(content_dir: &Path, program: &str) -> std::io::Result<()> {
+    let program_dir = content_dir.join("content/program");
+    for directory in [&program_dir, &content_dir.join("content/home")] {
+        fs::create_dir_all(directory)?;
+    }
+    fs::write(
+        content_dir.join("recipe.toml"),
+        include_str!("native/recipe.toml"),
+    )?;
+    fs::write(program_dir.join("program"), program)?;
+    fs::set_permissions(program_dir.join("program"), Permissions::from_mode(0o755))
 }
 
 /// Fails with what the program found wrong, one fault a line.

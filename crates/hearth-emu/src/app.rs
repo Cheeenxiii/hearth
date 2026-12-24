@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use calloop::{LoopSignal, PostAction};
 use hearth_engine::control::{Command, Publisher, Request, State, Status};
-use hearth_engine::{DiscStatus, Picture, PictureSettings};
+use hearth_engine::{ControllerHints, DiscStatus, Picture, PictureSettings};
 
 use crate::audio::Audio;
 use crate::discs::{self, Changer};
@@ -264,6 +264,7 @@ pub struct App {
     // Dropped before the windows of `host`: see `start_hardware`.
     console: Console,
     host: Host,
+    controller: ControllerHints,
     saves: Saves,
     wayland: Wayland,
     loop_signal: LoopSignal,
@@ -323,6 +324,7 @@ impl App {
             callback_pending: false,
             exit: None,
             publisher,
+            controller: ControllerHints::default(),
             placement: Placement::Placed,
             entered: false,
         }
@@ -353,6 +355,7 @@ impl App {
             save_error: self.saves.error(),
             picture: self.host.screens.settings(),
             vibration: self.host.gamepads.vibration(),
+            controller: self.controller,
             discs: self.console.discs(),
         }
     }
@@ -577,6 +580,9 @@ impl App {
                     self.host.gamepads.set_vibration(vibration);
                 }
             }
+            // The game shows its own marks.
+            Command::ButtonLabels(labels) => self.controller.button_labels = labels,
+            Command::ConfirmButton(button) => self.controller.confirm_button = button,
             Command::Disc(disc) => self.console.changer.choose(disc),
         }
         // A command that made the engine start exiting (a failed present) is

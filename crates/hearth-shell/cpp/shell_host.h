@@ -20,6 +20,7 @@ class QScreen;
 
 namespace hearth {
 
+class IdleProtocol;
 class ShellController;
 class ShellProtocol;
 struct Finds;
@@ -92,6 +93,7 @@ private:
 
     ShellController &m_controller;
     std::unique_ptr<ShellProtocol> m_protocol;
+    std::unique_ptr<IdleProtocol> m_idle;
     QTranslator m_translator;
     QQmlEngine m_engine;
     HomeWindow m_home;

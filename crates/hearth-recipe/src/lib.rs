@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use hearth_games::Position;
 
-pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, SettingValues};
+pub use command::{Command, FILES, HOME, PROGRAM, SettingValues};
 use command::{Setting, Template};
 pub use licence::Licence;
 pub use parse::RecipeError;
@@ -99,6 +99,16 @@ fn is_named_hearth(name: &str) -> bool {
 pub enum Kind {
     Game,
     App,
+}
+
+impl Kind {
+    /// Its name in a recipe.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Game => "game",
+            Self::App => "app",
+        }
+    }
 }
 
 /// Who built the program, according to the recipe.

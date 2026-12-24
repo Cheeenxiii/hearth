@@ -36,6 +36,12 @@ pub(crate) trait Game1 {
     #[zbus(property)]
     fn set_vibration(&self, value: bool) -> zbus::Result<()>;
 
+    #[zbus(property)]
+    fn set_button_labels(&self, value: &str) -> zbus::Result<()>;
+
+    #[zbus(property)]
+    fn set_confirm_button(&self, value: &str) -> zbus::Result<()>;
+
     #[zbus(property(emits_changed_signal = "const"))]
     fn discs(&self) -> zbus::Result<u32>;
 

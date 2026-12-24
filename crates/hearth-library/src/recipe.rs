@@ -16,8 +16,8 @@ use crate::package::{self, Archive, PackageError};
 pub const RECIPE_EXTENSION: &str = "hearth-recipe";
 
 /// Largest recipe file, in bytes, and largest total of what it holds.
-const FILE_LIMIT: u64 = 16 * 1024 * 1024;
-const CONTENT_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+pub(crate) const CONTENT_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Largest `recipe.toml` read, in bytes.
 const TEXT_LIMIT: u64 = 256 * 1024;
@@ -50,8 +50,33 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, RecipeFileError> {
     Err(RecipeFileError::Content(message.into()))
 }
 
+/// A recipe file, open.
+pub(crate) struct RecipeFile {
+    pub recipe: Recipe,
+    /// Its `recipe.toml`.
+    pub text: String,
+    pub archive: Archive,
+}
+
+impl RecipeFile {
+    /// The files that go over the program: the place of each in the archive, and where it
+    /// goes.
+    pub(crate) fn own_files(&self) -> Vec<(usize, LayerPath)> {
+        (0..self.archive.len())
+            .filter_map(|index| {
+                let name = self.archive.name_for_index(index)?.ok()?;
+                Some((index, layer_file(&name)?))
+            })
+            .collect()
+    }
+}
+
 /// Reads the recipe in the file at `path`, and checks what the file holds beside it.
 pub fn read_recipe(path: &Path) -> Result<Recipe, RecipeFileError> {
+    Ok(open(path)?.recipe)
+}
+
+pub(crate) fn open(path: &Path) -> Result<RecipeFile, RecipeFileError> {
     if fs::metadata(path)?.len() > FILE_LIMIT {
         return refuse("the file is over 16 MiB");
     }
@@ -68,7 +93,11 @@ pub fn read_recipe(path: &Path) -> Result<Recipe, RecipeFileError> {
             return refuse("the cover is not a still PNG or JPEG image of at most 4,096 pixels");
         }
     }
-    Ok(recipe)
+    Ok(RecipeFile {
+        recipe,
+        text,
+        archive,
+    })
 }
 
 fn read_entry(archive: &mut Archive, name: &str, limit: u64) -> Result<Vec<u8>, RecipeFileError> {

@@ -666,6 +666,7 @@ impl ShellController {
                 return self.handle_now(Input::Clock { date, time });
             }
             Effect::RecordFirstBoot(step) => Command::RecordFirstBoot(step),
+            Effect::TellController => Command::TellController(self.shell.controller_hints()),
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -1004,6 +1005,14 @@ impl ShellController {
 
     pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
         self.handle_now(Input::Marks(button_marks(labels)));
+    }
+
+    pub(crate) fn input_idle(self: Pin<&mut Self>, idle: bool) {
+        self.handle_now(Input::InputIdle(idle));
+    }
+
+    pub(crate) fn app_plays(self: Pin<&mut Self>, plays: bool) {
+        self.handle_now(Input::AppPlays(plays));
     }
 
     pub(crate) fn set_confirms_right(self: Pin<&mut Self>, right: bool) {

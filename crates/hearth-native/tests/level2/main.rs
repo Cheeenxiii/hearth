@@ -5,6 +5,7 @@
 //! root keeps its privileges in the programs it starts.
 
 mod harness;
+mod link;
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt as _;
@@ -246,5 +247,54 @@ fn a_save_that_cannot_be_synced_is_told() -> TestResult {
     assert_eq!(zbus::block_on(control.save_error())?, "failed");
     unit.signal_first("TERM")?;
     assert_eq!(unit.status()?, 7);
+    Ok(())
+}
+
+#[test]
+fn a_preparation_writes_a_layer_of_its_own_from_the_player_s_files() -> TestResult {
+    let mut console = Console::new()?;
+    console.write("game/files/given/original.exa", "the original")?;
+    console.write("game/files/program/data", "supplied")?;
+    console.write("game/content/program/old", "old")?;
+    let hidden = console.path("game").display().to_string();
+    let script = format!(
+        r#"
+        [ "$1" = prepare ] && [ $# = 2 ] || exit 1
+        [ -z "$(ls -A {hidden})" ] && [ -z "$QUEST_SIZE" ] || exit 1
+        echo progress 0.5
+        cat "$2" data > prepared
+        rm old
+        echo cached > $XDG_CACHE_HOME/cached
+        echo done > ~/done
+        sleep 60 &
+    "#
+    );
+    assert_eq!(console.prepare(&script)?.status()?, 0);
+    let setup = console.path("game/setup");
+    assert_eq!(
+        fs::read_to_string(setup.join("program/prepared"))?,
+        "the originalsupplied"
+    );
+    assert_eq!(fs::read_to_string(setup.join("home/done"))?, "done\n");
+    assert_eq!(fs::read_dir(&setup)?.count(), 2);
+
+    let look = "cat prepared ~/done > ~/seen; [ ! -e old ]; echo $? >> ~/seen";
+    assert_eq!(console.play("ann", look)?.status()?, 0);
+    assert_eq!(
+        fs::read_to_string(console.path("saves/ann/home/seen"))?,
+        "the originalsupplieddone\n0\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_preparation_that_refuses_the_files_says_why() -> TestResult {
+    let mut console = Console::new()?;
+    let script = "echo progress 0.1; echo reading; echo 'not the right file' >&2; exit 4";
+    assert_eq!(console.prepare(script)?.status()?, 3);
+    assert_eq!(
+        fs::read_to_string(console.path("game/setup/output"))?,
+        "reading\nnot the right file"
+    );
     Ok(())
 }

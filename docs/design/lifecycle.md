@@ -123,6 +123,8 @@ Details:
 
 **What counts as activity.** Any action or key the shell receives, any touch on text entry's keyboard, field or Cancel button and, to build, any touch on a screen of the shell ([Touch](interaction.md#touch)). Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, quick access, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under quick access or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
 
+**Over an app** ([ADR 0041](../adr/0041-recipes.md#dimming-and-sleep)) in the foreground, under quick access or not, the timers run from the last input, of a controller, the keyboard or a touch, which the compositor tells the shell of. They do not run while the app plays something and says so, for four hours without an input at most, and start anew once it is over. While the picture is dimmed or off, the app gets no input, and what it starts to play does not light the picture.
+
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are in Settings > Display, with their values and defaults ([content.md](content.md#display)). As on the Switch, the console sleeps after one delay while its own screen shows the picture, and after another, longer, while an external display does.
 
 **States.**

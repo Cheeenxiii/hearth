@@ -132,6 +132,7 @@ impl Run {
             vibration: true,
             gpu_power: None,
             program: &program_settings(),
+            app: None,
         };
         let start = self.games.start(launch, std::future::pending());
         let game = within(START_LIMIT, start).await?.map_err(fail)?;

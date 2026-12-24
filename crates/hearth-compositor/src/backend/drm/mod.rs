@@ -10,6 +10,7 @@
 //! are taken from the keyboard stream and sent to the shell.
 
 mod connector;
+mod gamepads;
 mod gles;
 
 use std::collections::HashMap;
@@ -53,6 +54,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{DeviceFd, Logical, Point, Raw};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 
+use self::gamepads::Gamepads;
 use crate::backend::{Backend, RenderOutcome};
 use crate::displays::{Description, DisplayDriver};
 use crate::input::keyboards::driver_of_keyboard;
@@ -80,6 +82,7 @@ pub struct Drm {
     /// The seat's primary GPU, the only one Hearth drives.
     primary_node: DrmNode,
     gpu: Option<Box<Gpu>>,
+    gamepads: Gamepads,
 }
 
 /// An opened GPU: its KMS device, renderer and lit connectors.
@@ -165,6 +168,7 @@ impl Drm {
             libinput: libinput.clone(),
             primary_node,
             gpu: None,
+            gamepads: Gamepads::default(),
         };
 
         let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
@@ -186,6 +190,7 @@ impl Drm {
         );
 
         let loop_handle = hearth.loop_handle.clone();
+        gamepads::watch(&loop_handle)?;
         loop_handle
             .insert_source(udev, |event, _, state| {
                 let State { hearth, backend } = state;

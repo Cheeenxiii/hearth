@@ -99,6 +99,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         for keyboard in state.hearth.keyboards.connected() {
             shell.keyboard(keyboard.id, keyboard.syspath.clone());
         }
+        shell.app_plays(state.hearth.app_plays().into());
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }
@@ -469,6 +470,12 @@ fn send_retained_frame_to(shell: &HearthShellV1, output: &Output) {
 pub fn send_confirm_button(hearth: &Hearth) {
     if let Some(shell) = &hearth.shell {
         shell.confirm_button(protocol_place(hearth.confirm_place()));
+    }
+}
+
+pub fn send_app_plays(hearth: &Hearth) {
+    if let Some(shell) = &hearth.shell {
+        shell.app_plays(hearth.app_plays().into());
     }
 }
 

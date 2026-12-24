@@ -38,10 +38,11 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
-    DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
-    ProgramSettings, Recovered, SaveError, SystemId,
+    App, ControllerHints, DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch,
+    PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, SystemId,
 };
 use hearth_machine::Machine;
+use hearth_recipe::Kind;
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};
@@ -77,6 +78,8 @@ pub enum Command {
     TakeInhibitor,
     /// Changes the profiles.
     Profile(profiles::Request),
+    /// Gives the open game the buttons of the controller last used.
+    TellController(ControllerHints),
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
     /// Records that the first boot is done up to a step.
@@ -178,16 +181,31 @@ impl Session {
     }
 }
 
+/// What the open game may lack, and is given as it resumes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Owed {
+    Nothing,
+    /// The controller changed while it was paused, which does not thaw it.
+    Controller,
+    /// Its engine did not take its settings, or a previous shell started it.
+    Settings,
+}
+
+impl Owed {
+    /// Once every setting was written, which the engine has `taken` or not.
+    fn after(taken: bool) -> Self {
+        if taken { Self::Nothing } else { Self::Settings }
+    }
+}
+
 pub struct Supervisor<R> {
     games: Games,
     library: Arc<hearth_library::Library>,
     engines: Engines,
     paths: Paths,
     settings: Settings,
-    /// Whether the open game may lack the current settings, which it is then
-    /// given as it resumes: its engine did not take them, or a previous shell
-    /// started it.
-    settings_owed: bool,
+    controller: ControllerHints,
+    owed: Owed,
     current: Option<Game>,
     session: Option<Session>,
     /// logind's delay inhibitor for sleep and shutdown, held while the console
@@ -211,7 +229,8 @@ impl<R: Fn(Input)> Supervisor<R> {
             engines,
             paths,
             settings,
-            settings_owed: false,
+            controller: ControllerHints::default(),
+            owed: Owed::Nothing,
             current: None,
             session: None,
             inhibitor: None,
@@ -289,7 +308,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         self.session = Some(Session::new(game.profile(), game.id(), !paused));
         self.current = Some(game);
-        self.settings_owed = true;
+        self.owed = Owed::Settings;
         Some(recovered)
     }
 
@@ -371,6 +390,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 game: title,
                 program,
             } => {
+                self.controller = program.controller;
                 let input = match self
                     .start(profile, &title, &program, stop_asked(commands, waiting))
                     .await
@@ -378,7 +398,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     Ok(game) => {
                         let instance = game.unit().to_string();
                         self.session = Some(Session::new(profile, game.id(), true));
-                        self.settings_owed = false;
+                        self.owed = Owed::Nothing;
                         self.current = Some(game);
                         Input::GameStarted { instance }
                     }
@@ -421,6 +441,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.change_profiles(request).await;
                 false
             }
+            Command::TellController(controller) => self.tell_controller(controller).await,
             Command::StoreSettings(settings) => self.store(settings).await,
             Command::RecordFirstBoot(step) => {
                 self.record_first_boot(step).await;
@@ -462,8 +483,8 @@ impl<R: Fn(Input)> Supervisor<R> {
     }
 
     /// Stores the settings and gives the open game its own; returns whether it
-    /// ended instead. A game that is owed settings gets them only as it
-    /// resumes, so that an engine that does not answer holds up nothing
+    /// ended instead. A game that did not take the last ones gets them only as
+    /// it resumes, so that an engine that does not answer holds up nothing
     /// meanwhile.
     async fn store(&mut self, settings: Settings) -> bool {
         let stored = settings.clone();
@@ -471,9 +492,22 @@ impl<R: Fn(Input)> Supervisor<R> {
         if let Err(error) = blocking::unblock(move || stored.store(&file)).await {
             error!(%error, "cannot store the settings");
         }
-        let before = std::mem::replace(&mut self.settings, settings);
-        let changed = game_settings(&before) != game_settings(&self.settings);
-        changed && !self.settings_owed && self.configure().await
+        let before = self.game_settings();
+        self.settings = settings;
+        before != self.game_settings() && self.owed != Owed::Settings && self.configure().await
+    }
+
+    /// Gives the open game the buttons of the controller, once it resumes if it
+    /// is paused; returns whether it ended instead.
+    async fn tell_controller(&mut self, controller: ControllerHints) -> bool {
+        if std::mem::replace(&mut self.controller, controller) == controller {
+            return false;
+        }
+        if self.session.as_ref().is_some_and(Session::is_paused) {
+            self.owed = self.owed.max(Owed::Controller);
+            return false;
+        }
+        self.configure().await
     }
 
     async fn record_first_boot(&self, completed: Step) {
@@ -484,14 +518,23 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
+    /// What an open game takes.
+    fn game_settings(&self) -> GameSettings {
+        GameSettings {
+            picture: self.settings.preferences.picture,
+            vibration: self.settings.preferences.vibration,
+            controller: self.controller,
+        }
+    }
+
     /// Gives the open game the settings; returns whether it ended instead.
     async fn configure(&mut self) -> bool {
         let Some(game) = &self.current else {
             return false;
         };
-        match game.configure(game_settings(&self.settings)).await {
+        match game.configure(self.game_settings()).await {
             Ok(taken) => {
-                self.settings_owed = !taken;
+                self.owed = Owed::after(taken);
                 self.report_refrozen();
                 false
             }
@@ -681,10 +724,10 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
-        let owed = self.settings_owed.then(|| game_settings(&self.settings));
+        let owed = (self.owed != Owed::Nothing).then(|| self.game_settings());
         match game.resume(owed).await {
             Ok(taken) => {
-                self.settings_owed = !taken;
+                self.owed = Owed::after(taken);
                 if let Some(session) = &mut self.session {
                     session.resumed();
                 }
@@ -709,10 +752,14 @@ impl<R: Fn(Input)> Supervisor<R> {
             .for_system(title.system)
             .ok_or(StartError::NoEngine(title.system))?;
         let library = Arc::clone(&self.library);
-        let game = title.id;
-        let save_dir = blocking::unblock(move || library.create_save_dir(&profile, &game))
-            .await?
-            .ok_or(StartError::NoProfile(profile))?;
+        let game = title.clone();
+        let (save_dir, recipe) = blocking::unblock(move || {
+            library
+                .create_save_dir(&profile, &game.id)
+                .map(|save_dir| (save_dir, library.recipe(&game)))
+        })
+        .await?;
+        let save_dir = save_dir.ok_or(StartError::NoProfile(profile))?;
         // Read at each start: it is written again when the compositor starts again.
         let machine = Machine::read().unwrap_or_else(|error| {
             warn!(%error, "nothing is known of the machine");
@@ -734,6 +781,11 @@ impl<R: Fn(Input)> Supervisor<R> {
                     vibration: self.settings.preferences.vibration,
                     gpu_power: machine.gpu_power,
                     program,
+                    app: recipe
+                        .filter(|recipe| recipe.kind == Kind::App)
+                        .map(|recipe| App {
+                            drives: recipe.drives,
+                        }),
                 },
                 cancelled,
             )
@@ -753,14 +805,6 @@ async fn stop_asked(commands: &async_channel::Receiver<Command>, waiting: &mut V
         }
     }
     future::pending().await
-}
-
-/// Those of the settings that an open game takes.
-fn game_settings(settings: &Settings) -> GameSettings {
-    GameSettings {
-        picture: settings.preferences.picture,
-        vibration: settings.preferences.vibration,
-    }
 }
 
 /// Logs a pause that did not make the game's save durable; the game keeps

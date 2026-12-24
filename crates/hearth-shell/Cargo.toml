@@ -21,6 +21,7 @@ hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
 hearth-machine = { path = "../hearth-machine" }
+hearth-recipe = { path = "../hearth-recipe" }
 hearth-system = { path = "../hearth-system" }
 hearth-wireless = { path = "../hearth-wireless" }
 libc = "0.2"

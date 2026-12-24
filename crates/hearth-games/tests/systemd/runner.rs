@@ -18,9 +18,9 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    ButtonMarks, DiscDrive, Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState,
-    Games, Launch, PausedSave, Picture, PictureSettings, ProfileId, ProgramSettings, Recovered,
-    SaveError, Surround, SystemId, Termination, UnitName,
+    ButtonMarks, ControllerHints, DiscDrive, Engine, Error, Exit, Game, GameEvent, GameId,
+    GameSettings, GameState, Games, Launch, PausedSave, Picture, PictureSettings, ProfileId,
+    ProgramSettings, Recovered, SaveError, Surround, SystemId, Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
@@ -287,8 +287,10 @@ fn program_settings() -> ProgramSettings {
         language: "fr",
         interface_size: "standard",
         reduced_motion: false,
-        button_marks: ButtonMarks::Xbox,
-        confirms_right: false,
+        controller: ControllerHints {
+            marks: ButtonMarks::Xbox,
+            confirms_right: false,
+        },
         player: "-Zoé".to_owned(),
     }
 }
@@ -493,6 +495,7 @@ impl Run {
             vibration: true,
             gpu_power: None,
             program: &program_settings(),
+            app: None,
         };
         let game = self.games.start(launch, cancelled).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);
@@ -755,6 +758,10 @@ impl Run {
             let settings = GameSettings {
                 picture,
                 vibration: true,
+                controller: ControllerHints {
+                    marks: ButtonMarks::Nintendo,
+                    confirms_right: true,
+                },
             };
             if !game.configure(settings).await.map_err(fail)? {
                 return Err("the engine did not take the settings".to_owned());
@@ -767,7 +774,7 @@ impl Run {
                 }
                 Ok(())
             };
-            expect_received("soft blurred true true")?;
+            expect_received("soft blurred true true nintendo right")?;
             self.expect_state(&game, GameState::Frozen).await?;
             let owed = GameSettings {
                 vibration: false,
@@ -776,7 +783,7 @@ impl Run {
             if !game.resume(Some(owed)).await.map_err(fail)? {
                 return Err("the engine did not take the settings it was owed".to_owned());
             }
-            expect_received("soft blurred true false")?;
+            expect_received("soft blurred true false nintendo right")?;
             self.expect_state(&game, GameState::Running).await?;
             self.stop_normally(&game).await
         }

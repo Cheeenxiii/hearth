@@ -49,8 +49,8 @@
       controller with the events of its object, then controllers_done, keyboard for every
       keyboard, output_level for every output whose level is not settled at
       1, retained_frame for every output that holds one, game_mapped for
-      every mapped game, then foreground, so that a shell restarted while a
-      game runs recovers the current state. An output the shell binds after
+      every mapped game, foreground, then app_plays, so that a shell
+      restarted while a game runs recovers the current state. An output the shell binds after
       the hearth_shell_v1 object is told its primary_output, output_level and
       retained_frame when it binds it.
 
@@ -245,7 +245,9 @@
         enabled starts at 1, but off, at 0, when the primary output was at 0
         or fading to it, so that nothing lights while the screen is off. A
         request that comes during a fade starts a new fade from the current
-        level.
+        level. While the primary output is at a level below 1, the game in the
+        foreground gets no input: the press that brings the picture back does
+        nothing else.
       </description>
       <arg name="output" type="object" interface="wl_output"/>
       <arg name="level" type="fixed"/>
@@ -519,10 +521,23 @@
       <entry name="pressed" value="1"/>
     </enum>
 
+    <event name="app_plays">
+      <description summary="an app asks to keep the console awake">
+        Whether the app in the foreground, under an overlay or not, plays
+        something: a surface of its windows, which may be covered by another of
+        them, has a buffer and an inhibitor of idle-inhibit-unstable-v1
+        (ADR 0041). An inhibitor does not count while
+        the primary output is at a level below 1, nor once four hours have
+        passed without an input. Sent on bind and when it changes. The player's
+        input is told by ext-idle-notify-v1.
+      </description>
+      <arg name="plays" type="uint" summary="1 or 0"/>
+    </event>
+
     <event name="action">
       <description summary="a controller action changed state">
-        Sent while the shell has focus (home in the foreground, or an
-        overlay mapped), and for guide and quick in every state, including
+        Sent while the shell has focus (home in the foreground, an overlay
+        mapped, or a picture dimmed by set_output_level), and for guide and quick in every state, including
         while a game is the foreground or hung. A keyboard's Super key is
         sent as guide in every state and reaches no client.
 

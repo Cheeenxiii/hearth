@@ -4504,6 +4504,9 @@ impl State {
             new_order,
             controller_batteries: _,
             pressed_by: _,
+            // The library has no app.
+            input_idle: _,
+            app_plays: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);

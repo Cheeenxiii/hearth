@@ -10,4 +10,6 @@ pub mod unit;
 
 pub use discs::DiscStatus;
 pub use save_error::SaveError;
-pub use settings::{Picture, PictureSettings, Surround};
+pub use settings::{
+    ButtonLabels, ConfirmButton, ControllerHints, Picture, PictureSettings, Surround,
+};

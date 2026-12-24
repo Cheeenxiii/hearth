@@ -27,6 +27,10 @@ pub trait Game1 {
     fn state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn save_error(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn set_button_labels(&self, value: &str) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn set_confirm_button(&self, value: &str) -> zbus::Result<()>;
 }
 
 /// A running engine, killed when the value is dropped.
@@ -97,12 +101,16 @@ impl Unit {
         kill(signal, &self.engine.id().to_string())
     }
 
-    /// Signals the engine that the started program runs as the first process
-    /// of a PID namespace, its only child.
-    pub fn signal_first(&self, signal: &str) -> anyhow::Result<()> {
+    /// The engine that the started program runs as the first process of a PID
+    /// namespace, its only child.
+    pub fn first(&self) -> anyhow::Result<String> {
         let id = self.engine.id();
         let children = fs::read_to_string(format!("/proc/{id}/task/{id}/children"))?;
-        kill(signal, children.trim())
+        Ok(children.trim().to_owned())
+    }
+
+    pub fn signal_first(&self, signal: &str) -> anyhow::Result<()> {
+        kill(signal, &self.first()?)
     }
 
     /// Ends the compositor, with the connections it accepted.

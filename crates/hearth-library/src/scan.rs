@@ -26,11 +26,16 @@ use crate::installers;
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Archive, Entry, Package, PackageError};
+use crate::programs::{self, FoundRecipe};
+use crate::recipe::{self, RECIPE_EXTENSION};
 use crate::title;
 use crate::windows;
 
 /// Deepest folder level searched, the drive's root being level 0.
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_DEPTH: usize = 16;
+
+/// Most recipes taken from a drive.
+const RECIPES_LIMIT: usize = 500;
 
 /// Most files listed for the games of several files of one archive, whose sheets may each
 /// name the same ones.
@@ -199,7 +204,8 @@ pub enum Reason {
     NotRecognised,
     /// "Encrypted game": the keys of its console still protect it.
     Encrypted,
-    /// "Can't be installed here": its installer fails, or needs an answer.
+    /// "Can't be installed here": its installer fails, or needs an answer; or what a recipe
+    /// downloads is not what the recipe says, or does not go together.
     NotInstalled,
     /// "Couldn't be read".
     Unreadable,
@@ -234,7 +240,9 @@ pub struct DriveContents {
     /// New games by title, then games already on the console by title. Files of the same
     /// name and size are listed once.
     pub games: Vec<Candidate>,
-    /// Packages, game files and folders of Windows games that cannot be imported.
+    /// The recipes, by title.
+    pub recipes: Vec<FoundRecipe>,
+    /// Packages, game files, folders of Windows games and recipes that Hearth cannot take.
     pub refused: Vec<NotImported>,
 }
 
@@ -261,6 +269,7 @@ impl Library {
         let mut examined: Vec<Examined> = Vec::new();
         let mut windows_games = Vec::new();
         let mut programs = Vec::new();
+        let mut recipes = Vec::new();
         let installs = self.installers.is_some() && systems.contains(&SystemId::Pc);
         let mut files = 0;
         let mut pending: Vec<_> = mounts
@@ -341,6 +350,11 @@ impl Library {
                     images.add(&name, entry.path());
                     if installs && installers::may_be_installer(&name) {
                         beside.push((name.clone(), entry.path()));
+                    }
+                    if systems.contains(&SystemId::Native)
+                        && format::extension_of(&name).as_deref() == Some(RECIPE_EXTENSION)
+                    {
+                        recipes.push(entry.path());
                     }
                     if may_hold_games(&name) {
                         found.push((name, entry.path()));
@@ -435,6 +449,55 @@ impl Library {
             examined.push(installer);
         }
 
+        let mut contents = DriveContents::default();
+        let mut read = Vec::new();
+        for path in recipes {
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            if read.len() == RECIPES_LIMIT {
+                warn!("the drive has too many recipes: the others are left out");
+                break;
+            }
+            match recipe::read_recipe(&path) {
+                Ok(recipe) if recipe.claim_to_be_hearths().is_some() => {
+                    contents.refused.push(NotImported {
+                        file: FileName::of(&path),
+                        reason: Reason::NotRecognised,
+                    });
+                }
+                Ok(recipe) => read.push((path, recipe)),
+                Err(error) => {
+                    warn!(path = %path.display(), %error, "cannot take a recipe");
+                    let reason = Reason::from(error);
+                    unread |= reason == Reason::Unreadable;
+                    contents.refused.push(NotImported {
+                        file: FileName::of(&path),
+                        reason,
+                    });
+                }
+            }
+        }
+        let recipes: Vec<_> = read.iter().map(|(_, recipe)| recipe).collect();
+        let Some(parts) = programs::find_parts(&recipes, mounts, interrupt) else {
+            return Ok(None);
+        };
+        contents.recipes = read
+            .into_iter()
+            .zip(parts)
+            .map(|((path, recipe), parts)| FoundRecipe {
+                path,
+                recipe,
+                parts,
+            })
+            .collect();
+        let brought: HashSet<_> = contents
+            .recipes
+            .iter()
+            .flat_map(FoundRecipe::brought)
+            .collect();
+        examined.retain(|found| !brought.contains(found.path.as_path()));
+
         // The last file may have ended early.
         if interrupt.get().is_some() {
             return Ok(None);
@@ -444,7 +507,6 @@ impl Library {
             return Ok(None);
         }
 
-        let mut contents = DriveContents::default();
         for mut found in examined {
             contents.games.append(&mut found.contents.games);
             contents.refused.append(&mut found.contents.refused);
@@ -462,6 +524,9 @@ impl Library {
         contents
             .games
             .sort_by_cached_key(|game| (game.already_on_console, game.title.to_lowercase()));
+        contents
+            .recipes
+            .sort_by_cached_key(|found| found.recipe.title.in_language("en").to_lowercase());
         Ok(Some(contents))
     }
 }
