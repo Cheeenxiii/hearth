@@ -6068,7 +6068,7 @@ impl State {
                 if self.world.controller?.is_some() {
                     return None;
                 }
-                let missed = self.on_stack(NO_CONTROLLER) || idle && self.shell.game_in_front();
+                let missed = self.on_stack(NO_CONTROLLER) || idle;
                 self.connect_controller(CONTROLLERS[0], None);
                 self.handle(Input::Bluetooth(bluetooth::Event::Paired(Vec::new())));
                 return Some(if missed {
@@ -6090,6 +6090,8 @@ impl State {
                     }
                     return Some(if missed {
                         Happening::Event(&["controller-reconnected"])
+                    } else if idle {
+                        Happening::Event(&["controller-connected"])
                     } else {
                         Happening::Unseen
                     });

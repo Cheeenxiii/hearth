@@ -443,7 +443,7 @@ HOME = [
                           effect="the screen comes back, and the gamepad is paired"),
                     event("gamepad-found", "pop", when="critical-battery-open",
                           effect="the dialog shows again, and the gamepad is paired"),
-                    event("controller-connected", "pop", when="game-in-front",
+                    event("controller-connected", "pop",
                           effect="the screen comes back, and the no-controller state closes where it is open"),
                     event("gamepad-answers", "pop",
                           effect="the screen comes back, and the no-controller state closes where it is open"),
