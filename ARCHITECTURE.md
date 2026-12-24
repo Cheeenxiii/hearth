@@ -12,6 +12,7 @@ Three isolated first-party processes, with systemd as the process manager, and a
 | `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt; its behaviour and look are specified in [`docs/design/`](docs/design/README.md). (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user, `Type=notify` with watchdog |
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
 | `hearth-disc` | Tells which console the disc of a compressed image is for, and can only crash itself on a damaged one. One process per image, short-lived, with limits of memory and time. (M6, [0018](docs/adr/0018-game-library.md)) | started by the shell |
+| `hearth-machine` | Asks the drivers what the machine can run and writes the answer in `$XDG_RUNTIME_DIR/hearth/machine.toml`, where the shell reads it at each start of a game. A driver can only crash this program. Short-lived. (M24, [0048](docs/adr/0048-what-a-machine-can-run.md)) | `hearth-machine.service`, user, at each start of the compositor |
 | `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations, `hearth-games` and `hearth-system` with it, and no state. (M2, with the factory reset it offers, [0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
 
 The shell and the game are both Wayland clients of the compositor, which alone touches the display.
@@ -55,6 +56,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
   - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front), after a sleep, or found paused in front by a restarted shell;
   - `first boot step`, field `completed`, when a step of the first boot is done, once it is recorded;
   - `USB drive read`, field `games`, when the scan of a drive ends, with the number of its games that are not on the console;
+  - `a game was not imported`, from the library, field `reason`, a warning, when a game is refused or cannot be copied, not when the import is interrupted or the console's storage fails;
   - `import finished`, from the library, fields `end`, `imported`, `already` and `failed`, when an import ends, whatever ended it.
 
   `game` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither game line, unless it was still launching: it logs `game launched` once its first toplevel maps. `cargo xtask shell-screens` checks that `READY=1` is sent once and that `ready` and `home shown` are logged once each by the time home shows, and none of them on the boot scene.

@@ -71,8 +71,9 @@ enum Mode {
     /// Starts the first game, kills the shell during play, plays on, and goes
     /// to home and back through the new shell.
     KillShell { recording: PathBuf },
-    /// Imports the games of the USB drive into the empty console, starts the first one and
-    /// plays it.
+    /// Imports the games of the USB drive into the empty console, which refuses the damaged one,
+    /// starts the first of them, plays it, closes it and restarts the console; then starts it again
+    /// from home and plays it.
     Import { recording: PathBuf },
     /// Installs the Windows game of the USB drive on the empty console, starts it, plays it,
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
@@ -176,10 +177,18 @@ fn main() -> Result<()> {
         }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start_with_drive(handheld)?;
-            driver.import_games()?;
-            driver.launch_first_game()?;
-            driver.replay(&recording)?;
+            if Driver::is_set_up() {
+                let mut driver = Driver::start(handheld)?;
+                driver.launch_first_game()?;
+                driver.replay(&recording)?;
+            } else {
+                let mut driver = Driver::start_with_drive(handheld)?;
+                driver.import_beside_a_damaged_game()?;
+                driver.launch_first_game()?;
+                driver.replay(&recording)?;
+                driver.close_game()?;
+                driver.restart()?;
+            }
         }
         Mode::WindowsGame { recording } => {
             let recording = read(&recording)?;
@@ -194,7 +203,7 @@ fn main() -> Result<()> {
                 driver.replay(&recording)?;
                 driver.round_trip_with_pictures()?;
                 driver.replay(&recording)?;
-                driver.close_windows_game()?;
+                driver.close_game()?;
                 driver.restart()?;
             }
         }

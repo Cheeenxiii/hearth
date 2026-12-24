@@ -3,6 +3,8 @@
 use std::ffi::c_uint;
 use std::path::Path;
 
+use anyhow::{Context as _, ensure};
+
 use crate::games::Rgb;
 use crate::graphics::Graphics;
 use crate::input::pad::Mapper;
@@ -113,10 +115,23 @@ impl Machine {
         rom: Vec<u8>,
         pads: Vec<Mapper>,
     ) -> anyhow::Result<Machine> {
+        Self::load_with(name, file_name, rom, pads, None)
+    }
+
+    /// The same, at the level that sets `level`.
+    fn load_with(
+        name: &str,
+        file_name: &str,
+        rom: Vec<u8>,
+        pads: Vec<Mapper>,
+        level: Option<&str>,
+    ) -> anyhow::Result<Machine> {
         let directory = tempfile::tempdir()?;
         let c_path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
         let options = manifest_values(name, "--option")?
             .iter()
+            .map(String::as_str)
+            .chain(level)
             .map(|option| option.parse::<OptionOverride>())
             .collect::<Result<_, _>>()
             .map_err(anyhow::Error::msg)?;
@@ -142,6 +157,30 @@ impl Machine {
             player,
             directory,
         })
+    }
+
+    /// Checks that each level of the engine manifest of the core `name` makes it draw `rom` at
+    /// the level's scale, where the console's own picture has `size`.
+    pub fn check_levels(
+        name: &str,
+        file_name: &str,
+        rom: &[u8],
+        size: (u32, u32),
+    ) -> anyhow::Result<()> {
+        let levels = manifest_values(name, "--level")?;
+        ensure!(!levels.is_empty(), "{name} has no levels");
+        for level in &levels {
+            let (scale, option) = level.split_once(':').context("a level without a scale")?;
+            let scale: u32 = scale.parse()?;
+            let mut machine =
+                Self::load_with(name, file_name, rom.to_vec(), Vec::new(), Some(option))?;
+            let (geometry, _) = machine.core.av_info();
+            ensure!(
+                (geometry.width, geometry.height) == (size.0 * scale, size.1 * scale),
+                "{level}: {geometry:?}"
+            );
+        }
+        Ok(())
     }
 
     /// Where the core keeps the saves it writes itself.

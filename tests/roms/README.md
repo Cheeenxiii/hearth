@@ -15,5 +15,6 @@ tests are written in Rust, in
   band on the upper screen and the squares on the lower one, plays the same
   sound, and keeps the same numbers in the cartridge's save chip.
 
-Build them, and the discs of the PlayStation game of two discs, with
-`cargo xtask test-rom`; it needs `arm-none-eabi-gcc`.
+Build them, the discs of the PlayStation game of two discs, and the cover and
+the packages, one of them damaged, that the import scenario puts beside
+`hearth-test.gba`, with `cargo xtask test-rom`; it needs `arm-none-eabi-gcc`.

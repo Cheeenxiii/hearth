@@ -1,14 +1,18 @@
 //! `cargo xtask test-rom`: builds the test ROMs of `tests/roms/` with the `arm-none-eabi`
-//! toolchain, and writes the discs of the PlayStation test game.
+//! toolchain, and writes the discs of the PlayStation test game, and what the import finds beside
+//! a ROM: its cover, a package, and a damaged one.
 
 use std::fs;
+use std::io::{Cursor, Write};
 use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use hearth_test_ps1::two_discs;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
-use crate::{repo_root, run_command};
+use crate::{cover, repo_root, run_command};
 
 const SOURCE_DIR: &str = "tests/roms";
 const OUTPUT_DIR: &str = "out/roms";
@@ -42,7 +46,42 @@ pub fn run() -> Result<()> {
         .with_context(|| format!("failed to create {}", build_dir.display()))?;
     build_one_screen(&sources.join("hearth-test"), &build_dir)?;
     build_two_screens(&sources.join("two-screens"), &build_dir)?;
-    write_discs(&build_dir)
+    write_discs(&build_dir)?;
+    let cover = build_dir.join("hearth-test.png");
+    cover::write(&cover)?;
+    println!("test cover: {}", cover.display());
+    write_packages(&build_dir)
+}
+
+/// Writes the packages of the import scenario. The game of the damaged one has one byte changed,
+/// which only its checksum tells: it is found like any other, and proves damaged while it is
+/// copied. On home, the title of the whole one comes after that of the ROM.
+fn write_packages(build_dir: &Path) -> Result<()> {
+    let whole = package("Packaged", b"a whole game")?;
+    let content = b"a game with one wrong byte";
+    let mut damaged = package("Damaged", content)?;
+    let game = memchr::memmem::find(&damaged, content)
+        .context("the package does not hold its game as it is")?;
+    damaged[game] ^= 0xff;
+    for (name, package) in [("packaged.hearth", whole), ("damaged.hearth", damaged)] {
+        let path = build_dir.join(name);
+        fs::write(&path, package).with_context(|| format!("failed to write {}", path.display()))?;
+        println!("test package: {}", path.display());
+    }
+    Ok(())
+}
+
+/// A package of the Game Boy Advance game `content`, which it holds as it is.
+fn package(title: &str, content: &[u8]) -> Result<Vec<u8>> {
+    let manifest =
+        format!("format = 1\ntitle = \"{title}\"\nsystem = \"gba\"\ngame = \"game.gba\"\n");
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, content) in [("hearth.toml", manifest.as_bytes()), ("game.gba", content)] {
+        archive.start_file(name, options)?;
+        archive.write_all(content)?;
+    }
+    Ok(archive.finish()?.into_inner())
 }
 
 /// Writes the discs of the PlayStation game, each under a name that tells its number, by which
@@ -144,7 +183,43 @@ fn header_checksum(header: &[u8]) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
+    use hearth_games::SystemId;
+    use hearth_library::{DISC_READER, Interrupt, Library, Reason};
+
     use super::*;
+
+    /// What the import scenario relies on: the console finds the three games, refuses the
+    /// damaged one for its content, and imports the ROM, which comes first, with its cover.
+    #[test]
+    fn the_damaged_package_is_refused_and_the_game_comes_with_its_cover() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let drive = dir.path().join("drive");
+        fs::create_dir(&drive)?;
+        fs::write(drive.join("hearth-test.gba"), "a game")?;
+        cover::write(&drive.join("hearth-test.png"))?;
+        write_packages(&drive)?;
+        let library = Library::open(dir.path(), dir.path(), Path::new(DISC_READER))?;
+        let interrupt = Interrupt::new();
+        let contents = library
+            .scan(
+                slice::from_ref(&drive),
+                &[SystemId::Gba],
+                &interrupt,
+                |_| {},
+            )?
+            .context("the scan was interrupted")?;
+        assert_eq!(contents.new_games().count(), 3);
+        let report = library.import(&contents.games, &interrupt, |_| {});
+        let reasons: Vec<_> = report.not_imported.iter().map(|game| game.reason).collect();
+        assert_eq!(reasons, [Reason::Damaged]);
+        let mut games = library.games()?;
+        games.sort_by_key(|game| game.title.to_lowercase());
+        let covers: Vec<_> = games.iter().map(|game| game.cover.is_some()).collect();
+        assert_eq!(covers, [true, false]);
+        Ok(())
+    }
 
     #[test]
     fn header_checksum_complements_the_header() {

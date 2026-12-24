@@ -20,7 +20,10 @@ use crate::machine::Machine;
 use crate::support::harness::{self, Frame, Game, Launch, Session, wait_until};
 use crate::video::layout::{self, Rect};
 use crate::video::split::Split;
-use crate::{SERIAL, core_library, environment_warnings, manifest_arguments, manifest_screens};
+use crate::{
+    SERIAL, core_library, environment_warnings, game_loaded_field, manifest_arguments,
+    manifest_screens,
+};
 
 pub const CORE: &str = "azahar";
 
@@ -32,6 +35,10 @@ const UPPER: (u32, u32) = (400, 240);
 
 /// Width and height of the lower screen in pixels.
 const LOWER: (u32, u32) = (320, 240);
+
+/// The power of a GPU, as the shell gives it to the game host, that draws two
+/// times the console's screens, which covers half the output each.
+const GPU_POWER: &str = "1638";
 
 /// Width in pixels of the stripe of one button on the upper screen.
 const STRIPE: u32 = 8;
@@ -802,9 +809,14 @@ fn wait_for(session: &Session, game: &Game, saved: bool, two_outputs: bool) -> a
         .with_context(|| format!("log:\n{}", game.log()))
 }
 
-/// Starts the game host on the file as the shell does.
+/// Starts the game host on the file as the shell does, which knows nothing of the GPU.
 fn start_game(session: &Session, content: &[u8]) -> anyhow::Result<Game> {
-    let arguments = manifest_arguments(CORE)?;
+    start_game_with(session, content, "unknown")
+}
+
+fn start_game_with(session: &Session, content: &[u8], gpu_power: &str) -> anyhow::Result<Game> {
+    let mut arguments = manifest_arguments(CORE)?;
+    arguments.extend(["--gpu-power", gpu_power].map(str::to_owned));
     session.start_game(&Launch {
         core: &core_library(CORE)?,
         system: "3ds",
@@ -813,6 +825,13 @@ fn start_game(session: &Session, content: &[u8]) -> anyhow::Result<Game> {
         options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
         cache: None,
     })
+}
+
+#[test]
+fn azahar_draws_at_the_scale_of_each_level() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let picture = (UPPER.0, UPPER.1 + LOWER.1);
+    Machine::check_levels(CORE, FILE_NAME, &cxi(), picture)
 }
 
 /// Exiting is how a game goes back to the console's menu.
@@ -866,8 +885,15 @@ fn azahar_runs_a_3ds_game_on_one_and_two_outputs() -> anyhow::Result<()> {
     first.signal(Signal::TERM)?;
     ensure!(first.exit_code()? == 0, "log:\n{}", first.log());
 
-    let mut second = start_game(&session, &content)?;
+    let mut second = start_game_with(&session, &content, GPU_POWER)?;
     second.connect()?;
+    for (game, scale) in [(&first, 1.0), (&second, 2.0)] {
+        ensure!(
+            game_loaded_field(game, "width")? == f64::from(UPPER.0) * scale,
+            "log:\n{}",
+            game.log()
+        );
+    }
     wait_for(&session, &second, true, false)?;
     session.connect_external()?;
     second.spread_over(harness::OUTPUT, harness::EXTERNAL)?;
