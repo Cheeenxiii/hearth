@@ -1,11 +1,17 @@
 //! A tone of 440 Hz, for the harness to hear.
 
+use std::cell::RefCell;
 use std::io::Cursor;
+use std::rc::Rc;
 
 use anyhow::{Context, Result, anyhow};
 use pipewire as pw;
+use pw::permissions::PermissionFlags;
+use pw::registry::GlobalObject;
 use pw::spa;
 use pw::spa::pod::Pod;
+use pw::spa::utils::dict::DictRef;
+use pw::types::ObjectType;
 
 const RATE: u32 = 48_000;
 const CHANNELS: usize = 2;
@@ -15,7 +21,7 @@ const BYTES_PER_FRAME: usize = CHANNELS * size_of::<f32>();
 const CYCLE_FRAMES: usize = 109;
 const LOUDNESS: f32 = 0.12;
 
-/// Plays the tone; returns only on a failure.
+/// Plays the tone; returns only on a failure, or if a game can do more than play.
 pub fn play() -> Result<()> {
     pw::init();
     let main_loop = pw::main_loop::MainLoopRc::new(None)?;
@@ -23,8 +29,24 @@ pub fn play() -> Result<()> {
     let core = context
         .connect_rc(None)
         .context("cannot connect to PipeWire")?;
+    let excess = Rc::new(RefCell::new(None));
+    let registry = core
+        .get_registry()
+        .context("cannot list PipeWire's objects")?;
+    let _objects = registry
+        .add_listener_local()
+        .global({
+            let (excess, main_loop) = (excess.clone(), main_loop.clone());
+            move |object| {
+                if !is_for_games(object) {
+                    *excess.borrow_mut() = Some(format!("{object:?}"));
+                    main_loop.quit();
+                }
+            }
+        })
+        .register();
     let stream = pw::stream::StreamRc::new(
-        core,
+        core.clone(),
         "tone",
         pw::properties::properties! {
             *pw::keys::MEDIA_TYPE => "Audio",
@@ -63,7 +85,27 @@ pub fn play() -> Result<()> {
         &mut [Pod::from_bytes(&format).context("the description of the sound is not one")?],
     )?;
     main_loop.run();
-    Err(anyhow!("PipeWire's loop ended"))
+    match excess.take() {
+        Some(object) => Err(anyhow!("a game has too much of PipeWire: {object}")),
+        None => Err(anyhow!("PipeWire's loop ended")),
+    }
+}
+
+/// Whether a game needs the object to play, and can do nothing more with it.
+fn is_for_games(object: &GlobalObject<&DictRef>) -> bool {
+    let is = |key, value| object.props.and_then(|props| props.get(key)) == Some(value);
+    let listed = match object.type_ {
+        ObjectType::Core | ObjectType::Port => true,
+        ObjectType::Factory => is("factory.name", "client-node"),
+        ObjectType::Node => is("media.class", "Audio/Sink"),
+        ObjectType::Metadata => is("metadata.name", "default"),
+        _ => false,
+    };
+    let used = matches!(object.type_, ObjectType::Core | ObjectType::Factory);
+    let changed = PermissionFlags::W | PermissionFlags::M;
+    listed
+        && !object.permissions.intersects(changed)
+        && (used || !object.permissions.contains(PermissionFlags::X))
 }
 
 /// Writes the frames that follow the first `played` ones.
