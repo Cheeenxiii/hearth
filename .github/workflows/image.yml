@@ -181,7 +181,7 @@ jobs:
           path: &packages |
             out/mkosi/packages
             out/mkosi/databases
-          key: image-packages-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/mkosi.profiles/**') }}
+          key: image-packages-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.conf.d/x86-64/**', 'image/mkosi.initrd.conf/**', 'image/mkosi.profiles/**') }}
           restore-keys: image-packages-${{ env.snapshot }}-
 
       # Most of the time of a build from nothing, in little space.
@@ -192,7 +192,7 @@ jobs:
           path: &third-party |
             out/mkosi/build/cores/built
             out/mkosi/build/inputplumber
-          key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
+          key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.conf.d/x86-64/**', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
           restore-keys: image-third-party-${{ env.snapshot }}-
 
       # Its publisher promises neither how long it keeps a version nor its address.
