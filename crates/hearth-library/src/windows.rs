@@ -6,7 +6,7 @@ use std::fs::{self, DirEntry, File};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use hearth_games::SystemId;
+use hearth_games::{SystemId, is_storable};
 
 use crate::files::{self, Found, GameFile};
 use crate::format::{self, GameFormat, System};
@@ -321,7 +321,7 @@ pub(crate) fn files_of(
                 }
                 pending.push((entry.path(), format!("{path}/"), depth + 1));
             } else if kind.is_file() {
-                if files.len() == FILES_LIMIT || !files::is_storable(&path) {
+                if files.len() == FILES_LIMIT || !is_storable(&path) {
                     return Err(PackageError::NotRecognised);
                 }
                 let metadata = entry.metadata().map_err(package::from_io)?;
