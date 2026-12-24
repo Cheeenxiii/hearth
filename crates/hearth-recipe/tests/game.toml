@@ -1,0 +1,90 @@
+format = 1
+id = "example-quest"
+revision = 3
+type = "game"
+title = { en = "Example Quest", fr = "La Quête" }
+version = "1.4.0"
+cover = "cover.png"
+licence = "GPL-2.0-only"
+sources = "https://example.org/quest"
+build = "modified"
+builder = "Example Builds"
+marks = "xbox"
+
+exec = [
+    "{program}/bin/quest", "--data", "{file:original}", "--patch={file:patch}",
+    "--name={player}", "--language={language}",
+]
+
+[[download]]
+url = "https://example.org/quest/1.4.0/quest.tar.xz"
+size = 20000000
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kind = "tar"
+unpacked = 60000000
+root = "quest-1.4.0"
+
+[[download]]
+url = "https://example.net/music.zip"
+size = 5000000
+sha256 = "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kind = "zip"
+unpacked = 7000000
+into = "data/music"
+from = "Example Music"
+licence = "CC-BY-4.0"
+sources = "https://example.net/music"
+
+[[download]]
+url = "https://example.org/quest/1.4.0/list.txt"
+size = 300
+sha256 = "2123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kind = "file"
+name = "list.txt"
+
+[[file]]
+id = "original"
+label = "The folder of your copy of Example Quest"
+folder_with = "quest.dat"
+
+[[file]]
+id = "patch"
+label = "Its patch"
+extensions = ["exa"]
+optional = true
+
+[[file]]
+id = "extra"
+label = "Its extension, or the demo of it"
+names = ["EXTRA.DAT", "demo.dat"]
+place = "home/.local/share/quest/"
+optional = true
+
+[prepare]
+exec = ["{program}/bin/quest", "--prepare", "{file:original}"]
+space = 300000000
+
+[environment]
+QUEST_FULL = "{fill_screen}"
+QUEST_LIBS = "{program}/lib:{home}/lib"
+
+[[action]]
+name = { en = "Jump", fr = "Sauter" }
+sends = ["south"]
+
+[[action]]
+name = { en = "Open the map", fr = "Ouvrir la carte" }
+sends = ["select", "start"]
+at = "l3"
+
+[settings.language]
+other = "english"
+fr = "french"
+
+[shared]
+id = "example-heroes"
+title = { en = "Example Heroes", fr = "Les héros" }
+place = "home/.local/share/heroes"
+
+[saves]
+local = ["home/.config/quest/video.cfg"]
