@@ -13,14 +13,15 @@ use std::time::Duration;
 use anyhow::{Context as _, ensure};
 use clap::ValueEnum;
 use hearth_engine::unit::{cache_directory, notify_progress, runtime_directory};
+use hearth_program::child::{spawn, wait_within};
+use hearth_program::layers::{Scratch, sync_file_system};
+use hearth_program::{Exit, Failure, StatusContext as _, namespace};
 
-use crate::app::{Exit, Failure, StatusContext as _};
-use crate::child::{spawn, wait_within};
+use crate::Install;
 use crate::environment::Environment;
-use crate::layers::{Layers, Scratch, finish_setup, sync_file_system};
+use crate::layers::{Layers, finish_setup};
 use crate::progress::{Activity, Reading};
 use crate::proton::{Proton, Server};
-use crate::{Install, namespace};
 
 /// The installer failed, or waits for a player who cannot answer it.
 const REFUSED: u8 = 3;

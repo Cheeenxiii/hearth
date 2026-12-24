@@ -85,6 +85,16 @@ pub enum ButtonMarks {
 impl ButtonMarks {
     pub const ALL: [Self; 4] = [Self::Unknown, Self::Xbox, Self::PlayStation, Self::Nintendo];
 
+    /// The value of the `{button_labels}` placeholder.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "position",
+            Self::Xbox => "xbox",
+            Self::PlayStation => "playstation",
+            Self::Nintendo => "nintendo",
+        }
+    }
+
     /// Where the controller has a button with the mark of `button`.
     fn position(self, button: GameButton) -> Option<Position> {
         let [south, east, west, north] = match self {
