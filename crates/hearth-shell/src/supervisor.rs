@@ -42,7 +42,7 @@ use hearth_games::{
     PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, Speed, SystemId,
 };
 use hearth_machine_report::Machine;
-use hearth_recipe::Kind;
+use hearth_recipe::{Kind, Recipe};
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};
@@ -316,6 +316,10 @@ impl<R: Fn(Input)> Supervisor<R> {
             instance: game.unit().to_string(),
             paused,
         };
+        let library = Arc::clone(&self.library);
+        let title = games.get(index).cloned();
+        let recipe = blocking::unblock(move || library.recipe(&title?)).await;
+        (self.report)(asks_for_keyboard(recipe.as_ref()));
         self.session = Some(Session::new(game.profile(), game.id(), !paused));
         self.current = Some(game);
         self.owed = Owed::Settings;
@@ -814,6 +818,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         })
         .await?;
         let save_dir = save_dir.ok_or(StartError::NoProfile(profile))?;
+        (self.report)(asks_for_keyboard(recipe.as_ref()));
         // Read at each start: it is written again when the compositor starts again.
         let machine = Machine::read().unwrap_or_else(|error| {
             warn!(%error, "nothing is known of the machine");
@@ -849,6 +854,10 @@ impl<R: Fn(Input)> Supervisor<R> {
             .await?;
         Ok(game)
     }
+}
+
+fn asks_for_keyboard(recipe: Option<&Recipe>) -> Input {
+    Input::AsksForKeyboard(recipe.is_some_and(|recipe| recipe.keyboard_on_request))
 }
 
 /// Resolves when a stop comes; the other commands until then are left in

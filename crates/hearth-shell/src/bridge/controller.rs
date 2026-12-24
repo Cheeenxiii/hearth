@@ -449,6 +449,7 @@ pub mod ffi {
         ScreenRow,
         BrightnessRow,
         AirplaneEntry,
+        KeyboardEntry,
         ChangeDisc,
         CloseGame,
         SleepEntry,
@@ -1184,6 +1185,8 @@ pub mod ffi {
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         #[qproperty(*mut TextEntryView, text_entry, READ = text_entry, CONSTANT)]
+        #[qproperty(*mut TextEntryView, program_keyboard, READ = program_keyboard, CONSTANT)]
+        #[qproperty(bool, program_keyboard_at_top, READ = program_keyboard_at_top, NOTIFY = program_keyboard_at_top_changed)]
         type ShellController = super::ShellControllerRust;
 
         fn screen(self: &ShellController) -> Screen;
@@ -1724,7 +1727,13 @@ pub mod ffi {
         fn memory_gb(self: &ShellController) -> i32;
         /// Text entry over home, and whether it is open.
         fn text_entry(self: &ShellController) -> *mut TextEntryView;
+        /// The keyboard over a program, and whether it is open.
+        fn program_keyboard(self: &ShellController) -> *mut TextEntryView;
+        /// Whether it is at the top of the screen.
+        fn program_keyboard_at_top(self: &ShellController) -> bool;
 
+        #[qsignal]
+        fn program_keyboard_at_top_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
         /// `locale` and `translation` changed.
@@ -1995,6 +2004,13 @@ pub mod ffi {
         /// (false).
         #[qsignal]
         fn no_controller_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// `Effect::MapKeyboard` (true) and `Effect::UnmapKeyboard` (false).
+        #[qsignal]
+        fn keyboard_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// A press of `Effect::Type`: the key of `keymap` that does it, by its
+        /// evdev code, and the character it types, if any.
+        #[qsignal]
+        fn typed(self: Pin<&mut ShellController>, character: &QString, code: u32, shift: bool);
         /// `Effect::MapNotices` (true) and `Effect::UnmapNotices` (false).
         #[qsignal]
         fn notices_requested(self: Pin<&mut ShellController>, mapped: bool);
@@ -2190,6 +2206,10 @@ pub mod ffi {
         fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
         /// `ext_idle_notification_v1`, of input alone.
         fn input_idle(self: Pin<&mut ShellController>, idle: bool);
+        /// `zwp_input_method_v2.activate` (true) and `deactivate` (false).
+        fn program_field(self: Pin<&mut ShellController>, enabled: bool);
+        /// The keymap of the keys of `typed`, in the text format of XKB.
+        fn keymap(self: &ShellController) -> QString;
         /// `hearth_shell_v1.app_plays`.
         fn app_plays(self: Pin<&mut ShellController>, plays: bool);
         /// `hearth_shell_v1.game_mapped`.

@@ -1632,7 +1632,19 @@
     </message>
 </context>
 <context>
+    <name>ProgramKeyboard</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+</context>
+<context>
     <name>QuickAccess</name>
+    <message>
+        <source>Keyboard</source>
+        <extracomment>Opens the on-screen keyboard over a program.</extracomment>
+        <translation>Clavier</translation>
+    </message>
     <message>
         <source>Change disc</source>
         <extracomment>Opens the list of the discs of a game that comes on several.</extracomment>
@@ -2472,6 +2484,11 @@ Leaves out a file that a program can do without.</extracomment>
         <extracomment>A length of time under an hour, in minutes: &quot;47 min&quot;.</extracomment>
         <translation>%1&#xa0;min</translation>
     </message>
+    <message>
+        <source>Close</source>
+        <extracomment>Closes the on-screen keyboard, over a program.</extracomment>
+        <translation>Fermer</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln apps</source>
         <translation>
@@ -2514,6 +2531,16 @@ Leaves out a file that a program can do without.</extracomment>
         <source>Both</source>
         <extracomment>The screens in use: the external display and the console&apos;s own.</extracomment>
         <translation>Les deux</translation>
+    </message>
+    <message>
+        <source>Enter</source>
+        <extracomment>On the key of the on-screen keyboard that does what Enter does in a program.</extracomment>
+        <translation>Entrée</translation>
+    </message>
+    <message>
+        <source>Move the keyboard</source>
+        <extracomment>The spoken name of the key that moves the on-screen keyboard to the other side of the screen: from the bottom to the top, and back.</extracomment>
+        <translation>Déplacer le clavier</translation>
     </message>
     <message>
         <source>%1 couldn&apos;t save its data because storage is full. Its latest changes will be lost.</source>

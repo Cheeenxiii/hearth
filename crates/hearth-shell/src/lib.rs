@@ -22,6 +22,7 @@ pub mod installation;
 mod installer_view;
 pub mod installers;
 mod io_priority;
+mod keymap;
 pub mod language;
 pub mod library;
 pub mod logind;

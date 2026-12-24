@@ -43,6 +43,7 @@ mod notices;
 mod options;
 mod player_order;
 mod profiles;
+mod program_keyboard;
 mod recipe;
 mod settings;
 mod sound;
@@ -62,7 +63,7 @@ pub use hearth_design::navigation::Direction;
 use hearth_design::navigation::Repeat;
 use hearth_design::sounds::Sound;
 use hearth_design::text_entry::{
-    self, Arrangement, Button as TextButton, Reply, Request, TextEntry,
+    self, Arrangement, Button as TextButton, Reply, Request, TextEntry, Typed,
 };
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
@@ -98,6 +99,7 @@ use network::{Connections, Networks};
 use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
+use program_keyboard::ProgramKeyboard;
 use settings::Conditions;
 use sound_output::OutputChange;
 use storage::Storage;
@@ -458,6 +460,12 @@ pub enum Input {
     AppPlays(bool),
     /// The drives that keep games, after each change of them.
     GamesDrives(GamesDrives),
+    /// The program in front enabled a field for text, or has none any more, as an
+    /// input method is told.
+    ProgramField(bool),
+    /// Whether the program that starts, or that a new shell finds, is an app that
+    /// opens the keyboard itself.
+    AsksForKeyboard(bool),
     /// The disks that the installer may erase.
     Disks(Vec<Disk>),
     /// How the installation goes.
@@ -653,6 +661,12 @@ pub enum Effect {
     MapMenu,
     /// Quick access leaves once its panel has slid out.
     UnmapMenu,
+    /// Maps the keyboard over a program, a `keyboard` toplevel.
+    MapKeyboard,
+    /// The keyboard leaves once it has slid out.
+    UnmapKeyboard,
+    /// Sends the program in front what the player typed.
+    Type(Vec<Typed>),
     /// Maps the notice layer, a `notice` toplevel.
     MapNotices,
     /// The notice layer leaves once what it shows has faded out.
@@ -693,6 +707,8 @@ pub enum MenuEntry {
     Brightness,
     /// A switches it.
     AirplaneMode,
+    /// Opens the keyboard over the program in front.
+    Keyboard,
     /// Lists the discs of the game in front.
     ChangeDisc,
     CloseGame,
@@ -1361,6 +1377,7 @@ pub struct Shell {
     screen: Screen,
     /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
+    program_keyboard: ProgramKeyboard,
     /// In the installer, whose screens replace home.
     installer: Option<Installer>,
     /// The focused entry of quick access; none while it is closed or has no
@@ -1488,6 +1505,7 @@ impl Shell {
             confirms_right: false,
             screen: Screen::Starting,
             asked_text: None,
+            program_keyboard: ProgramKeyboard::default(),
             installer: None,
             menu_entry: None,
             disc_menu: None,
@@ -1614,7 +1632,7 @@ impl Shell {
         let reply = asked.entry.handle(self.now_ms, input);
         self.sound = Self::text_answer(input, &reply).or(self.sound);
         match reply {
-            Reply::Nothing => Vec::new(),
+            Reply::Nothing | Reply::SideChanged => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
             Reply::Arranged(arrangement) => self.arrange_keyboard(arrangement),
             Reply::Done(text) => self.answer_text(Some(text)),
@@ -1945,9 +1963,9 @@ impl Shell {
     }
 
     /// The entries of quick access; none while it is closed. Close game
-    /// shows while a game is open, Change disc over a game of several discs,
-    /// Screen while there is a choice of screens, Airplane mode on a console to
-    /// carry, with a radio.
+    /// shows while a game is open, Keyboard over a program until it is open,
+    /// Change disc over a game of several discs, Screen while there is a choice
+    /// of screens, Airplane mode on a console to carry, with a radio.
     /// Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         if !matches!(self.screen, Screen::QuickAccess { .. }) {
@@ -1962,6 +1980,7 @@ impl Shell {
                 MenuEntry::AirplaneMode,
                 self.battery().is_some() && self.has_radio() && self.is_set_up(),
             ),
+            (MenuEntry::Keyboard, self.program_keyboard_offered()),
             (MenuEntry::ChangeDisc, self.discs().is_some()),
             (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
@@ -2446,6 +2465,8 @@ impl Shell {
             self.asked_text
                 .as_ref()
                 .and_then(|asked| asked.entry.next_deadline_ms()),
+            self.program_keyboard()
+                .and_then(TextEntry::next_deadline_ms),
             self.networks
                 .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -2635,6 +2656,7 @@ impl Shell {
         if !self.is_typing() || self.sleep == Sleep::Asleep {
             effects.extend(self.type_text(text_entry::Input::ReleaseAll));
         }
+        effects.extend(self.follow_program_keyboard());
         // Those that arrive while asleep or before the first screen wait for it.
         let overlays_show = self.sleep != Sleep::Asleep && !self.screen.is_boot_scene();
         // The rows of quick access show the levels in its place.
@@ -3094,6 +3116,14 @@ impl Shell {
                 if !idle && self.app_in_front() && self.sleep != Sleep::Asleep {
                     self.idle.activity(self.now_ms);
                 }
+                Vec::new()
+            }
+            Input::ProgramField(enabled) => {
+                self.program_field(enabled);
+                Vec::new()
+            }
+            Input::AsksForKeyboard(on_request) => {
+                self.program_asks_for_keyboard(on_request);
                 Vec::new()
             }
             Input::AppPlays(plays) => {
@@ -3580,6 +3610,10 @@ impl Shell {
             let button = action.text_button().map(text_entry::Input::Pressed);
             return button.map_or_else(Vec::new, |input| self.type_text(input));
         }
+        if self.types_in_program() {
+            let button = action.text_button().map(text_entry::Input::Pressed);
+            return button.map_or_else(Vec::new, |input| self.type_in_program(input));
+        }
         if let Some(direction) = action.direction() {
             self.held = Some(Held::new(direction, self.now_ms));
         }
@@ -3629,19 +3663,24 @@ impl Shell {
             let button = action.text_button().map(text_entry::Input::Released);
             return button.map_or_else(Vec::new, |input| self.type_text(input));
         }
+        if self.types_in_program() {
+            let button = action.text_button().map(text_entry::Input::Released);
+            return button.map_or_else(Vec::new, |input| self.type_in_program(input));
+        }
         Vec::new()
     }
 
-    /// Text entry's own input: a finger on the keyboard, a key of a
-    /// connected one.
+    /// The keyboard's own input: a finger on it, a key of a connected one.
     fn typed(&mut self, input: text_entry::Input) -> Vec<Effect> {
-        if self.swallowed()
-            || input.is_press() && self.idle.activity(self.now_ms)
-            || !self.is_typing()
-        {
-            return Vec::new();
+        if self.swallowed() || input.is_press() && self.idle.activity(self.now_ms) {
+            Vec::new()
+        } else if self.is_typing() {
+            self.type_text(input)
+        } else if self.types_in_program() {
+            self.type_in_program(input)
+        } else {
+            Vec::new()
         }
-        self.type_text(input)
     }
 
     fn accepts(&self) -> Accepts {
@@ -4402,6 +4441,7 @@ impl Shell {
             effects.extend(self.request(PowerRequest::Sleep));
         }
         effects.extend(self.type_text(text_entry::Input::Tick));
+        effects.extend(self.type_in_program(text_entry::Input::Tick));
         if self.sleep != Sleep::Asleep && self.idle.tick(self.now_ms, self.idle_delays()) {
             effects.push(Effect::Request(PowerRequest::Sleep));
         }
@@ -6006,6 +6046,11 @@ impl Shell {
             Act::Accept => match focused {
                 Some(MenuEntry::ChangeDisc) => {
                     self.disc_menu = self.discs().map(|discs| discs.current);
+                    Vec::new()
+                }
+                Some(MenuEntry::Keyboard) => {
+                    self.close_menu(over);
+                    self.open_program_keyboard();
                     Vec::new()
                 }
                 Some(MenuEntry::CloseGame) => {

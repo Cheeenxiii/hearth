@@ -21,6 +21,7 @@ ControllerGlyph {
         case TextEntryView.PageKey:
             return Controller.R2Button;
         case TextEntryView.DoneKey:
+        case TextEntryView.EnterKey:
             return Controller.StartButton;
         default:
             return -1;

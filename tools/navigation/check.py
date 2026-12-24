@@ -18,9 +18,9 @@ from pathlib import Path
 # Schema (navigation.md#schema).
 TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "quick_access", "playing"}
-META_ID_LISTS = {"writes"}
+META_ID_LISTS = {"writes", "over_game"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 17
+VERSION = 18
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
@@ -431,15 +431,15 @@ class Graph:
 
     def placement(self, i, opener, g=None):
         """The nodes over which a hold of HOME (no g) or the global event g at i opens its node: none for an overlay,
-        which is never on the stack and ends nothing; quick access for an event over Playing whose `over` is
-        quick-access-if-playing; when i closes first (a hold of HOME at a node whose `menu` is `replace`, an event at a
+        which is never on the stack and ends nothing; quick access for an event over a node of `over_game` whose
+        `over` is quick-access-if-playing; when i closes first (a hold of HOME at a node whose `menu` is `replace`, an event at a
         node `ended_by_events`), the openers of i, those the event applies to; otherwise i."""
         n = self.nodes[i]
         if g is None:
             return opener[i] if n.get("menu") == "replace" else {i}
         if is_overlay(self.nodes[g["target"]]):
             return set()
-        if g.get("over") == "quick-access-if-playing" and i == self.playing:
+        if g.get("over") == "quick-access-if-playing" and i in self.meta["over_game"]:
             return {self.quick_access}
         if n.get("ended_by_events"):
             return {x for x in opener[i] if self.applies(g, x)}

@@ -167,7 +167,7 @@ fn text_and_keys_reach_the_program() -> anyhow::Result<()> {
 }
 
 #[test]
-fn an_unknown_kind_of_field_changes_nothing() -> anyhow::Result<()> {
+fn a_field_described_wrongly_is_a_field() -> anyhow::Result<()> {
     let (compositor, mut shell, mut game, _window) = start()?;
     shell.bind_input_method()?;
     let text_input = game.client.bind_text_input()?;
@@ -176,6 +176,7 @@ fn an_unknown_kind_of_field_changes_nothing() -> anyhow::Result<()> {
         ContentHint::from_bits_retain(1 << 31),
         ContentPurpose::Password,
     );
+    text_input.set_cursor_rectangle(0, 0, -1, -1);
     text_input.commit();
     game.client.roundtrip()?;
     ensure_text(&mut shell, &[TextEvent::Activated, TextEvent::Done(None)])?;

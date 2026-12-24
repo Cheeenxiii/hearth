@@ -77,6 +77,11 @@ pub enum Key {
     Left,
     Right,
     Done,
+    /// In place of Done over a program: a key of its own, which closes nothing.
+    Enter,
+    /// Over a program: moves the keyboard to the other side of the screen, off
+    /// what it hides.
+    Side,
     /// The eye of a password: shows it whole, and hides it again.
     Reveal,
 }
@@ -157,9 +162,14 @@ pub(super) fn layout(arrangement: Arrangement, page: Page, kind: Kind) -> Vec<Pl
     match kind {
         Kind::Password => bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]),
         Kind::Address => bottom.push((Key::Colon, 4)),
+        Kind::Program => bottom.extend([(Key::Space, 3), (Key::Side, 1)]),
         Kind::Name | Kind::Text => bottom.push((Key::Space, 4)),
     }
-    bottom.extend([(Key::Left, 1), (Key::Right, 1), (Key::Done, 2)]);
+    let last = match kind {
+        Kind::Program => Key::Enter,
+        _ => Key::Done,
+    };
+    bottom.extend([(Key::Left, 1), (Key::Right, 1), (last, 2)]);
 
     let mut placed = Vec::new();
     for (row, keys) in (0..).zip([top, second, third, fourth, bottom]) {
@@ -211,6 +221,17 @@ pub(super) fn forms(letter: char) -> &'static str {
         'y' => "ÿý",
         _ => "",
     }
+}
+
+/// Every character that the keyboard types, whatever the arrangement; some come
+/// twice.
+pub fn characters() -> impl Iterator<Item = char> {
+    let rows = [DIGITS, " "].into_iter().chain(SYMBOLS);
+    let letters = Arrangement::Qwerty.rows().into_iter().flat_map(str::chars);
+    letters
+        .flat_map(|letter| std::iter::once(letter).chain(forms(letter).chars()))
+        .flat_map(|c| [c, capital(c)])
+        .chain(rows.flat_map(str::chars))
 }
 
 /// The capital of a letter; the character itself when it has none.

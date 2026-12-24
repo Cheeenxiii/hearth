@@ -58,5 +58,6 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Drives for games: page of a drive, erase, forget | T3 List, T6 Dialog, notice | [content.md](content.md#games-drives), [feedback.md](feedback.md#drives-for-games) | Developer mode and polish |
 | About and legal notices | T3 List | [content.md](content.md#about) | One game |
 | Text entry: a name, a password | T8 | [keyboard.md](keyboard.md) | Profiles, keyboard and touch |
+| Keyboard over a program | None; the panel of the keyboard, at the bottom or the top | [keyboard.md](keyboard.md#over-a-program) | Developer mode and polish |
 | Two-screen layouts and secondary outputs | T7, T5 | [multi-screen.md](multi-screen.md) | Breadth and dual screen |
 | Sound of each moment | — | [design-system.md](design-system.md#sound) | One game |

@@ -141,6 +141,7 @@ fn fits_at(scale: UiScale) -> Result<()> {
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
+    program_keyboard(&mut check, scale)?;
     notices(&mut check, scale)?;
     no_controller(&mut check, scale)?;
     if check.faults > 0 {
@@ -1761,6 +1762,30 @@ fn installer(check: &mut Check, scale: UiScale) -> Result<()> {
     console.press(Action::Accept);
     console.input(Input::Installation(installation::Report::Installed));
     check.home(&mut console, "InstallerView", "installer, done");
+    Ok(())
+}
+
+fn program_keyboard(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::with_apps(1, 0, 1, scale)?;
+    console.input(Input::AsksForKeyboard(true));
+    console.play();
+    console.input(Input::ProgramField(true));
+    let show = |check: &mut Check, console: &mut Console, scene: &str| {
+        let scene = format!("the keyboard over a program, {scene}");
+        check.view(console, "ProgramKeyboard", "Keyboard", &scene);
+    };
+    show(check, &mut console, "letters");
+    console.press(Action::R2);
+    show(check, &mut console, "symbols");
+    for phase in [Phase::Down, Phase::Up] {
+        console.input(Input::Typing(text_entry::Input::Touch {
+            finger: 0,
+            phase,
+            x: 0.25,
+            y: 0.3,
+        }));
+    }
+    show(check, &mut console, "by touch");
     Ok(())
 }
 

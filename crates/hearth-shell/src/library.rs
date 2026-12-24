@@ -268,6 +268,15 @@ pub(crate) mod tests {
         ))
     }
 
+    /// A library of `len` apps, all from recipes.
+    pub(crate) fn library_of_apps(len: usize) -> Result<Library, InvalidGameId> {
+        let mut apps = (0..len).map(game).collect::<Result<Vec<_>, _>>()?;
+        for app in &mut apps {
+            app.program = Some(hearth_recipe::Kind::App);
+        }
+        Ok(Library::new(apps, HashMap::new()))
+    }
+
     /// The history of a game last played `seconds` after the epoch.
     pub(crate) fn played(seconds: u64) -> Play {
         Play {

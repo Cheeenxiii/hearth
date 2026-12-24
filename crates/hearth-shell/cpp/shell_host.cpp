@@ -2,6 +2,7 @@
 
 #include "hearth-shell/controller_factory.h"
 #include "hearth-shell/cover_provider.h"
+#include "hearth-shell/program_keyboard.h"
 #include "hearth-shell/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
@@ -557,6 +558,7 @@ ShellHost::ShellHost(ShellController &controller, ::rust::Box<Covers> covers)
     , m_menu(&m_engine, nullptr)
     , m_noController(&m_engine, nullptr)
     , m_notices(&m_engine, nullptr)
+    , m_keyboard(&m_engine, nullptr)
 {
     // The engine owns the provider.
     m_engine.addImageProvider(QStringLiteral("cover"), new CoverProvider(std::move(covers)));
@@ -576,7 +578,7 @@ ShellHost::ShellHost(ShellController &controller, ::rust::Box<Covers> covers)
     // no output with the primary output. Qt names one when it asks for
     // fullscreen itself, so the windows are shown as ordinary ones, without
     // the decorations Qt would draw.
-    for (QQuickView *layer : { &m_menu, &m_noController, &m_notices }) {
+    for (QQuickView *layer : { &m_menu, &m_noController, &m_notices, &m_keyboard }) {
         QSurfaceFormat format = layer->format();
         format.setAlphaBufferSize(8);
         layer->setFormat(format);
@@ -601,7 +603,8 @@ bool ShellHost::bind()
     }
     m_protocol = std::make_unique<ShellProtocol>(*this);
     m_idle = std::make_unique<IdleProtocol>(m_controller);
-    if (!m_protocol->bindGlobal() || !m_idle->bindGlobal()) {
+    m_programKeyboard = std::make_unique<ProgramKeyboard>(m_controller);
+    if (!m_protocol->bindGlobal() || !m_idle->bindGlobal() || !m_programKeyboard->bind()) {
         return false;
     }
     // The controller emits its signals from inside ShellController::handle,
@@ -622,6 +625,14 @@ bool ShellHost::bind()
     connect(&m_controller, &ShellController::noControllerRequested, this,
             &ShellHost::showNoController, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::noticesRequested, this, &ShellHost::showNotices,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::keyboardRequested, this, &ShellHost::showKeyboard,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::typed, this,
+            [this](const QString &character, std::uint32_t code, bool shift) {
+                m_typed.append({ character, code, shift });
+                sendTyped();
+            },
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::displaysRequested, this,
             [this](std::uint32_t serial, const QList<std::uint32_t> &enabled, std::uint32_t primary) {
@@ -698,7 +709,8 @@ void ShellHost::open()
     }
     if (!prepare(m_menu, "QuickAccess", Protocol::role_overlay)
         || !prepare(m_noController, "NoController", Protocol::role_overlay)
-        || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
+        || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)
+        || !prepare(m_keyboard, "ProgramKeyboard", Protocol::role_keyboard)) {
         fail();
         return;
     }
@@ -708,6 +720,9 @@ void ShellHost::open()
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_noController.rootObject(), SIGNAL(dismissed()), this, SLOT(hideNoController()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
+    connect(m_keyboard.rootObject(), SIGNAL(dismissed()), this, SLOT(hideKeyboard()));
+    connect(m_keyboard.rootObject(), SIGNAL(keysChanged()), this, SLOT(maskKeyboard()));
+    maskKeyboard();
 }
 
 void ShellHost::homePrepared()
@@ -901,6 +916,7 @@ void ShellHost::hideMenu()
 {
     if (!m_menuMapped) {
         m_menu.hide();
+        sendTyped();
     }
 }
 
@@ -919,6 +935,7 @@ void ShellHost::hideNoController()
 {
     if (!m_noControllerMapped) {
         m_noController.hide();
+        sendTyped();
     }
 }
 
@@ -935,6 +952,39 @@ void ShellHost::hideNotices()
     if (!m_noticesMapped) {
         m_notices.hide();
     }
+}
+
+void ShellHost::showKeyboard(bool mapped)
+{
+    m_keyboardMapped = mapped;
+    if (mapped) {
+        m_typed.clear();
+        m_programKeyboard->prepare();
+        m_keyboard.show();
+    }
+    m_keyboard.rootObject()->setProperty("mapped", mapped);
+}
+
+void ShellHost::sendTyped()
+{
+    if (m_menu.isVisible() || m_noController.isVisible()) {
+        return;
+    }
+    for (const Typed &typed : std::exchange(m_typed, {})) {
+        m_programKeyboard->type(typed.character, typed.code, typed.shift);
+    }
+}
+
+void ShellHost::hideKeyboard()
+{
+    if (!m_keyboardMapped) {
+        m_keyboard.hide();
+    }
+}
+
+void ShellHost::maskKeyboard()
+{
+    m_keyboard.setMask(m_keyboard.rootObject()->property("keys").toRectF().toAlignedRect());
 }
 
 bool ShellHost::eventFilter(QObject *watched, QEvent *event)
