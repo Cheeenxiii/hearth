@@ -23,8 +23,9 @@ pub enum Button {
     Back,
     /// The top button: the one action that a screen has beside the others.
     Action,
-    /// The left button, and the triggers: keys of the on-screen keyboard.
+    /// The left face button.
     Context,
+    /// The triggers, under the shoulder buttons.
     LeftTrigger,
     RightTrigger,
     /// The button on the right of the middle, which opens the options.

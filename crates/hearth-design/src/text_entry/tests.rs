@@ -137,21 +137,19 @@ fn edge(direction: Direction) -> Reply {
 #[test]
 fn the_keys_cover_the_grid_without_hole_or_overlap() {
     for arrangement in Arrangement::ALL {
-        let kinds = [Kind::Text, Kind::Password, Kind::Address];
-        for (page, kind) in [Page::Letters, Page::Symbols]
-            .iter()
-            .flat_map(|&page| kinds.map(|kind| (page, kind)))
-        {
-            let mut keys = layout(arrangement, page, kind).into_iter().peekable();
-            for row in 0..ROWS {
-                let mut column = 0;
-                while let Some(placed) = keys.next_if(|placed| placed.row == row) {
-                    assert_eq!(placed.column, column, "{arrangement:?} {page:?} {placed:?}");
-                    column += placed.columns;
+        for page in [Page::Letters, Page::Symbols] {
+            for kind in [Kind::Text, Kind::Password, Kind::Address] {
+                let mut keys = layout(arrangement, page, kind).into_iter().peekable();
+                for row in 0..ROWS {
+                    let mut column = 0;
+                    while let Some(placed) = keys.next_if(|placed| placed.row == row) {
+                        assert_eq!(placed.column, column, "{arrangement:?} {page:?} {placed:?}");
+                        column += placed.columns;
+                    }
+                    assert_eq!(column, COLUMNS, "{arrangement:?} {page:?} row {row}");
                 }
-                assert_eq!(column, COLUMNS, "{arrangement:?} {page:?} row {row}");
+                assert_eq!(keys.next(), None);
             }
-            assert_eq!(keys.next(), None);
         }
     }
 }
@@ -264,6 +262,7 @@ fn the_arrangement_is_that_of_the_locale() {
     for (locale, expected) in [
         ("en_GB", Arrangement::Qwerty),
         ("fr_FR", Arrangement::Azerty),
+        ("fr", Arrangement::Azerty),
     ] {
         assert_eq!(Arrangement::of_locale(locale), expected, "{locale}");
     }

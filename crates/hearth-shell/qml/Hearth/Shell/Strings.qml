@@ -316,8 +316,8 @@ QtObject {
         }
     }
 
-    // What a key of the on-screen keyboard reads when it is not a character.
-    // Empty for a key that shows an icon.
+    // What a key of the on-screen keyboard without a label reads, empty for
+    // one that shows an icon.
     function keyWord(kind, symbols) {
         switch (kind) {
         case TextEntryView.PageKey:

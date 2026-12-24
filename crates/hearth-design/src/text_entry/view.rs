@@ -420,6 +420,27 @@ mod tests {
     }
 
     #[test]
+    fn an_address_has_its_own_faces() {
+        let view = |kind, before: &TextEntryViewRust| {
+            let request = Request {
+                text: String::new(),
+                kind,
+                min_chars: 0,
+                max: Limit::Chars(63),
+                charset: Charset::VisibleAscii,
+            };
+            TextEntryViewRust::of(&TextEntry::new(request, Arrangement::Qwerty), before)
+        };
+        let text = view(Kind::Text, &TextEntryViewRust::default());
+        let address = view(Kind::Address, &text);
+        for (keys, labels) in address.faces.iter().zip(address.labels.iter()) {
+            let is_colon = |key: &KeyView| key_kind(key.placed.key) == ffi::KeyKind::ColonKey;
+            let colon = keys.iter().position(is_colon);
+            assert_eq!(colon.map(|index| labels[index].as_str()), Some(":"));
+        }
+    }
+
+    #[test]
     fn the_arrangement_changes_the_labels_alone() {
         for charset in [Charset::Any, Charset::PrintableAscii] {
             let view = |arrangement, before: &TextEntryViewRust| {

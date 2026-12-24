@@ -273,6 +273,18 @@ mod tests {
     };
 
     #[test]
+    fn the_triggers_are_under_the_shoulder_buttons() {
+        for (button, meaning) in [
+            (gilrs::Button::LeftTrigger, Button::Previous),
+            (gilrs::Button::RightTrigger, Button::Next),
+            (gilrs::Button::LeftTrigger2, Button::LeftTrigger),
+            (gilrs::Button::RightTrigger2, Button::RightTrigger),
+        ] {
+            assert_eq!(MEANINGS.of_button(button), Some(meaning));
+        }
+    }
+
+    #[test]
     fn a_stick_is_a_direction_until_it_is_back_near_the_middle() {
         let mut down = Down::default();
         assert_eq!(down.push(Axis::LeftStickX, 0.6, &MEANINGS), []);

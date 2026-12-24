@@ -58,7 +58,8 @@ pub enum Kind {
     Text,
     /// Taken as typed, and hidden.
     Password,
-    /// Taken as typed: a web address. It holds no space, whose key types ":".
+    /// Taken as typed: a web address. The keyboard has ":" in place of Space,
+    /// for [`Charset::VisibleAscii`].
     Address,
 }
 
@@ -189,8 +190,9 @@ impl fmt::Debug for Variants {
 }
 
 impl Input {
-    /// What a key of a hardware keyboard does: `text` is what it types. Its
-    /// own repeats are left out.
+    /// What a key of a hardware keyboard does: `text` is what it types. Not
+    /// for the repeats that the system makes of a held key: the state repeats
+    /// it itself.
     pub fn of_key(key: HardwareKey, text: &str, pressed: bool) -> Vec<Self> {
         let edit = |edit| vec![Self::Edit { edit, pressed }];
         match key {
@@ -772,8 +774,8 @@ impl TextEntry {
         }
     }
 
-    /// The text as Done gives it back. A program that cancels may keep it for
-    /// the next time.
+    /// The text as Done gives it back, a password included. A program may keep
+    /// what was typed when the player cancels.
     pub fn given_back(&self) -> String {
         let text: String = self.text.chars().iter().collect();
         match self.kind {
