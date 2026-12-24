@@ -17,6 +17,12 @@ use crate::library::{Library, Result, decoded, sql_size};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct TransferId(i64);
 
+impl TransferId {
+    pub fn number(self) -> i64 {
+        self.0
+    }
+}
+
 impl fmt::Display for TransferId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use hearth_design::sounds::Sound;
 use hearth_games::{Exit, SaveError};
+use hearth_library::TransferId;
 
 use super::displays::DisplayName;
 use crate::drives::DriveId;
@@ -102,6 +103,11 @@ pub enum NoticeKind {
     NotEnoughSpace,
     /// No game is chosen.
     NothingSelected,
+    /// What this transfer brings is on the console.
+    TransferAdded(String),
+    /// This transfer waits for something from the player.
+    TransferNeedsPlayer(String),
+    TransferFailed(String),
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
     /// The library could not add the profile.
@@ -186,6 +192,7 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::RemovedDuringImport { .. }
             | Self::ImportFinished { .. }
+            | Self::TransferAdded(_)
             | Self::NotEnoughSpace
             | Self::NothingSelected
             | Self::WaitForImport
@@ -210,6 +217,8 @@ impl NoticeKind {
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
+            | Self::TransferNeedsPlayer(_)
+            | Self::TransferFailed(_)
             | Self::UpdateDamaged
             | Self::RolledBack(_)
             | Self::BatteryLow(_)
@@ -312,6 +321,7 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    Transfer(TransferId),
     /// The players.
     Profiles,
     /// The update of the system.

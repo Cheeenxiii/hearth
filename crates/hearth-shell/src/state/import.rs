@@ -10,15 +10,13 @@ use hearth_library::{
     Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE,
 };
 
+use super::transfers::Rate;
 use super::{
     Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
     step_in,
 };
 use crate::drives::{Drive, DriveId};
 use crate::importer::{Found, Report};
-
-/// The time left shows once the copy has lasted this long.
-pub const REMAINING_AFTER_MS: u64 = 5000;
 
 /// One scan of a drive: a drive read again has another.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -126,14 +124,11 @@ impl Copying {
 
     /// The seconds left at the rate so far; none until it is steady.
     fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
-        let elapsed = now_ms.saturating_sub(self.started_ms);
-        let read = self.copied.saturating_sub(self.kept);
-        if elapsed < REMAINING_AFTER_MS || read == 0 {
-            return None;
-        }
-        let left = u128::from(self.total.saturating_sub(self.copied));
-        let ms = left * u128::from(elapsed) / u128::from(read);
-        u64::try_from(ms / 1000).ok()
+        let rate = Rate {
+            since_ms: self.started_ms,
+            from: self.kept,
+        };
+        rate.remaining_seconds(now_ms, self.copied, self.total)
     }
 }
 

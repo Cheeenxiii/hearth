@@ -3,8 +3,11 @@
 
 use hearth_library::{Hold, Transfer, TransferId};
 
-use super::transfers::{Entry, Event, Order, Transfers};
-use super::{Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, Screen, Shell, step_in};
+use super::transfers::{Entry, Event, Order, Phase, Rate, Transfers};
+use super::{
+    Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
+    step_in,
+};
 
 /// A row of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -238,7 +241,38 @@ impl Shell {
     }
 
     pub(super) fn transfer_reported(&mut self, id: TransferId, event: Event) -> Vec<Effect> {
-        self.change_transfers(|transfers| transfers.event(id, event))
+        let notice = self.transfers.get(id).and_then(|entry| {
+            let title = entry.transfer.title.clone();
+            match event {
+                Event::Done => Some(NoticeKind::TransferAdded(title)),
+                Event::Needs(_) => Some(NoticeKind::TransferNeedsPlayer(title)),
+                Event::Failed(_) => Some(NoticeKind::TransferFailed(title)),
+                _ => None,
+            }
+        });
+        let effects = self.change_transfers(|transfers| transfers.event(id, event));
+        // None for an event that came too late, nor while the list tells it.
+        if let Some(notice) = notice
+            && !effects.is_empty()
+            && !(self.add_open() && self.transfers_open())
+        {
+            self.notify(notice, Subject::Transfer(id));
+        }
+        effects
+    }
+
+    /// The seconds that a transfer still takes; none until its rate is steady.
+    pub fn transfer_remaining(&self, id: TransferId) -> Option<u64> {
+        let entry = self.transfers.get(id)?;
+        let rate = self
+            .transfer_rates
+            .get(&id)
+            .filter(|_| entry.phase == Phase::Copying)?;
+        rate.remaining_seconds(
+            self.now_ms,
+            entry.transfer.progress.received,
+            entry.transfer.size,
+        )
     }
 
     /// Changes the transfers, which the list then follows.
@@ -249,6 +283,20 @@ impl Shell {
         let before = self.listed();
         let orders = change(&mut self.transfers);
         self.follow_list(&before);
+        for order in &orders {
+            match *order {
+                Order::Start(id) => {
+                    let entry = self.transfers.get(id);
+                    let from = entry.map_or(0, |entry| entry.transfer.progress.received);
+                    let since_ms = self.now_ms;
+                    self.transfer_rates.insert(id, Rate { since_ms, from });
+                }
+                Order::Remove(id) => {
+                    self.transfer_rates.remove(&id);
+                }
+                Order::Interrupt(_) | Order::Record(_) => {}
+            }
+        }
         orders.into_iter().map(Effect::Transfer).collect()
     }
 

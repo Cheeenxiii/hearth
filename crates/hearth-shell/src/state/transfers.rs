@@ -6,6 +6,9 @@ use hearth_library::{
     Carrier, Hold, Need, Transfer, TransferFailure, TransferId, TransferProgress,
 };
 
+/// How long a transfer runs before the time left is told.
+pub const REMAINING_AFTER_MS: u64 = 5000;
+
 /// What becomes of a transfer that nothing holds back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -27,6 +30,28 @@ impl Phase {
 pub struct Entry {
     pub transfer: Transfer,
     pub phase: Phase,
+}
+
+/// How fast a transfer goes since it started, or went on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Rate {
+    pub since_ms: u64,
+    /// The bytes that it had then.
+    pub from: u64,
+}
+
+impl Rate {
+    /// The seconds left of `total` once `done`; none until the rate is steady.
+    pub fn remaining_seconds(self, now_ms: u64, done: u64, total: u64) -> Option<u64> {
+        let elapsed = now_ms.saturating_sub(self.since_ms);
+        let moved = done.saturating_sub(self.from);
+        if elapsed < REMAINING_AFTER_MS || moved == 0 {
+            return None;
+        }
+        let left = u128::from(total.saturating_sub(done));
+        let ms = left * u128::from(elapsed) / u128::from(moved);
+        u64::try_from(ms / 1000).ok()
+    }
 }
 
 /// What an origin tells of a transfer it was asked to start.

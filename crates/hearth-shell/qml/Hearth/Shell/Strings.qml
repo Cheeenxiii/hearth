@@ -516,6 +516,15 @@ QtObject {
                 return qsTr("%Ln games not imported", "", others);
             //: %Ln games are on the console; %L1 others are not.
             return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.TransferAdded:
+            //: %1 is the title of a game or an app that was downloaded: it is on the console.
+            return qsTr("%1 was added").arg(name);
+        case Shell.TransferNeedsPlayer:
+            //: %1 is the title of a game or an app whose installation waits for the player.
+            return qsTr("%1 needs you to continue").arg(name);
+        case Shell.TransferFailed:
+            //: %1 is the title of a game or an app.
+            return qsTr("%1 couldn't be added").arg(name);
         case Shell.NotEnoughSpace:
             return qsTr("Not enough space on the console");
         case Shell.NothingSelected:

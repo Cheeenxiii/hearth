@@ -252,6 +252,7 @@ impl Console {
                 Subject::Console
                 | Subject::Displays
                 | Subject::Import
+                | Subject::Transfer(_)
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
@@ -4818,6 +4819,96 @@ fn a_transfer_with_something_received_is_removed_once_confirmed() -> ImportResul
     );
     assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
+/// Leaves the list and the page "Add" for home.
+fn leave_transfers(console: &mut Console) {
+    console.press(Action::Back);
+    console.press(Action::Back);
+    assert!(!console.shell.add_open());
+}
+
+#[test]
+fn a_notice_tells_what_becomes_of_a_transfer_while_the_list_is_closed() -> ImportResult {
+    let (mut console, ids) = downloads(3)?;
+    console.input(Input::Transfer(ids[0], Event::Done));
+    assert!(kinds(&console).is_empty());
+
+    leave_transfers(&mut console);
+    console.input(Input::Transfer(ids[1], Event::Installing));
+    assert!(kinds(&console).is_empty());
+    console.input(Input::Transfer(ids[1], Event::Done));
+    let failed = Event::Failed(hearth_library::TransferFailure::DamagedFile);
+    console.input(Input::Transfer(ids[2], failed));
+    let title = "A game".to_owned();
+    let told = [
+        NoticeKind::TransferFailed(title.clone()),
+        NoticeKind::TransferAdded(title),
+    ];
+    assert_eq!(kinds(&console), told.each_ref());
+    console.input(Input::Transfer(ids[2], failed));
+    assert_eq!(
+        kinds(&console),
+        told.each_ref(),
+        "it no longer has its turn"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_options_of_a_transfer_close_when_the_console_sleeps() -> ImportResult {
+    let (mut console, _) = downloads(1)?;
+    console.press(Action::Accept);
+    assert!(console.shell.transfer_options().is_some());
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.transfer_options(), None);
+    assert!(console.shell.transfers_open());
+    Ok(())
+}
+
+#[test]
+fn the_time_left_of_a_transfer_counts_from_its_last_start() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let received = |received| {
+        Event::Progress(hearth_library::TransferProgress {
+            received,
+            to_write: 10 - received,
+        })
+    };
+    console.now += REMAINING_AFTER_MS;
+    console.input(Input::Transfer(ids[0], received(5)));
+    assert_eq!(console.shell.transfer_remaining(ids[0]), Some(5));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.transfer_remaining(ids[0]), None);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.now += 2 * REMAINING_AFTER_MS;
+    console.input(Input::Transfer(ids[0], received(6)));
+    assert_eq!(console.shell.transfer_remaining(ids[0]), Some(40));
+    Ok(())
+}
+
+#[test]
+fn the_sleep_timer_waits_for_a_download_but_on_the_battery() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    assert_eq!(console.shell.idle_delays().sleep_minutes, None);
+    let battery = |charge| Battery {
+        percent: 60,
+        charge,
+        warning: Warning::None,
+    };
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
+    let delay = |console: &Console| console.shell.idle_delays().sleep_minutes.is_some();
+    assert!(!delay(&console));
+    console.input(Input::Battery(Some(battery(Charge::Discharging))));
+    assert!(delay(&console));
+    console.input(Input::Battery(Some(battery(Charge::Charging))));
+    assert!(!delay(&console));
+    console.input(Input::Transfer(ids[0], Event::Done));
+    assert!(delay(&console));
     Ok(())
 }
 

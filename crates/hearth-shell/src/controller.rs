@@ -2606,6 +2606,12 @@ impl NoticeView {
                 | NoticeKind::RolledBack(version),
                 _,
             ) => version.clone(),
+            (
+                NoticeKind::TransferAdded(title)
+                | NoticeKind::TransferNeedsPlayer(title)
+                | NoticeKind::TransferFailed(title),
+                _,
+            ) => title.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
@@ -2633,9 +2639,10 @@ impl NoticeView {
                 Subject::Battery => -5,
                 Subject::Installation => -6,
                 Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
-                // From the other end of the range than the drives.
+                Subject::Drive(DriveId(drive)) => numbered_subject(drive, -8),
+                Subject::UpdateOn(DriveId(drive)) => numbered_subject(drive, -9),
+                Subject::Transfer(id) => numbered_subject(id.number(), -10),
+                // From the other end of the range than the drives and the transfers.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
             name,
@@ -3397,6 +3404,9 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DriveRemoved => ffi::NoticeKind::DriveRemoved,
         NoticeKind::RemovedDuringImport { .. } => ffi::NoticeKind::RemovedDuringImport,
         NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
+        NoticeKind::TransferAdded(_) => ffi::NoticeKind::TransferAdded,
+        NoticeKind::TransferNeedsPlayer(_) => ffi::NoticeKind::TransferNeedsPlayer,
+        NoticeKind::TransferFailed(_) => ffi::NoticeKind::TransferFailed,
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
@@ -3500,9 +3510,9 @@ pub(crate) fn count(value: u32) -> i32 {
 
 /// A number of its own for one of the two subjects about each drive, `first`
 /// for drive 0.
-fn drive_subject(drive: u32, first: i32) -> i32 {
-    i32::try_from(drive).map_or(i32::MIN, |drive| {
-        first.saturating_sub(drive.saturating_mul(2))
+fn numbered_subject(number: impl TryInto<i32>, first: i32) -> i32 {
+    number.try_into().map_or(i32::MIN, |number| {
+        first.saturating_sub(number.saturating_mul(3))
     })
 }
 

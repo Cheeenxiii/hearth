@@ -48,7 +48,7 @@ pub(crate) mod tests;
 pub mod transfers;
 mod update;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -62,7 +62,7 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
     SaveError, SeenButtons,
 };
-use hearth_library::{Play, Profile};
+use hearth_library::{Play, Profile, Transfer, TransferId};
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
@@ -79,7 +79,6 @@ use airplane::Radios;
 use battery::{BatteryStatus, Change};
 use devices::Pairing;
 use displays::{DisplayEffect, Displays};
-use hearth_library::{Transfer, TransferId};
 use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
@@ -89,7 +88,7 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
-use transfers::{Event, Order, Transfers};
+use transfers::{Event, Order, Rate, Transfers};
 
 pub use add::{AddRow, Listed, TransferAction};
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
@@ -103,7 +102,7 @@ pub use displays::{
 pub use first_boot::{FirstBoot, GamesButton, ProfileElement, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
-pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
+pub use import::{Choice, Copying, Import, ImportStep, Outcome, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
 pub use network::{JoinError, SEARCH_MS, Search, Standing};
 pub use no_controller::{
@@ -118,6 +117,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
+pub use transfers::REMAINING_AFTER_MS;
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -1230,6 +1230,8 @@ pub struct Shell {
     /// While it is open, under Import or not.
     add: Option<Add>,
     transfers: Transfers,
+    /// Of those that run, since they last started.
+    transfer_rates: HashMap<TransferId, Rate>,
     import: Import,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
@@ -1350,6 +1352,7 @@ impl Shell {
             chosen_language: None,
             add: None,
             transfers: Transfers::default(),
+            transfer_rates: HashMap::new(),
             import: Import::default(),
             profiles: Profiles::default(),
             who_plays: None,
@@ -1875,14 +1878,20 @@ impl Shell {
         .collect()
     }
 
+    fn on_battery(&self) -> bool {
+        self.battery()
+            .is_some_and(|battery| battery.charge == Charge::Discharging)
+    }
+
     fn idle_delays(&self) -> Delays {
-        let sleep_minutes = if !self.sleep_offered() {
-            None
-        } else if self.displays.picture_on_panel() {
-            self.preferences.sleep_after.minutes()
-        } else {
-            self.preferences.sleep_after_on_tv.minutes()
-        };
+        let sleep_minutes =
+            if !self.sleep_offered() || self.transfers.holds_sleep_timer(self.on_battery()) {
+                None
+            } else if self.displays.picture_on_panel() {
+                self.preferences.sleep_after.minutes()
+            } else {
+                self.preferences.sleep_after_on_tv.minutes()
+            };
         Delays {
             screen_off: self.preferences.screen_off,
             sleep_minutes,

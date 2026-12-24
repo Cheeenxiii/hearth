@@ -4553,6 +4553,8 @@ impl State {
             chosen_language,
             add,
             transfers,
+            // They tell the time left.
+            transfer_rates: _,
             import,
             profiles,
             who_plays,
