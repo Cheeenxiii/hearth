@@ -16,13 +16,15 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream, SelectAll};
 use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
-use zbus::{Connection, OwnedObjectPath};
+use zbus::{Connection, OwnedObjectPath, Variant};
 
 use crate::control::{DiscDrive, Game1Proxy, SaveError};
+use crate::manifest::Placeholders;
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{
-    ENV_ENGINE, ENV_GAME, ENV_PROFILE, PATTERN, RuntimePaths, UnitName, UnitPlan, is_apart,
+    ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths, UnitName,
+    UnitPlan, is_apart,
 };
 use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, SystemId};
 
@@ -64,8 +66,14 @@ pub enum Error {
     SecurityContext(#[from] SecurityContextError),
     #[error("I/O: {0}")]
     Io(#[from] io::Error),
-    #[error("the start was cancelled")]
+    #[error("cancelled")]
     Cancelled,
+    #[error("engine {0} installs no games")]
+    InstallsNothing(String),
+    #[error("the installer failed, or asked for something")]
+    InstallerRefused,
+    #[error("the installation failed: {0:?}")]
+    InstallationFailed(Exit),
     #[error("the game ended before it was ready: {0:?}")]
     StartFailed(Exit),
     #[error("the game ended: {0:?}")]
@@ -91,6 +99,8 @@ pub struct Launch<'a> {
     /// Absolute directory of the files of a game of several, `content` among them. The game
     /// sees all of it, and nothing of the console beside `content` when there is none.
     pub content_dir: Option<&'a Path>,
+    /// Whether an installer wrote that directory.
+    pub installed: bool,
     /// Absolute directory for the profile's saves of the game, which must exist.
     pub save_dir: &'a Path,
     /// The shell's picture settings, which the engine starts with.
@@ -180,6 +190,7 @@ impl Games {
             profile,
             content,
             content_dir,
+            installed,
             save_dir,
             picture,
             vibration,
@@ -222,7 +233,15 @@ impl Games {
             unit: &unit,
             system,
             program: engine.program(),
-            command: engine.command(system, content, files, save_dir, picture, vibration),
+            command: engine.command(&Placeholders {
+                system,
+                content,
+                files,
+                installed,
+                save_dir,
+                picture,
+                vibration,
+            }),
             game,
             profile,
             engine: engine.id(),
@@ -232,32 +251,11 @@ impl Games {
         }
         .properties();
 
-        let manager = &self.0.manager;
-        let mut jobs = manager.receive_job_removed().await?;
-        let mut abandoned = AbandonedStart {
-            games: self.clone(),
-            unit: Some(unit.clone()),
-        };
-        let job = match manager
-            .start_transient_unit(unit.as_str(), "fail", &properties, &[])
-            .await
-        {
-            Ok(job) => job,
-            Err(error) => {
-                abandoned.unit = None;
-                return Err(error.into());
-            }
-        };
+        let mut abandoned = AbandonedUnit::new(self, &unit);
         let start = async {
-            loop {
-                let signal = jobs.next().await.ok_or(Error::ManagerGone)?;
-                if signal.args()?.job == job {
-                    break;
-                }
-            }
-            let path = manager.load_unit(unit.as_str()).await?;
-            let handle =
-                UnitHandle::open(manager, unit.clone(), path, Some(security_context)).await?;
+            let handle = self
+                .start_unit(&unit, &properties, Some(security_context))
+                .await?;
             match handle.settle().await? {
                 Settled::Active => {
                     let identity = Identity {
@@ -279,18 +277,40 @@ impl Games {
             Err(Error::StartFailed(_)) => {}
             Err(Error::Cancelled) => {
                 tracing::info!(%unit, "game start cancelled, stopping its unit");
-                self.end_failed_start(&unit).await;
+                self.end_unit(&unit).await;
             }
             Err(error) => {
                 tracing::error!(%unit, "game start failed, stopping its unit: {error}");
-                self.end_failed_start(&unit).await;
+                self.end_unit(&unit).await;
             }
         }
         abandoned.unit = None;
         started
     }
 
-    /// Finds the game units left by a previous shell. Units that are starting or stopping
+    /// Starts `unit` and waits until its start job is done, whether or not it succeeded.
+    pub(crate) async fn start_unit(
+        &self,
+        unit: &UnitName,
+        properties: &[(&str, Variant<'_>)],
+        security_context: Option<SecurityContext>,
+    ) -> Result<UnitHandle> {
+        let manager = &self.0.manager;
+        let mut jobs = manager.receive_job_removed().await?;
+        let job = manager
+            .start_transient_unit(unit.as_str(), "fail", properties, &[])
+            .await?;
+        loop {
+            let signal = jobs.next().await.ok_or(Error::ManagerGone)?;
+            if signal.args()?.job == job {
+                break;
+            }
+        }
+        let path = manager.load_unit(unit.as_str()).await?;
+        UnitHandle::open(manager, unit.clone(), path, security_context).await
+    }
+
+    /// Finds the game units left by a previous shell, and ends its installations. Units that are starting or stopping
     /// are waited for; ended units are read, then released. A frozen game is thawed for as
     /// long as it takes to connect to it and ask it to pause, then frozen again. A running
     /// game whose engine reports itself paused, or does not answer, is paused again and
@@ -298,6 +318,7 @@ impl Games {
     /// unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
+        self.end_installations().await?;
         let paths = &self.0.paths;
         let mut recovered = Vec::new();
         let mut live = HashSet::new();
@@ -319,6 +340,18 @@ impl Games {
             tracing::warn!("cannot remove stale game sockets: {error}");
         }
         Ok(recovered)
+    }
+
+    async fn end_installations(&self) -> Result<()> {
+        let units = self.units(INSTALLATION_PATTERN).await?;
+        for (name, _) in units {
+            let Some(unit) = UnitName::parse_installation(&name) else {
+                continue;
+            };
+            tracing::info!(%unit, "ending the installation of a previous shell");
+            self.end_unit(&unit).await;
+        }
+        Ok(())
     }
 
     /// Recovers one listed unit; `None` if it was collected after it was listed.
@@ -366,29 +399,43 @@ impl Games {
     /// Game units that are not inactive, with their object paths.
     async fn loaded_units(&self) -> Result<Vec<(UnitName, OwnedObjectPath)>> {
         Ok(self
-            .0
-            .manager
-            .list_units_by_patterns(&[], &[PATTERN])
+            .units(PATTERN)
             .await?
             .into_iter()
-            .filter(|unit| unit.3 != "inactive")
-            .filter_map(|unit| Some((UnitName::parse(&unit.0)?, unit.6)))
+            .filter_map(|(name, path)| Some((UnitName::parse(&name)?, path)))
             .collect())
     }
 
-    /// Stops the unit of a start that failed, or has it killed if it cannot be.
-    async fn end_failed_start(&self, unit: &UnitName) {
+    /// The names and object paths of the units of `pattern` that are not inactive.
+    async fn units(&self, pattern: &str) -> Result<Vec<(String, OwnedObjectPath)>> {
+        Ok(self
+            .0
+            .manager
+            .list_units_by_patterns(&[], &[pattern])
+            .await?
+            .into_iter()
+            .filter(|unit| unit.3 != "inactive")
+            .map(|unit| (unit.0, unit.6))
+            .collect())
+    }
+
+    pub(crate) fn paths(&self) -> &RuntimePaths {
+        &self.0.paths
+    }
+
+    /// Stops a unit that is of no use, or has it killed if it cannot be.
+    pub(crate) async fn end_unit(&self, unit: &UnitName) {
         let Err(error) = self.stop_and_release(unit).await else {
             return;
         };
-        tracing::error!(%unit, "cannot stop the unit of a failed start, killing it: {error}");
+        tracing::error!(%unit, "cannot stop the unit, killing it: {error}");
         let ended = async {
             let killed = self.0.manager.kill_unit(unit.as_str(), "all", KILL_SIGNAL);
             ignore_unloaded(killed.await)?;
             self.stop_and_release(unit).await
         };
         if let Err(error) = ended.await {
-            tracing::error!(%unit, "cannot end the unit of a failed start: {error}");
+            tracing::error!(%unit, "cannot end the unit: {error}");
         }
     }
 
@@ -406,21 +453,31 @@ impl Games {
     }
 }
 
-/// Stops the unit of a `start` that did not return a [`Game`] because its future was
-/// dropped. The library has no executor of its own, so the stop runs on a blocking thread.
-struct AbandonedStart {
+/// Stops the unit of a `start` or an `install` whose future was dropped before it returned.
+/// The library has no executor of its own, so the stop runs on a blocking thread.
+pub(crate) struct AbandonedUnit {
     games: Games,
-    unit: Option<UnitName>,
+    /// Cleared once the unit is another's to end, or has ended.
+    pub(crate) unit: Option<UnitName>,
 }
 
-impl Drop for AbandonedStart {
+impl AbandonedUnit {
+    pub(crate) fn new(games: &Games, unit: &UnitName) -> Self {
+        Self {
+            games: games.clone(),
+            unit: Some(unit.clone()),
+        }
+    }
+}
+
+impl Drop for AbandonedUnit {
     fn drop(&mut self) {
         if let Some(unit) = self.unit.take() {
-            tracing::warn!(%unit, "game start abandoned, stopping its unit");
+            tracing::warn!(%unit, "abandoned, stopping the unit");
             let games = self.games.clone();
             blocking::unblock(move || {
                 if let Err(error) = zbus::block_on(games.stop_and_release(&unit)) {
-                    tracing::error!(%unit, "cannot stop the unit of an abandoned start: {error}");
+                    tracing::error!(%unit, "cannot stop an abandoned unit: {error}");
                 }
             })
             .detach();
@@ -443,7 +500,7 @@ fn cache_root() -> Option<String> {
 }
 
 /// Accepts normalized absolute UTF-8 paths: systemd refuses bind mounts of others.
-fn absolute_utf8(path: &Path) -> Result<&str> {
+pub(crate) fn absolute_utf8(path: &Path) -> Result<&str> {
     path.to_str()
         .filter(|text| {
             text.starts_with('/')
@@ -506,7 +563,7 @@ impl Identity {
 
 /// A loaded game unit, kept loaded by a reference of this client until its exit is read.
 #[derive(Debug)]
-struct UnitHandle {
+pub(crate) struct UnitHandle {
     name: UnitName,
     manager: ManagerProxy<'static>,
     /// Cached: its property streams wake the waits below.
@@ -555,6 +612,19 @@ impl UnitHandle {
         })
     }
 
+    /// What the main process says with `STATUS=`, from now on.
+    pub(crate) async fn status_texts(&self) -> Result<impl Stream<Item = String> + use<>> {
+        let service = ServiceProxy::builder(self.manager.inner().connection())
+            .path(self.service.inner().path().to_owned())
+            .cache_properties(CacheProperties::Yes)
+            .build()
+            .await?;
+        Ok(service
+            .receive_status_text_changed()
+            .await
+            .filter_map(async |change| change.get().await.ok()))
+    }
+
     async fn identity(&self) -> Result<Identity> {
         let environment = self.service.environment().await?;
         let value = |key: &str| {
@@ -599,7 +669,7 @@ impl UnitHandle {
     }
 
     /// Waits until the unit has ended.
-    async fn ended(&self) -> Result<Exit> {
+    pub(crate) async fn ended(&self) -> Result<Exit> {
         if self.exit.get().is_some() {
             return self.exit().await;
         }

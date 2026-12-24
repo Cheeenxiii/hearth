@@ -21,6 +21,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
+use hearth_shell::installers::Installers;
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
@@ -342,7 +343,13 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
         blocking::unblock(move || hearth_library::Library::open(&data, &catalog, &disc_reader))
             .await
             .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
-    let store = Arc::new(store);
+    let games = Games::connect(&paths.data)
+        .await
+        .context("cannot reach systemd")?;
+    let store = Arc::new(match Installers::new(games.clone(), &engines) {
+        Some(installers) => store.with_installers(installers),
+        None => store,
+    });
     let reader = Arc::clone(&store);
     let ((profiles, player), titles) = blocking::unblock(move || {
         let profiles = profiles::open(&reader)?;
@@ -350,9 +357,6 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     })
     .await
     .context("cannot read the library")?;
-    let games = Games::connect(&paths.data)
-        .await
-        .context("cannot reach systemd")?;
     Ok(Opened {
         library: Library::playable(titles, player.history, &engines),
         profiles,

@@ -10,6 +10,7 @@ use std::process::Command;
 
 use anyhow::Context as _;
 
+use crate::child::spawn;
 use crate::crash;
 use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
@@ -30,6 +31,22 @@ impl Environment {
         Ok(Environment {
             path: cache.join("environments").join(name),
         })
+    }
+
+    /// Prepares the environment, unless it is there, and waits until it is.
+    pub fn ensure(&self, proton: &Proton, scratch: &Path) -> anyhow::Result<()> {
+        if self.is_prepared() {
+            return Ok(());
+        }
+        let preparation = Preparation::new(scratch, &std::env::current_exe()?)?;
+        for mut step in [preparation.prepare(proton), preparation.settle(proton)] {
+            let status = spawn(&mut step)?.wait()?;
+            anyhow::ensure!(
+                status.success(),
+                "Proton could not prepare the environment: {status}"
+            );
+        }
+        self.install(preparation)
     }
 
     pub fn is_prepared(&self) -> bool {

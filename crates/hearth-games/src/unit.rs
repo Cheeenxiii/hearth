@@ -9,12 +9,17 @@ use zbus::Variant;
 use crate::{GameId, ProfileId, SystemId};
 
 const PREFIX: &str = "hearth-game-";
+const INSTALLATION_PREFIX: &str = "hearth-install-";
 const SUFFIX: &str = ".service";
 
 /// Pattern of every game unit, for `ListUnitsByPatterns`.
 pub(crate) const PATTERN: &str = "hearth-game-*.service";
 
-/// Slice of every game unit.
+/// Pattern of every installation unit.
+pub(crate) const INSTALLATION_PATTERN: &str = "hearth-install-*.service";
+
+/// Slice of every game unit, and of the installations, which leave the game that is played
+/// the processor it asks for.
 const SLICE: &str = "hearth-games.slice";
 
 /// The compositor's unit. Games stop before it, so that they write their saves and exit
@@ -40,19 +45,36 @@ const MS_REC: u64 = 1 << 14;
 const ALLOWED_NAMESPACES: u64 =
     0x80 | 0x0002_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 
-/// Name of a game unit, `hearth-game-<uuid>.service`. It is also the instance id of the
-/// game's Wayland security context.
+/// Name of a game unit, `hearth-game-<uuid>.service`, which is also the instance id of the
+/// game's Wayland security context, or of an installation, `hearth-install-<uuid>.service`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct UnitName(String);
 
 impl UnitName {
     pub(crate) fn generate() -> Self {
-        Self(format!("{PREFIX}{}{SUFFIX}", uuid::Uuid::new_v4().simple()))
+        Self::with(PREFIX)
+    }
+
+    pub(crate) fn generate_installation() -> Self {
+        Self::with(INSTALLATION_PREFIX)
+    }
+
+    fn with(prefix: &str) -> Self {
+        Self(format!("{prefix}{}{SUFFIX}", uuid::Uuid::new_v4().simple()))
     }
 
     /// Accepts a name of the game unit form.
     pub(crate) fn parse(name: &str) -> Option<Self> {
-        let uuid = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+        Self::parse_with(PREFIX, name)
+    }
+
+    /// Accepts a name of the installation unit form.
+    pub(crate) fn parse_installation(name: &str) -> Option<Self> {
+        Self::parse_with(INSTALLATION_PREFIX, name)
+    }
+
+    fn parse_with(prefix: &str, name: &str) -> Option<Self> {
+        let uuid = name.strip_prefix(prefix)?.strip_suffix(SUFFIX)?;
         uuid::Uuid::try_parse(uuid).ok()?;
         Some(Self(name.to_owned()))
     }
@@ -222,25 +244,14 @@ pub(crate) const ENV_ENGINE: &str = "HEARTH_ENGINE";
 impl UnitPlan<'_> {
     /// Properties for `StartTransientUnit`, as `protocols/engine-manifest.md` lists them.
     pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
-        let bind = |path: &str| (path.to_owned(), path.to_owned(), false, MS_REC);
-        // Absent on a machine without a GPU, controllers, sound server or journal: the engine
-        // reports what it cannot run without through its exit status, instead of the unit
-        // failing to set up.
-        let bind_optional = |path: &str| (path.to_owned(), path.to_owned(), true, MS_REC);
         let wayland_socket = self.paths.wayland_socket(self.unit);
         let render_nodes = render_nodes(Path::new(DRI_DIR));
-        // Arguments are content paths: systemd must not expand `$` in them.
-        let exec = vec![(
-            self.program.to_owned(),
-            self.command.clone(),
-            vec!["no-env-expand".to_owned()],
-        )];
-        vec![
+        let mut properties = vec![
             (
                 "Description",
                 Variant::from(format!("Hearth game {}", self.game)),
             ),
-            ("ExecStartEx", Variant::from(exec)),
+            ("ExecStartEx", exec(self.program, &self.command)),
             ("Type", Variant::from("notify")),
             ("NotifyAccess", Variant::from("main")),
             ("KillMode", Variant::from("mixed")),
@@ -266,35 +277,6 @@ impl UnitPlan<'_> {
                     format!("{ENV_PROFILE}={}", self.profile),
                     format!("{ENV_ENGINE}={}", self.engine),
                 ]),
-            ),
-            ("PrivateUsers", Variant::from(true)),
-            ("PrivateIPC", Variant::from(true)),
-            ("PrivatePIDs", Variant::from("yes")),
-            ("PrivateTmp", Variant::from(true)),
-            ("ProtectSystem", Variant::from("strict")),
-            ("ProtectHome", Variant::from("tmpfs")),
-            ("PrivateDevices", Variant::from(true)),
-            ("PrivateNetwork", Variant::from(true)),
-            ("ProtectControlGroups", Variant::from(true)),
-            ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
-            (
-                "RestrictAddressFamilies",
-                Variant::from((
-                    true,
-                    address_families(self.system)
-                        .iter()
-                        .map(|&family| family.to_owned())
-                        .collect::<Vec<_>>(),
-                )),
-            ),
-            (
-                "TemporaryFileSystem",
-                Variant::from(
-                    self.paths
-                        .emptied()
-                        .map(|path| (path, String::new()))
-                        .collect::<Vec<_>>(),
-                ),
             ),
             ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
             (
@@ -324,7 +306,150 @@ impl UnitPlan<'_> {
                         .collect::<Vec<_>>(),
                 ),
             ),
-        ]
+        ];
+        properties.extend(confinement(self.system, self.paths));
+        properties
+    }
+}
+
+/// An entry of `BindPaths=`: its source, its place in the unit, whether it may be missing,
+/// and its flags.
+type Bind = (String, String, bool, u64);
+
+fn bind(path: &str) -> Bind {
+    (path.to_owned(), path.to_owned(), false, MS_REC)
+}
+
+/// Absent on a machine without a GPU, controllers, sound server or journal: the engine
+/// reports what it cannot run without through its exit status, instead of the unit failing
+/// to set up.
+fn bind_optional(path: &str) -> Bind {
+    (path.to_owned(), path.to_owned(), true, MS_REC)
+}
+
+/// `ExecStartEx=` for one command line. Arguments are content paths: systemd must not expand
+/// `$` in them.
+fn exec(program: &str, command: &[String]) -> Variant<'static> {
+    Variant::from(vec![(
+        program.to_owned(),
+        command.to_vec(),
+        vec!["no-env-expand".to_owned()],
+    )])
+}
+
+/// The part of the sandbox that every unit has: what it sees of the console is what other
+/// properties bind back.
+fn confinement(system: SystemId, paths: &RuntimePaths) -> Vec<(&'static str, Variant<'static>)> {
+    vec![
+        ("PrivateUsers", Variant::from(true)),
+        ("PrivateIPC", Variant::from(true)),
+        ("PrivatePIDs", Variant::from("yes")),
+        ("PrivateTmp", Variant::from(true)),
+        ("ProtectSystem", Variant::from("strict")),
+        ("ProtectHome", Variant::from("tmpfs")),
+        ("PrivateDevices", Variant::from(true)),
+        ("PrivateNetwork", Variant::from(true)),
+        ("ProtectControlGroups", Variant::from(true)),
+        ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
+        (
+            "RestrictAddressFamilies",
+            Variant::from((
+                true,
+                address_families(system)
+                    .iter()
+                    .map(|&family| family.to_owned())
+                    .collect::<Vec<_>>(),
+            )),
+        ),
+        (
+            "TemporaryFileSystem",
+            Variant::from(
+                paths
+                    .emptied()
+                    .map(|path| (path, String::new()))
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+    ]
+}
+
+/// Where an installation sees the files of its installer, and nothing else.
+const INSTALLER_DIR: &str = "/run/hearth-installer";
+
+/// Where an installation sees the installer's file `path`.
+pub(crate) fn installer_path(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    format!("{INSTALLER_DIR}/{name}")
+}
+
+/// `IOPRIO_CLASS_IDLE`: the storage serves everything else first.
+const IO_CLASS_IDLE: i32 = 3;
+
+/// `CPUWeight=idle`: the unit has the processor when nothing else of its slice wants it.
+const CPU_WEIGHT_IDLE: u64 = 0;
+
+/// The kernel takes an installation before a game when the memory is full.
+const INSTALLATION_OOM_SCORE: i32 = 1000;
+
+/// SIGKILL: what an installation has written is thrown away, and SIGTERM does nothing to
+/// PID 1 of a namespace that does not handle it.
+const INSTALLATION_KILL_SIGNAL: i32 = 9;
+
+/// Everything an installation unit is started from.
+pub(crate) struct InstallationPlan<'a> {
+    pub unit: &'a UnitName,
+    pub program: &'a str,
+    /// The command line, program first.
+    pub command: Vec<String>,
+    pub engine: &'a str,
+    /// The files of the installer.
+    pub files: &'a [&'a str],
+    pub staging_dir: &'a str,
+    pub paths: &'a RuntimePaths,
+}
+
+impl InstallationPlan<'_> {
+    /// Properties for `StartTransientUnit`: the sandbox of a game, without the display, the
+    /// sound, the controllers and the GPU.
+    pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
+        let files: Vec<Bind> = self
+            .files
+            .iter()
+            .map(|file| ((*file).to_owned(), installer_path(file), false, MS_REC))
+            .collect();
+        let mut properties = vec![
+            ("Description", Variant::from("Hearth installation")),
+            ("ExecStartEx", exec(self.program, &self.command)),
+            ("Type", Variant::from("exec")),
+            ("NotifyAccess", Variant::from("main")),
+            ("KillSignal", Variant::from(INSTALLATION_KILL_SIGNAL)),
+            ("Slice", Variant::from(SLICE)),
+            ("CPUWeight", Variant::from(CPU_WEIGHT_IDLE)),
+            ("IOSchedulingClass", Variant::from(IO_CLASS_IDLE)),
+            ("OOMScoreAdjust", Variant::from(INSTALLATION_OOM_SCORE)),
+            ("AddRef", Variant::from(true)),
+            (
+                "RuntimeDirectory",
+                Variant::from(vec![self.unit.as_str().to_owned()]),
+            ),
+            (
+                "CacheDirectory",
+                Variant::from(vec![format!("{ENGINES_CACHE}/{}", self.engine)]),
+            ),
+            ("BindReadOnlyPaths", Variant::from(files)),
+            (
+                "BindPaths",
+                Variant::from(vec![
+                    bind(self.staging_dir),
+                    bind(&self.paths.notify_socket()),
+                    bind_optional(JOURNAL_SOCKET),
+                    bind(&self.paths.unit_dir(self.unit)),
+                    bind(&self.paths.engine_cache_dir(self.engine)),
+                ]),
+            ),
+        ];
+        properties.extend(confinement(SystemId::Pc, self.paths));
+        properties
     }
 }
 

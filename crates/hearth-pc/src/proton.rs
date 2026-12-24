@@ -53,9 +53,21 @@ impl Proton {
     /// Runs a program in the environment `data` once the programs already in it
     /// have ended. The script prepares the environment first if it is not.
     pub fn run(&self, data: &Path) -> Command {
+        self.script("waitforexitandrun", data)
+    }
+
+    /// Runs a program in the environment `data`, which is prepared, without
+    /// what the script does for games. `run` waits for ever without a display.
+    pub fn run_without_display(&self, data: &Path) -> Command {
+        let mut command = self.script("runinprefix", data);
+        command.env_remove("WAYLAND_DISPLAY");
+        command
+    }
+
+    fn script(&self, verb: &str, data: &Path) -> Command {
         let mut command = Command::new(self.directory.join("proton"));
         command
-            .arg("waitforexitandrun")
+            .arg(verb)
             .env("STEAM_COMPAT_DATA_PATH", data)
             // Asked for by the script; there is no Steam.
             .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", "")

@@ -17,6 +17,7 @@ pub mod importer;
 pub mod input;
 pub mod installation;
 mod installer_view;
+pub mod installers;
 mod io_priority;
 pub mod language;
 pub mod library;

@@ -3245,6 +3245,7 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
         Reason::NeedsNewerHearth => ffi::ImportFailure::NeedsNewerHearth,
         Reason::NotRecognised => ffi::ImportFailure::NotRecognised,
         Reason::Encrypted => ffi::ImportFailure::EncryptedGame,
+        Reason::NotInstalled => ffi::ImportFailure::NotInstalled,
         Reason::Unreadable => ffi::ImportFailure::UnreadableFile,
         Reason::NotEnoughSpace => ffi::ImportFailure::NoSpace,
         Reason::NotCopied => ffi::ImportFailure::NotCopied,

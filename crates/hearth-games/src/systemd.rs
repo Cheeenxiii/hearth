@@ -91,6 +91,10 @@ pub(crate) trait Service {
     #[zbus(property)]
     fn environment(&self) -> zbus::Result<Vec<String>>;
 
+    /// What the main process last said with `STATUS=`.
+    #[zbus(property)]
+    fn status_text(&self) -> zbus::Result<String>;
+
     #[zbus(property)]
     fn exec_main_code(&self) -> zbus::Result<i32>;
 

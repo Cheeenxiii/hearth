@@ -33,6 +33,7 @@ there, one per core, and the image installs each as
 |---|---|---|
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
+| `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
@@ -40,6 +41,7 @@ there, one per core, and the image installs each as
 |---|---|
 | `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
 | `{content_dir}` | Absolute path of the directory that holds the files of the game, which is all that the game sees of the console's games; `{content}` for a game of one file. |
+| `{installed}` | `true` when an installer wrote that directory, `false` when it holds the files the player brought. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
@@ -293,6 +295,47 @@ by it.
 A profile id is a random UUID (version 4) in 32 lowercase hexadecimal digits.
 The library gives one to each profile and never reuses it. A game belongs to
 the profile that started it until its unit ends.
+
+## Installing a game
+
+An engine whose manifest has `install` runs the installers of the games of its
+systems ([ADR 0048](../docs/adr/0048-installers-of-windows-games.md)):
+
+```toml
+install = [
+    "/usr/bin/hearth-pc", "install",
+    "--proton", "/usr/lib/hearth/proton",
+    "--kind", "{installer_kind}",
+    "--staging-dir", "{staging_dir}",
+    "{installer}",
+]
+```
+
+| Placeholder | Value |
+|---|---|
+| `{installer}` | Absolute path of the installer, in a directory that holds the files it needs and nothing else. |
+| `{installer_kind}` | The tool that made it: `nsis`, `inno` or `msi`. |
+| `{staging_dir}` | Absolute path of an empty directory, in which the program creates `setup/` with everything the installer writes. |
+
+It runs in a unit of its own, `hearth-install-<uuid>.service`, of
+`Type=exec`, with the [sandbox](#sandbox) of a game but for the display, the
+sound, the controllers and the GPU, none of which it reaches. The files of the
+installer are the only ones of their directory that it sees, read-only, in
+`/run/hearth-installer`; the staging directory is read-write.
+
+- It says how far it is with `STATUS=<thousandths>`, through `NOTIFY_SOCKET`.
+- It exits with status 0 once the game is installed and what it wrote is
+  durable, 2 if the installer cannot be read, 3 if the installer failed or
+  waits for an answer. Any other status, or a signal, is a crash. Unless the
+  status is 0, the staging directory is deleted.
+- It is ended with SIGKILL, when the player stops the import or the drive goes,
+  and by a shell that starts, for the installations of the one before.
+- A game that runs meanwhile comes first: the unit is in the games' slice with
+  `CPUWeight=idle`, in the idle I/O class, and the first the kernel ends when
+  the memory is full.
+
+The library then keeps `setup/` in the directory of the game, whose
+`{content_dir}` it is.
 
 ## Exit statuses
 

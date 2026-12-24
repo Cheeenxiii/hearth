@@ -1,0 +1,140 @@
+//! The checks of installation units.
+
+use std::cell::Cell;
+use std::fs;
+use std::future::{self, Future};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use hearth_games::{Engine, Error, Exit, Installation, InstallerKind, Termination};
+
+use super::{ENGINE_ID, Outcome, Run, fail, within};
+use crate::installer::{FILES_SEEN, PROGRESS};
+
+/// More than an installation of the probe takes, start and end included.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+impl Run {
+    pub(super) async fn installations(&mut self) {
+        let outcome = self.installed().await;
+        self.record("installation", outcome);
+        let outcome = self.refused().await;
+        self.record("installation-refused", outcome);
+        let outcome = self.cancelled().await;
+        self.record("installation-cancelled", outcome);
+        let outcome = self.left_behind().await;
+        self.record("installation-left-behind", outcome);
+        self.clean_up();
+    }
+
+    /// Runs the probe with `options` as an installer of two files, in a directory that holds
+    /// a third, and gives `progress` what it says.
+    async fn install(
+        &self,
+        options: &[&str],
+        progress: impl FnMut(u32),
+        cancelled: impl Future<Output = ()>,
+    ) -> Result<PathBuf, Error> {
+        let drive = self.root.join("drive");
+        let staging_dir = self.root.join("staging");
+        fs::create_dir_all(&drive)?;
+        fs::create_dir_all(&staging_dir)?;
+        let files = ["quest: 100%.msi", "quest.cab", "private.txt"].map(|name| drive.join(name));
+        for file in &files {
+            fs::write(file, "probe")?;
+        }
+        let engine = self.installing_engine(options)?;
+        let installation = Installation {
+            engine: &engine,
+            kind: InstallerKind::Msi,
+            installer: &files[0],
+            files: &files[..2],
+            staging_dir: &staging_dir,
+        };
+        self.games
+            .install(installation, progress, cancelled)
+            .await?;
+        Ok(staging_dir)
+    }
+
+    /// An engine that runs no game, only the probe as an installer, with `options`.
+    fn installing_engine(&self, options: &[&str]) -> Result<Engine, Error> {
+        let exe = self.exe.display().to_string();
+        let mut install = vec![exe.as_str(), "install"];
+        install.extend(options);
+        install.extend([
+            "--kind",
+            "{installer_kind}",
+            "--staging-dir",
+            "{staging_dir}",
+            "{installer}",
+        ]);
+        let manifest = format!("systems = [\"pc\"]\nexec = [{exe:?}]\ninstall = {install:?}\n");
+        Engine::parse(ENGINE_ID, &manifest).map_err(|error| std::io::Error::other(error).into())
+    }
+
+    async fn installed(&self) -> Outcome {
+        let install = self.install(&["--exit", "0"], |_| (), future::pending());
+        let staging_dir = within(PATIENCE, install).await?.map_err(fail)?;
+        let seen = fs::read_to_string(staging_dir.join(FILES_SEEN)).map_err(fail)?;
+        if seen != "quest.cab\nquest: 100%.msi" {
+            return Err(format!("the installer saw {seen:?}"));
+        }
+        self.no_unit_left()
+    }
+
+    async fn refused(&self) -> Outcome {
+        let install = async |status| {
+            self.install(&["--exit", status], |_| (), future::pending())
+                .await
+        };
+        match within(PATIENCE, install("3")).await? {
+            Err(Error::InstallerRefused) => {}
+            other => return Err(format!("a refusal gave {other:?}")),
+        }
+        match within(PATIENCE, install("1")).await? {
+            Err(Error::InstallationFailed(Exit::Crashed(Termination::Status(1)))) => {}
+            other => return Err(format!("a failure gave {other:?}")),
+        }
+        self.no_unit_left()
+    }
+
+    /// Runs an installer that does not end, until `then` ends, which starts once the installer
+    /// has said how far it is.
+    async fn endless(&self, then: impl Future<Output = ()>) -> Result<Error, String> {
+        let said = Cell::new(0);
+        let cancelled = async {
+            while said.get() == 0 {
+                async_io::Timer::after(Duration::from_millis(50)).await;
+            }
+            then.await;
+        };
+        let install = self.install(&[], |thousandths| said.set(thousandths), cancelled);
+        match within(PATIENCE, install).await? {
+            Ok(_) => Err("an endless installer ended".to_owned()),
+            Err(_) if said.get() != PROGRESS => Err(format!("progress {}", said.get())),
+            Err(error) => Ok(error),
+        }
+    }
+
+    async fn cancelled(&self) -> Outcome {
+        match self.endless(future::ready(())).await? {
+            Error::Cancelled => self.no_unit_left(),
+            error => Err(fail(error)),
+        }
+    }
+
+    /// A shell that starts ends the installation of the one before.
+    async fn left_behind(&self) -> Outcome {
+        let recovery = async {
+            if let Err(error) = self.games.recover().await {
+                println!("recovery failed: {error}");
+            }
+            future::pending().await
+        };
+        match self.endless(recovery).await? {
+            Error::InstallationFailed(Exit::Crashed(Termination::Signal(_))) => self.no_unit_left(),
+            error => Err(fail(error)),
+        }
+    }
+}
