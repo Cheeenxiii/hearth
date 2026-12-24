@@ -65,7 +65,7 @@ A key that is not below is an error, so a key added later raises `format`.
 
 | Key | Meaning |
 |---|---|
-| `format` | `1`. A larger number needs a newer Hearth. |
+| `format` | `1`, or `2` for a recipe with `touch`. A larger number needs a newer Hearth. |
 | `id` | Names the game or app for good: its saves are kept under it. |
 | `revision` | From 1; grows with each change of the recipe. |
 | `type` | `game` or `app`. |
@@ -74,6 +74,7 @@ A key that is not below is an error, so a key added later raises `format`.
 | `cover` | Optional. The path of the cover in the file. |
 | `network` | Optional, `false` by default. Whether the program has a network. |
 | `drives` | Optional, for apps, `false` by default. Whether it reads the USB drives. |
+| `touch` | Optional, for apps, `false` by default. Whether it can be used by touch alone, with a button to quit that a finger reaches from anywhere in it; the program then ends with the status 0 ([ADR 0058](../docs/adr/0058-home-by-touch.md)). |
 | `keyboard` | Optional, for apps. `on-request`: the program enables `text-input-v3` only for a field the player chose, and the on-screen keyboard then opens by itself. |
 | `licence`, `sources` | The licence of the program, and the address of the sources of this build. |
 | `build` | `official`, or `rebuilt` or `modified` with `builder`, the name of who built it. |

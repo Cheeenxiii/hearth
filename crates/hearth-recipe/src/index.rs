@@ -12,6 +12,9 @@ use crate::{Kind, Text, is_id_of_hearth, is_named_hearth};
 /// The name of an index in the directory it describes.
 pub const INDEX: &str = "index.toml";
 
+/// The format this version reads.
+const FORMAT: i64 = 1;
+
 /// Largest index, in bytes.
 pub const INDEX_LIMIT: u64 = 1024 * 1024;
 
@@ -92,7 +95,8 @@ impl Index {
         need(text.len() as u64 <= INDEX_LIMIT, || {
             format!("{INDEX} is over {INDEX_LIMIT} bytes")
         })?;
-        let raw = RawIndex::deserialize(table(INDEX, text)?)
+        let (_, table) = table(INDEX, FORMAT, text)?;
+        let raw = RawIndex::deserialize(table)
             .map_err(|error| RecipeError::Syntax(INDEX, error.to_string()))?;
         unique(
             raw.recipe.iter().map(|recipe| &recipe.id),

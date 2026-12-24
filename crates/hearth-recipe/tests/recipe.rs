@@ -48,7 +48,7 @@ fn a_game_is_read_whole() -> TestResult {
     assert_eq!((recipe.id.as_str(), recipe.revision), ("example-quest", 3));
     assert_eq!(recipe.kind, Kind::Game);
     assert_eq!(recipe.title.in_language("fr"), "La Quête");
-    assert!(!recipe.network && !recipe.drives && !recipe.keyboard_on_request);
+    assert!(!recipe.network && !recipe.drives && !recipe.touch && !recipe.keyboard_on_request);
     assert_eq!(
         recipe.build,
         Build::Modified {
@@ -166,6 +166,7 @@ fn an_app_reads_the_drives_and_follows_the_buttons() -> TestResult {
     let recipe = Recipe::parse(APP)?;
     assert_eq!(recipe.kind, Kind::App);
     assert!(recipe.network && recipe.drives && recipe.keyboard_on_request);
+    assert!(!recipe.touch, "unless it says so");
     assert_eq!(recipe.preparation(&BTreeMap::new()), None);
     let start = recipe.start(&BTreeMap::new(), &settings());
     assert_eq!(
@@ -192,11 +193,11 @@ fn an_app_reads_the_drives_and_follows_the_buttons() -> TestResult {
 #[test]
 fn a_newer_format_is_told_from_a_wrong_one() {
     let format = |format: &str| Recipe::parse(&changed(GAME, "format = 1", format));
-    assert_eq!(format("format = 2"), Err(RecipeError::NewerFormat(2)));
+    assert_eq!(format("format = 3"), Err(RecipeError::NewerFormat(3)));
     // Whatever else it holds, which this version cannot know.
     assert_eq!(
-        Recipe::parse("format = 2\nnew = true"),
-        Err(RecipeError::NewerFormat(2))
+        Recipe::parse("format = 3\nnew = true"),
+        Err(RecipeError::NewerFormat(3))
     );
     for wrong in ["format = 0", "format = \"1\"", ""] {
         assert!(
@@ -204,6 +205,19 @@ fn a_newer_format_is_told_from_a_wrong_one() {
             "{wrong}"
         );
     }
+}
+
+#[test]
+fn an_app_is_used_by_touch_from_the_second_format_on() -> TestResult {
+    let touch = |recipe: &str, format: u8| {
+        let head = format!("format = {format}\ntouch = true");
+        Recipe::parse(&changed(recipe, "format = 1", &head))
+    };
+    assert!(touch(APP, 2)?.touch);
+    let refused = |message: &str| Err(RecipeError::Invalid(message.to_owned()));
+    assert_eq!(touch(APP, 1), refused("touch needs format 2"));
+    assert_eq!(touch(GAME, 2), refused("touch is for apps"));
+    Ok(())
 }
 
 #[test]
