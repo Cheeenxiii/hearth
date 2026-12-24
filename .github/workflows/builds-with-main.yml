@@ -30,8 +30,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
+      - uses: ./.github/actions/rust-cache
         with:
-          cache: lint
+          name: clippy
       # A broken main says nothing about the pull requests: none gets a result.
       - name: Compile main
         run: |
@@ -71,3 +72,5 @@ jobs:
               report "$head" failure 'Does not compile with'
             fi
           done
+          # The steps that end the job read their actions from these files.
+          git checkout --quiet --force --detach "$GITHUB_SHA"

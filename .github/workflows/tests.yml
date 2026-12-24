@@ -30,7 +30,7 @@ jobs:
         include:
           - crates: game host
             qt: false
-            cache: cores
+            cache: game-host
             build: --package hearth-compositor
             test: --package hearth-emu
           # One test, as long as all the others together.
@@ -50,9 +50,11 @@ jobs:
       - uses: ./.github/actions/workspace
         with:
           qt: ${{ matrix.qt }}
-          cache: ${{ matrix.cache }}
-          save-cache: ${{ matrix.save-cache || false }}
           packages: ${{ matrix.packages }}
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: ${{ matrix.cache }}
+          save: ${{ matrix.save-cache || false }}
       # The shell's tests measure the text of the interface.
       - if: ${{ matrix.qt }}
         name: Install the interface typeface
@@ -87,8 +89,10 @@ jobs:
         with:
           packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
           qt: false
-          cache: cores
-          save-cache: ${{ inputs.save-cache }}
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: game-host
+          save: ${{ inputs.save-cache }}
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.
       - name: Restore the built cores

@@ -8,12 +8,6 @@ inputs:
   qt:
     description: Whether to install Qt, for the crates that show the shell
     default: "true"
-  cache:
-    description: The cache of compiled dependencies to use, shared by the jobs that build the same crates
-    required: true
-  save-cache:
-    description: Whether this job is the one that saves that cache
-    default: "false"
 
 runs:
   using: composite
@@ -75,8 +69,3 @@ runs:
 
     - name: Install the toolchain pinned in rust-toolchain.toml
       uses: ./.github/actions/toolchain
-
-    - uses: ./.github/actions/rust-cache
-      with:
-        name: ${{ inputs.cache }}
-        save: ${{ inputs.save-cache }}
