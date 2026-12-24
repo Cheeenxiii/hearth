@@ -218,6 +218,7 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
                 driver.close_game()?;
+                driver.remove_and_import_again()?;
                 driver.restart()?;
                 driver
             }

@@ -31,6 +31,12 @@ const TWO_OF_THREE_IMPORTED: Event = Event {
     fields: &[("IMPORTED", "2"), ("FAILED", "1")],
     ..IMPORT_FINISHED
 };
+const GAME_REMOVED: Event = shell("game removed");
+/// The other game is already there, and the package is as damaged as before.
+const REMOVED_GAME_IMPORTED: Event = Event {
+    fields: &[("IMPORTED", "1"), ("FAILED", "1")],
+    ..IMPORT_FINISHED
+};
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_ONLINE: Event = shell("an update is online");
 const UPDATE_READY: Event = shell("the update is ready");
@@ -435,6 +441,26 @@ impl Driver {
         self.import(&[IMPORT_FINISHED])?;
         self.controller.press(Press::Home)?;
         self.capture("home-imported")
+    }
+
+    /// From home, removes the game in focus, then imports it again from the USB drive, which
+    /// stayed plugged in and is read again.
+    pub fn remove_and_import_again(&mut self) -> Result<()> {
+        // Remove game is the last of the options, and the dialog has the focus on Cancel.
+        self.controller.press(Press::Menu)?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("game-to-remove")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[GAME_REMOVED, DRIVE_READ])?;
+        // Add is under the recent row, and its page has the focus on the USB drive.
+        self.press_all(&[Press::Down, Press::A, Press::A])?;
+        self.capture("import-again")?;
+        self.controller.press(Press::A)?;
+        println!("waiting for: {}", REMOVED_GAME_IMPORTED.message);
+        self.journal
+            .wait(&[REMOVED_GAME_IMPORTED], IMPORT_TIMEOUT)?;
+        self.press_all(&[Press::A, Press::Home])
     }
 
     fn import(&mut self, finished: &[Event]) -> Result<()> {

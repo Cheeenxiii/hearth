@@ -149,7 +149,7 @@ const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 pub const HOME_IMPORTED_PICTURE: &str = "home-imported";
-const IMPORT_PICTURES: [&str; 2] = ["import", HOME_IMPORTED_PICTURE];
+const IMPORT_PICTURES: [&str; 3] = ["import", HOME_IMPORTED_PICTURE, "game-to-remove"];
 /// The pictures it asks for in the games drive scenario that show each another screen: the
 /// question before the drive is erased, then as in the import scenario.
 const GAMES_DRIVE_PICTURES: [&str; 3] = ["drive-to-erase", "import", HOME_IMPORTED_PICTURE];
@@ -305,10 +305,10 @@ pub enum Scenario {
     ShellKilled,
     /// With a gamepad alone, the first boot of a console without games, in which the player
     /// chooses the language, the time zone and the time format, leads to the import of those of
-    /// a USB drive. A damaged package is refused; the first of the others shows on
-    /// home at once, with its cover, is played, and closed from quick access. After a restart
-    /// of the console, which kept these choices, it finds its save, is played again, and ends as
-    /// the console powers off.
+    /// a USB drive. A damaged package is refused; the first of the others shows on home at once,
+    /// with its cover, is played, closed from quick access, removed, and imported again from the
+    /// drive, which stayed plugged in. After a restart of the console, which kept these choices,
+    /// it finds its save, is played again, and ends as the console powers off.
     Import,
     /// As `import`, but a second drive is plugged in and prepared for games from Settings
     /// first, and the game goes to it. That drive is unplugged during play, which closes the
