@@ -12,6 +12,7 @@ rustup toolchain install
 cargo build \
     --target-dir "$BUILDDIR/target" \
     --release --locked \
+    --package hearth-app-network \
     --package hearth-compositor \
     --package hearth-emu \
     --package hearth-library \
@@ -22,7 +23,7 @@ cargo build \
     --package hearth-report \
     --package hearth-shell
 
-for binary in hearth-compositor hearth-disc hearth-emu hearth-machine hearth-native hearth-pc hearth-recovery hearth-report hearth-shell; do
+for binary in hearth-app-network hearth-compositor hearth-disc hearth-emu hearth-machine hearth-native hearth-pc hearth-recovery hearth-report hearth-shell; do
     install -D --mode=0755 "$BUILDDIR/target/release/$binary" "$DESTDIR/usr/bin/$binary"
 done
 

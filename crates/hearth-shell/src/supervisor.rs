@@ -837,6 +837,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     gpu_power: machine.gpu_power,
                     vulkan: machine.vulkan,
                     program,
+                    network: recipe.as_ref().is_some_and(|recipe| recipe.network),
                     app: recipe
                         .filter(|recipe| recipe.kind == Kind::App)
                         .map(|recipe| App {
