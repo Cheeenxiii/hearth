@@ -1,6 +1,6 @@
 # 0033: Main is the unstable line, and only tested snapshots of it are published
 
-Status: accepted (2026-12-22)
+Status: accepted (2026-12-22), amended (2026-12-24)
 
 ## Context
 Every PR waited for its own image and VM scenarios ([0005](0005-four-level-cloud-validation.md)), on a free plan of 20 concurrent jobs. With 24 PRs open, jobs often waited longer for a runner than they ran.
@@ -33,3 +33,22 @@ Projects of this kind share one answer. [openSUSE Tumbleweed](https://news.opens
 
 ## What would change it
 Snapshots that fail often because of PRs that did not wait for the image: the paths that make a PR wait are then widened.
+
+## Amended (2026-12-24): the merge queue
+On 2026-12-24 one PR gave a Windows game to a scenario that only `main` ran, and another gave every scenario a memory limit. Each passed alone, and together they broke `main`. Compiling each PR with `main` could not see it. On the day before, 63 PRs were merged, 26 of which changed the image: too many for each to wait its turn and then for an hour of scenarios.
+
+The repository now belongs to an organization, so it has [GitHub's merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue):
+
+- **A PR is tested on `main` with those ahead of it,** and that commit is the one `main` moves to. Several are tested at the same time.
+- **A PR that changes the image waits for every scenario,** not only the first eight, and only in the queue. Before it, a ready PR gets the fast checks and the shell captures. The paths that decide are the same.
+- **The job that compiled every ready PR with `main` is gone,** and so are the fast checks after a merge, which would test the same commit again.
+- **Snapshots of `main` stay as they are:** they cover what the other PRs change in the assembled image.
+
+The rule of `main` on GitHub sets the queue, and two of its settings are part of this decision:
+
+- **Every entry must pass, not only the last of a group** (`ALLGREEN`). Each is compared with the one ahead to decide whether it needs the image, so a documentation PR behind a failed image PR would otherwise carry it into `main`.
+- **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 145, and they may wait for a runner. An entry that runs out of time leaves the queue.
+
+Three entries are tested at the same time, for the 20 jobs of the free plan.
+
+A scenario that a PR breaks now shows after it joined the queue, where it delays those behind it, and GitHub does not stop the runs that this makes useless. A PR that is likely to break one therefore runs them by hand first.
