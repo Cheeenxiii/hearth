@@ -130,7 +130,6 @@ Item {
                         visible: slot.game >= 0
                         metrics: root.metrics
                         name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                        hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
                         cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
                         paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
                         spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame

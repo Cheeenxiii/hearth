@@ -14,7 +14,7 @@ Sizes are designed on a 1080-line screen. Each window creates `Metrics { viewHei
 
 ## Colour
 
-Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art, from the avatars that players choose and from status (failure, success, warning), never from decoration. One theme means one baseline per screenshot test.
+Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art, never made up for a game without any, from the avatars that players choose and from status (failure, success, warning), never from decoration. One theme means one baseline per screenshot test.
 
 | Token | Value | Use |
 |---|---|---|
@@ -24,7 +24,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgOverlay` | `#18191c`, opaque | Quick access and other panels |
 | `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); under quick access the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
 | `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under quick access, so that the game under it, which goes on, stays readable |
-| `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks; `stroke` also fills a button at rest and the disc of an avatar whose picture is not read or missing, on any surface |
+| `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks; `stroke` also fills a button at rest, the tile of a game without art and the disc of an avatar whose picture is not read or missing, on any surface |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#c3c6cc` | Values, secondary text |
 | `textTertiary` | `#9a9ea5` | Captions and section headers |
@@ -111,7 +111,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `focusGap`, `focusRingWidth`, `focusFrameWidth` | 4, 5, 4 | Focus ring; frame inside the edge of a focused row |
 | `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile grows into its gaps ([Motion](#motion)) and its slot keeps its size |
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
-| `libraryTile`, `libraryGapX`, `libraryGapY` | 228, 32, 92 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the vertical gap holds the title and its line |
+| `libraryTile`, `libraryGap` | 228, 32 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGap`) / (`libraryTile` + `libraryGap`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGap`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the gap is the same between rows and between columns |
 | `systemButton`, `systemButtonGap`, `systemButtonIcon` | 96, 40, 52 | System row; the icon in a button |
 | `profileButton` | 52 | Disc of Home's profile button, as high as the status bar (`statusBarHeight`): 38.5 px on a 1280x800 panel, 34.7 px at 1280x720, 52 px at 1080p |
 | `profileTile`, `profileTileGap` | 192, 16 | [ProfileTile](#components): widest column of a profile; gap between two columns |
@@ -170,7 +170,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 | Component | Specification |
 |---|---|
-| **GameTile** | Square; art cropped to fill; radius `radiusLarge`; focused, it grows in its slot ([Motion](#motion)) and nothing around it moves. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), `libraryGapX` apart, the grid left-aligned at `marginX`; only the focused tile has a caption under it (title in label type, one line, then play time in caption type), the others show their art alone. Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. Every game has a key colour: a hue derived from its id, at fixed saturation and lightness, the same whether or not it has art. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a flat tile in its key colour with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, at the same bottom inset as the title of an art tile; nothing else is drawn; when it is focused, its caption under it holds the play time line only, since the title is already in the tile. |
+| **GameTile** | Square; art cropped to fill; radius `radiusLarge`; focused, it grows in its slot ([Motion](#motion)) and nothing around it moves. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), `libraryGap` apart, the grid left-aligned at `marginX`; the title of the focused one is on the line of the hints ([Library](experience.md#library)). Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a plain tile, in `stroke`, with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, `space4` from its edges; nothing else is drawn. |
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
 | **FocusRing** | Around tiles, empty slots, system buttons and avatars: `focusGap` in the colour of the surface (`bgBase`; `bgElevated` in a dialog), then `focusRingWidth` in `focusRing`. It grows with what it surrounds. No glow and no breathing: once settled, focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. Greyed ([Unavailable elements](navigation.md#within-a-screen)): its icon in `textDisabled`, and the fill stays `bgElevated` when focused. |
@@ -267,7 +267,7 @@ For each element, ask whether a picture would help the player find it among seve
 
 **A thing that has a picture shows it.** The picture is the same on every screen.
 
-- A game that is the subject of a row, a card, a dialog or a panel shows its art or, without art, its key-colour tile. A notice keeps its status icon or player dot instead.
+- A game that is the subject of a row, a card, a dialog or a panel shows its art or, without art, its plain tile. A notice keeps its status icon or player dot instead.
 - A player profile shows its avatar beside its name, in a dialog's title and subtitle included. The profile that a notice is about is not named, and the notice keeps its status icon.
 - In a row, a connected controller shows its [player dot](#sizes), and any other device (headphones, display, USB drive) the icon of its type. So does every row of a list of paired devices, connected or not, so that its icons align.
 - In a row, a Wi-Fi network shows the icon of its signal.
@@ -365,7 +365,6 @@ Other values in `Tokens`:
 |---|---|---|
 | `idleDimLevel` | 0.3 | Picture level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
 | `spinnerPeriod` | 1000 ms | Spinner turn |
-| `keySaturation`, `keyLightness` | 0.32, 0.34 | Saturation and lightness of a game's key colour ([GameTile](#components)) |
 
 ## Sound
 

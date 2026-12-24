@@ -28,10 +28,6 @@ QtObject {
     readonly property color success: "#5fd38d"
     readonly property color warning: "#f2c14e"
 
-    // Key colour of a game: its hue comes from the game id.
-    readonly property real keySaturation: 0.32
-    readonly property real keyLightness: 0.34
-
     // Type
     readonly property string fontFamily: "Manrope"
     readonly property int fontWeight: Font.Medium

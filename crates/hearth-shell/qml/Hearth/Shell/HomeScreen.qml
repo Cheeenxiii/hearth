@@ -123,6 +123,7 @@ WindowContent {
                 anchors.fill: parent
                 shell: root.shell
                 metrics: metrics
+                hintsLeft: hintBar.x
                 active: root.takesFocus && root.libraryOpen
                 showsFocus: root.showsFocus
                 visible: root.libraryOpen
