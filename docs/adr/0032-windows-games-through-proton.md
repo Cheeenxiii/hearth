@@ -1,6 +1,6 @@
 # 0032: Windows games run in Proton, drawn straight on the compositor
 
-Status: accepted (2026-12-22). Amends [0006](0006-in-house-smithay-compositor.md) and [0016](0016-game-host-draws-around-the-picture.md): the compositor scales and centres a game's window that is not fullscreen, and puts black behind it.
+Status: accepted (2026-12-22). Amends [0006](0006-in-house-smithay-compositor.md) and [0016](0016-game-host-draws-around-the-picture.md): the compositor scales and centres a game's window that is not fullscreen, and puts black behind it. For the size of display a game is shown, amended by [0048](0048-what-a-machine-can-run.md).
 
 ## Context
 PC games come next: Windows games without DRM, offline and with a controller ([ARCHITECTURE.md](../../ARCHITECTURE.md#milestones)). The player must see a game, never Windows. A prototype outside the product code settled two questions: how a Windows game reaches the compositor, and which engine the image ships.
