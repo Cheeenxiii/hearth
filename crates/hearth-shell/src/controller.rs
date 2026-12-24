@@ -43,7 +43,7 @@ use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
-use crate::importer::{self, Found, Report};
+use crate::importer::{self, Found};
 use crate::input::{self, DisplayInfo, GameButton, RawAxis, RawButton, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
 use crate::language::Language;
@@ -93,6 +93,8 @@ pub struct ShellControllerRust {
     shell: Shell,
     /// What the properties show, as last published.
     view: View,
+    /// The game at each row of the title list, as Qt's views know it.
+    rows: Vec<usize>,
     services: Services,
     /// Read once: none of it changes while the shell runs.
     about: About,
@@ -135,6 +137,7 @@ impl ShellController {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
+                rows: shell.library().rows().to_vec(),
                 shell,
                 services,
                 about: About::read(),
@@ -147,19 +150,8 @@ impl ShellController {
     /// Feeds one input, at `now_ms`, to the state machine, publishes what
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
-        // Qt's views must know of a new row before and after it comes.
-        let new_row = match &input {
-            Input::Import(Report::Imported(game)) => self.shell.library().row_to_add(game),
-            _ => None,
-        };
-        if let Some(row) = new_row.map(index) {
-            let list = ffi::QModelIndex::default();
-            self.as_mut().begin_insert_rows(&list, row, row);
-        }
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        if new_row.is_some() {
-            self.as_mut().end_insert_rows();
-        }
+        self.as_mut().update_rows();
         if self.shell.element_pressed() {
             self.as_mut().element_pressed();
         }
@@ -177,6 +169,33 @@ impl ShellController {
             self.as_mut().run(effect);
         }
         self.schedule_tick();
+    }
+
+    /// Brings the title list to the rows of the library, which keep their
+    /// order: Qt's views must know of a row before and after it comes or goes.
+    fn update_rows(mut self: Pin<&mut Self>) {
+        if self.rows == self.shell.library().rows() {
+            return;
+        }
+        let list = ffi::QModelIndex::default();
+        let rows = self.shell.library().rows().to_vec();
+        let gone: Vec<_> = (0..self.rows.len())
+            .filter(|&row| !rows.contains(&self.rows[row]))
+            .collect();
+        for row in gone.into_iter().rev() {
+            self.as_mut()
+                .begin_remove_rows(&list, index(row), index(row));
+            self.as_mut().rust_mut().rows.remove(row);
+            self.as_mut().end_remove_rows();
+        }
+        for (row, game) in rows.into_iter().enumerate() {
+            if self.rows.get(row) != Some(&game) {
+                self.as_mut()
+                    .begin_insert_rows(&list, index(row), index(row));
+                self.as_mut().rust_mut().rows.insert(row, game);
+                self.as_mut().end_insert_rows();
+            }
+        }
     }
 
     /// The first screen shows its first frame: the shell has started.
@@ -203,7 +222,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 107] = [
+        let changes: [(bool, Notify); 108] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -245,6 +264,10 @@ impl ShellController {
             (
                 before.library_focus != after.library_focus,
                 Self::library_focus_changed,
+            ),
+            (
+                before.library_game != after.library_game,
+                Self::library_game_changed,
             ),
             (
                 before.suspended_game != after.suspended_game,
@@ -683,6 +706,9 @@ impl ShellController {
                 return;
             }
             Effect::StopImport => return self.ask_importer(importer::Command::Stop),
+            Effect::RemoveGame(game) => {
+                return self.ask_importer(importer::Command::Remove(game));
+            }
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
@@ -807,6 +833,10 @@ impl ShellController {
             .unwrap_or_default()
     }
 
+    pub(crate) fn title_size(&self, game: i32) -> f64 {
+        self.title(game).map_or(0.0, |title| bytes(title.size))
+    }
+
     pub(crate) fn title_cover(&self, game: i32) -> QUrl {
         self.title(game).map(cover_url).unwrap_or_default()
     }
@@ -841,12 +871,11 @@ impl ShellController {
             .unwrap_or_default()
     }
 
-    pub(crate) fn game_at_row(&self, row: i32) -> i32 {
-        let rows = self.shell.library().rows();
+    fn game_at_row(&self, row: i32) -> i32 {
         optional_index(
             usize::try_from(row)
                 .ok()
-                .and_then(|row| rows.get(row).copied()),
+                .and_then(|row| self.rows.get(row).copied()),
         )
     }
 
@@ -1191,6 +1220,10 @@ impl ShellController {
 
     pub(crate) fn library_focus(&self) -> i32 {
         self.view.library_focus
+    }
+
+    pub(crate) fn library_game(&self) -> i32 {
+        self.view.library_game
     }
 
     pub(crate) fn suspended_game(&self) -> i32 {
@@ -1963,7 +1996,7 @@ impl ShellController {
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
-        index(self.shell.library().len())
+        index(self.rows.len())
     }
 
     pub(crate) fn data(&self, model_index: &ffi::QModelIndex, role: i32) -> QVariant {
@@ -2006,6 +2039,7 @@ struct View {
     library_tile: bool,
     library_games: i32,
     library_focus: i32,
+    library_game: i32,
     suspended_game: i32,
     session_game: i32,
     save_error: ffi::SaveError,
@@ -2725,6 +2759,7 @@ impl View {
             library_tile: recent.library_tile(),
             library_games: index(shell.library().len()),
             library_focus: index(home.library_focus),
+            library_game: optional_index(shell.library().rows().get(home.library_focus).copied()),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
@@ -2736,7 +2771,7 @@ impl View {
             menu_dialog: dialog_kind(menu_dialog),
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
-                Some(Confirm::Switch { to }) => index(to),
+                Some(Confirm::Switch { to: game } | Confirm::RemoveGame { game }) => index(game),
                 _ => optional_index(shell.who_plays().map(|(game, _)| game)),
             },
             options_open: options.is_some(),
@@ -3000,6 +3035,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         None => ffi::Dialog::NoDialog,
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
+        Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
@@ -3042,6 +3078,7 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
         GameOption::Details => ffi::GameOption::DetailsOption,
         GameOption::Buttons => ffi::GameOption::ButtonsOption,
         GameOption::Close => ffi::GameOption::CloseOption,
+        GameOption::Remove => ffi::GameOption::RemoveOption,
     }
 }
 
@@ -3377,6 +3414,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
+        NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
@@ -3519,6 +3557,7 @@ mod tests {
 
     use super::*;
     use crate::drives::Drive;
+    use crate::importer::Report;
     use crate::importer::tests::{Finding, found};
     use crate::library::tests::{game, library, played};
     use crate::profiles::tests::{players, profile};
