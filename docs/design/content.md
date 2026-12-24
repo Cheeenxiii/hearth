@@ -141,13 +141,32 @@ The layout applies at once, to the paused game too, and is kept by game id in th
 
 Hints: Y Reset, unless the layout is Same as Settings, which it goes back to; B Back; Adjust on the layout, A Choose on a button. Back: B returns to game options with the row focused.
 
+## Add
+
+T4 Stage. M8. Every place a game can come from, in one list ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)). A row shows once something is behind it, so the page grows with the milestones.
+
+Entry point: Home > Add (system row). Title "Add", body "Choose where your games come from." Focus is on the first row, then on the row that opened the page above it.
+
+| Row | Shown | Value | Opens |
+|---|---|---|---|
+| Transfers, icon `download-simple` `caret-right` | While a copy runs | The share copied ("42 %") | [Transfers](#transfers) |
+| USB drive, icon `usb` `caret-right` | Always | "<n> new games" or "No new games" once the drives are read; nothing without a drive | [Import](#import), in the state the drives lead to |
+
+Hints: B Back, A Choose. When the copy ends while the page shows, the row Transfers goes, and the focus on it moves to USB drive.
+
+## Transfers
+
+T4 Stage. M8. What is being brought to the console. An import of several games is one transfer.
+
+Title "Transfers", body "Keep the USB drive connected until the end. You can go back home and play while games are copied." Control group: one row per transfer. Its cover at the start (`rowArt`, as in Import's Choose), its title ("<n> games" when it brings several) with its size at the right; under them, in caption type, a line "USB drive “<label>”" ("USB drive" without a label; the label elided when it does not fit), then a line "<percent> %", and "About <duration>" at the right under the rule of Import's Copy. A on it opens Import's Copy, where it is stopped.
+
+Hints: B Back, A Choose. When the last transfer ends, the list closes and Add shows; its end is told as that of any copy ([Drive events](#drive-events-notice-layer)). Under an import opened from the list, only the list goes: the import stays to show its end, and leads back to Add.
+
 ## Import
 
 T4 Stage for the steps, notice for drive events. M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
-In M8 this button becomes "Add", a page where the USB drive is one origin among others ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)).
-
-Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
+Entry points: Home > Add > USB drive, a transfer from a drive in [Transfers](#transfers), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 
 ### Drive events (notice layer)
 
@@ -160,7 +179,7 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |
 | Copy finished, Import off the stack | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
-All but the damaged update are Info notices with the `download-simple` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings; the last step of the [first boot](lifecycle.md#first-boot) shows a button in place of the notice of a drive with new games. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
+All but the damaged update are Info notices with the `download-simple` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Add or Settings; the last step of the [first boot](lifecycle.md#first-boot) shows a button in place of the notice of a drive with new games. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 
 ### States
 
@@ -198,7 +217,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Drive removed before the copy**: when it is the drive the state reads (Reading, Unreadable drive, Nothing found, Choose), the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)). On Several drives the state stays and the list updates, focus by stable focus; when one drive remains, Reading replaces the state for that drive.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. For a game of several files, the files already copied are kept, and importing it again goes on from them ([ADR 0031](../adr/0031-games-of-several-files.md)). Plugging the drive back in returns to Choose once it is read, where the imported games are now "Already on the console"; a drive without games shows its notice instead. A drive that was connected before the shell started gives no notice.
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. Once a copy has ended on screen, home shows with the focus on the first game imported, if any. HOME goes home, and a copy continues there too; held, it opens quick access.
+- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Add, Transfers, Settings > Games, or Home after first boot); a copy in progress continues. Once a copy has ended on screen, home shows next with the focus on the first game imported, if any. HOME goes home, and a copy continues there too; held, it opens quick access.
 - **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported and the import's drive still mounted (`read-drive-mounted`), Choose replaces Storage full, with those games selected. A drive removed meanwhile shows Drive removed instead.
 - **Manage storage** is a row wherever it appears. From Import it opens the "Games on the console" page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import; removing the import's drive closes it, and the import follows its own drive-removed rule ([Events of a node](navigation.md#navigation-stack)).
 - **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, a closed lid lets the copy end before the console sleeps, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
@@ -209,7 +228,7 @@ T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
 2. "Copy your games anywhere on the drive."
-3. "Plug the drive into the console and choose Import."
+3. "Plug the drive into the console, then choose Add on home."
 
 Hints: B Back.
 

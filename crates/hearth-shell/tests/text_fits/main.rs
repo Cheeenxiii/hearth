@@ -221,7 +221,7 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Right; 2]);
     check.companion(&mut console, "companion with a game never played");
     console.press(Action::Down);
-    check.home(&mut console, "RecentView", "home on Import");
+    check.home(&mut console, "RecentView", "home on Add");
     console.press(Action::Right);
     check.home(&mut console, "RecentView", "home on Settings");
 
@@ -889,12 +889,19 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
 fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     let open = |games| -> Result<Console> {
         let mut console = Console::new(games, scale)?;
-        console.presses(&[Action::Down, Action::Accept]);
+        console.presses(&[Action::Down, Action::Accept, Action::Accept]);
         Ok(console)
     };
     let (drive, scan) = (DriveId(1), ScanId(1));
     let found = found(scan)?;
     let scanned = |found| Report::Scanned { drive, scan, found };
+
+    let mut console = open(1)?;
+    console.press(Action::Back);
+    check.home(&mut console, "AddView", "the origins of games");
+    console.plug(1);
+    console.import(scanned(Some(Arc::clone(&found))));
+    check.home(&mut console, "AddView", "the origins of games with a drive");
 
     let mut console = open(1)?;
     check.home(&mut console, "ImportView", "import without a drive");
@@ -955,6 +962,15 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     };
     let mut console = copy()?;
     check.home(&mut console, "ImportView", "import copying");
+    console.presses(&[Action::Back, Action::Up]);
+    check.home(
+        &mut console,
+        "AddView",
+        "the origins of games during a copy",
+    );
+    console.press(Action::Accept);
+    check.home(&mut console, "AddView", "the transfers");
+    console.press(Action::Accept);
     console.press(Action::Accept);
     check.home(&mut console, "StopImportDialog", "import stopping");
     let refused: Vec<NotImported> = found.contents.refused.clone();

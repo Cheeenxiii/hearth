@@ -19,6 +19,7 @@
 //! front.
 //! The notice layer is mapped while notices or the level indicator show.
 
+mod add;
 mod airplane;
 mod battery;
 mod clock;
@@ -72,6 +73,7 @@ use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
 use crate::updates::{self, Update};
+use add::Add;
 use airplane::Radios;
 use battery::{BatteryStatus, Change};
 use devices::Pairing;
@@ -86,6 +88,7 @@ use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
 
+pub use add::AddRow;
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
@@ -734,6 +737,8 @@ pub enum Screen {
     /// The installer, with a confirm dialog over it or not;
     /// [`Shell::installer`] tells where in it.
     Installer { dialog: Option<Dialog> },
+    /// The page "Add", or its list of transfers.
+    Add,
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -841,6 +846,7 @@ pub enum MenuOver {
     Installer {
         dialog: Option<Dialog>,
     },
+    Add,
     /// The Import screen, with its dialog, as home.
     Import {
         dialog: Option<Dialog>,
@@ -886,6 +892,7 @@ impl Screen {
                 | Self::Settings { .. }
                 | Self::FirstBoot
                 | Self::Installer { .. }
+                | Self::Add
                 | Self::Import { .. }
                 | Self::Profiles { .. }
                 | Self::QuickAccess { .. }
@@ -904,6 +911,7 @@ impl Screen {
             | Self::FirstBoot
             | Self::Launching(_)
             | Self::Playing
+            | Self::Add
             | Self::ShuttingDown => None,
         }
     }
@@ -1109,6 +1117,9 @@ enum Accepts {
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
     Installer(installer::Element),
+    AddRow(AddRow),
+    /// Shows what the focused transfer does.
+    Transfer,
     Import(ImportAccept),
     Profiles(ProfilesAccept),
     Reset(ResetButton),
@@ -1197,6 +1208,8 @@ pub struct Shell {
     chosen_zone: Option<String>,
     /// The same, for `language`.
     chosen_language: Option<Language>,
+    /// While it is open, under Import or not.
+    add: Option<Add>,
     import: Import,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
@@ -1315,6 +1328,7 @@ impl Shell {
             time_zone: String::new(),
             chosen_zone: None,
             chosen_language: None,
+            add: None,
             import: Import::default(),
             profiles: Profiles::default(),
             who_plays: None,
@@ -1486,6 +1500,7 @@ impl Shell {
             | Screen::Installer { .. }
             | Screen::Launching { .. }
             | Screen::Playing
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::QuickAccess { .. }
             | Screen::ShuttingDown => None,
@@ -2039,6 +2054,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }
@@ -2071,6 +2087,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }
@@ -2330,6 +2347,9 @@ impl Shell {
         }
         if !self.import_open() {
             self.import.close();
+            if !self.add_open() {
+                self.add = None;
+            }
         }
         let menu_wanted = matches!(self.screen, Screen::QuickAccess { .. })
             || self.layers_over_game()
@@ -2535,6 +2555,7 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Profiles { .. } => true,
             // Nobody plays a game that waits for a controller.
@@ -3205,6 +3226,7 @@ impl Shell {
                 Place::Pairing => Accepts::PairDevice,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
+            Screen::Add => self.add_accepts(),
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::Profiles { dialog: None } => self.profiles_accepts(),
             Screen::QuickAccess { dialog: None, .. } => match self.menu_entry() {
@@ -3478,6 +3500,14 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::INSTALLER;
+                Vec::new()
+            }
+            Screen::Add
+            | Screen::QuickAccess {
+                over: MenuOver::Add,
+                ..
+            } => {
+                self.screen = Screen::Add;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -3803,6 +3833,7 @@ impl Shell {
             Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::FirstBoot => self.act_first_boot(action, repeat),
             Screen::Installer { .. } => self.act_installer(action, repeat),
+            Screen::Add => self.act_add(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Profiles { .. } => self.act_profiles(action, repeat),
             Screen::Launching(launch) => match (action, launch.spinner) {
@@ -3854,6 +3885,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. } => self.go_home(),
@@ -3902,6 +3934,7 @@ impl Shell {
             Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
             Screen::FirstBoot => MenuOver::FirstBoot,
             Screen::Installer { dialog } => MenuOver::Installer { dialog },
+            Screen::Add => MenuOver::Add,
             Screen::Import { dialog } => MenuOver::Import { dialog },
             Screen::Launching(launch) => MenuOver::Launching(launch),
         };
@@ -4332,7 +4365,7 @@ impl Shell {
     fn act_system_row(&mut self, button: SystemButton, action: Act) -> Vec<Effect> {
         match (action, button) {
             (Act::Accept, SystemButton::Profile) => self.open_profiles(),
-            (Act::Accept, SystemButton::Import) => return self.open_import(),
+            (Act::Accept, SystemButton::Add) => self.open_add(),
             (Act::Accept, SystemButton::Power) if self.writing() => return self.ask_to_wait(),
             (Act::Accept, SystemButton::Power) => self.open_power_menu(),
             (Act::Accept, SystemButton::Settings) => {
@@ -5187,6 +5220,7 @@ impl Shell {
             MenuOver::Settings { dialog } => Screen::Settings { dialog },
             MenuOver::FirstBoot => Screen::FirstBoot,
             MenuOver::Installer { dialog } => Screen::Installer { dialog },
+            MenuOver::Add => Screen::Add,
             MenuOver::Import { dialog } => Screen::Import { dialog },
             MenuOver::Profiles { dialog } => Screen::Profiles { dialog },
             MenuOver::Launching(launch) => Screen::Launching(launch),
@@ -5222,6 +5256,10 @@ impl Shell {
             MenuOver::Launching(_) => stop,
             MenuOver::Settings { .. } => {
                 self.screen = Screen::SETTINGS;
+                stop
+            }
+            MenuOver::Add => {
+                self.screen = Screen::Add;
                 stop
             }
             MenuOver::Import { .. } => {
@@ -5403,7 +5441,7 @@ impl Shell {
                 *dialog = None;
             }
             Screen::QuickAccess {
-                over: MenuOver::Settings { .. } | MenuOver::Import { .. },
+                over: MenuOver::Settings { .. } | MenuOver::Add | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
             Screen::QuickAccess {
@@ -5418,6 +5456,7 @@ impl Shell {
             | Screen::Launching(_)
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }

@@ -337,8 +337,7 @@ Item {
                         metrics: root.metrics
                         textStyle: UiText.Label
                         color: Tokens.textSecondary
-                        //: Time left; %1 is a length of time, such as "12 min".
-                        text: qsTr("About %1").arg(Strings.duration(60 * Math.max(1, Math.round(root.shell.importRemainingSeconds / 60))))
+                        text: Strings.timeLeft(root.shell.importRemainingSeconds)
                     }
                 }
 
