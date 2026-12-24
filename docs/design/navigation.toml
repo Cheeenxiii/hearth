@@ -1075,8 +1075,15 @@ effect = "show the screen that was there; the press is swallowed and reaches no 
 hint = ""
 [[node.action]]
 button = "event:gamepad-found"
+when = "not critical-battery-open"
 target = "No-controller state"
 effect = "the screen comes back, and the gamepad is paired"
+hint = ""
+[[node.action]]
+button = "event:gamepad-found"
+when = "critical-battery-open"
+target = "pop"
+effect = "the dialog shows again, and the gamepad is paired"
 hint = ""
 [[node.action]]
 button = "event:controller-connected"
@@ -1095,13 +1102,25 @@ effect = "nothing: controllers that turn themselves off light no screen; a gamep
 hint = ""
 [[node.action]]
 button = "event:power-key-short"
-when = "no-controller, not sleep-available, not write-in-progress"
+when = "no-controller, not critical-battery-open, not sleep-available, not write-in-progress"
+target = "No-controller state"
+hint = ""
+[[node.action]]
+button = "event:power-key-short"
+when = "no-controller, critical-battery-open, not sleep-available, not write-in-progress"
+target = "pop"
+effect = "the dialog shows again"
+hint = ""
+[[node.action]]
+button = "event:power-key-held"
+when = "no-controller, not critical-battery-open, not write-in-progress"
 target = "No-controller state"
 hint = ""
 [[node.action]]
 button = "event:power-key-held"
-when = "no-controller, not write-in-progress"
-target = "No-controller state"
+when = "no-controller, critical-battery-open, not write-in-progress"
+target = "pop"
+effect = "the dialog shows again"
 hint = ""
 [[node.action]]
 button = "event:prepare-for-sleep"

@@ -1227,7 +1227,8 @@ const PLANS: [Plan; 43] = [
         battery: true,
         ..INSTALLER
     },
-    // With no controller left, where it cannot sleep.
+    // With no controller left, where it cannot sleep and dims before the dialog
+    // powers it off.
     Plan {
         games: 1,
         first_boot: None,
@@ -1244,7 +1245,7 @@ const PLANS: [Plan; 43] = [
         options: false,
         battery: true,
         updates: false,
-        timers: DEFAULT_TIMERS,
+        timers: (ScreenOff::OneMinute, SleepAfterOnTv::OneHour),
         controllers: true,
         players: false,
         networks: false,
@@ -3402,6 +3403,7 @@ impl Expect<'_> {
             // The languages fit on a screen.
             "long-list" => false,
             "no-controller" => self.alone,
+            "critical-battery-open" => self.on_stack(BATTERY_CRITICAL),
             "write-in-progress" => self.copying || self.updating || self.installing,
             "copy-running" => self.copying,
             "update-found" => self.update_found,
@@ -6612,7 +6614,7 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
         && !asleep
         && state.shell.critical_dialog.is_none()
         && !state.world.lost
-        && state.shell.no_controller().is_none();
+        && controllers.is_driven();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
     }
@@ -6664,10 +6666,11 @@ fn step(
         vec![Happening::Event(&["no-controller"])]
     } else if before.node == IDLE
         && matches!(symbol, Symbol::ControllerBack | Symbol::GamepadAnswers)
+        && outcome.stack.iter().all(|entry| entry.node != IDLE)
         && outcome
             .stack
-            .last()
-            .is_some_and(|top| top.node == NO_CONTROLLER)
+            .iter()
+            .any(|entry| entry.node == NO_CONTROLLER)
     {
         // It ended the idle state, and goes on to the node under it.
         vec![happening]
