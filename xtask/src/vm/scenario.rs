@@ -12,6 +12,7 @@ use std::path::Path;
 use clap::ValueEnum;
 use serde::{Serialize, Serializer};
 
+use super::budget::Usage;
 use super::journal::Entry;
 use super::output::{Output, expected_primary};
 
@@ -44,7 +45,7 @@ const PRIMARY_OUTPUT_PREFIX: &str = "primary-output output=";
 /// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
 const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
 
-const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
+pub const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
 
@@ -463,6 +464,7 @@ pub struct Observations {
     /// The firmware refused to start the kernel image.
     pub kernel_refused: bool,
     pub play: Play,
+    pub usage: Usage,
     /// Boot ids seen, in order.
     boot_ids: Vec<String>,
 }
@@ -731,6 +733,7 @@ impl Observations {
                 ..Self::default()
             };
         }
+        self.usage.record(entry);
         if self.play.record(entry) {
             return;
         }
