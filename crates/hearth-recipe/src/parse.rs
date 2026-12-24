@@ -205,6 +205,17 @@ impl Raw {
         need(!downloads.is_empty(), || "there is no download".into())?;
         let files = numbered("file", self.file, RawFile::check)?;
         unique(files.iter().map(|file| &file.id), "two files have the id")?;
+        unique(
+            files
+                .iter()
+                .flat_map(places)
+                .map(|place| (place.layer.as_str(), place.path.to_lowercase())),
+            "two of the player's files go to",
+        )?;
+        unique(
+            downloads.iter().filter_map(single_file),
+            "two downloads bring the file",
+        )?;
 
         let has_app_image = downloads.iter().any(is_app_image);
         let scope = Scope {
@@ -264,32 +275,61 @@ impl Raw {
             exec,
             prepare,
             environment,
-            words: words(self.settings)?,
+            words: words(self.settings, is_app)?,
         };
         for file in &recipe.files {
-            let place = match &file.place {
-                Some(Place::At(place) | Place::In(place)) => place,
-                None => continue,
-            };
-            need(!recipe.is_shared(place), || {
-                format!("the file {} is under shared.place", file.id)
-            })?;
+            need(
+                !places(file).iter().any(|place| recipe.meets_shared(place)),
+                || format!("the file {} is in the way of shared.place", file.id),
+            )?;
         }
         Ok(recipe)
     }
 }
 
 impl Recipe {
-    /// Whether `path` is in the directory of the shared data, which only the program fills.
-    pub fn is_shared(&self, path: &LayerPath) -> bool {
-        let Some(shared) = &self.shared else {
-            return false;
+    /// Whether a file at `path` would be in the directory of the shared data, which only the
+    /// program fills, or in its way.
+    pub fn meets_shared(&self, path: &LayerPath) -> bool {
+        let is_within = |inner: &str, outer: &str| {
+            inner
+                .strip_prefix(outer)
+                .is_some_and(|below| below.is_empty() || below.starts_with('/'))
         };
         path.layer == Layer::Home
-            && path
-                .path
-                .strip_prefix(&shared.place)
-                .is_some_and(|below| below.is_empty() || below.starts_with('/'))
+            && self.shared.as_ref().is_some_and(|shared| {
+                is_within(&path.path, &shared.place) || is_within(&shared.place, &path.path)
+            })
+    }
+}
+
+/// Where a file of the player's may go, for one with a place.
+fn places(file: &PlayerFile) -> Vec<LayerPath> {
+    match (&file.place, &file.offered) {
+        (None, _) => Vec::new(),
+        (Some(Place::In(directory)), Offered::Names(names)) => names
+            .iter()
+            .map(|name| LayerPath {
+                layer: directory.layer,
+                path: below(Some(&directory.path), name),
+            })
+            .collect(),
+        (Some(Place::At(place) | Place::In(place)), _) => vec![place.clone()],
+    }
+}
+
+/// Where a download of one file goes in the directory of the program.
+fn single_file(download: &Download) -> Option<String> {
+    match &download.content {
+        Content::File { name, .. } => Some(below(download.into.as_deref(), name)),
+        Content::Archive { .. } => None,
+    }
+}
+
+fn below(directory: Option<&str>, name: &str) -> String {
+    match directory {
+        None | Some("") => name.to_owned(),
+        Some(directory) => format!("{directory}/{name}"),
     }
 }
 
@@ -369,8 +409,8 @@ fn https(at: &str, address: String) -> Result<String> {
         .strip_prefix("https://")
         .and_then(|rest| rest.split(['/', '?', '#']).next())
         .unwrap_or_default();
-    let valid = !host.is_empty()
-        && !host.contains('@')
+    let valid = !host.contains('@')
+        && host.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '[')
         && address.bytes().all(|byte| byte.is_ascii_graphic());
     need(valid, || {
         format!("{at} is not an https address: {address:?}")
@@ -608,15 +648,25 @@ fn actions(raw: Vec<RawAction>) -> Result<Vec<Action>> {
     Ok(actions)
 }
 
-fn words(raw: BTreeMap<String, BTreeMap<String, String>>) -> Result<BTreeMap<Setting, Words>> {
+fn words(
+    raw: BTreeMap<String, BTreeMap<String, String>>,
+    is_app: bool,
+) -> Result<BTreeMap<Setting, Words>> {
     raw.into_iter()
         .map(|(name, mut by_value)| {
             let setting = Setting::parse(&name)
-                .filter(|&setting| setting != Setting::Player)
+                .filter(|&setting| setting != Setting::Player && (is_app || !setting.is_for_apps()))
                 .ok_or_else(|| invalid(format!("there is no setting {name:?} to translate")))?;
             let other = by_value.remove("other").ok_or_else(|| {
                 invalid(format!("settings.{name} lacks other, for any other value"))
             })?;
+            need(
+                !by_value
+                    .values()
+                    .chain([&other])
+                    .any(|word| word.contains('\0')),
+                || format!("settings.{name} has a null character"),
+            )?;
             Ok((setting, Words { by_value, other }))
         })
         .collect()
@@ -642,10 +692,12 @@ impl Scope<'_> {
         exec.iter()
             .map(|argument| {
                 let template = self.template(at, argument, starts)?;
-                // A name such as `--help` would be an option.
-                let is_name = template.parts().first() == Some(&Part::Setting(Setting::Player));
-                need(!is_name, || {
-                    format!("{at} has an argument that starts with the player's name")
+                // A name such as `--help` would be an option, also after an empty word.
+                let parts = template.parts();
+                let starts_with_name = parts.contains(&Part::Setting(Setting::Player))
+                    && matches!(parts.first(), Some(Part::Setting(_)));
+                need(!starts_with_name, || {
+                    format!("{at} has an argument that may start with the player's name")
                 })?;
                 Ok(template)
             })
@@ -695,18 +747,22 @@ fn is_variable(name: &str) -> bool {
 fn is_reserved(name: &str, has_app_image: bool) -> bool {
     const NAMES: &[&str] = &[
         "CACHE_DIRECTORY",
+        "CONFIGURATION_DIRECTORY",
         "CREDENTIALS_DIRECTORY",
         "HOME",
         "INVOCATION_ID",
         "JOURNAL_STREAM",
         "LANG",
+        "LOGS_DIRECTORY",
         "MAINPID",
         "MANAGERPID",
         "MEMORY_PRESSURE_WATCH",
         "MEMORY_PRESSURE_WRITE",
         "NOTIFY_SOCKET",
+        "PIDFILE",
         "RUNTIME_DIRECTORY",
         "SDL_JOYSTICK_DISABLE_UDEV",
+        "STATE_DIRECTORY",
         "WAYLAND_DISPLAY",
     ];
     const PREFIXES: &[&str] = &["HEARTH_", "LISTEN_", "SYSTEMD_", "WATCHDOG_", "XDG_"];

@@ -67,7 +67,7 @@ fn is_name(word: &str) -> bool {
         && word
             .strip_suffix('+')
             .unwrap_or(word)
-            .split('-')
+            .split(['-', ':'])
             .all(|part| {
                 !part.is_empty()
                     && part
@@ -85,6 +85,7 @@ mod tests {
         for (expression, several) in [
             ("GPL-3.0-or-later", false),
             ("GPL-2.0+", false),
+            ("DocumentRef-a:LicenseRef-b", false),
             ("Apache-2.0 WITH LLVM-exception", false),
             ("MIT AND (Zlib OR LicenseRef-Example)", true),
             ("(MIT OR Apache-2.0) AND BSD-3-Clause", true),

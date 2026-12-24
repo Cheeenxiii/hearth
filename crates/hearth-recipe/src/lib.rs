@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 use hearth_games::Position;
 
-pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, Setting, SettingValues, Template};
+pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, SettingValues};
+use command::{Setting, Template};
 pub use licence::Licence;
 pub use parse::RecipeError;
 pub use text::Text;
@@ -81,10 +82,18 @@ impl Recipe {
                 builder
                     .into_iter()
                     .chain(publishers)
-                    .find(|name| name.to_lowercase().contains("hearth"))
+                    .find(|name| is_named_hearth(name))
             })
             .map(String::as_str)
     }
+}
+
+/// Whether a name has the word "Hearth" for whoever reads it: the characters that join letters
+/// do not show.
+fn is_named_hearth(name: &str) -> bool {
+    name.replace(['\u{200c}', '\u{200d}'], "")
+        .to_lowercase()
+        .contains("hearth")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

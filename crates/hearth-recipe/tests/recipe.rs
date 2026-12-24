@@ -281,6 +281,19 @@ fn what_breaks_the_format_is_refused() {
         ("home/.local/share/quest/", "/home/quest"),
         ("home/.local/share/quest/", "home"),
         ("home/.local/share/quest/", "home/.local/share/heroes/"),
+        ("home/.local/share/quest/", "home/.local/share"),
+        ("other = \"english\"", "other = \"a\\u0000\""),
+        ("--name={player}", "{language}{player}"),
+        ("QUEST_FULL", "STATE_DIRECTORY"),
+        ("[settings.language]", "[settings.button_labels]"),
+        (
+            "[[file]]\nid = \"patch\"",
+            "[[file]]\nid = \"demo\"\nlabel = \"Demo\"\nnames = [\"a\"]\nplace = \"home/.local/share/quest/DEMO.dat\"\n[[file]]\nid = \"patch\"",
+        ),
+        (
+            "[prepare]",
+            "[[download]]\nurl = \"https://a.b\"\nsize = 1\nsha256 = \"2123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nkind = \"file\"\nname = \"list.txt\"\n[prepare]",
+        ),
         ("sends = [\"south\"]", "sends = []"),
         ("sends = [\"south\"]", "sends = [\"south\", \"south\"]"),
         ("sends = [\"south\"]", "sends = [\"start\", \"select\"]"),
@@ -332,12 +345,25 @@ fn what_breaks_the_format_is_refused() {
 }
 
 #[test]
+fn a_file_may_not_take_the_place_of_the_shared_data() {
+    let taken = changed(GAME, "home/.local/share/quest/", "home/.local/share/")
+        .replace("demo.dat", "heroes");
+    assert_eq!(
+        Recipe::parse(&taken),
+        Err(RecipeError::Invalid(
+            "the file extra is in the way of shared.place".to_owned()
+        ))
+    );
+}
+
+#[test]
 fn only_hearths_own_recipes_may_bear_its_name() -> TestResult {
     for (from, to) in [
         ("id = \"example-quest\"", "id = \"hearth-quest\""),
         ("id = \"example-heroes\"", "id = \"hearth-heroes\""),
         ("\"Example Builds\"", "\"The Hearth Team\""),
         ("\"Example Music\"", "\"HEARTH\""),
+        ("\"Example Music\"", "\"H\u{200d}earth\""),
     ] {
         let recipe = Recipe::parse(&changed(GAME, from, to))?;
         assert!(recipe.claim_to_be_hearths().is_some(), "{to}");

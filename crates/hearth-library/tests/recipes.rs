@@ -66,7 +66,6 @@ fn a_recipe_is_read_with_its_cover_and_its_files() -> TestResult {
     ];
     assert_eq!(drive.refusal(files)?, None);
     let path = drive.file(|archive| {
-        archive.add_directory("program", SimpleFileOptions::default())?;
         add(archive, "recipe.toml", RECIPE.as_bytes())?;
         add(archive, "cover.png", PNG)
     })?;
@@ -104,6 +103,8 @@ fn a_recipe_holds_nothing_it_has_no_use_for() -> TestResult {
         "program/../start.sh",
         "program/a\\b",
         "home/.local/share/heroes/one.dat",
+        "home/.local/share",
+        "program/",
         "/program/start.sh",
     ] {
         assert!(drive.refusal(&[(name, b"a")])?.is_some(), "{name}");
@@ -133,6 +134,41 @@ fn a_recipe_has_the_cover_it_names() -> TestResult {
     })?;
     assert!(read_recipe(&not_an_image).is_err());
     Ok(())
+}
+
+/// The archive with the bytes `from` replaced by as many others, wherever they are.
+fn patched(path: &std::path::Path, from: &[u8], to: &[u8]) -> std::io::Result<()> {
+    let mut bytes = std::fs::read(path)?;
+    let places: Vec<_> = (0..bytes.len() - from.len())
+        .filter(|&at| bytes[at..].starts_with(from))
+        .collect();
+    assert!(!places.is_empty());
+    for at in places {
+        bytes[at..at + from.len()].copy_from_slice(to);
+    }
+    std::fs::write(path, bytes)
+}
+
+#[test]
+fn a_recipe_is_judged_on_what_it_holds_not_on_what_it_declares() -> TestResult {
+    let drive = Drive(tempfile::tempdir()?);
+    let size = 64 * 1024 * 1024 + 1u32;
+    let zeros = vec![0; size as usize];
+    drive.refusal(&[("program/zeros", &zeros)])?;
+    let path = drive.0.path().join("example.hearth-recipe");
+    patched(&path, &size.to_le_bytes(), &1u32.to_le_bytes())?;
+    assert!(read_recipe(&path).is_err());
+
+    drive.refusal(&[("program/start", b"#!/bin/sh")])?;
+    patched(&path, &crc32(b"#!/bin/sh").to_le_bytes(), &[0; 4])?;
+    assert!(matches!(read_recipe(&path), Err(RecipeFileError::Archive)));
+    Ok(())
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
 }
 
 #[test]

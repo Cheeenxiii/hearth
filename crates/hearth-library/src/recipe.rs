@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read as _};
 use std::path::Path;
 
+use hearth_games::is_storable;
 use hearth_recipe::{Layer, LayerPath, RECIPE, Recipe, RecipeError};
 
 use crate::cover::{ArtFormat, COVER_LIMIT};
@@ -26,8 +27,10 @@ const TEXT_LIMIT: u64 = 256 * 1024;
 pub enum RecipeFileError {
     #[error("cannot be read: {0}")]
     Io(#[from] io::Error),
-    #[error("is not an archive that Hearth reads")]
+    #[error("is not an archive that Hearth reads, or is damaged")]
     Archive,
+    #[error("the drive cannot be read")]
+    Unreadable,
     #[error("{0}")]
     Recipe(#[from] RecipeError),
     #[error("{0}")]
@@ -35,8 +38,11 @@ pub enum RecipeFileError {
 }
 
 impl From<PackageError> for RecipeFileError {
-    fn from(_: PackageError) -> Self {
-        Self::Archive
+    fn from(error: PackageError) -> Self {
+        match error {
+            PackageError::Unreadable => Self::Unreadable,
+            _ => Self::Archive,
+        }
     }
 }
 
@@ -81,35 +87,34 @@ fn read_entry(archive: &mut Archive, name: &str, limit: u64) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-/// Checks that every entry has a use in the recipe, and that the console can keep them.
+/// Checks that every entry is a whole file with a use in the recipe, and that the console can
+/// keep them together. Each is unpacked: the size an archive declares may be another.
 fn check_entries(archive: &mut Archive, recipe: &Recipe) -> Result<(), RecipeFileError> {
-    let mut size = 0u64;
+    let mut left = CONTENT_LIMIT;
     let mut paths = Vec::new();
     for index in 0..archive.len() {
-        let entry = archive.by_index_raw(index).map_err(package::from_zip)?;
-        if entry.is_dir() {
-            continue;
-        }
+        let mut entry = archive.by_index(index).map_err(package::from_zip)?;
         let name = entry.name().map_err(package::from_zip)?.into_owned();
-        if entry.is_symlink() || package::check_readable(&entry).is_err() {
-            return refuse(format!("{name:?} is not a plain file"));
+        if !is_storable(&name) || package::check_readable(&entry).is_err() {
+            return refuse(format!("{name:?} is not a plain file with a plain path"));
         }
-        size = size.saturating_add(entry.size());
         match layer_file(&name) {
-            Some(path) if recipe.is_shared(&path) => {
-                return refuse(format!("{name:?} is under shared.place"));
+            Some(path) if recipe.meets_shared(&path) => {
+                return refuse(format!("{name:?} is in the way of shared.place"));
             }
             Some(_) => {}
             None if name == RECIPE || recipe.cover.as_ref() == Some(&name) => {}
             None => return refuse(format!("{name:?} has no use in a recipe")),
         }
+        let read = io::copy(&mut (&mut entry).take(left + 1), &mut io::sink());
+        left = match left.checked_sub(read.map_err(package::from_io)?) {
+            Some(left) => left,
+            None => return refuse("the files are over 64 MiB in all"),
+        };
         paths.push(name);
     }
-    if size > CONTENT_LIMIT {
-        return refuse("the files are over 64 MiB in all");
-    }
     if !go_together(paths.iter().map(String::as_str)) {
-        return refuse("two files share a path but for its case, or a path is not a plain one");
+        return refuse("a file has the path of another, but for its case, or is below it");
     }
     Ok(())
 }

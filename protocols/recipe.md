@@ -15,8 +15,8 @@ that holds:
 - files under `program/` and `home/`, laid over the program and its home
   directory, executable when the archive says so.
 
-Anything else in it, a link, or two paths that differ by case alone, refuses
-the recipe.
+Anything else in it, a link, an entry for a directory, or two paths that differ
+by case alone, refuses the recipe.
 
 ```toml
 format = 1
@@ -52,7 +52,8 @@ fr = "french"
 A key that is not below is an error, so a key added later raises `format`.
 
 - A **text** is a string, or a table by language code (`fr`, `pt-BR`) with at
-  least `en`; each has 1 to 200 characters, none of them invisible.
+  least `en`; each has 1 to 200 characters, without control characters or
+  others that do not show.
 - A **path** is relative, of plain names with `/` between them.
 - An **address** starts with `https://`.
 - A **licence** has the syntax of an SPDX expression.
@@ -134,7 +135,7 @@ In any argument or variable, any number of times. A brace has no other use.
 | `{picture}`, `{surround}` | As in the [engine manifest](engine-manifest.md) |
 | `{button_labels}` | Apps: `position`, `xbox`, `playstation` or `nintendo` |
 | `{confirm_button}` | Apps: `bottom` or `right` |
-| `{player}` | The name of the profile. An argument cannot start with it, since the player may have typed an option. |
+| `{player}` | The name of the profile. An argument that has it starts with something other than a setting, since the player may have typed an option. |
 
 The settings, and `{drives}`, are not for `prepare`, which also lacks the
 variables that use them. They have the values of when the program starts.
@@ -160,4 +161,5 @@ cargo run -p hearth-recipe-tool -- pack --output <directory> <directory>...
 
 A recipe is written as a directory, named by its id, that holds what the file
 will. `check` says what is wrong with it, without the network. `pack` writes
-the file, the same for the same content.
+the file, the same for the same content. Neither takes a recipe that bears
+Hearth's name.

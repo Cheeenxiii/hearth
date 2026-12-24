@@ -9,7 +9,7 @@ const ENGLISH: &str = "en";
 
 /// A text a recipe gives in one language, or in several by their codes.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "a text, or a table of texts by language")]
 pub enum Text {
     One(String),
     ByLanguage(BTreeMap<String, String>),
@@ -49,11 +49,22 @@ pub(crate) fn line_fault(line: &str) -> Option<&'static str> {
         Some("is empty")
     } else if line.chars().count() > TITLE_LIMIT {
         Some("is over 200 characters")
-    } else if line.contains(|c: char| c.is_control() || is_bidi_format(c)) {
+    } else if line.contains(is_invisible) {
         Some("has invisible characters")
     } else {
         None
     }
+}
+
+/// Whether `c` has no place in a line: it shows nothing, or reorders what is around it. The
+/// two characters that join letters, or keep them apart, are a part of some scripts.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || is_bidi_format(c)
+        || matches!(
+            c,
+            '\u{ad}' | '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
+        )
 }
 
 /// Whether `code` has the form of a language tag, such as `fr` or `pt-BR`.
@@ -97,7 +108,7 @@ mod tests {
                 .fault()
                 .is_some()
         );
-        for line in ["", " ", "a\nb", "a\u{202e}b", &"x".repeat(201)] {
+        for line in ["", " ", "a\nb", "a\u{202e}b", "\u{200b}", &"x".repeat(201)] {
             assert!(line_fault(line).is_some(), "{line:?}");
         }
         assert_eq!(line_fault(&"é".repeat(200)), None);
