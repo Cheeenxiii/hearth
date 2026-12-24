@@ -228,6 +228,8 @@ pub struct ClientState {
     pub outputs: Vec<OutputInfo>,
     /// The answers to `Client::count_frames`.
     game_frames: Vec<u32>,
+    /// The display a game is told it is shown on.
+    pub display_size: Option<(u32, u32)>,
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
     popups: Vec<PopupInfo>,
@@ -1481,8 +1483,12 @@ impl Dispatch<hearth_game_v1::HearthGameV1, ()> for ClientState {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let hearth_game_v1::Event::Frames { count } = event;
-        state.game_frames.push(count);
+        match event {
+            hearth_game_v1::Event::Frames { count } => state.game_frames.push(count),
+            hearth_game_v1::Event::DisplaySize { width, height } => {
+                state.display_size = Some((width, height));
+            }
+        }
     }
 }
 

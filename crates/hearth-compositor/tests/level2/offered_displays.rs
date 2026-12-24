@@ -24,6 +24,7 @@ fn a_game_offered_a_smaller_display_fills_the_real_one() -> anyhow::Result<()> {
     let mut engine = Client::connect_to(socket.path())?;
     engine.bind_game()?;
     ensure!(engine.bind_outputs()?[0].current_mode == Some((3840, 2160)));
+    ensure!(engine.state.display_size == Some((3840, 2160)));
     engine.set_display_height(1080)?;
 
     let mut game = Client::connect_to(socket.path())?;

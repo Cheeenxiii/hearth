@@ -3,7 +3,7 @@
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::thread;
@@ -14,6 +14,14 @@ use tempfile::TempDir;
 use zbus::connection::Builder;
 use zbus::proxy;
 use zbus::proxy::CacheProperties;
+
+use crate::compositor::{Compositor, Shown};
+
+/// A 4K television.
+const TELEVISION: Shown = Shown {
+    width: 3840,
+    height: 2160,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -35,6 +43,8 @@ pub trait Game1 {
 pub struct Console {
     dir: TempDir,
     units: u32,
+    /// What the driver tells of the GPU.
+    pub gpu_power: &'static str,
 }
 
 impl Console {
@@ -42,6 +52,7 @@ impl Console {
         let console = Console {
             dir: tempfile::tempdir()?,
             units: 0,
+            gpu_power: "unknown",
         };
         for directory in ["proton/files/bin", "content/bin", "cache", "saves"] {
             fs::create_dir_all(console.path(directory))?;
@@ -139,7 +150,7 @@ impl Console {
         fs::create_dir(&runtime)?;
         let saves = self.path("saves").join(player);
         fs::create_dir_all(&saves)?;
-        let compositor = UnixListener::bind(runtime.join("wayland"))?;
+        let compositor = Compositor::listen(&runtime.join("wayland"), TELEVISION)?;
         let notifications = UnixDatagram::bind(runtime.join("notify"))?;
         notifications.set_read_timeout(Some(Duration::from_millis(20)))?;
         let engine = Command::new(env!("CARGO_BIN_EXE_hearth-pc"))
@@ -151,6 +162,7 @@ impl Console {
             .arg("--content-dir")
             .arg(self.path(files))
             .args(["--installed", &installed.to_string()])
+            .args(["--gpu-power", self.gpu_power, "--pixel-power", "225"])
             .arg(self.path(files).join(program))
             .env("RUNTIME_DIRECTORY", &runtime)
             .env("CACHE_DIRECTORY", self.path("cache"))
@@ -163,7 +175,6 @@ impl Console {
             engine,
             runtime,
             compositor: Some(compositor),
-            connections: Vec::new(),
             notifications,
         })
     }
@@ -173,8 +184,7 @@ impl Console {
 pub struct Game {
     engine: Child,
     runtime: PathBuf,
-    compositor: Option<UnixListener>,
-    connections: Vec<UnixStream>,
+    compositor: Option<Compositor>,
     notifications: UnixDatagram,
 }
 
@@ -214,10 +224,13 @@ impl Game {
 
     /// Ends the compositor, with the connections it accepted.
     pub fn lose_compositor(&mut self) -> anyhow::Result<()> {
-        let compositor = self.compositor.take().context("no compositor")?;
-        self.connections.push(compositor.accept()?.0);
-        self.connections.clear();
+        self.compositor.take().context("no compositor")?;
         Ok(())
+    }
+
+    /// The height of the display that the game was offered.
+    pub fn offered(&self) -> anyhow::Result<u32> {
+        Ok(self.compositor.as_ref().context("no compositor")?.offered())
     }
 
     pub fn wait(&mut self) -> anyhow::Result<ExitStatus> {

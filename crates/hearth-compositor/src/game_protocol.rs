@@ -11,7 +11,7 @@ use smithay::reexports::wayland_server::{
 use smithay::wayland::compositor::with_states;
 
 use crate::protocols::hearth_game::hearth_game_v1::{self, HearthGameV1};
-use crate::state::{ClientState, State};
+use crate::state::{ClientState, State, logical_size};
 use crate::windows::ClientKind;
 
 const VERSION: u32 = 1;
@@ -47,14 +47,17 @@ pub fn create_global(display: &DisplayHandle) {
 
 impl GlobalDispatch<HearthGameV1, GameGlobal> for State {
     fn bind(
-        _state: &mut Self,
+        state: &mut Self,
         _handle: &DisplayHandle,
         _client: &Client,
         resource: New<HearthGameV1>,
         _global_data: &GameGlobal,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        let game = data_init.init(resource, ());
+        if let Some(size) = state.hearth.primary_output().map(logical_size) {
+            game.display_size(size.w.unsigned_abs(), size.h.unsigned_abs());
+        }
     }
 
     fn can_view(client: Client, _global_data: &GameGlobal) -> bool {

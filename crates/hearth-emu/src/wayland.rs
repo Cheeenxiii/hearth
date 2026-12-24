@@ -5,7 +5,6 @@
 //! game host exists, and the game.
 
 mod outputs;
-mod protocol;
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
@@ -15,6 +14,7 @@ use std::rc::Rc;
 use anyhow::Context as _;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
+use hearth_engine::game_protocol::hearth_game_v1;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::GlobalList;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -25,7 +25,6 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use self::outputs::Outputs;
-use self::protocol::hearth_game_v1;
 use crate::app::App;
 use crate::video::{Configured, Gpu, Presentation, SCREENS, Screen, Screens, WindowError};
 
@@ -500,7 +499,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
 }
 
 delegate_noop!(Events: ignore wl_compositor::WlCompositor);
-delegate_noop!(Events: hearth_game_v1::HearthGameV1);
+delegate_noop!(Events: ignore hearth_game_v1::HearthGameV1);
 
 impl Dispatch<wl_surface::WlSurface, usize> for Events {
     fn event(

@@ -50,6 +50,15 @@
       <arg name="screen" type="uint"/>
     </request>
 
+    <event name="display_size">
+      <description summary="the size of the display the game is shown on">
+        Sent on bind: the logical size of the primary output, whatever the
+        game was offered. Not sent when there is none.
+      </description>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
     <request name="set_display_height">
       <description summary="offer the game smaller displays">
         The clients of the game that connect from now on are shown outputs of

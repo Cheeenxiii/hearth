@@ -8,8 +8,11 @@
 
 mod app;
 mod child;
+mod compositor;
 mod crash;
+mod display;
 mod environment;
+mod gpu;
 mod installation;
 mod layers;
 mod namespace;
@@ -23,6 +26,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, ensure};
 use clap::{ArgAction, Args, Parser, Subcommand};
+use hearth_engine::levels::GpuPower;
 use hearth_engine::unit::init_logging;
 
 use crate::app::{Exit, Failure, StatusContext as _};
@@ -73,6 +77,14 @@ pub struct Run {
     /// Let the game make controllers vibrate.
     #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
     vibration: bool,
+
+    /// Raw power of the GPU, in billions of operations a second, or `unknown`.
+    #[arg(long, value_name = "NUMBER")]
+    gpu_power: GpuPower,
+
+    /// Power that a pixel of a game takes, in thousands of operations a second.
+    #[arg(long, value_name = "NUMBER")]
+    pixel_power: u32,
 
     /// The Windows program to start, in the directory of the game's files.
     content: PathBuf,

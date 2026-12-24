@@ -1,8 +1,6 @@
 //! The engine's main thread: the programs of a game, from the preparation of
 //! their environment to their end, and its control.
 
-use std::io::{ErrorKind, Read as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
@@ -22,9 +20,12 @@ use hearth_engine::{DiscStatus, PictureSettings, SaveError};
 use rustix::process::{WaitOptions, waitpid};
 
 use crate::child::spawn;
+use crate::compositor::{Compositor, Size};
 use crate::crash::Reports;
+use crate::display::{Console, Display, STRETCH};
 use crate::environment::{Environment, Preparation};
-use crate::layers::{Content, Layers, Saves, Scratch};
+use crate::gpu::Usage;
+use crate::layers::{Content, Directory, Layers, Saves, Scratch};
 use crate::proton::{Proton, Server, ServerWatch};
 use crate::{Run, namespace};
 
@@ -109,12 +110,17 @@ struct Game {
     content_dir: PathBuf,
     installed: bool,
     cache: PathBuf,
+    /// The same directory, still in reach once the layers hide it.
+    open_cache: Directory,
     saves: Saves,
     scratch: Scratch,
 }
 
 struct App {
     game: Game,
+    compositor: Compositor,
+    /// The size of display offered to the game. None without a display.
+    display: Option<Display>,
     /// Mounted once the environment is there.
     layers: Option<Layers>,
     stage: Stage,
@@ -142,10 +148,21 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
 
     tracing::info!(content = %run.content.display(), "starting");
-    let compositor = connect_to_compositor().status(Exit::WaylandLost.status())?;
+    let mut compositor = Compositor::connect().status(Exit::WaylandLost.status())?;
+    let readable = compositor.readable().status(Exit::FAILURE)?;
     let reports = Reports::listen().status(Exit::FAILURE)?;
     let reported = reports.socket().status(Exit::FAILURE)?;
     let game = Game::new(run)?;
+    let display = compositor
+        .display()
+        .map(|display| game.choose_display(run, display))
+        .transpose()
+        .status(Exit::FAILURE)?;
+    if let Some(display) = &display {
+        compositor
+            .offer(display.height())
+            .status(Exit::WaylandLost.status())?;
+    }
     let (requests, receiver) = calloop::channel::channel();
     let handle = event_loop.handle();
     let (stage, child, layers) = if game.environment.is_prepared() {
@@ -157,6 +174,8 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     };
     let mut app = App {
         game,
+        compositor,
+        display,
         layers,
         stage,
         child,
@@ -202,8 +221,8 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         .status(Exit::FAILURE)?;
     handle
         .insert_source(
-            Generic::new(compositor, Interest::READ, Mode::Level),
-            |_, compositor, app| Ok(app.compositor_readable(compositor)),
+            Generic::new(readable, Interest::READ, Mode::Level),
+            |_, _, app| Ok(app.compositor_readable()),
         )
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
@@ -221,6 +240,13 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         .insert_source(Timer::from_duration(SYNC_INTERVAL), |_, (), app| {
             app.sync();
             TimeoutAction::ToDuration(SYNC_INTERVAL)
+        })
+        .map_err(|e| e.error)
+        .status(Exit::FAILURE)?;
+    handle
+        .insert_source(Timer::from_duration(STRETCH), |_, (), app| {
+            app.measure();
+            TimeoutAction::ToDuration(STRETCH)
         })
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
@@ -243,6 +269,7 @@ impl Game {
         let cache = cache_directory()
             .context("CACHE_DIRECTORY is not set")
             .status(Exit::FAILURE)?;
+        let open_cache = Directory::open(&cache).status(Exit::FAILURE)?;
         let unit = runtime_directory().status(Exit::FAILURE)?;
         let name = unit
             .file_name()
@@ -259,9 +286,22 @@ impl Game {
             content_dir: run.content_dir.clone(),
             installed: run.installed,
             cache,
+            open_cache,
             saves,
             scratch,
         })
+    }
+
+    /// Chooses the size of display that the game is offered on `display`.
+    fn choose_display(&self, run: &Run, display: Size) -> anyhow::Result<Display> {
+        let console = Console {
+            display,
+            gpu: run.gpu_power,
+            pixel_power: run.pixel_power,
+            proton: self.proton.version()?,
+            cache: &self.open_cache.path(),
+        };
+        Ok(Display::choose(&console, &self.program))
     }
 
     /// Has Proton prepare the environment.
@@ -433,21 +473,45 @@ impl App {
             .map_or(self.game.environment.path(), Layers::data)
     }
 
-    /// The compositor says nothing to a client that asks nothing: the
-    /// connection only tells that it is there.
-    fn compositor_readable(&mut self, mut compositor: &UnixStream) -> PostAction {
-        let mut ignored = [0; 256];
-        match compositor.read(&mut ignored) {
-            Ok(length) if length > 0 => PostAction::Continue,
-            Err(error)
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) =>
-            {
+    fn compositor_readable(&mut self) -> PostAction {
+        match self.compositor.read() {
+            Ok(frames) => {
+                if let Some(frames) = frames {
+                    self.measured(frames);
+                }
                 PostAction::Continue
             }
-            _ => {
-                tracing::warn!("the compositor is gone");
+            Err(error) => {
+                tracing::warn!("the compositor is gone: {error:#}");
                 self.stop(Exit::WaylandLost);
                 PostAction::Remove
+            }
+        }
+    }
+
+    /// Asks the compositor how many pictures of the game it has shown.
+    fn measure(&self) {
+        if self.running_since.is_some()
+            && let Err(error) = self.compositor.count_frames()
+        {
+            tracing::warn!("cannot ask the compositor for the game's pictures: {error:#}");
+        }
+    }
+
+    fn measured(&mut self, frames: u32) {
+        let Some(display) = self
+            .display
+            .as_mut()
+            .filter(|_| self.running_since.is_some())
+        else {
+            return;
+        };
+        let usage = Usage::read(Path::new("/proc"));
+        let speed = display.measured(frames, usage, Instant::now());
+        if speed.is_some() && speed != self.status.speed {
+            self.status.speed = speed;
+            if let Some((_, publisher)) = &self.control {
+                publisher.publish_speed(speed);
             }
         }
     }
@@ -466,11 +530,17 @@ impl App {
                 self.status.play_time = self.play_time();
                 self.running_since = None;
                 self.status.state = State::Paused;
+                if let Some(display) = &mut self.display {
+                    display.paused();
+                }
                 tracing::info!("paused");
             }
             control::Command::Resume => {
                 self.running_since.get_or_insert_with(Instant::now);
                 self.status.state = State::Running;
+                if let Some(display) = &mut self.display {
+                    display.resumed(Instant::now());
+                }
                 tracing::info!("resumed");
             }
             // A Windows game draws its own picture.
@@ -478,7 +548,12 @@ impl App {
             control::Command::Surround(surround) => self.status.picture.surround = surround,
             control::Command::FillScreen(fill) => self.status.picture.fill_screen = fill,
             control::Command::Vibration(vibration) => self.status.vibration = vibration,
-            control::Command::ConsoleBusy(busy) => self.status.console_busy = busy,
+            control::Command::ConsoleBusy(busy) => {
+                self.status.console_busy = busy;
+                if let Some(display) = &mut self.display {
+                    display.set_console_busy(busy);
+                }
+            }
             // Refused before it gets here: the game has no disc to change.
             control::Command::Disc(_) => {}
         }
@@ -515,6 +590,11 @@ impl App {
             tracing::warn!("{error:#}");
         }
         let exit = self.exit.unwrap_or(Ok(Exit::Ended))?;
+        if exit == Exit::Ended
+            && let Some(display) = self.display
+        {
+            display.end();
+        }
         let exit = match self.status.save_error {
             Some(_) => Exit::SaveFailed,
             None => exit,
@@ -529,15 +609,4 @@ fn succeeded(status: ExitStatus, failure: &'static str) -> Result<(), Failure> {
         return Ok(());
     }
     Err(anyhow::anyhow!("{failure}: {status}")).status(Exit::FAILURE)
-}
-
-/// Connects as a Wayland client that never asks for anything.
-fn connect_to_compositor() -> anyhow::Result<UnixStream> {
-    let display = std::env::var_os("WAYLAND_DISPLAY").context("WAYLAND_DISPLAY is not set")?;
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    let path = Path::new(&runtime).join(display);
-    let stream = UnixStream::connect(&path)
-        .with_context(|| format!("cannot connect to {}", path.display()))?;
-    stream.set_nonblocking(true)?;
-    Ok(stream)
 }
