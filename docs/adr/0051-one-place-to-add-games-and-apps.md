@@ -1,6 +1,6 @@
 # 0051: One place to add games and apps, one list of transfers
 
-Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps. Nothing of it is built: it is the plan of M8, which M9, M15 and M21 join.
+Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Nothing of it is built: it is the plan of M8, which M9, M15, M20 and M21 join.
 
 ## Context
 Games and apps will reach the console in several ways, each designed on its own: a USB drive (M3), recipes from a drive or a source ([0041](0041-recipes.md), M8), PC stores (M9), another console or the preparation tool (M15, [#244](https://github.com/hearth-console/hearth/issues/244)) and a home server (M21, [#245](https://github.com/hearth-console/hearth/issues/245)). Left apart, they would give the player as many pages, as many progress bars and as many ways to pause.
@@ -18,21 +18,19 @@ The button "Import" of Home's system row becomes "Add" and opens one page, a lis
 | Hearth apps | Once the image holds a list of them | The apps of [0052](0052-hearths-own-apps.md) | M8 |
 | Each paired console or server, by its name, or "Another console" while none is | Always | Its games that are not here. "Another console" opens the pairing, in Settings | M15, M21 |
 | Each store the player turned on, or "Stores" while none is | Always | Its games. "Stores" opens the page that turns one on | M9 |
-| Each paired computer | Once one is | Its games, which take a tile and copy nothing ([#309](https://github.com/hearth-console/hearth/issues/309)) | M20 |
-| Catalogues | In developer mode only | The sources the player added, each by its name, and "Add a catalogue" | M8 |
+| Each paired computer, paired in Settings | Once one is | Its games, which take a tile ([#309](https://github.com/hearth-console/hearth/issues/309)) | M20 |
+| Catalogues | Always | The catalogues the player added, which 0041 calls sources, each by its name, and "Add a catalogue" ([0053](0053-catalogues-for-every-player.md)) | M8 |
 
 - **A milestone that brings an origin adds a row**, and the page behind it. It adds no button on Home, no list of transfers and no notice of its own.
 - **Origins are never mixed.** Each has its own page, under its own name. There is no list of everything, no search across them and nothing put forward, so what a stranger publishes never looks like something Hearth offers.
 - **Hearth suggests no catalogue**, as 0041 says: the page "Catalogues" is empty at first, and says only that one is added by its address or from a file on a drive, and that Hearth checks nothing of what it offers. It names no example.
-- **Developer mode changes one row and the drive.** With it, the page of a drive lists its recipes after its games, and offers the `.hearth-source` files it holds. Without it, they are not mentioned.
-- **An app of Hearth's on a drive** is offered in either mode, on the drive's page, after the games. The notice of a drive that holds one and no new game reads "USB drive connected · <title>", or "<n> apps", instead of "no games found".
-- **A game or an app that came from a recipe other than Hearth's** is listed by a paired console or a server only while developer mode is on here.
-- **The archives of player engines** and the files imported for them stay in developer settings: they maintain an engine, and are not something to play.
+- **The page of a drive** lists its recipes after its games, and offers the `.hearth-source` files it holds. The notice of a drive that holds games or apps from recipes and no new game to import reads "USB drive connected · <title>", or "<n> to install", instead of "no games found".
+- **Player engines** and the files imported for them stay in developer mode and its settings: they maintain an engine, and are not something to play. While it is off, no page mentions them, and an entry of one below is hidden and stopped. It comes back with the mode; until then its files count as free space, and what needs the room deletes them, as 0031 does for a copy that is kept.
 - **Setting up stays in Settings**: pairing a console, turning a store on, developer mode. This page has rows that lead there and never a control ([one place per setting](../design/experience.md#principles)). Catalogues have no other place than this one.
 - **What is on the console is managed where it is**: a game or an app is updated and removed from its details, in the library. There is no separate manager of apps.
 - **Focus** starts on "USB drive" when a drive with new games is connected, otherwise on the first row. The first boot and Settings > Games > "Import games" keep their own way in, straight to the import.
 
-Whatever the origin, what arrives goes through the checks of a USB import and the same moves into the library, and appears on home once it is whole.
+Whatever the origin, what arrives goes through the checks of a USB import and the same moves into the library, and appears on home once it is whole. The games of a paired computer are the exception: nothing of them is copied.
 
 ### The list of transfers
 Everything the player asked to bring to the console, or to send to another one, is one entry of one list, whatever carries it. An entry has a cover, a title, where it comes from, a size, how much is done and one of these states:
@@ -53,7 +51,6 @@ Everything the player asked to bring to the console, or to send to another one, 
 - **What was asked goes on by itself.** An entry from a network resumes when its origin comes back, after a cut, a sleep or a restart, without a question. It starts nothing that the player did not ask for. A copy from a drive keeps the rules of 0031 whole, and is stopped, never paused: a removed drive ends the entry, one copy at most is kept, and importing again goes on from it.
 - **Partial files from a network belong to their entry.** They are deleted when it is removed, stopped or done, and no longer when another installation starts. One that failed keeps them for "Try again". "Remove" asks first once something was copied.
 - **An origin that goes away**, a console that is no longer paired, a store turned off or a catalogue removed, takes its entries and their files with it, and the dialog that does it says so.
-- **Turning developer mode off** hides the entries of recipes other than Hearth's, and stops them where they are. They come back with it. Until then their files count as free space, and what needs the room deletes them, as 0031 does for a copy that is kept.
 - **It tells of the network only here.** 0020 says that nothing waits for a network or speaks of its absence. An entry the player opened the list to see is the exception: it says why it does not move. No notice does, and NetworkManager announces the connection, so nothing polls.
 - **The player is asked at the start.** A recipe that needs the player's files asks for them before the download, not after it as in 0041, and copies those of a drive first. The rest then goes on alone. If the preparation refuses them, the entry "needs the player", with one notice.
 - **Notices.** One when an entry ends, in the words of the import, and one when it fails or needs the player; none for a start or a pause. They follow the [rules](../design/feedback.md#notice-rules) of every notice during a game.
