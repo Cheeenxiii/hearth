@@ -2,9 +2,11 @@
 //! how to start it and which files the player supplies.
 //!
 //! [`Recipe::parse`] reads `recipe.toml` and checks all that can be told from it alone. What
-//! an archive holds beside it, and what the downloads bring, is for whoever installs it.
+//! an archive holds beside it, and what the downloads bring, is for whoever installs it. [`Index::parse`]
+//! reads the list of those that one place publishes.
 
 mod command;
+mod index;
 mod licence;
 mod parse;
 mod text;
@@ -15,6 +17,7 @@ use hearth_games::Position;
 
 pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, SettingValues};
 use command::{Setting, Template};
+pub use index::{INDEX, Index, Listed};
 pub use licence::Licence;
 pub use parse::RecipeError;
 pub use text::Text;
@@ -71,13 +74,8 @@ impl Recipe {
             .downloads
             .iter()
             .filter_map(|download| Some(&download.publisher.as_ref()?.name));
-        let ids = [
-            Some(&self.id),
-            self.shared.as_ref().map(|shared| &shared.id),
-        ];
-        ids.into_iter()
-            .flatten()
-            .find(|id| id.starts_with("hearth-"))
+        self.ids()
+            .find(|id| is_id_of_hearth(id))
             .or_else(|| {
                 builder
                     .into_iter()
@@ -86,6 +84,22 @@ impl Recipe {
             })
             .map(String::as_str)
     }
+
+    /// Whether every id in the recipe is one that only Hearth's own have.
+    pub fn has_ids_of_hearth(&self) -> bool {
+        self.ids().all(|id| is_id_of_hearth(id))
+    }
+
+    fn ids(&self) -> impl Iterator<Item = &String> {
+        [&self.id]
+            .into_iter()
+            .chain(self.shared.as_ref().map(|shared| &shared.id))
+    }
+}
+
+/// Whether an id is one of those that only Hearth's own recipes have.
+fn is_id_of_hearth(id: &str) -> bool {
+    id.starts_with("hearth-")
 }
 
 /// Whether a name has the word "Hearth" for whoever reads it.

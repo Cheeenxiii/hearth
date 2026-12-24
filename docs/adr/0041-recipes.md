@@ -280,7 +280,7 @@ Recipes of `type = "engine"` exist only while developer mode is on, under the ru
 
 ## Consequences
 - **"Developer mode and polish" gains**, after player engines and in this order: `hearth-native`, with recipes and their downloads from a drive; the pages and dialogs, to be designed; apps, with `network` and `drives`; sources and downloads last. The image gains `squashfs-tools` and `libarchive`. The protocols document each format when it is implemented, with an example that names no real program: [recipe.md](../../protocols/recipe.md) is the first.
-- **Authors need a tool** that checks a recipe, fills in sizes and SHA-256, and writes an index. It reads them with the code of the console, and is not in the image (`hearth-recipe-tool`: it checks and packs, and the rest comes with the downloads).
+- **Authors need a tool** that checks a recipe, fills in sizes and SHA-256, and writes an index. It reads them with the code of the console, and is not in the image (`hearth-recipe-tool`: it checks, packs and writes an [index](../../protocols/recipe-index.md), and filling in comes with the downloads).
 - **`hearth-pc` and `hearth-native` share their layers**, in a crate of both from the start of the second.
 - A file the player changed hides the one a later version brings, as for PC games.
 - The player's files are kept, so that an update does not ask for them again. A prepared game takes the space of both.
