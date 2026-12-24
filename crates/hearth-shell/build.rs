@@ -14,7 +14,7 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 89] = [
+const QML_FILES: [&str; 88] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -102,7 +102,6 @@ const QML_FILES: [&str; 89] = [
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",
     "qml/Hearth/Shell/EditedRow.qml",
-    "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
 ];
 
