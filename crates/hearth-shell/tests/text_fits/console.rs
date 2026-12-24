@@ -446,7 +446,8 @@ impl Console {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.press(Action::Down);
         self.press(Action::Right);
-        self.press(Action::Down);
+        // Past Volume and Interface sounds.
+        self.presses(&[Action::Down; 2]);
     }
 
     pub fn plug(&mut self, drives: u32) {
