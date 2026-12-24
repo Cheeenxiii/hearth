@@ -3823,7 +3823,7 @@ mod tests {
             ButtonMarks::Nintendo
         );
         assert_eq!(
-            button_marks(ffi::ButtonLabels { repr: 4 }),
+            button_marks(ffi::ButtonLabels { repr: i32::MAX }),
             ButtonMarks::Unknown
         );
     }
