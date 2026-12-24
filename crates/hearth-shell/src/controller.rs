@@ -609,6 +609,7 @@ impl ShellController {
                 Command::Start {
                     profile,
                     game: title.clone(),
+                    program: self.shell.program_settings(),
                 }
             }
             Effect::PauseGame => Command::Pause,
@@ -3095,6 +3096,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::N3ds => ffi::System::Nintendo3ds,
         SystemId::Psp => ffi::System::PlayStationPortable,
         SystemId::Pc => ffi::System::Pc,
+        SystemId::Native => ffi::System::Native,
     }
 }
 

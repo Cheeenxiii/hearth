@@ -59,7 +59,7 @@ use hearth_design::text_entry::{
 };
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
-    SaveError, SeenButtons,
+    ProgramSettings, SaveError, SeenButtons,
 };
 use hearth_library::{Play, Profile};
 use hearth_wireless::{bluetooth, network as wireless};
@@ -2555,6 +2555,18 @@ impl Shell {
     /// The language chosen, or else the system's.
     pub fn language(&self) -> Language {
         self.chosen_language.unwrap_or(self.language)
+    }
+
+    /// What a native program is told as it starts, for the current profile.
+    pub fn program_settings(&self) -> ProgramSettings {
+        ProgramSettings {
+            language: self.language().code(),
+            interface_size: self.preferences().ui_scale.as_str(),
+            reduced_motion: self.preferences().reduced_motion,
+            button_marks: self.marks,
+            confirms_right: self.confirms_right,
+            player: self.profiles.current_name().unwrap_or_default(),
+        }
     }
 
     /// Whether the idle timers run: not while a game is in front or starting

@@ -333,6 +333,15 @@ impl UiScale {
             Self::Larger => 1.3,
         }
     }
+
+    /// Its name in the settings file, which native programs are told too.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Large => "large",
+            Self::Larger => "larger",
+        }
+    }
 }
 
 /// The values of "Screen off after".

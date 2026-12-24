@@ -431,6 +431,7 @@ pub mod ffi {
         Nintendo3ds,
         PlayStationPortable,
         Pc,
+        Native,
     }
 
     /// The rows of the power menu.

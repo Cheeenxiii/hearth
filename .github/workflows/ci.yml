@@ -130,6 +130,9 @@ jobs:
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           # Game units cannot execute from /home, which their sandbox replaces.
           sudo install -D --mode=0755 "$executable" /usr/local/libexec/hearth-games-systemd
+          cargo build --package hearth-native --locked
+          sudo install -D --mode=0755 --target-directory=/usr/bin target/debug/hearth-native
+          sudo install -D --mode=0644 image/native/engine.toml /usr/share/hearth/engines/native.toml
       - uses: ./.github/actions/packages
         with:
           packages: dbus-user-session
