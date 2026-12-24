@@ -1,6 +1,7 @@
 description = "Steam Deck LCD (Jupiter) docked to a 1080p TV"
 cpu = "EPYC-Rome,vendor=AuthenticAMD"
 controllers = 1
+touch_screen = true
 
 [dmi]
 sys_vendor = "Valve"

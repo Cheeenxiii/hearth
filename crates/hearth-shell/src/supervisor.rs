@@ -719,6 +719,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     profile,
                     content: &title.content,
                     content_dir: title.content_dir.as_deref(),
+                    installed: title.installed,
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
