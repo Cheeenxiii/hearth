@@ -1,9 +1,9 @@
 # 0055: Updates and add-ons of imported games: a new state of the game beside the previous one
 
-Status: accepted (2026-12-24). Completes [0054](0054-installers-of-windows-games.md), and amends [0031](0031-games-of-several-files.md) (a game's files can be replaced), [0037](0037-the-engine-for-windows-games.md) (the registry a player already has) and [0018](0018-game-library.md) (a Nintendo 3DS title that is not a game). Nothing of it is built: Windows games are planned for M8, Nintendo 3DS games for M10.
+Status: accepted (2026-12-24). Completes [0054](0054-installers-of-windows-games.md), and amends [0031](0031-games-of-several-files.md) (a game's files can be replaced), [0037](0037-the-engine-for-windows-games.md) (the registry a player already has) and [0018](0018-game-library.md) (a Nintendo 3DS title that is not a game). Nothing of it is built: Windows games are planned for "Developer mode and polish", Nintendo 3DS games for "More consoles".
 
 ## Context
-A game the player imports can get a patch or an extension later. Three records left this open: [0031](0031-games-of-several-files.md) has no rule to replace part of `content/`, [0037](0037-the-engine-for-windows-games.md) found that the registry of a player hides what a later installer writes, and [0054](0054-installers-of-windows-games.md) refuses such installers. Recipes and Hearth's own apps have their updates ([0041](0041-recipes.md#updates), [0052](0052-hearths-own-apps.md)), and those of a store's games belong to the record of each store (M9).
+A game the player imports can get a patch or an extension later. Three records left this open: [0031](0031-games-of-several-files.md) has no rule to replace part of `content/`, [0037](0037-the-engine-for-windows-games.md) found that the registry of a player hides what a later installer writes, and [0054](0054-installers-of-windows-games.md) refuses such installers. Recipes and Hearth's own apps have their updates ([0041](0041-recipes.md#updates), [0052](0052-hearths-own-apps.md)), and those of a store's games belong to the record of each store.
 
 What a player can bring depends on the console the game was made for:
 
@@ -76,7 +76,7 @@ A folder that Hearth matched by its name must also hold a program at the same pa
 
 ### Saves
 - **No step changes a file the game saved.** Only the registry follows, by the rule below. A file of the game that the player's copy has changed keeps hiding the one an update brings, as 0037 and 0041 say.
-- **Going back does not take the save back.** A save made with the newer version may not open in the older one. The dialog says so, and that it is kept: with the update put back, it opens again. Returning to an earlier save is for the history of [0046](0046-saves-and-profiles-across-consoles.md) (M15).
+- **Going back does not take the save back.** A save made with the newer version may not open in the older one. The dialog says so, and that it is kept: with the update put back, it opens again. Returning to an earlier save is for the history of [0046](0046-saves-and-profiles-across-consoles.md) (Local sync).
 
 ### The registry
 - **A state lists the entries that installers changed**, each with its value before any of them and its value now, for the user's part and for `Software`. The rest describes the machine, and is left out. Wine is started once over the game before the installer, so that what a newer Proton refreshes is not taken for the installer's work.
@@ -95,7 +95,7 @@ A folder that Hearth matched by its name must also hold a program at the same pa
 - **A `.cia` that holds an update or add-on content is recognised**; one that holds a game still is not. One that is encrypted is refused as the games are (0018).
 - **It is unpacked by the library**, below the directory of the game, with `previous/` as above. The engine binds it read-only where the core looks for installed titles. The core then starts the game with its update by itself, as its source reads.
 - **A version of Hearth that does not know them** can come back after a failed update of the system. `additions.toml` has a `format`, and a game whose format is unknown is not started: it reads "Needs a newer Hearth".
-- **It comes with M10**, whose Wii U has titles of the same kind.
+- **It comes with "More consoles"**, whose Wii U has titles of the same kind.
 
 ## Alternatives rejected
 - **Layers stacked at each start, one for each update**: nothing to put together, but a mount that grows, files hidden for good that nothing deletes, and a second layout for the engine to know.
@@ -112,11 +112,11 @@ A folder that Hearth matched by its name must also hold a program at the same pa
 - 0031's question on updates is settled: `content/` is replaced, never written.
 - `hearth-pc` gains the reading and writing of Wine's registry files, with tests on files that the pinned Proton wrote. The [engine manifest](../../protocols/engine-manifest.md) will say how an installer is given the game below it.
 - A patch that needs an earlier one fails alone, and says only that it doesn't go with the game.
-- An installer that renames a folder of the game may leave it as it was without saying so. It is a known limit: how many patches do so is to be measured on real ones before M8 closes.
+- An installer that renames a folder of the game may leave it as it was without saying so. It is a known limit: how many patches do so is to be measured on real ones before "Developer mode and polish" closes.
 - The database remembers every digest a game ever had, even once the game is removed, as it does those of discs. A newer folder that once updated a game is imported as that game, and finds its saves.
-- A game updated on one console and imported whole at the newer version on another has two ids. The record of M15 decides whether those digests bring their saves together, as they do for sets of discs.
+- A game updated on one console and imported whole at the newer version on another has two ids. The record of "Local sync" decides whether those digests bring their saves together, as they do for sets of discs.
 - A patch made for an installed game does not work on the same game brought as a folder, since it finds no entry in the registry. The help of the import says to bring the newer folder.
-- Sending a game to another console (M15) sends what was added with it, and not `previous/`.
+- Sending a game to another console (Local sync) sends what was added with it, and not `previous/`.
 - To prove with the implementation: installers of a store; an MSI patch; a power cut at each move, and one while a registry is settled, followed by going back; two players of whom one never played; a change of Proton between an installation and its patch.
 
 ## What would change it
