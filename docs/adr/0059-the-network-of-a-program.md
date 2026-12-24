@@ -10,7 +10,7 @@ It cannot: systemd attaches the filter as a BPF program, which only the system m
 ## Decision
 **A program with `network` keeps a network of its own**, as any game has. `PrivateNetwork=` stays. [pasta](https://passt.top/), which containers without privileges use, joins it to the console's: it makes an interface in the program's network, and opens an ordinary socket of the console for each connection that the program makes.
 
-**What the program reaches**: the internet and the home network, where the player's media server is. The console is on that network too: what it offers there, a program can reach as any device of the home can. 0020 accepted this, and [0047](0047-a-phone-as-second-screen.md), the only service that will listen there, asks every device for its key.
+**What the program reaches**: the internet and the home network, where the player's media server is. The console is on that network too. A program has the console's own address, so what it asks at that address stays in its own network; but it can reach what the console offers there at another one, as when it started before the console had a network. So a service of the console on the home network must stand a program as it does any device of the home. 0020 accepted this, and [0047](0047-a-phone-as-second-screen.md), the only service that will listen there, asks every device for its key.
 
 **What it does not reach:**
 - the loopback addresses of the console, and its abstract Unix sockets;
@@ -23,8 +23,8 @@ Nobody reaches what the program listens on, neither the console nor the home net
 **A small service starts pasta**, `hearth-app-network`, one for each connection to its socket. pasta must run outside the sandbox, and enter the network of the engine once this exists.
 - The engine connects before it starts the program, and waits for the answer, 5 s at most. The program starts once its network is ready, or without one if that fails.
 - The service learns which process asks from the kernel, not from what the engine says.
-- The network lasts as long as the connection, which ends with the engine.
-- The socket is in the sandbox only if the recipe has `network`.
+- The network lasts as long as the connection, which ends with the engine. If pasta fails before, the service says so in the journal, and the program has no network until it is opened again.
+- The socket is in the sandbox only if the recipe has `network`, and the engine covers it before the program starts: a program would otherwise have pasta join networks that it makes.
 
 A program that starts on a console without a network has its interface already, and its connections work once the console has a network.
 
@@ -36,7 +36,7 @@ A program that starts on a console without a network has its interface already, 
 ## Consequences
 - The image gains the package `passt`, for x86-64 as the engine.
 - Tried with the version of the image, outside it: a page on the internet, a question to the resolver, and no answer from the loopback addresses of the console. The network was ready in less than 20 ms.
-- To prove in a virtual machine: the same from the sandbox of an app, and a console that gets its network after the app has started.
+- The scenario `native-game` checks in a virtual machine that a program in its sandbox reaches the network, resolves a name and reaches no loopback address, and that only the resolver listens on the console. A console that gets its network after the program has started was tried outside the image.
 - When the console changes network, the program's interface keeps the address of the first. New connections go through the new network.
 
 ## What would change it

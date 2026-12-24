@@ -6,13 +6,15 @@
 //! `pasta` then joins the network of the engine to the console's, until the
 //! connection ends.
 
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitCode, Stdio};
 
 use anyhow::{Context as _, ensure};
 use hearth_engine::unit::init_logging;
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::retry_on_intr;
 use rustix::net::sockopt::socket_peercred;
 use rustix::process::Pid;
 
@@ -43,25 +45,34 @@ fn serve() -> anyhow::Result<()> {
     let engine = socket_peercred(&connection)
         .context("cannot tell which engine asks")?
         .pid;
-    join(engine)?;
+    let mut pasta = join(engine)?;
     let mut connection = UnixStream::from(connection);
     connection
         .write_all(b"1")
         .context("the engine left before its network was ready")?;
-    // Only the end of the engine comes. That of this process ends pasta, which
-    // is in its unit.
-    let received = connection
-        .read(&mut [0])
-        .context("cannot wait for the engine")?;
-    ensure!(received == 0, "the engine said something");
+    let ended = watch(&connection, &pasta)?;
+    pasta.child.kill().context("cannot stop pasta")?;
+    let status = pasta.child.wait().context("cannot wait for pasta")?;
+    ensure!(
+        ended == Ended::Engine,
+        "pasta ended before the program, which has no network any more: {status}"
+    );
     Ok(())
 }
 
-/// Joins the network of `engine` to the console's. pasta goes to the background
-/// once it is done.
-fn join(engine: Pid) -> anyhow::Result<()> {
-    let status = Command::new("pasta")
-        .args(["--quiet", "--config-net", "--no-netns-quit"])
+/// The process that carries the network.
+struct Pasta {
+    child: Child,
+    /// Open for as long as pasta runs.
+    output: ChildStdout,
+}
+
+/// Joins the network of `engine` to the console's.
+fn join(engine: Pid) -> anyhow::Result<Pasta> {
+    let mut child = Command::new("pasta")
+        .args(["--foreground", "--quiet", "--config-net", "--no-netns-quit"])
+        // It writes its process number once the network is ready.
+        .args(["--pid", "/proc/self/fd/1"])
         // The program does not reach the loopback addresses of the console, and
         // what it listens on is offered to nobody.
         .args(["--no-map-gw", "--map-host-loopback", "none"])
@@ -71,8 +82,39 @@ fn join(engine: Pid) -> anyhow::Result<()> {
         .args(["--dns-forward", RESOLVER, "--dns-host", CONSOLE_RESOLVER])
         .arg(engine.to_string())
         .stdin(Stdio::null())
-        .status()
+        .stdout(Stdio::piped())
+        .spawn()
         .context("cannot start pasta")?;
-    ensure!(status.success(), "pasta failed: {status}");
-    Ok(())
+    let output = child.stdout.take().context("pasta has no output")?;
+    let mut output = BufReader::new(output);
+    let mut number = String::new();
+    output
+        .read_line(&mut number)
+        .context("cannot wait for pasta")?;
+    ensure!(!number.is_empty(), "pasta failed: {}", child.wait()?);
+    Ok(Pasta {
+        child,
+        output: output.into_inner(),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Ended {
+    Engine,
+    Pasta,
+}
+
+/// Waits for the end of the engine, which is that of its connection, or of pasta.
+/// Neither says anything more.
+fn watch(connection: &UnixStream, pasta: &Pasta) -> anyhow::Result<Ended> {
+    let mut ends = [
+        PollFd::new(connection, PollFlags::IN),
+        PollFd::new(&pasta.output, PollFlags::IN),
+    ];
+    retry_on_intr(|| poll(&mut ends, None)).context("cannot wait for the engine")?;
+    Ok(if ends[0].revents().is_empty() {
+        Ended::Pasta
+    } else {
+        Ended::Engine
+    })
 }

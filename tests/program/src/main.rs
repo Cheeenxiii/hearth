@@ -1,6 +1,7 @@
 //! A native game, which a recipe installs in a VM scenario; README.md says what it does.
 
 mod controller;
+mod network;
 mod sound;
 mod window;
 
@@ -51,6 +52,7 @@ fn play(home: &Path) -> Result<()> {
     let presses = home.join("presses");
     beside_the_window(move || controller::count_presses(|| add_a_byte(&presses)));
     beside_the_window(sound::play);
+    beside_the_window(network::check);
     let played = home.join("played");
     beside_the_window(move || {
         loop {
