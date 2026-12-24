@@ -15,12 +15,14 @@
 use std::ffi::{CStr, c_void};
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
 use glow::HasContext as _;
 use khronos_egl as egl;
 
 use super::layout::Rect;
+use super::timer::{self, Timer};
 use crate::libretro::{HardwareContext, HardwareFrame};
 
 type Instance = egl::Instance<egl::Static>;
@@ -65,12 +67,15 @@ pub struct CoreContext {
     framebuffer: glow::Framebuffer,
     texture: glow::Texture,
     size: (u32, u32),
+    /// Times the frames, if that is asked for and the GPU can.
+    timer: Option<Timer>,
 }
 
 impl CoreContext {
     /// Creates a context of OpenGL ES `version`, sharing objects with the host's, which is
-    /// current, and a framebuffer of `size` pixels in it.
-    pub fn new(version: (u32, u32), size: (u32, u32)) -> anyhow::Result<CoreContext> {
+    /// current, and a framebuffer of `size` pixels in it. The GPU times what is drawn in it
+    /// if `timed`.
+    pub fn new(version: (u32, u32), size: (u32, u32), timed: bool) -> anyhow::Result<CoreContext> {
         let egl = Instance::new(egl::Static);
         let host = Current::get(&egl)?;
         let extensions = egl
@@ -109,11 +114,13 @@ impl CoreContext {
             // SAFETY: the context just made current is one of OpenGL ES 3.
             let gl = unsafe { functions(&egl) };
             // SAFETY: the core's context is current.
-            unsafe { create_target(&gl, size) }.map(|target| (gl, target))
+            let target = unsafe { create_target(&gl, size) }?;
+            let timer = (timed && timer::is_supported(&gl)).then(Timer::default);
+            Ok((gl, target, timer))
         });
         let restored = host.make(&egl);
         match target.and_then(|target| restored.map(|()| target)) {
-            Ok((gl, (framebuffer, texture))) => Ok(CoreContext {
+            Ok((gl, (framebuffer, texture), timer)) => Ok(CoreContext {
                 egl,
                 gl,
                 core,
@@ -121,6 +128,7 @@ impl CoreContext {
                 framebuffer,
                 texture,
                 size,
+                timer,
             }),
             Err(error) => {
                 // The error reported is the first one.
@@ -157,10 +165,19 @@ impl HardwareContext for CoreContext {
     fn enter(&mut self) -> anyhow::Result<()> {
         self.host = Current::get(&self.egl)?;
         self.switch(self.core)
-            .or_else(|error| self.host.make(&self.egl).and(Err(error)))
+            .or_else(|error| self.host.make(&self.egl).and(Err(error)))?;
+        if let Some(timer) = &mut self.timer {
+            // SAFETY: the core's context is current, and the timer is its own.
+            unsafe { timer.begin(&self.gl) };
+        }
+        Ok(())
     }
 
     fn leave(&mut self) -> anyhow::Result<()> {
+        if let Some(timer) = &mut self.timer {
+            // SAFETY: the core's context is still current.
+            unsafe { timer.end(&self.gl) };
+        }
         self.switch(self.host)
     }
 
@@ -174,6 +191,10 @@ impl HardwareContext for CoreContext {
 
     fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    fn drawing_time(&mut self) -> Option<Duration> {
+        self.timer.as_mut()?.take()
     }
 
     fn proc_address(&self, name: &CStr) -> *const c_void {

@@ -105,10 +105,15 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 - `"--console-size", "<width>x<height>"`: the console's screen in its own pixels.
   That of a console with two is in `--screen`, below.
 
-`hearth-emu` reads the size of its windows before it loads the core. A game starts at
+`hearth-emu` reads the size of its windows before it loads the core. A game never played starts at
 the richest level that needs at most a quarter of the GPU's power, and at none
 richer than the smallest that covers the picture on every screen; when the power
 is unknown or no level fits, at the lightest. The log line `level chosen` tells which.
+
+As the game is played, `hearth-emu` measures how many of its frames were shown and
+the time that the GPU took for each, and picks the level of the next start from them. It
+keeps them per game, `HEARTH_GAME`, in the directory `levels` of `$CACHE_DIRECTORY`, in a
+file for each system, GPU, driver, build of the core and size of the picture.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of

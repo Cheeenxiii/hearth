@@ -10,6 +10,7 @@ use hearth_engine::{DiscStatus, Picture, PictureSettings};
 use crate::audio::Audio;
 use crate::discs::{self, Changer};
 use crate::input::{Gamepads, Motor};
+use crate::levels::Adjustment;
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
@@ -268,6 +269,8 @@ pub struct App {
     wayland: Wayland,
     loop_signal: LoopSignal,
     pacing: Pacing,
+    /// For an engine with levels.
+    adjustment: Option<Adjustment>,
     state: State,
     /// Time the game ran before the current run.
     played: Duration,
@@ -317,6 +320,7 @@ impl App {
             wayland,
             loop_signal,
             pacing: Pacing::new(timing.fps),
+            adjustment: None,
             state: State::Running,
             played: Duration::ZERO,
             running_since: None,
@@ -328,6 +332,12 @@ impl App {
         }
     }
 
+    /// Has `adjustment` measure the game as it is played. The GPU times a core only if
+    /// this comes before its rendering context.
+    pub fn measure(&mut self, adjustment: Adjustment) {
+        self.adjustment = Some(adjustment);
+    }
+
     /// Gives a core that draws with the GPU its rendering context. The game
     /// owns the core and the windows by now, and drops the core first: its
     /// context shares the display and the objects of theirs.
@@ -336,7 +346,11 @@ impl App {
             return Ok(());
         };
         let (geometry, _) = self.console.core.av_info();
-        let context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
+        let context = CoreContext::new(
+            version,
+            (geometry.max_width, geometry.max_height),
+            self.adjustment.is_some(),
+        )?;
         self.console
             .core
             .start_hardware(Box::new(context), &mut self.host)?;
@@ -534,6 +548,7 @@ impl App {
             mut saves,
             exit,
             mut host,
+            adjustment,
             ..
         } = self;
         // The controllers are told to stop first; the saves never wait on
@@ -546,6 +561,9 @@ impl App {
         // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
+        if let Some(mut adjustment) = adjustment {
+            adjustment.keep();
+        }
         Ok(exit)
     }
 
@@ -603,6 +621,9 @@ impl App {
             tracing::error!("cannot pause the audio: {error:#}");
         }
         self.write_save_at_pause();
+        if let Some(adjustment) = &mut self.adjustment {
+            adjustment.keep();
+        }
         tracing::info!("paused");
     }
 
@@ -619,6 +640,9 @@ impl App {
         self.state = State::Running;
         self.running_since = Some(Instant::now());
         self.pacing.restart();
+        if let Some(adjustment) = &mut self.adjustment {
+            adjustment.resumed();
+        }
         self.host.gamepads.set_rumble_held(false);
         if let Err(error) = self.host.audio.resume() {
             tracing::error!("cannot resume the audio: {error:#}");
@@ -645,7 +669,15 @@ impl App {
     fn emulate(&mut self) {
         self.pacing
             .set_refresh_rate(self.wayland.events.refresh_rate());
-        for _ in 0..self.pacing.frames_due(Instant::now()) {
+        let now = Instant::now();
+        let due = self.pacing.frames_due(now);
+        if let Some(adjustment) = &mut self.adjustment {
+            while let Some(time) = self.console.core.drawing_time() {
+                adjustment.drew(time);
+            }
+            adjustment.frames(due, self.pacing.shown_rate(), now);
+        }
+        for _ in 0..due {
             self.host.move_stylus(self.pacing.frame_period());
             if self
                 .console
@@ -676,6 +708,9 @@ impl App {
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
                 self.saves.set_frame_rate(timing.fps);
+                if let Some(adjustment) = &mut self.adjustment {
+                    adjustment.set_period(self.pacing.frame_period());
+                }
                 self.host.audio.set_source_rate(timing.sample_rate);
             }
         }

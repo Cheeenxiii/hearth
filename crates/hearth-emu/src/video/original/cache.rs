@@ -1,15 +1,14 @@
 //! What the game host remembers between runs: the level a television was
 //! settled at (ADR 0024).
-#![allow(unsafe_code)]
 
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use glow::HasContext as _;
-
+use crate::cache::write_atomically;
 use crate::libretro::FrameFormat;
+use crate::video::egl::gpu_strings;
 use crate::video::rendering::{Inputs, Level};
 
 /// The directory of the cache, inside the engine's.
@@ -71,17 +70,6 @@ impl Key {
     }
 }
 
-/// What the current context reports of the GPU and its driver.
-fn gpu_strings(gl: &glow::Context) -> (String, String) {
-    // SAFETY: the context is current on this thread.
-    unsafe {
-        (
-            gl.get_parameter_string(glow::RENDERER),
-            gl.get_parameter_string(glow::VERSION),
-        )
-    }
-}
-
 /// Where the entry of a key is kept.
 struct Entry {
     directory: PathBuf,
@@ -126,7 +114,7 @@ impl Cache {
             return;
         };
         let contents = format!("{}{LEVEL_FIELD}{}\n", key.0, level.name());
-        if let Err(error) = write_atomically(&entry, &contents) {
+        if let Err(error) = write_atomically(&entry.directory, &entry.name, &contents) {
             tracing::warn!(path = %entry.path().display(), "cannot remember the level: {error}");
         }
     }
@@ -152,25 +140,6 @@ impl Cache {
             name: key.file_name(),
         })
     }
-}
-
-/// Writes `contents` to `entry` through a file beside it that is renamed, so
-/// that a reader sees the old file or the new, never a part of one.
-fn write_atomically(entry: &Entry, contents: &str) -> io::Result<()> {
-    fs::create_dir_all(&entry.directory)?;
-    let temporary = entry
-        .directory
-        .join(format!("{}.{}.tmp", entry.name, std::process::id()));
-    let written = fs::File::create(&temporary)
-        .and_then(|mut file| {
-            file.write_all(contents.as_bytes())
-                .and_then(|()| file.sync_all())
-        })
-        .and_then(|()| fs::rename(&temporary, entry.path()));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
 }
 
 #[cfg(test)]

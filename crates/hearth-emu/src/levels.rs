@@ -1,14 +1,26 @@
 //! The size at which a core draws a 3D game
 //! ([ADR 0048](../../../docs/adr/0048-what-a-machine-can-run.md)): the levels that the engine
-//! manifest lists, each a whole number of times the console's own size, and the one a game
-//! starts with.
+//! manifest lists, each a whole number of times the console's own size, the one a game starts
+//! with, and what its play tells of the next start.
+
+mod memory;
+mod meter;
+mod record;
 
 use std::str::FromStr;
+use std::time::{Duration, Instant};
 
 use hearth_engine::PictureSettings;
 
 use crate::libretro::OptionOverride;
-use crate::video::layout;
+use crate::video::layout::{self, Rect};
+
+pub use self::memory::{Machine, Memory, core_build};
+use self::meter::Meter;
+use self::record::Play;
+
+/// How many times the console's pixels a level draws, in both directions.
+pub type Scale = u32;
 
 /// How many times the power that a level needs the GPU must have. The needs in the manifests
 /// are estimates, and the same raw power is not the same speed from one GPU to the next.
@@ -60,7 +72,7 @@ impl FromStr for Size {
 /// console's pixels in both directions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Level {
-    pub scale: u32,
+    pub scale: Scale,
     pub option: OptionOverride,
 }
 
@@ -88,11 +100,16 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// The picture as it is drawn in the window.
+    pub fn picture(self, settings: PictureSettings) -> Rect {
+        let aspect = self.screen.width as f32 / self.screen.height as f32;
+        layout::picture(self.window, aspect, settings.fill_screen)
+    }
+
     /// The smallest whole number of times the console's size that covers the drawn picture.
-    fn covering(self, settings: PictureSettings) -> u32 {
+    fn covering(self, settings: PictureSettings) -> Scale {
         let Size { width, height } = self.screen;
-        let aspect = width as f32 / height as f32;
-        let picture = layout::picture(self.window, aspect, settings.fill_screen);
+        let picture = self.picture(settings);
         picture
             .width
             .div_ceil(width)
@@ -101,40 +118,112 @@ impl Shown {
     }
 }
 
-/// The level a game starts with, when nothing was measured of it: the richest whose need
-/// leaves the GPU a wide margin, and no richer than the smallest that covers the picture on
-/// every screen. Without the GPU's power, the lightest. `pixel_power` is what a pixel takes,
-/// in thousands of operations a second.
-pub fn first<'a>(
+/// The levels whose picture shows, from the lightest: none is richer than the smallest that
+/// covers the picture on every screen.
+pub fn that_show<'a>(
     levels: &'a [Level],
+    shown: &[Shown],
+    settings: PictureSettings,
+) -> Vec<&'a Level> {
+    let covering = shown.iter().map(|shown| shown.covering(settings)).max();
+    let mut levels: Vec<&Level> = levels.iter().collect();
+    levels.sort_unstable_by_key(|level| level.scale);
+    let enough = levels
+        .iter()
+        .position(|level| covering.is_none_or(|covering| level.scale >= covering));
+    levels.truncate(enough.map_or(levels.len(), |enough| enough + 1));
+    levels
+}
+
+/// The scale at which a game starts when nothing was measured of it: the richest of `levels`,
+/// from the lightest, whose need leaves the GPU a wide margin. Without the GPU's power, the
+/// lightest. `pixel_power` is what a pixel takes, in thousands of operations a second.
+pub fn reported(
+    levels: &[&Level],
     pixel_power: u32,
     gpu: GpuPower,
     shown: &[Shown],
-    settings: PictureSettings,
-) -> Option<&'a Level> {
-    let covering = shown.iter().map(|shown| shown.covering(settings)).max()?;
-    let ceiling = levels
-        .iter()
-        .map(|level| level.scale)
-        .filter(|&scale| scale >= covering)
-        .min()
-        .unwrap_or(covering);
+) -> Option<Scale> {
     let console: u64 = shown
         .iter()
         .map(|shown| u64::from(shown.screen.width) * u64::from(shown.screen.height))
         .sum();
-    let fits = |level: &&Level| {
+    let fits = |level: &&&Level| {
         let pixels = console * u64::from(level.scale).pow(2);
         let need = pixels * u64::from(pixel_power) * MARGIN;
         gpu.0
             .is_some_and(|power| need <= u64::from(power) * 1_000_000)
     };
-    levels
-        .iter()
-        .filter(|level| level.scale <= ceiling)
-        .filter(fits)
-        .max_by_key(|level| level.scale)
-        .or_else(|| levels.iter().min_by_key(|level| level.scale))
+    let richest = levels.iter().rfind(fits).or(levels.first())?;
+    Some(richest.scale)
+}
+
+/// The level that a game starts with.
+pub struct Start {
+    memory: Memory,
+    play: Play,
+    next: Option<Scale>,
+}
+
+impl Start {
+    /// Starts the game of `memory` at one of `levels`, from the lightest, which is `reported`
+    /// when nothing is remembered.
+    pub fn new(memory: Memory, levels: &[&Level], reported: Scale) -> Start {
+        let scales: Vec<Scale> = levels.iter().map(|level| level.scale).collect();
+        let play = memory.start(&scales, reported);
+        let next = scales.into_iter().find(|&scale| scale > play.scale());
+        Start { memory, play, next }
+    }
+
+    pub fn scale(&self) -> Scale {
+        self.play.scale()
+    }
+
+    /// Follows the game, which shows each frame for `period`.
+    pub fn follow(self, period: Duration) -> Adjustment {
+        Adjustment {
+            meter: Meter::new(period, self.play.scale(), self.next),
+            memory: self.memory,
+            play: self.play,
+        }
+    }
+}
+
+/// Measures the game as it is played, for the level of its next start.
+pub struct Adjustment {
+    memory: Memory,
+    play: Play,
+    meter: Meter,
+}
+
+impl Adjustment {
+    pub fn set_period(&mut self, period: Duration) {
+        self.meter.set_period(period);
+    }
+
+    /// The GPU took `time` for a frame.
+    pub fn drew(&mut self, time: Duration) {
+        self.meter.drew(time);
+    }
+
+    /// The game ran `played` frames at `now` to show the last of them. In time, it shows
+    /// `rate` of them a second.
+    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) {
+        if let Some(stretch) = self.meter.frames(played, rate, now) {
+            tracing::info!(?stretch, "play measured");
+            self.play.went(stretch);
+        }
+    }
+
+    /// The game comes back from a pause.
+    pub fn resumed(&mut self) {
+        self.meter.resumed();
+    }
+
+    /// Keeps what was measured so far for the next start.
+    pub fn keep(&mut self) {
+        self.memory.keep(&self.play);
+    }
 }
 
 #[cfg(test)]
@@ -176,13 +265,18 @@ mod tests {
             .collect()
     }
 
+    /// The scale a game starts at when nothing is remembered.
+    fn first(levels: &[Level], pixel: u32, gpu: Option<u32>, shown: &[Shown]) -> Option<Scale> {
+        reported(&that_show(levels, shown, FIT), pixel, GpuPower(gpu), shown)
+    }
+
     fn psp(gpu: Option<u32>, window: (u32, u32)) -> Result<Option<u32>, String> {
         let levels = levels(1..=8)?;
         let shown = [Shown {
             screen: PSP,
             window,
         }];
-        Ok(first(&levels, PSP_PIXEL, GpuPower(gpu), &shown, FIT).map(|level| level.scale))
+        Ok(first(&levels, PSP_PIXEL, gpu, &shown))
     }
 
     /// The powers read for a UHD Graphics 620, a Steam Deck and a Radeon RX 7600, from their
@@ -224,8 +318,7 @@ mod tests {
             screen: PSP,
             window: HANDHELD,
         }];
-        let level = first(&levels, PSP_PIXEL, GpuPower(strongest), &shown, FIT);
-        assert_eq!(level.map(|level| level.scale), Some(4));
+        assert_eq!(first(&levels, PSP_PIXEL, strongest, &shown), Some(4));
         Ok(())
     }
 
@@ -252,7 +345,7 @@ mod tests {
                 screen: N3DS[index],
                 window: windows[index],
             });
-            first(&levels, N3DS_PIXEL, GpuPower(Some(gpu)), &shown, FIT).map(|level| level.scale)
+            first(&levels, N3DS_PIXEL, Some(gpu), &shown)
         };
         assert_eq!(on(u32::MAX, [(640, 800), (640, 800)]), Some(2));
         assert_eq!(on(u32::MAX, [FULL_HD, HANDHELD]), Some(5));

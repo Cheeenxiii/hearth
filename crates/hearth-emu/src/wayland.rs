@@ -10,6 +10,7 @@ mod protocol;
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
+use std::rc::Rc;
 
 use anyhow::Context as _;
 use calloop::generic::Generic;
@@ -26,7 +27,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use self::outputs::Outputs;
 use self::protocol::hearth_game_v1;
 use crate::app::App;
-use crate::video::{Configured, Presentation, SCREENS, Screen, Screens, WindowError};
+use crate::video::{Configured, Gpu, Presentation, SCREENS, Screen, Screens, WindowError};
 
 /// The newest `wl_output` this client understands: version 4 names the
 /// connector.
@@ -278,19 +279,23 @@ impl Toplevels {
         self.configured.iter().map(|toplevel| toplevel.requested)
     }
 
-    /// Sets up drawing, so the game can draw when this returns.
-    pub fn show(self, presentation: &Presentation) -> Result<Display, ConnectError> {
+    /// The GPU that the compositor has its clients draw with.
+    pub fn gpu(&self) -> anyhow::Result<Rc<Gpu>> {
+        Gpu::new(&self.connection).map(Rc::new)
+    }
+
+    /// Sets up drawing with `gpu`, so the game can draw when this returns.
+    pub fn show(self, gpu: &Rc<Gpu>, presentation: &Presentation) -> Result<Display, ConnectError> {
         let Toplevels {
             connection,
             queue,
             events,
             configured,
         } = self;
-        let screens =
-            Screens::new(&connection, configured, presentation).map_err(|error| match error {
-                WindowError::Gpu(error) => ConnectError::Gpu(error),
-                WindowError::Other(error) => ConnectError::Wayland(error),
-            })?;
+        let screens = Screens::new(gpu, configured, presentation).map_err(|error| match error {
+            WindowError::Gpu(error) => ConnectError::Gpu(error),
+            WindowError::Other(error) => ConnectError::Wayland(error),
+        })?;
         Ok(Display {
             connection,
             queue,

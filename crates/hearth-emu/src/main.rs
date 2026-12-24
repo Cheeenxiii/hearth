@@ -7,6 +7,7 @@
 
 mod app;
 mod audio;
+mod cache;
 mod discs;
 mod input;
 mod levels;
@@ -40,7 +41,7 @@ use hearth_engine::{Picture, PictureSettings, Surround};
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
-use crate::levels::{GpuPower, Level, Shown, Size};
+use crate::levels::{GpuPower, Level, Machine, Memory as Levels, Shown, Size, Start};
 use crate::libretro::{
     Controller, Core, CoreLibrary, Environment, Geometry, Memory, OptionOverride,
 };
@@ -48,7 +49,7 @@ use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
-use crate::video::{Cache, Game, Kind, Presentation, SCREENS, Split};
+use crate::video::{Cache, Game, Gpu, Kind, Presentation, SCREENS, Split, frame_period};
 
 /// How long the service manager waits for a sign of life before it kills the
 /// game: a crashed game can keep its core in a frame for ever. It is asked for
@@ -245,16 +246,12 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     // Before the core loads: the size at which it draws depends on theirs.
     let toplevels =
         wayland::Toplevels::connect(&engine, split.is_some()).status(Exit::WaylandLost.status())?;
+    let gpu = toplevels.gpu().status(Exit::Gpu.status())?;
     tracing::info!(screens = cli.screens.len().max(1), "windows configured");
     let mut options = cli.options.clone();
-    if let Some(level) =
-        first_level(cli, split.as_ref(), &toplevels, picture).status(STATUS_FAILURE)?
-    {
-        tracing::info!(
-            scale = level.scale,
-            gpu_power = cli.gpu_power.0,
-            "level chosen"
-        );
+    let start =
+        choose_level(cli, split.as_ref(), &toplevels, &gpu, picture).status(STATUS_FAILURE)?;
+    if let Some((level, _)) = &start {
         options.push(level.option.clone());
     }
     let mut library = CoreLibrary::open(
@@ -334,16 +331,18 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         game: Game::new(Kind::of_system(&cli.system), timing.fps),
         cache: Rc::new(Cache::new(cache_directory())),
     };
-    let display = toplevels.show(&presentation).map_err(|error| match error {
-        wayland::ConnectError::Wayland(error) => Failure {
-            status: Exit::WaylandLost.status(),
-            error,
-        },
-        wayland::ConnectError::Gpu(error) => Failure {
-            status: Exit::Gpu.status(),
-            error,
-        },
-    })?;
+    let display = toplevels
+        .show(&gpu, &presentation)
+        .map_err(|error| match error {
+            wayland::ConnectError::Wayland(error) => Failure {
+                status: Exit::WaylandLost.status(),
+                error,
+            },
+            wayland::ConnectError::Gpu(error) => Failure {
+                status: Exit::Gpu.status(),
+                error,
+            },
+        })?;
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
     let mut buttons = cli.buttons.clone();
@@ -384,6 +383,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         timing,
         publisher,
     );
+    if let Some((_, start)) = start {
+        app.measure(start.follow(frame_period(timing.fps)));
+    }
     app.start_hardware().status(Exit::Gpu.status())?;
     wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
     handle
@@ -456,13 +458,14 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
 }
 
 /// The level the game starts with, if its engine lists any.
-fn first_level<'a>(
+fn choose_level<'a>(
     cli: &'a Cli,
     split: Option<&Split>,
     toplevels: &wayland::Toplevels,
+    gpu: &Gpu,
     picture: PictureSettings,
-) -> anyhow::Result<Option<&'a Level>> {
-    let Some(pixel_power) = cli.pixel_power.filter(|_| !cli.levels.is_empty()) else {
+) -> anyhow::Result<Option<(&'a Level, Start)>> {
+    let Some(pixel_power) = cli.pixel_power else {
         return Ok(None);
     };
     let screens: Vec<Size> = match split {
@@ -477,13 +480,34 @@ fn first_level<'a>(
         .zip(toplevels.sizes())
         .map(|(screen, window)| Shown { screen, window })
         .collect();
-    Ok(levels::first(
-        &cli.levels,
-        pixel_power,
-        cli.gpu_power,
-        &shown,
-        picture,
-    ))
+    let levels = levels::that_show(&cli.levels, &shown, picture);
+    let reported = levels::reported(&levels, pixel_power, cli.gpu_power, &shown)
+        .context("--pixel-power without --level")?;
+    let machine = Machine {
+        system: cli.system.clone(),
+        gpu: gpu.description()?,
+        core: levels::core_build(&cli.core)?,
+        pictures: shown
+            .iter()
+            .map(|shown| shown.picture(picture))
+            .map(|Rect { width, height, .. }| (width, height))
+            .collect(),
+    };
+    // Without a game unit, the file is the game.
+    let game = std::env::var("HEARTH_GAME").unwrap_or_else(|_| cli.content.display().to_string());
+    let memory = Levels::open(cache_directory().as_deref(), machine, game);
+    let start = Start::new(memory, &levels, reported);
+    let level = levels
+        .into_iter()
+        .find(|level| level.scale == start.scale())
+        .context("the level chosen is not one of the engine's")?;
+    tracing::info!(
+        scale = level.scale,
+        reported,
+        gpu_power = cli.gpu_power.0,
+        "level chosen"
+    );
+    Ok(Some((level, start)))
 }
 
 /// Gives the core the media of the last commit. A medium of another size

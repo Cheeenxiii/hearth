@@ -115,6 +115,19 @@ struct VirtualOutput {
     /// Whether the framebuffer holds a frame, so its content survives as
     /// the base of the next one.
     has_frame: bool,
+    /// When it was made: its refreshes are counted from there, as those of a display do
+    /// not wait for a frame.
+    since: Instant,
+}
+
+impl VirtualOutput {
+    /// The first refresh after `now`.
+    fn next_refresh(&self, now: Instant) -> Instant {
+        let rate = u128::from(REFRESH_MHZ.unsigned_abs());
+        let refresh = now.duration_since(self.since).as_micros() * rate / 1_000_000_000 + 1;
+        let after = (refresh * 1_000_000_000).div_ceil(rate);
+        self.since + Duration::from_micros(u64::try_from(after).unwrap_or(u64::MAX))
+    }
 }
 
 impl Headless {
@@ -289,17 +302,15 @@ impl Headless {
             return Ok(RenderOutcome::NoDamage);
         }
         virtual_output.has_frame = true;
+        let refresh = virtual_output.next_refresh(Instant::now());
 
         let output = output.clone();
         hearth
             .loop_handle
-            .insert_source(
-                Timer::from_duration(Duration::from_micros(1_000_000_000 / REFRESH_MHZ as u64)),
-                move |_, _, state| {
-                    state.hearth.frame_done(&output, frame, true);
-                    TimeoutAction::Drop
-                },
-            )
+            .insert_source(Timer::from_deadline(refresh), move |_, _, state| {
+                state.hearth.frame_done(&output, frame, true);
+                TimeoutAction::Drop
+            })
             .map_err(|e| e.error)?;
         Ok(RenderOutcome::Submitted)
     }
@@ -405,6 +416,7 @@ impl DisplayDriver for Headless {
             output: output.clone(),
             framebuffer,
             has_frame: false,
+            since: Instant::now(),
         });
         Ok(output)
     }

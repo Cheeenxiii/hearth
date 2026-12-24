@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use anyhow::Context as _;
+use glow::HasContext as _;
 use khronos_egl as egl;
 use wayland_client::Connection;
 use wayland_client::Proxy;
@@ -82,6 +83,19 @@ impl Gpu {
         })
     }
 
+    /// The GPU and its driver, in their own words. The context is current without a
+    /// surface afterwards.
+    pub fn description(&self) -> anyhow::Result<String> {
+        self.egl
+            .make_current(self.display, None, None, Some(self.context))
+            .context("cannot make the OpenGL ES context current")?;
+        // SAFETY: the context is current on this thread, and the functions are called
+        // only now.
+        let gl = unsafe { functions(&self.egl) };
+        let (renderer, version) = gpu_strings(&gl);
+        Ok(format!("{renderer}, {version}"))
+    }
+
     /// Whether the context is current and draws to `surface`.
     fn is_current(&self, surface: egl::Surface) -> bool {
         self.egl.get_current_context() == Some(self.context)
@@ -108,6 +122,17 @@ impl Drop for Gpu {
         // Errors are irrelevant here: the process is leaving the display.
         let _ = self.egl.destroy_context(self.display, self.context);
         let _ = self.egl.terminate(self.display);
+    }
+}
+
+/// What the current context reports of the GPU and its driver.
+pub fn gpu_strings(gl: &glow::Context) -> (String, String) {
+    // SAFETY: the context is current on this thread.
+    unsafe {
+        (
+            gl.get_parameter_string(glow::RENDERER),
+            gl.get_parameter_string(glow::VERSION),
+        )
     }
 }
 

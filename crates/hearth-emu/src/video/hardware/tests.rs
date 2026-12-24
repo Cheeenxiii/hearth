@@ -110,7 +110,7 @@ fn frame(core: &CoreContext) -> HardwareFrame {
 #[test]
 fn each_screen_is_copied_upright_from_the_core_s_framebuffer() -> anyhow::Result<()> {
     let host = Host::new()?;
-    let mut core = CoreContext::new((3, 2), SIZE)?;
+    let mut core = CoreContext::new((3, 2), SIZE, true)?;
     assert!(host.is_current());
     for (upper, lower) in [(RED, GREEN), (GREEN, RED)] {
         core.enter()?;
@@ -132,9 +132,28 @@ fn each_screen_is_copied_upright_from_the_core_s_framebuffer() -> anyhow::Result
 }
 
 #[test]
+fn the_gpu_times_the_frames_of_a_core_if_it_is_asked_to() -> anyhow::Result<()> {
+    let host = Host::new()?;
+    for timed in [true, false] {
+        let mut core = CoreContext::new((3, 2), SIZE, timed)?;
+        let mut times = 0;
+        for _ in 0..20 {
+            core.enter()?;
+            fill(&core, UPPER, RED);
+            core.leave()?;
+            // Has the GPU finish the frame.
+            host.copied(&frame(&core), UPPER)?;
+            times += std::iter::from_fn(|| core.drawing_time()).count();
+        }
+        assert_eq!(times > 0, timed, "{times} times");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_picture_whose_first_row_is_the_top_one_is_not_turned() -> anyhow::Result<()> {
     let host = Host::new()?;
-    let mut core = CoreContext::new((3, 0), SIZE)?;
+    let mut core = CoreContext::new((3, 0), SIZE, true)?;
     core.enter()?;
     fill(&core, UPPER, RED);
     fill(&core, LOWER, GREEN);
@@ -156,7 +175,7 @@ fn a_picture_whose_first_row_is_the_top_one_is_not_turned() -> anyhow::Result<()
 #[test]
 fn the_core_s_state_stays_in_its_context() -> anyhow::Result<()> {
     let host = Host::new()?;
-    let mut core = CoreContext::new((3, 2), SIZE)?;
+    let mut core = CoreContext::new((3, 2), SIZE, true)?;
     core.enter()?;
     fill(&core, UPPER, RED);
     core.leave()?;
@@ -174,7 +193,7 @@ fn the_core_s_state_stays_in_its_context() -> anyhow::Result<()> {
 #[test]
 fn the_context_has_the_version_and_the_functions_asked_for() -> anyhow::Result<()> {
     let host = Host::new()?;
-    let mut core = CoreContext::new((3, 2), SIZE)?;
+    let mut core = CoreContext::new((3, 2), SIZE, true)?;
     core.enter()?;
     // SAFETY: the core's context is current.
     let version = unsafe {
@@ -186,7 +205,7 @@ fn the_context_has_the_version_and_the_functions_asked_for() -> anyhow::Result<(
     assert!(version >= (3, 2), "{version:?}");
     assert!(!core.proc_address(c"glDrawElementsBaseVertex").is_null());
     core.leave()?;
-    assert!(CoreContext::new((9, 0), SIZE).is_err());
+    assert!(CoreContext::new((9, 0), SIZE, true).is_err());
     assert!(host.is_current());
     Ok(())
 }
@@ -194,7 +213,7 @@ fn the_context_has_the_version_and_the_functions_asked_for() -> anyhow::Result<(
 #[test]
 fn a_region_outside_the_picture_is_refused() -> anyhow::Result<()> {
     let host = Host::new()?;
-    let core = CoreContext::new((3, 2), SIZE)?;
+    let core = CoreContext::new((3, 2), SIZE, true)?;
     let wide = Rect { x: 9, ..LOWER };
     assert!(host.copied(&frame(&core), wide).is_err());
     let overflowing = Rect {
