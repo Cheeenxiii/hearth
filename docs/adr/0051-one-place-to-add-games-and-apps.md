@@ -40,7 +40,7 @@ Everything the player asked to bring to the console, or to send to another one, 
 |---|---|---|
 | Waiting for its turn | "Waiting" | Remove |
 | Waiting for its origin | "Waiting for <console>", "Waiting for the network" | Remove |
-| Copying | Percentage, size and the time left | Pause, or Stop when it cannot resume; Remove |
+| Copying | Percentage, size and the time left | Pause for a network, Stop for a drive or what cannot resume; Remove |
 | Paused by the player | "Paused" | Resume, Remove |
 | Installing | "Installing", with a bar if the work tells one | Stop |
 | Needs the player | One sentence that says what for | Its action, Remove |
@@ -49,7 +49,7 @@ Everything the player asked to bring to the console, or to send to another one, 
 - **One owner.** The shell keeps the list, in the library's database, so it survives a restart. What carries an entry, whether the import, the download of a recipe, `hearth-sync` or a store's service, tells its size, its progress, its state and whether it can resume, and obeys pause, resume and stop. That is the whole contract between the list and an origin. A store whose client cannot be told to pause shows no such action (unverified for each store until its ADR).
 - **One from a drive and one from a network at a time**, side by side, the others in the order they were asked. Only an entry that is copying or installing holds the turn: one that is paused, waits for its origin, needs the player or failed gives it to the next. The two go together because a drive is to be unplugged soon, and must not wait for a download of hours. An import of several games is one entry and opens the state "Copy" it has today.
 - **The room is counted once.** An entry is accepted only if it fits, with what the others have still to write and the 512 MB kept free, the downloads of a recipe and what they unpack included.
-- **What was asked goes on by itself.** An entry from a network resumes when its origin comes back, after a cut, a sleep or a restart, without a question. It starts nothing that the player did not ask for. A copy from a drive keeps the rules of 0031 whole: a removed drive ends the entry, one copy at most is kept, and importing again goes on from it.
+- **What was asked goes on by itself.** An entry from a network resumes when its origin comes back, after a cut, a sleep or a restart, without a question. It starts nothing that the player did not ask for. A copy from a drive keeps the rules of 0031 whole, and is stopped, never paused: a removed drive ends the entry, one copy at most is kept, and importing again goes on from it.
 - **Partial files from a network belong to their entry.** They are deleted when it is removed, stopped or done, and no longer when another installation starts. One that failed keeps them for "Try again". "Remove" asks first once something was copied.
 - **An origin that goes away**, a console that is no longer paired, a store turned off or a catalogue removed, takes its entries and their files with it, and the dialog that does it says so.
 - **Turning developer mode off** hides the entries of recipes other than Hearth's, and stops them where they are. They come back with it. Until then their files count as free space, and what needs the room deletes them, as 0031 does for a copy that is kept.
