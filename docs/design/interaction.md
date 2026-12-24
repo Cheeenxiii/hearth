@@ -62,6 +62,34 @@ The [controller test](content.md#controller-test) shows each direction of the D-
 
 A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. Xbox's LS and RS serve for Nintendo's sticks too, whose pressed drawings do not fit the square of a glyph. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. It has none for the shoulder buttons either, so an unknown controller shows L1, R1, L2 and R2. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
+## Touch
+
+To build ([ADR 0058](../adr/0058-everything-by-touch.md)); text entry has its own rules ([keyboard.md](keyboard.md#touch)). Every journey completes by touch alone.
+
+| Gesture | Effect |
+|---|---|
+| Tap an element that can have the focus | The focus moves to it, then it does what A does on it |
+| Tap an arrow of a row whose value cycles | The value moves one step that way, as with left or right. The rest of the row only takes the focus. While touch was the last to act, the arrows show on every such row, and not on the focused one alone |
+| Tap a tab | That tab opens |
+| Drag on the bar of a level | The level follows the finger |
+| Tap a hint | Its button is pressed: the only way to B, `option` and `action` by touch |
+| Drag a list | It scrolls, and the focus stays where it is. It stops at its ends, and goes on by itself when the finger lifts while moving |
+| Swipe up from the bottom edge | `guide`: home |
+| Swipe down from the top edge | `quick`: quick access, or its end when it is open |
+
+- **When a tap acts.** On the lift of a finger that has not left the element nor moved further than `touchSlop`; a finger that did scrolls or does nothing. The element is drawn pressed as soon as the finger lands.
+- **One finger at a time.** A second finger on a screen does nothing until the first one lifts; the on-screen keyboard takes several.
+- **Outside.** A tap beside a panel or a menu that B closes closes it. Beside a dialog that asks a question it does nothing.
+- **Focus.** Its ring and its fill are not drawn while touch was the last to act. The first direction or A brings them back where the focus is and does nothing else, and scrolls the list to it.
+- **Hints.** While touch was the last to act, a hint is its label without a glyph, in the shape of a button, and every screen that B leaves shows Back.
+- **Sizes.** What a finger takes is at least `touchTarget` high and wide, also where the drawing is smaller, and two of them never overlap.
+- **Edges.** The strips of the two gestures are `touchEdge` high. A finger that lands there reaches the screen, or the game, once it has moved `touchSlop` along the edge or back, stayed 150 ms, a constant of the compositor, or lifted; one that moves `touchSwipe` inwards first is the gesture, and nothing under it hears of it.
+- **Sound.** A tap sounds as the same action of a controller does; the move of the focus that comes with it is silent.
+
+## Built-in keyboard
+
+To build ([ADR 0058](../adr/0058-everything-by-touch.md)). On a machine whose keyboard folds back, the keyboard is off while it is folded: a key that was held is released, and no key acts, in Hearth or in a game. It comes back as the machine is opened. "Built-in keyboard", in Settings > Controllers, turns it off by hand; it shows only on a machine that has one. While no touch screen and no controller can drive the interface, the keyboard stays on whatever the setting says. Nothing announces the change: what the player did with the machine says it.
+
 ## Navigation repeat
 
 A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants in Rust, in `hearth-design`, and the state of the program that reads the buttons detects the repeat. The repeat stops on release or when another direction is pressed, which starts its own sequence. Left and right on a row whose value cycles do not repeat, so that a held direction does not run past the values; those of a slider do. Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. The volume and brightness keys repeat with the same curve, on their own: a held direction and a held level key do not stop each other, and a [change of layer](feedback.md#level-indicator) stops only the direction. Mute does not repeat. In [text entry](keyboard.md#controller) X, L1 and R1 press Backspace, Left and Right and repeat, while L2 and R2 change the keys and do not. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
