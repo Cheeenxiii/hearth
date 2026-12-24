@@ -23,6 +23,9 @@ const PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const DEVICE: InterfaceName<'static> =
     InterfaceName::from_static_str_unchecked("org.freedesktop.UPower.Device");
 
+/// The most signals that one reading answers.
+const SIGNALS_AT_ONCE: usize = 64;
+
 /// `Type` of a battery.
 const BATTERY: u32 = 2;
 /// `Type` of a controller.
@@ -69,7 +72,9 @@ async fn follow(
     let changed = MessageStream::for_match_rule(signals, bus, None).await?;
     // UPower tells of no change when it stops, nor when it starts again.
     let owner = device.inner().receive_owner_changed().await?;
-    let mut events = stream::select(changed.map(|_| ()), owner.map(|_| ()));
+    // One reading answers a burst of signals.
+    let mut events =
+        stream::select(changed.map(|_| ()), owner.map(|_| ())).ready_chunks(SIGNALS_AT_ONCE);
     let mut last = battery(&device.get_all(DEVICE).await?, None)?;
     let mut last_controllers = controller_batteries(bus).await?;
     following();

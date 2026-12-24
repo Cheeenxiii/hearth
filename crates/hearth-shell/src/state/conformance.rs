@@ -1667,11 +1667,11 @@ const FORGET_DEVICE: &str = "Forget device";
 const PAIRING: &str = "Pairing";
 const COMPARE_CODE: &str = "Pairing (confirm)";
 const TYPE_CODE: &str = "Pairing (passkey)";
-/// What the rows of the devices, and of the networks, open.
 /// What the row of the controller of a second player opens, and what takes two
 /// of them.
 const OPENED_BY_SECOND_PLAYER: [&str; 3] = [CONTROLLER_TEST, CONTROLLER_PAGE, PLAYER_ORDER];
 const OPENED_BY_PLAYERS: [&str; 1] = [PLAYER_ORDER];
+/// What the rows of the devices, and of the networks, open.
 const OPENED_BY_DEVICES: [&str; 2] = [CONTROLLER_PAGE, PAIRING];
 const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
 const NETWORK_PAGE: &str = "Network page";

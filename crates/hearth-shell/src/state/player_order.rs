@@ -56,9 +56,8 @@ impl Shell {
         let decided = self.new_order.len() == players.len();
         if players.len() < 2 || decided {
             self.settings_screen.place = Place::Rows;
-            if self.pressed_by.is_none() {
-                self.swallow_settings_accept();
-            }
+            // Of the players, only the one who pressed last expects it to close.
+            self.swallow_settings_accept();
         }
         if players.len() < 2 || !decided {
             return Vec::new();

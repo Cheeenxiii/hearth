@@ -12059,6 +12059,8 @@ fn a_test_that_the_compositor_ends_says_so() -> TestResult {
     assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
     let notices = console.notice_kinds();
     assert!(notices.contains(&(&NoticeKind::TestFailed, Subject::Console)));
+    console.press(Action::Accept);
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
     Ok(())
 }
 
@@ -12111,14 +12113,21 @@ fn a_on_each_controller_puts_the_players_in_order() -> TestResult {
     assert_eq!((console.shell.order_len(), console.ordered()), (3, vec![]));
     // A keyboard is no player.
     console.press(Action::Accept);
-    console.accept_on(3);
-    console.accept_on(3);
-    assert_eq!(console.ordered(), [3]);
+    let mut press = |controller| {
+        let action = Action::Accept;
+        let effects = console.input(Input::PressedOn { controller, action });
+        let sound = console.shell.sound();
+        console.input(Input::Released(action));
+        (effects, sound, console.ordered())
+    };
+    assert_eq!(press(3), (vec![], Some(Sound::Accept), vec![3]));
+    assert_eq!(press(3), (vec![], None, vec![3]));
+    assert_eq!(press(1), (vec![], Some(Sound::Accept), vec![3, 1]));
+    let order = Effect::SetPlayerOrder(vec![3, 1, 2]);
+    assert_eq!(press(2), (vec![order], Some(Sound::Accept), vec![]));
+    assert_eq!(console.place().1, Place::Rows);
+    // The one of a player who had not seen the end.
     console.accept_on(1);
-    assert_eq!(
-        console.accept_on(2),
-        [Effect::SetPlayerOrder(vec![3, 1, 2])]
-    );
     assert_eq!(console.place().1, Place::Rows);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::PlayerOrder));
     Ok(())

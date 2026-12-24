@@ -1,0 +1,60 @@
+fix(unified_gamepad): start the axes of a report at rest
+
+The report starts zeroed, which is the end of the range of an axis: a stick read
+as pushed fully left and up until it moved. Start each axis of the capability
+report in the middle of its range.
+
+diff --git a/src/drivers/unified_gamepad/reports/input_data_report.rs b/src/drivers/unified_gamepad/reports/input_data_report.rs
+index db27c54..e05e637 100644
+--- a/src/drivers/unified_gamepad/reports/input_data_report.rs
++++ b/src/drivers/unified_gamepad/reports/input_data_report.rs
+@@ -71,6 +71,25 @@ pub enum UpdateInputReportError {
+ }
+ 
+ impl InputDataReport {
++    /// Put every input of the given [InputCapabilityReport] at rest, as an update
++    /// only comes once an input moves. The rest of an axis is in the middle of its
++    /// range, that of everything else is zero.
++    pub fn rest(&mut self, capability_report: &InputCapabilityReport) {
++        self.data = [0; 62];
++        for info in capability_report.get_capabilities() {
++            if info.value_type != ValueType::UInt16Vector2 {
++                continue;
++            }
++            let start = info.offset as usize / 8;
++            let Some(axis) = self.data.get_mut(start..start + 4) else {
++                continue;
++            };
++            for value in axis.chunks_exact_mut(2) {
++                value.copy_from_slice(&(u16::MAX / 2).to_le_bytes());
++            }
++        }
++    }
++
+     /// Update the [InputDataReport] with the given value based on the [InputCapabilityReport]
+     pub fn update(
+         &mut self,
+diff --git a/src/input/target/debug.rs b/src/input/target/debug.rs
+index 59e85b2..0707f43 100644
+--- a/src/input/target/debug.rs
++++ b/src/input/target/debug.rs
+@@ -93,6 +93,7 @@ impl DebugDevice {
+                 log::warn!("Failed to add input capability for gamepad: {e}");
+             }
+         }
++        self.state.rest(&self.capability_report);
+         log::debug!("Using capability report: {}", self.capability_report);
+ 
+         // Inform the composite device that the capabilities have changed
+diff --git a/src/input/target/unified_gamepad.rs b/src/input/target/unified_gamepad.rs
+index 753748d..934e6fa 100644
+--- a/src/input/target/unified_gamepad.rs
++++ b/src/input/target/unified_gamepad.rs
+@@ -133,6 +133,7 @@ impl UnifiedGamepadDevice {
+                 log::warn!("Failed to add input capability for gamepad: {e}");
+             }
+         }
++        self.state.rest(&self.capability_report);
+         log::debug!("Using capability report: {}", self.capability_report);
+ 
+         // Inform the composite device that the capabilities have changed

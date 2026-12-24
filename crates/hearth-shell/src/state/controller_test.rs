@@ -154,10 +154,16 @@ impl Shell {
                 if self.controllers.is_connected(test.controller) && self.session.is_none() {
                     self.notify(NoticeKind::TestFailed, Subject::Console);
                 }
-                self.settings_screen.place = Place::Controller(ControllerRow::Test);
+                self.leave_test();
             }
         }
         Vec::new()
+    }
+
+    /// The test closes without the player asking for it.
+    fn leave_test(&mut self) {
+        self.settings_screen.place = Place::Controller(ControllerRow::Test);
+        self.swallow_settings_accept();
     }
 
     /// The raw input is read while the page is in front, and no game is there
@@ -165,7 +171,7 @@ impl Shell {
     pub(super) fn follow_test(&mut self) -> Vec<Effect> {
         let place = self.settings_screen.place();
         if place == Place::ControllerTest && self.session.is_some() {
-            self.settings_screen.place = Place::Controller(ControllerRow::Test);
+            self.leave_test();
         }
         let in_front = self.screen == Screen::SETTINGS
             && self.settings_screen.place() == Place::ControllerTest
