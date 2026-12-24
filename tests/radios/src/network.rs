@@ -176,6 +176,8 @@ async fn check_cable(service: &Service<Command, Event>, clock: &Clock) -> Result
     }
     println!("check=wifi-off-at-first");
 
+    wait_until("clock-follows-first-cable", follows_network).await?;
+
     service.send(Command::SetWired(false)).await?;
     service.wait("cable-off", off).await?;
     fs::write(RESTART, "").context(RESTART)?;

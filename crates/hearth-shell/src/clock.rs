@@ -200,8 +200,8 @@ async fn read(timedated: &zbus::Proxy<'_>) -> zbus::Result<String> {
     Ok(zone)
 }
 
-/// timesyncd's `NTPMessage`: the last answer of a time server that it took,
-/// all zeros before the first.
+/// timesyncd's `NTPMessage`: the last valid answer of a time server, all
+/// zeros before the first.
 #[derive(Debug, Deserialize, Type)]
 struct NtpMessage {
     _leap: u32,
@@ -304,14 +304,22 @@ async fn serve_through(
 ) {
     // Whether timesyncd is to run, until it does as told.
     let mut due = None;
+    let mut failing = false;
     loop {
         if let Some(runs) = due {
             let done = within(COMMAND_TIMEOUT, async {
                 Ok(have_timesyncd(&connect().await?, runs).await)
             });
             match done.await.map_err(system_units::Error::from).flatten() {
-                Ok(()) => due = None,
-                Err(error) => error!(runs, %error, "cannot start or stop timesyncd"),
+                Ok(()) => {
+                    due = None;
+                    failing = false;
+                }
+                Err(error) => {
+                    if !std::mem::replace(&mut failing, true) {
+                        error!(runs, %error, "cannot start or stop timesyncd");
+                    }
+                }
             }
         }
         let request = match due {

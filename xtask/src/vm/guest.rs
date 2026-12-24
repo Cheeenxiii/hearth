@@ -475,6 +475,9 @@ ExecStart=/run/payload/radios/iw phy phy1 set netns name hearth-vm-air
 ExecStart=/usr/bin/ip -n hearth-vm-air link add br0 type bridge
 ExecStart=/usr/bin/ip -n hearth-vm-air address add 10.90.0.1/24 dev br0
 ExecStart=/usr/bin/ip -n hearth-vm-air link set br0 up
+# It gives the time that the clock has now, an hour ahead, whatever the checks do to the
+# clock after.
+ExecStart=/usr/bin/sh -c 'ip netns exec hearth-vm-air /run/payload/radios/hearth-test-radios time-server &'
 # hostapd derives the addresses of its three networks from this one, which NetworkManager
 # may have changed.
 ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
@@ -483,7 +486,6 @@ ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.servi
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox dnsd -d -c /run/payload/radios/dnsd.conf
-ExecStart=/usr/bin/sh -c 'ip netns exec hearth-vm-air /run/payload/radios/hearth-test-radios time-server &'
 ";
 
 /// System units of the wireless scenario: restart NetworkManager when the player's session,
