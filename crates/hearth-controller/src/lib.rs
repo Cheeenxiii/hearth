@@ -5,4 +5,4 @@ pub mod buttons;
 pub mod labels;
 mod listen;
 
-pub use listen::{Change, Hand, Heard, listen};
+pub use listen::{Change, Hand, Heard, Listener, listen};
