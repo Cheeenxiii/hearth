@@ -148,7 +148,7 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 |---|---|
 | Title | "Power" |
 | Rows | "Sleep" (`moon`, focused), "Restart" (`arrow-clockwise`), "Power off" (`power`). Without sleep: "Restart" (focused), "Power off" |
-| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." (its last sentence changes while a save has failed, [feedback.md](feedback.md#storage)) |
+| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." (its last sentence changes while a save has failed, [feedback.md](feedback.md#storage)). For a game of a computer (to build, [ADR 0063](../adr/0063-games-of-a-computer.md)): "<title> stays open on <computer>." |
 
 **An app used by touch.** To build ([ADR 0058](../adr/0058-home-by-touch.md)): opened by the power key over an app whose recipe has `touch = true`, the menu has a last row, "Home" (`house`), which does what HOME does. It is the way out by finger of an app whose own button does not answer.
 
