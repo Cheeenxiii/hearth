@@ -148,6 +148,24 @@ const BLASTEM: Core = Core {
     pixel_aspect: (32, 35),
 };
 
+/// The dots of the Master System are those of the NES.
+const GEARSYSTEM: Core = Core {
+    name: "gearsystem",
+    system: "sms",
+    game: games::master_system,
+    visible: (256, 192),
+    pixel_aspect: EIGHT_SEVENTHS,
+};
+
+/// The pixels of the Game Gear fill a 4:3 screen.
+const GEARSYSTEM_GAME_GEAR: Core = Core {
+    system: "gg",
+    game: games::game_gear,
+    visible: (160, 144),
+    pixel_aspect: (6, 5),
+    ..GEARSYSTEM
+};
+
 const SAMEBOY: Core = Core {
     name: "sameboy",
     system: "gb",
@@ -507,6 +525,16 @@ fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
     run(&BLASTEM, Outputs::One)
+}
+
+#[test]
+fn gearsystem_runs_a_master_system_game() -> anyhow::Result<()> {
+    run(&GEARSYSTEM, Outputs::One)
+}
+
+#[test]
+fn gearsystem_runs_a_game_gear_game() -> anyhow::Result<()> {
+    run(&GEARSYSTEM_GAME_GEAR, Outputs::One)
 }
 
 #[test]
