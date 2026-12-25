@@ -465,9 +465,11 @@ Any other status, or a signal, is a crash.
 The shell drives game units through the `hearth-games` library.
 
 1. The shell creates a Wayland security context (`wp_security_context_v1`)
-   with sandbox engine `org.hearth`, or `org.hearth.app` for an app
-   ([recipe](recipe.md)), app id the engine id, and instance id
-   the unit name, listening on `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
+   with sandbox engine `org.hearth`, `org.hearth.app` for an app
+   ([recipe](recipe.md)) or `org.hearth.pointer` for a program with a pointer
+   ([ADR 0056](../docs/adr/0056-a-pointer-moved-by-the-controller.md)), app id
+   the engine id, and instance id the unit name, listening on
+   `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
    It keeps the context's `close_fd` open until the unit has ended, or until
    it stops tracking the game, then deletes the socket.
 2. It calls `Manager.Subscribe`, then starts a transient user unit with

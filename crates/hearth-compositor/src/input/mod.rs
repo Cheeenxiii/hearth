@@ -1,7 +1,8 @@
 //! Input focus (ADR 0011): where keyboard keys and controller actions go.
 //!
-//! Keyboards and touch screens are read through libinput by the DRM engine;
-//! `touch` sends the touches to what is under them. Controllers belong
+//! Keyboards, touch screens and mice are read through libinput by the DRM
+//! engine; `touch` sends the touches to what is under them, and `pointer` moves
+//! the pointer of a program that has one. Controllers belong
 //! to InputPlumber: the compositor sets each composite device's intercept
 //! mode from what is on screen and receives the intercepted actions.
 
@@ -11,6 +12,7 @@ pub mod controllers;
 pub mod inputplumber;
 pub mod keyboard;
 pub mod keyboards;
+pub mod pointer;
 pub mod raw;
 pub mod sources;
 pub mod touch;
@@ -24,6 +26,9 @@ pub enum ControllerFocus {
     /// A game is the foreground and no overlay is mapped: the game reads
     /// InputPlumber's virtual gamepad; only HOME is intercepted.
     Game,
+    /// The same for a program with a pointer (ADR 0056), which InputPlumber's
+    /// virtual mouse moves.
+    Pointer,
     /// Home is the foreground or an overlay is mapped: every gamepad event
     /// is intercepted and goes to the shell as actions.
     Shell,

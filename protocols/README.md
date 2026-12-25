@@ -42,8 +42,9 @@ Standard interfaces used instead of private ones:
 Compositor obligations that follow from these contracts:
 
 - A client's security context is recorded when it connects; globals check it
-  in `can_view`. Clients whose context lacks sandbox engine `org.hearth`, or
-  `org.hearth.app`, or an instance id get no `hearth_game_v1`, and their toplevels are not shown.
+  in `can_view`. Clients whose context lacks sandbox engine `org.hearth`,
+  `org.hearth.app` or `org.hearth.pointer`, or an instance id get no
+  `hearth_game_v1`, and their toplevels are not shown.
 - A game that is not the foreground receives no frame callbacks and no
   focus, and its toplevels carry the `suspended` state. A frozen game reads
   nothing, so the compositor sends it only what it cannot avoid (configure

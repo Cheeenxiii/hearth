@@ -31,7 +31,7 @@ use smithay::wayland::idle_notify::{
 use crate::shell_protocol;
 use crate::stage::Foreground;
 use crate::state::{ClientState, Hearth, State};
-use crate::windows::{ClientKind, Toplevel};
+use crate::windows::{ClientKind, Program, Toplevel};
 
 /// An app that plays with nobody there keeps the console awake no longer than
 /// this after the last input.
@@ -118,7 +118,7 @@ impl Hearth {
         self.toplevels.iter().filter(move |toplevel| {
             let ClientKind::Game {
                 instance_id,
-                is_app: true,
+                program: Program::App,
             } = &toplevel.kind
             else {
                 return false;
@@ -223,7 +223,13 @@ impl GlobalDispatch<ZwpIdleInhibitManagerV1, ()> for State {
 
     fn can_view(client: Client, _data: &()) -> bool {
         is(&client, |kind| {
-            matches!(kind, ClientKind::Game { is_app: true, .. })
+            matches!(
+                kind,
+                ClientKind::Game {
+                    program: Program::App,
+                    ..
+                }
+            )
         })
     }
 }
