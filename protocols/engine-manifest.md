@@ -206,8 +206,9 @@ toplevel of its own, which the compositor places
   stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
   game has the stick until the button of `--stylus` or a click of the stick
   takes the stylus out, and has it again once the stylus is away, which another
-  click does at once. The click presses nothing else. That console also has the triggers, so
-  its button is the left stick's: `"--stylus", "l3", "--stylus-shares-stick", "true"`.
+  click does at once. The click presses nothing else. That console also has the
+  triggers, so its button is the left stick's:
+  `"--stylus", "l3", "--stylus-shares-stick", "true"`.
 
 [Engine input](engine-input.md#touch) says how touch behaves. The core's own
 cursor, layouts and touch shortcuts must be off, with `--option` and

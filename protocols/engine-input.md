@@ -74,13 +74,13 @@ the touch screen, so a touch never reaches the other screen.
 - **Stylus**: without a touch screen, or with the hands on the controller, the
   first player moves a stylus with the right stick and touches with a button
   (`--stylus`). It comes out where it was last when the stick is pushed or the
-  button is pressed, and goes away after 3 s without use, or when a finger lands.
-  The press that takes it out does not touch: the player had not seen where it
-  was. When the console has a right stick of its own
+  button is pressed, and goes away after 3 s without use, or when a finger
+  lands. The press that takes it out does not touch: the player had not seen
+  where it was. When the console has a right stick of its own
   (`--stylus-shares-stick`), only the button or a click of the stick takes it
-  out, and the stick is the game's while it is away. Its speed grows with the square of the push, up to
-  1.2 heights of the screen per second. The speed and the 3 s are chosen, not
-  measured (unverified with players).
+  out, and the stick is the game's while it is away. Its speed grows with the
+  square of the push, up to 1.2 heights of the screen per second. The speed and
+  the 3 s are chosen, not measured (unverified with players).
 - **Whose the stick is** (to build where marked). The game comes first: a
   control that the game uses too moves the stylus only while the stylus is out.
   - *A console without a right stick*, such as the Nintendo DS: the stick is the
@@ -93,12 +93,12 @@ the touch screen, so a touch never reaches the other screen.
     layouts of [ADR 0034](../docs/adr/0034-button-layouts-of-games.md), which it
     amends.
   - *A machine without sticks* (to build): the stylus's button takes it out, the
-    D-pad moves it while it is out, and L2 puts it away. While the stylus is
-    away, L2 closes the console as on every machine
-    ([ADR 0022](../docs/adr/0022-libretro-cores.md)). The two buttons keep these
-    roles unless the player moves them, as those of the console. A console that
-    has them too, the New Nintendo 3DS, needs another place for the stylus, to
-    settle with the machines that can run its games.
+    D-pad moves it while it is out, and L2 puts it away; that press does nothing
+    else until it is released. While the stylus is away, L2 closes the console
+    as on every machine ([ADR 0022](../docs/adr/0022-libretro-cores.md)). The
+    two buttons keep these roles unless the player moves them, as those of the
+    console. A console that has them too, the New Nintendo 3DS, needs another
+    place for the stylus, to settle with the machines that can run its games.
   - *Data, not a rule of the shell* (to build): the engine manifest says which
     controls drive the stylus of each system, and the page of the buttons shows
     what it says.
