@@ -3,6 +3,8 @@
 
 pub mod buttons;
 pub mod labels;
+#[cfg(feature = "listen")]
 mod listen;
 
+#[cfg(feature = "listen")]
 pub use listen::{Change, Hand, Heard, Listener, listen};
