@@ -2,6 +2,7 @@
 //! ([ADR 0085](../../../docs/adr/0085-the-home-service.md)).
 
 pub mod control;
+pub mod database;
 mod disk;
 pub mod games;
 pub mod reach;

@@ -1,7 +1,6 @@
 //! The rows of `home.db`: players, their saves, and the files that these name.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::Path;
 
 use hearth_id::{GameId, ProfileId};
 use hearth_save::{Contents, Digest, Record, SessionId};
@@ -9,55 +8,7 @@ use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use tracing::error;
 
 use super::history::{History, Save};
-use super::{Error, Kept, KeptGame, Result, SaveId};
-
-/// Version of the schema that this version writes, and the latest that it opens.
-const SCHEMA: i64 = 1;
-
-/// `held` counts the sessions still to come during which an earlier save is held.
-///
-/// `sessions` keeps those of saves that left, so that a session counts once.
-///
-/// A row of `files` says that the file is in its place, synced. `is_damaged` is set when it
-/// was found otherwise since: the next console that offers it sends it again.
-const SCHEMA_SQL: &str = "
-CREATE TABLE players (
-    id INTEGER PRIMARY KEY
-) STRICT;
-CREATE TABLE profiles (
-    id TEXT PRIMARY KEY,
-    player INTEGER NOT NULL REFERENCES players (id)
-) STRICT;
-CREATE INDEX profiles_of_player ON profiles (player);
-CREATE TABLE sessions (
-    player INTEGER NOT NULL REFERENCES players (id),
-    game BLOB NOT NULL,
-    session BLOB NOT NULL,
-    PRIMARY KEY (player, game, session)
-) STRICT, WITHOUT ROWID;
-CREATE TABLE saves (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    player INTEGER NOT NULL REFERENCES players (id),
-    game BLOB NOT NULL,
-    is_current INTEGER NOT NULL,
-    held INTEGER,
-    record BLOB NOT NULL,
-    contents TEXT
-) STRICT;
-CREATE INDEX saves_of_game ON saves (player, game);
-CREATE TABLE files (
-    id INTEGER PRIMARY KEY,
-    digest BLOB NOT NULL UNIQUE,
-    size INTEGER NOT NULL,
-    is_damaged INTEGER NOT NULL DEFAULT 0
-) STRICT;
-CREATE TABLE save_files (
-    save INTEGER NOT NULL REFERENCES saves (id) ON DELETE CASCADE,
-    file INTEGER NOT NULL REFERENCES files (id),
-    PRIMARY KEY (save, file)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX saves_of_file ON save_files (file);
-";
+use super::{Kept, KeptGame, Result, SaveId};
 
 /// Whether a save has a file that was found damaged.
 const IS_DAMAGED: &str = "EXISTS (SELECT 1 FROM save_files JOIN files ON files.id = file
@@ -66,49 +17,6 @@ const IS_DAMAGED: &str = "EXISTS (SELECT 1 FROM save_files JOIN files ON files.i
 /// Whether a file, `files.id`, is one that a current save names.
 const IS_OF_CURRENT: &str = "EXISTS (SELECT 1 FROM save_files JOIN saves ON saves.id = save
      WHERE file = files.id AND is_current)";
-
-/// Connects to the database at `path`, which is this process's alone from then on, and
-/// checks it. One of a newer version is left as it is, and so is a damaged one: rows that
-/// cannot be read would make the files of a save look like nobody's.
-pub(super) fn open(path: &Path) -> Result<Connection> {
-    let db = Connection::open(path)?;
-    db.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
-    if version(&db)? > SCHEMA {
-        return Err(Error::Newer);
-    }
-    db.pragma_update(None, "journal_mode", "WAL")?;
-    db.pragma_update(None, "synchronous", "FULL")?;
-    db.pragma_update(None, "foreign_keys", true)?;
-    let fault: Option<String> = db
-        .query_row(
-            "SELECT integrity_check FROM pragma_integrity_check(1) WHERE integrity_check <> 'ok'
-             UNION ALL SELECT 'a reference to nothing' FROM pragma_foreign_key_check
-             LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match fault {
-        Some(fault) => Err(Error::DamagedDatabase(fault)),
-        None => Ok(db),
-    }
-}
-
-/// Whether nothing was ever written in the database.
-pub(super) fn is_new(db: &Connection) -> Result<bool> {
-    Ok(version(db)? == 0)
-}
-
-pub(super) fn create_tables(db: &mut Connection) -> Result<()> {
-    let transaction = db.transaction()?;
-    transaction.execute_batch(SCHEMA_SQL)?;
-    transaction.pragma_update(None, "user_version", SCHEMA)?;
-    Ok(transaction.commit()?)
-}
-
-fn version(db: &Connection) -> rusqlite::Result<i64> {
-    db.pragma_query_value(None, "user_version", |row| row.get(0))
-}
 
 pub(super) fn player(db: &Connection, profile: &ProfileId) -> Result<Option<i64>> {
     Ok(db

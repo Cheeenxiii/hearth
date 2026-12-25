@@ -5,6 +5,7 @@ use hearth_save::{Entry, Made, Meaning, SessionId};
 use tempfile::TempDir;
 
 use super::*;
+use crate::database;
 
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -87,6 +88,10 @@ fn chosen(save: &Sent, others: &[&Sent], console: &str) -> TestResult<Sent> {
     })
 }
 
+fn open(data: &Path, earlier_limit: u64) -> TestResult<Saves> {
+    Ok(Saves::open(data, Database::open(data)?, earlier_limit)?)
+}
+
 struct Home {
     directory: TempDir,
     saves: Saves,
@@ -101,7 +106,7 @@ impl Home {
 
     fn with_limit(limit: u64) -> TestResult<Self> {
         let directory = tempfile::tempdir()?;
-        let saves = Saves::open(directory.path(), limit)?;
+        let saves = open(directory.path(), limit)?;
         Ok(Self {
             directory,
             saves,
@@ -118,7 +123,7 @@ impl Home {
             game,
         } = self;
         drop(saves);
-        let saves = Saves::open(directory.path(), EARLIER_LIMIT)?;
+        let saves = open(directory.path(), EARLIER_LIMIT)?;
         Ok(Self {
             directory,
             saves,
@@ -275,7 +280,7 @@ fn copy_directory(from: &Path, to: &Path) -> TestResult {
 /// Opens what a cut left, and gives the current saves after checking that every save is
 /// whole and that nothing else is stored.
 fn after_cut(home: &Home, data: &Path) -> TestResult<BTreeSet<String>> {
-    let saves = Saves::open(data, EARLIER_LIMIT)?;
+    let saves = open(data, EARLIER_LIMIT)?;
     let profile = home.profile()?;
     let current = saves.current(profile, &home.game)?;
     let earlier = saves.earlier(profile, &home.game)?;
@@ -669,7 +674,7 @@ fn past_the_limit_the_oldest_leave_first_and_those_held_last() -> TestResult {
         game,
     } = home;
     drop(saves);
-    let saves = Saves::open(directory.path(), 0)?;
+    let saves = open(directory.path(), 0)?;
     let profile = player.first().ok_or("no profile")?;
     assert_eq!(saves.current(profile, &game)?.len(), 1);
     let earlier = saves.earlier(profile, &game)?;
@@ -927,7 +932,7 @@ fn a_cut_at_any_step_leaves_the_save_before_or_the_new_one() -> TestResult {
         // The console offers it again.
         let again = Home {
             directory: tempfile::tempdir()?,
-            saves: Saves::open(image.path(), EARLIER_LIMIT)?,
+            saves: open(image.path(), EARLIER_LIMIT)?,
             player: home.player.clone(),
             game: home.game,
         };
@@ -1018,10 +1023,7 @@ fn a_database_that_cannot_be_read_costs_no_file() -> TestResult {
     home.send(&save)?;
     let data = home.directory.path().to_owned();
     let path = data.join("home.db");
-    assert!(
-        Saves::open(&data, EARLIER_LIMIT).is_err(),
-        "it has an owner"
-    );
+    assert!(open(&data, EARLIER_LIMIT).is_err(), "it has an owner");
     let Home {
         directory, saves, ..
     } = home;
@@ -1031,20 +1033,20 @@ fn a_database_that_cannot_be_read_costs_no_file() -> TestResult {
     let db = Connection::open(&path)?;
     db.pragma_update(None, "user_version", 2)?;
     drop(db);
-    assert!(matches!(
-        Saves::open(&data, EARLIER_LIMIT),
-        Err(Error::Newer)
-    ));
+    assert!(matches!(Database::open(&data), Err(database::Error::Newer)));
     let mut bad = good.clone();
     for byte in &mut bad[4096..] {
         *byte = 0x55;
     }
     fs::write(&path, bad)?;
-    assert!(Saves::open(&data, EARLIER_LIMIT).is_err());
+    assert!(matches!(
+        Database::open(&data),
+        Err(database::Error::Damaged(_) | database::Error::Sql(_))
+    ));
     assert_eq!(stored(&data)?, names(&[&save]));
 
     fs::remove_file(&path)?;
-    let saves = Saves::open(&data, EARLIER_LIMIT)?;
+    let saves = open(&data, EARLIER_LIMIT)?;
     assert!(saves.all_current()?.is_empty());
     let name = Digest::of(b"one").to_string();
     let aside = data.join("files.lost-1").join(&name[..2]).join(name);

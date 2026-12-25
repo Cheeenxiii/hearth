@@ -50,6 +50,7 @@ use tracing::{error, info, warn};
 
 use self::history::Verdict;
 use self::incoming::Incoming;
+use crate::database::Database;
 use crate::disk;
 
 /// The bytes that earlier saves may take, unless the owner of the machine says otherwise.
@@ -68,11 +69,6 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     #[error(transparent)]
     Io(#[from] io::Error),
-    #[error("a newer version of Hearth wrote home.db")]
-    Newer,
-    /// Nothing was changed.
-    #[error("home.db is damaged ({0}); moved elsewhere, it is replaced by a new one")]
-    DamagedDatabase(String),
     #[error("a record in home.db: {0}")]
     Record(#[from] ReadError),
     #[error("the file {0} is not awaited")]
@@ -206,12 +202,16 @@ struct Store {
     files: PathBuf,
     incoming: PathBuf,
     earlier_limit: u64,
-    state: Mutex<State>,
+    claims: Mutex<Claims>,
+    database: Database,
 }
 
-struct State {
-    db: Connection,
-    claims: HashMap<Digest, Claim>,
+type Claims = HashMap<Digest, Claim>;
+
+/// The lock on claims and rows together.
+struct State<'a> {
+    db: MutexGuard<'a, Connection>,
+    claims: MutexGuard<'a, Claims>,
 }
 
 /// The arrivals that count on a file.
@@ -226,16 +226,11 @@ impl Saves {
     /// Opens the store in the directory `data`, creating it if needed, and deletes what a
     /// cut left. The files that only earlier saves name take at most `earlier_limit` bytes.
     ///
-    /// The database is this process's alone until every clone is dropped.
-    pub fn open(data: &Path, earlier_limit: u64) -> Result<Self> {
+    /// `database` is the one in `data`, opened first: it puts aside the files that a lost one
+    /// named.
+    pub fn open(data: &Path, database: Database, earlier_limit: u64) -> Result<Self> {
         let files = data.join("files");
         let incoming = data.join("incoming/saves");
-        fs::create_dir_all(data)?;
-        let mut db = database::open(&data.join("home.db"))?;
-        if database::is_new(&db)? {
-            set_files_aside(data, &files)?;
-            database::create_tables(&mut db)?;
-        }
         fs::create_dir_all(&incoming)?;
         for first in 0..=u8::MAX {
             fs::create_dir_all(files.join(format!("{first:02x}")))?;
@@ -247,10 +242,8 @@ impl Saves {
             files,
             incoming,
             earlier_limit,
-            state: Mutex::new(State {
-                db,
-                claims: HashMap::new(),
-            }),
+            claims: Mutex::default(),
+            database,
         };
         store.clean()?;
         Ok(Self(Arc::new(store)))
@@ -264,7 +257,7 @@ impl Saves {
         }
         let dropped = {
             let mut state = self.0.lock();
-            let State { db, claims } = &mut *state;
+            let State { db, claims } = &mut state;
             let transaction = db.transaction()?;
             database::unite(&transaction, profiles)?;
             let dropped = self.0.tidy(&transaction, claims)?;
@@ -338,18 +331,18 @@ impl Saves {
 
     /// The current saves of every player and game.
     pub fn all_current(&self) -> Result<Vec<KeptGame>> {
-        database::all_current(&self.0.lock().db)
+        database::all_current(&self.0.database.lock())
     }
 
     /// What a save holds; `None` once it is no longer kept.
     pub fn contents(&self, save: SaveId) -> Result<Option<Contents>> {
-        database::contents(&self.0.lock().db, save)
+        database::contents(&self.0.database.lock(), save)
     }
 
     /// Opens a file of a save, after reading all of it for its digest. A damaged one is
     /// logged, and awaited in the next offer of a save that has it.
     pub fn open_file(&self, digest: &Digest) -> Result<KeptFile> {
-        if database::file(&self.0.lock().db, digest)?.is_none() {
+        if database::file(&self.0.database.lock(), digest)?.is_none() {
             return Err(Error::NotKept(*digest));
         }
         let fault = match File::open(self.0.path(digest)) {
@@ -361,7 +354,7 @@ impl Saves {
             Err(error) if error.kind() == io::ErrorKind::NotFound => "it is gone".to_owned(),
             Err(error) => return Err(error.into()),
         };
-        if !database::set_damaged(&self.0.lock().db, digest)? {
+        if !database::set_damaged(&self.0.database.lock(), digest)? {
             return Err(Error::NotKept(*digest));
         }
         error!(%digest, fault, "damaged file of a save");
@@ -455,8 +448,12 @@ struct Offered<'a> {
 }
 
 impl Store {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        lock(&self.state)
+    fn lock(&self) -> State<'_> {
+        let claims = lock(&self.claims);
+        State {
+            db: self.database.lock(),
+            claims,
+        }
     }
 
     fn path(&self, digest: &Digest) -> PathBuf {
@@ -468,7 +465,7 @@ impl Store {
     /// here is joined. Gives the files to delete too.
     fn judge(&self, offered: &Offered<'_>) -> Result<(Option<Outcome>, Vec<Digest>)> {
         let mut state = self.lock();
-        let State { db, claims } = &mut *state;
+        let State { db, claims } = &mut state;
         let transaction = db.transaction()?;
         let changes = transaction.total_changes();
         let player = database::unite(&transaction, offered.profiles)?;
@@ -499,7 +496,7 @@ impl Store {
         files: &BTreeMap<Digest, u64>,
     ) -> Result<Result<BTreeMap<Digest, Arc<Incoming>>, Refusal>> {
         let mut state = self.lock();
-        let State { db, claims } = &mut *state;
+        let State { db, claims } = &mut state;
         let mut awaited = BTreeMap::new();
         for (digest, size) in files {
             let row = database::file(db, digest)?;
@@ -562,7 +559,7 @@ impl Store {
     fn keep(&self, arrival: &Arrival) -> Result<(Outcome, Vec<Digest>)> {
         let offered = arrival.offered();
         let mut state = self.lock();
-        let State { db, claims } = &mut *state;
+        let State { db, claims } = &mut state;
         let transaction = db.transaction()?;
         let player = database::unite(&transaction, offered.profiles)?;
         let mut history = database::history(&transaction, player, offered.game)?;
@@ -609,7 +606,7 @@ impl Store {
     /// Gives up the claims of an arrival, and forgets the files that no save names.
     fn release(&self, files: &BTreeMap<Digest, u64>) -> Result<Vec<Digest>> {
         let mut state = self.lock();
-        let State { db, claims } = &mut *state;
+        let State { db, claims } = &mut state;
         for digest in files.keys() {
             if let Some(claim) = claims.get_mut(digest) {
                 claim.count -= 1;
@@ -626,7 +623,7 @@ impl Store {
 
     /// Applies the limit of the earlier saves, and forgets the files that no save names any
     /// more, which are to be deleted once the transaction is over.
-    fn tidy(&self, db: &Connection, claims: &HashMap<Digest, Claim>) -> Result<Vec<Digest>> {
+    fn tidy(&self, db: &Connection, claims: &Claims) -> Result<Vec<Digest>> {
         database::apply_limit(db, self.earlier_limit)?;
         database::forget_unnamed(db, |file| claims.contains_key(file))
     }
@@ -650,9 +647,9 @@ impl Store {
     }
 
     fn saves(&self, profile: &ProfileId, game: &GameId, is_current: bool) -> Result<Vec<Kept>> {
-        let state = self.lock();
-        match database::player(&state.db, profile)? {
-            Some(player) => database::saves(&state.db, player, game, is_current),
+        let db = self.database.lock();
+        match database::player(&db, profile)? {
+            Some(player) => database::saves(&db, player, game, is_current),
             None => Ok(Vec::new()),
         }
     }
@@ -660,7 +657,7 @@ impl Store {
     /// Deletes what no save names and what cannot go on, and notes which files are gone.
     fn clean(&self) -> Result<()> {
         let mut state = self.lock();
-        let State { db, claims } = &mut *state;
+        let State { db, claims } = &mut state;
         let transaction = db.transaction()?;
         self.tidy(&transaction, claims)?;
         transaction.commit()?;
@@ -693,7 +690,7 @@ impl Store {
 
     /// Deletes the partial files that no arrival awaits and that nobody has written to for
     /// `age`, and what is not one.
-    fn clear_abandoned(&self, claims: &HashMap<Digest, Claim>, age: Duration) -> Result<()> {
+    fn clear_abandoned(&self, claims: &Claims, age: Duration) -> Result<()> {
         for entry in fs::read_dir(&self.incoming)? {
             let entry = entry?;
             let path = entry.path();
@@ -747,39 +744,6 @@ fn checked(
 fn refused(game: &GameId, refusal: Refusal) -> Answer {
     error!(%game, %refusal, "a save is refused");
     Answer::Refused(refusal)
-}
-
-/// Moves the files out of the way of a new database, which names none of them: the one that
-/// did is lost, and they may be all that is left of it.
-fn set_files_aside(data: &Path, files: &Path) -> io::Result<()> {
-    if !holds_a_file(files)? {
-        return Ok(());
-    }
-    let mut number = 1u32;
-    let aside = loop {
-        let aside = data.join(format!("files.lost-{number}"));
-        if !aside.try_exists()? {
-            break aside;
-        }
-        number += 1;
-    };
-    disk::put(files, &aside)?;
-    error!(aside = %aside.display(), "home.db was lost: the files of its saves are set aside");
-    Ok(())
-}
-
-/// Whether there is a file in one of the directories of `files`.
-fn holds_a_file(files: &Path) -> io::Result<bool> {
-    if !files.try_exists()? {
-        return Ok(false);
-    }
-    for directory in fs::read_dir(files)? {
-        let directory = directory?;
-        if directory.file_type()?.is_dir() && fs::read_dir(directory.path())?.next().is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// The digest that a file is named by.
