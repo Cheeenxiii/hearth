@@ -79,8 +79,8 @@ type GpuOutput =
 pub struct Drm {
     session: LibSeatSession,
     libinput: Libinput,
-    /// The seat's primary GPU, the only one Hearth drives.
-    primary_node: DrmNode,
+    /// The GPU that drives the displays, the only one Hearth opens.
+    node: DrmNode,
     gpu: Option<Box<Gpu>>,
 }
 
@@ -140,24 +140,21 @@ struct SurfaceFeedback {
     scanout: DmabufFeedback,
 }
 
-/// The GPU of `seat` to open: the one the firmware started with, else the first, among
-/// those that have connectors. On many ARM chips the display engine and the part that
-/// draws are two devices, and the second has none.
-fn display_gpu(seat: &str) -> anyhow::Result<PathBuf> {
-    let gpus: Vec<PathBuf> = udev::primary_gpu(seat)?
+/// The GPU that drives the displays of `seat`: the one the firmware started with, else the
+/// first, among those that have connectors. On many ARM chips the display engine and the
+/// part that draws are two devices, and the second has none.
+fn display_gpu(seat: &str) -> anyhow::Result<Option<PathBuf>> {
+    for gpu in udev::primary_gpu(seat)?
         .into_iter()
         .chain(udev::all_gpus(seat)?)
-        .collect();
-    for gpu in &gpus {
-        if has_connectors(gpu)
+    {
+        if has_connectors(&gpu)
             .with_context(|| format!("cannot look for the connectors of {}", gpu.display()))?
         {
-            return Ok(gpu.clone());
+            return Ok(Some(gpu));
         }
     }
-    gpus.into_iter()
-        .next()
-        .with_context(|| format!("no GPU on {seat}"))
+    Ok(None)
 }
 
 fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
@@ -170,15 +167,20 @@ fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
 }
 
 impl Drm {
-    /// Takes the seat, opens its primary GPU and lights its displays.
+    /// Takes the seat, opens the GPU that drives its displays and lights its displays.
     pub fn new(hearth: &mut Hearth) -> anyhow::Result<Drm> {
         let (session, session_notifier) =
             LibSeatSession::new().context("cannot take the seat through libseat")?;
         let seat = session.seat();
 
-        let primary_path = display_gpu(&seat)?;
-        let primary_node = DrmNode::from_path(&primary_path)
-            .with_context(|| format!("{} is not a DRM node", primary_path.display()))?;
+        // Watched before the choice, so that no card arrives unseen in between.
+        let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
+        let path = match display_gpu(&seat)? {
+            Some(path) => path,
+            None => udev::primary_gpu(&seat)?.with_context(|| format!("no GPU on {seat}"))?,
+        };
+        let node = DrmNode::from_path(&path)
+            .with_context(|| format!("{} is not a DRM node", path.display()))?;
 
         let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
         libinput
@@ -188,22 +190,19 @@ impl Drm {
         let mut drm = Drm {
             session,
             libinput: libinput.clone(),
-            primary_node,
+            node,
             gpu: None,
         };
 
-        let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
         for (device_id, path) in udev.device_list() {
-            if device_id == primary_node.dev_id() {
+            if device_id == node.dev_id() {
                 drm.gpu_added(hearth, path)?;
             }
         }
-        let gpu = drm.gpu.as_ref().with_context(|| {
-            format!(
-                "the primary GPU {} is not on {seat}",
-                primary_path.display()
-            )
-        })?;
+        let gpu = drm
+            .gpu
+            .as_ref()
+            .with_context(|| format!("the GPU {} is not on {seat}", path.display()))?;
         let connected = gpu.connected.len();
         anyhow::ensure!(
             connected == 0 || !gpu.surfaces.is_empty(),
@@ -345,20 +344,22 @@ impl Drm {
     fn udev_event(&mut self, hearth: &mut Hearth, event: UdevEvent) {
         match event {
             UdevEvent::Added { device_id, path } => {
-                if device_id == self.primary_node.dev_id()
+                if device_id == self.node.dev_id()
                     && self.gpu.is_none()
                     && let Err(error) = self.gpu_added(hearth, &path)
                 {
                     tracing::error!("cannot open {}: {error:#}", path.display());
                 }
+                self.find_display_gpu(hearth);
             }
             UdevEvent::Changed { device_id } => {
-                if device_id == self.primary_node.dev_id() {
+                if device_id == self.node.dev_id() {
                     self.scan_connectors(hearth);
                 }
+                self.find_display_gpu(hearth);
             }
             UdevEvent::Removed { device_id } => {
-                if device_id == self.primary_node.dev_id() {
+                if device_id == self.node.dev_id() {
                     self.gpu_removed(hearth);
                 }
             }
@@ -394,6 +395,7 @@ impl Drm {
                 gpu.retired.clear();
                 gpu.keep_dark_outputs_off();
                 self.scan_connectors(hearth);
+                self.find_display_gpu(hearth);
                 hearth.queue_redraw_all();
             }
         }
@@ -414,9 +416,9 @@ impl Drm {
         let renderer = gles::renderer(&gbm)?;
         let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
 
-        let render_node = match self.primary_node.node_with_type(NodeType::Render) {
+        let render_node = match self.node.node_with_type(NodeType::Render) {
             Some(Ok(node)) => node,
-            _ => self.primary_node,
+            _ => self.node,
         };
         let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats())
             .build()
@@ -429,7 +431,7 @@ impl Drm {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let node = self.primary_node;
+        let node = self.node;
         let notifier = hearth
             .loop_handle
             .insert_source(notifier, move |event, _, state| {
@@ -470,6 +472,30 @@ impl Drm {
         tracing::info!(device = %path.display(), "GPU opened");
         self.scan_connectors(hearth);
         Ok(())
+    }
+
+    /// Leaves a GPU without connectors for one that has some: the driver of the display
+    /// engine may start after that of the part that draws. A card is announced before its
+    /// connectors, and changes at each of them.
+    fn find_display_gpu(&mut self, hearth: &mut Hearth) {
+        if !self.is_active() || self.gpu.as_ref().is_none_or(|gpu| gpu.has_connectors()) {
+            return;
+        }
+        let found = display_gpu(&self.session.seat()).and_then(|path| {
+            path.map(|path| Ok((DrmNode::from_path(&path)?, path)))
+                .transpose()
+        });
+        match found {
+            Ok(Some((node, path))) if node != self.node => {
+                self.gpu_removed(hearth);
+                self.node = node;
+                if let Err(error) = self.gpu_added(hearth, &path) {
+                    tracing::error!("cannot open {}: {error:#}", path.display());
+                }
+            }
+            Ok(_) => {}
+            Err(error) => tracing::error!("cannot find the GPU of the displays: {error:#}"),
+        }
     }
 
     fn gpu_removed(&mut self, hearth: &mut Hearth) {
@@ -599,6 +625,14 @@ impl DisplayDriver for Drm {
 }
 
 impl Gpu {
+    /// Whether it can drive displays. True if that cannot be read, so that it is kept.
+    fn has_connectors(&self) -> bool {
+        self.outputs
+            .device()
+            .resource_handles()
+            .map_or(true, |resources| !resources.connectors().is_empty())
+    }
+
     /// Feedback for the surfaces shown through `drm_output`: the scan-out
     /// tranche lists the formats both its planes and the renderer accept.
     fn surface_feedback(&self, drm_output: &GpuOutput) -> anyhow::Result<SurfaceFeedback> {
