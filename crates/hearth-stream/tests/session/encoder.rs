@@ -50,7 +50,7 @@ impl Game {
         if whole && self.drawn > 0 {
             self.encoder.force_intra_frame();
         }
-        let encoded = self.encoder.encode(&draw(self.drawn))?;
+        let encoded = self.encoder.encode(&draw(self.drawn, time))?;
         self.drawn += 1;
         Ok(Picture {
             whole: encoded.frame_type() == FrameType::IDR,
@@ -83,11 +83,18 @@ impl Game {
 }
 
 /// A pattern that slides over another one, with some noise, so that each picture costs bits.
-fn draw(number: usize) -> YUVBuffer {
+/// Above it, sixteen squares are the bits of its time in milliseconds, the highest first.
+fn draw(number: usize, time: Duration) -> YUVBuffer {
+    let mark = time.as_millis() as u16;
     let mut noise = number as u32 * 7919 + 1;
     let mut bytes = Vec::with_capacity(WIDTH * HEIGHT * 3 / 2);
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
+            if y < WIDTH / 16 {
+                let bit = mark >> (15 - x / (WIDTH / 16)) & 1;
+                bytes.push(if bit == 1 { 235 } else { 16 });
+                continue;
+            }
             noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let ground = (x / 16 + y / 16) % 2 * 60;
             let ball = ((x + number * 5) % WIDTH / 40 + y / 40) % 3 * 40;

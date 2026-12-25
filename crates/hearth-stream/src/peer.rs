@@ -327,14 +327,15 @@ impl Peer {
                 });
                 None
             }
+            // One that leaves already says so there.
+            Event::ChannelOpen(id, label) => {
+                self.take_channel(id, &label);
+                None
+            }
             _ if self.ending.is_some() => None,
             Event::Connected => {
                 self.connected = true;
                 Some(Happening::Connected)
-            }
-            Event::ChannelOpen(id, label) => {
-                self.take_channel(id, &label);
-                None
             }
             Event::ChannelClose(_) => {
                 self.finish(End::Closed);
@@ -367,7 +368,7 @@ impl Peer {
         self.open = true;
         self.next_here = self.now + HERE;
         for word in std::mem::take(&mut self.unsaid) {
-            self.say(self.now, word);
+            self.write_word(word);
         }
     }
 
@@ -404,9 +405,15 @@ impl Peer {
         if self.ending.is_some() {
             return;
         }
-        if !self.open {
+        if self.open {
+            self.write_word(word);
+        } else {
             self.unsaid.push_back(word);
-        } else if !self.write(self.words, &word.write()) {
+        }
+    }
+
+    fn write_word(&mut self, word: Word) {
+        if !self.write(self.words, &word.write()) {
             self.finish(End::Failed("the other end does not listen".to_owned()));
         }
     }
@@ -444,7 +451,11 @@ impl Peer {
         if self.ending.is_some() {
             return;
         }
-        if self.write(self.words, &Word::Goodbye(reason).write()) {
+        let goodbye = Word::Goodbye(reason);
+        let said = self.write(self.words, &goodbye.write());
+        if said || !self.open {
+            self.unsaid.clear();
+            self.unsaid.extend((!said).then_some(goodbye));
             self.ending = Some(Ending {
                 end,
                 closing: false,

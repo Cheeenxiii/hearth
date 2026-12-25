@@ -251,10 +251,19 @@ impl Meeting {
     }
 
     pub fn answer(&self, start: Instant, offer: &str) -> hearth_stream::Result<(Host, String)> {
+        self.answer_at(start, offer, &[HOST.into()])
+    }
+
+    pub fn answer_at(
+        &self,
+        start: Instant,
+        offer: &str,
+        addresses: &[SocketAddr],
+    ) -> hearth_stream::Result<(Host, String)> {
         let settings = HostSettings {
             identity: &self.host,
             device: self.host_expects,
-            addresses: &[HOST.into()],
+            addresses,
             codec: self.codec,
             rates: RATES,
         };
