@@ -263,6 +263,8 @@ pub struct Driver {
     controller: Controller,
     journal: Journal,
     engine: Engine,
+    /// Whether the console has controls of its own.
+    handheld: bool,
 }
 
 impl Driver {
@@ -334,6 +336,7 @@ impl Driver {
             controller: Controller::connect()?,
             journal,
             engine: Engine::GameHost,
+            handheld,
         };
         driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
         if handheld {
@@ -499,7 +502,7 @@ impl Driver {
     /// Has the harness unplug the drive of the game being played, and waits for home.
     pub fn unplug_games_drive(&mut self) -> Result<()> {
         println!("unplug the drive for games");
-        self.wait(&[GAME_ENDED, HOME_SHOWN, INPUT_TO_SHELL])?;
+        self.wait_for_the_end(&[GAME_ENDED, HOME_SHOWN, INPUT_TO_SHELL])?;
         self.capture("home-without-drive")
     }
 
@@ -563,9 +566,19 @@ impl Driver {
         // Over Sleep and Power, the last two entries.
         self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
-        self.wait(&[self.engine.closed(), HOME_SHOWN])?;
+        self.wait_for_the_end(&[self.engine.closed(), HOME_SHOWN])?;
         println!("game closed");
         Ok(())
+    }
+
+    /// Waits for `events`, with which the game ends, and until the controllers can be used: once
+    /// no game holds them, the compositor has several of them put in player order.
+    fn wait_for_the_end(&mut self, events: &[Event]) -> Result<()> {
+        let mut events = events.to_vec();
+        if self.handheld {
+            events.push(CONTROLLERS_REORDERED);
+        }
+        self.wait(&events)
     }
 
     /// From a game on the television, chooses Both in the menu's Screen row, which is under
@@ -640,7 +653,7 @@ impl Driver {
         self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])?;
         // On the dialog that asks to close the game, Cancel has the focus.
         self.press_all(&[Press::Up, Press::A, side, Press::A, Press::Right, Press::A])?;
-        self.wait(&[GAME_ENDED])?;
+        self.wait_for_the_end(&[GAME_ENDED])?;
         // The shell then stores the time played and the profile, and home shows.
         thread::sleep(REST_TIME);
         Ok(())
