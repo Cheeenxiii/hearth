@@ -11,7 +11,7 @@ use std::fs::File;
 use std::path::Path;
 use std::process::{Child, ExitStatus};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, ensure};
 use clap::ValueEnum;
@@ -23,7 +23,7 @@ use hearth_program::{Exit, Failure, StatusContext as _, namespace};
 use crate::Install;
 use crate::environment::Environment;
 use crate::layers::{Layers, finish_setup};
-use crate::progress::{Activity, Reading};
+use crate::progress::{Activity, Reading, notes_shortcuts};
 use crate::proton::{Proton, Server};
 
 /// The installer failed.
@@ -38,6 +38,9 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// How often the installer is looked at.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Between two looks at whether shortcuts are being noted.
+const SHORTCUT_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Where Wine reads which driver draws its windows.
 const DRIVERS_KEY: &str = r"HKCU\Software\Wine\Drivers";
@@ -172,6 +175,7 @@ fn install_with(
             set_driver(&["add", "/d", "null"])?;
             let mut installer = spawn(proton.run_without_display(data).args(command))?;
             let status = watch(&mut installer, reading)?;
+            wait_for_shortcuts();
             end()?;
             set_driver(&["delete"])?;
             status
@@ -179,6 +183,7 @@ fn install_with(
         Audience::Player => {
             let mut installer = spawn(proton.run_prepared(data).args(command))?;
             let status = installer.wait()?;
+            wait_for_shortcuts();
             end()?;
             Some(status)
         }
@@ -212,6 +217,19 @@ fn watch(installer: &mut Child, mut reading: Reading) -> anyhow::Result<Option<E
             return Ok(None);
         }
         thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// Waits until the installer's shortcuts are noted, which goes on after it has
+/// ended: the library finds the game and its title there.
+fn wait_for_shortcuts() {
+    let start = Instant::now();
+    while notes_shortcuts() {
+        if start.elapsed() > STEP_TIMEOUT {
+            tracing::warn!("a shortcut is still not noted");
+            return;
+        }
+        thread::sleep(SHORTCUT_INTERVAL);
     }
 }
 

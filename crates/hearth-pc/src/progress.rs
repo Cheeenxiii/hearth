@@ -147,6 +147,25 @@ fn processes(proc: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.path())
 }
 
+/// Wine's program that notes a shortcut, which it starts for each one made.
+const SHORTCUT_NOTER: &str = r"\winemenubuilder.exe";
+
+/// Whether shortcuts are being noted.
+pub fn notes_shortcuts() -> bool {
+    is_running(Path::new(PROC), SHORTCUT_NOTER)
+}
+
+/// Whether the command line of a process starts with a Windows program whose
+/// path ends with `program`. A process that has ended has none.
+fn is_running(proc: &Path, program: &str) -> bool {
+    processes(proc).any(|process| {
+        fs::read(process.join("cmdline")).is_ok_and(|line| {
+            let path = line.split(|&byte| byte == 0).next().unwrap_or_default();
+            path.ends_with(program.as_bytes())
+        })
+    })
+}
+
 /// Whether a thread of a process runs, waits for a processor or waits for the
 /// storage.
 fn is_busy(process: &Path) -> bool {
@@ -208,6 +227,20 @@ mod tests {
         assert!(!reading.advance());
         reader.kill()?;
         reader.wait()?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_program_runs_until_it_has_no_command_line() -> anyhow::Result<()> {
+        let proc = tempfile::tempdir()?;
+        let line = proc.path().join("7/cmdline");
+        fs::create_dir(proc.path().join("7"))?;
+        fs::write(&line, b"C:\\windows\\winemenubuilder.exe\0-w\0a.lnk\0")?;
+        assert!(is_running(proc.path(), SHORTCUT_NOTER));
+        fs::write(&line, b"")?;
+        assert!(!is_running(proc.path(), SHORTCUT_NOTER));
+        fs::write(&line, b"C:\\setup.exe\0C:\\winemenubuilder.exe\0")?;
+        assert!(!is_running(proc.path(), SHORTCUT_NOTER));
         Ok(())
     }
 
