@@ -49,6 +49,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -115,7 +116,7 @@ pub enum Answer {
     /// This version is in the store. One that was passing through stays, if a player now
     /// sends it.
     AlreadyHere,
-    /// Another console is sending it.
+    /// Another console is sending it. It stays once it came, if this one sends it to stay.
     UnderWay,
     /// To be received, but for what is there already.
     Accepted(Box<Transfer>),
@@ -180,8 +181,17 @@ struct State {
     /// Copies that are not offered, and left on the disk: their files are not as recorded, or
     /// the same game is offered from another place.
     aside: Vec<Stored>,
-    /// The versions being changed, with what the transfer of each still needs of the disk.
-    claims: HashMap<GameKey, Arc<Owed>>,
+    /// The versions being changed.
+    claims: HashMap<GameKey, Arc<Claimed>>,
+}
+
+/// What others know and say of a version being changed.
+#[derive(Debug, Default)]
+struct Claimed {
+    /// What its transfer still needs of the disk.
+    owed: Owed,
+    /// Whether a player sent it meanwhile, to stay. Set only while the claim is held.
+    is_kept: AtomicBool,
 }
 
 /// A game in its directory.
@@ -196,7 +206,7 @@ struct Stored {
 struct Claim {
     games: Games,
     key: GameKey,
-    owed: Arc<Owed>,
+    shared: Arc<Claimed>,
 }
 
 impl Claim {
@@ -326,7 +336,9 @@ impl Games {
     /// needs, with what a transfer cut short would give up.
     pub fn room(&self) -> Result<u64> {
         let claims = self.state().claims.clone();
-        let owed = claims.values().map(|owed| owed.bytes(self.0.block));
+        let owed = claims
+            .values()
+            .map(|claimed| claimed.owed.bytes(self.0.block));
         let owed = owed.fold(0, u64::saturating_add);
         let leftovers = self.leftovers()?;
         let given_up = leftovers.iter().map(|leftover| leftover.taken).sum();
@@ -348,7 +360,7 @@ impl Games {
         };
         let bytes = cover.read(&stored.root)?;
         if bytes.is_none() {
-            warn!(root = %stored.root.display(), "the cover does not have its digest");
+            warn!(root = %stored.root.display(), "the cover is missing or damaged");
         }
         Ok(bytes)
     }
@@ -368,7 +380,8 @@ impl Games {
     }
 
     /// Answers a console that wants to send a game. A game that is here takes its new title
-    /// and record. A copy whose dates changed is read first, which takes minutes for a large
+    /// and record, and no longer tells of a cover that is missing or damaged, for the console
+    /// to send it again. A copy whose dates changed is read first, which takes minutes for a large
     /// one. "Already here" says that its files have their sizes and
     /// dates; before the only other copy is deleted, [`Games::verify`] reads them.
     pub fn offer(&self, offer: &Offer, purpose: Purpose) -> Result<Answer> {
@@ -379,6 +392,11 @@ impl Games {
         let (claim, stored, versions) = {
             let mut state = self.state();
             let Some(claim) = self.claim(&mut state, &key) else {
+                if purpose == Purpose::Kept
+                    && let Some(claimed) = state.claims.get(&key)
+                {
+                    claimed.is_kept.store(true, Ordering::Relaxed);
+                }
                 return Ok(Answer::UnderWay);
             };
             let versions: Vec<Stored> = state
@@ -632,7 +650,7 @@ impl Games {
                 claims
                     .iter()
                     .filter(|(claim, _)| (*claim == key) == is_own)
-                    .map(|(_, owed)| owed.bytes(self.0.block))
+                    .map(|(_, claimed)| claimed.owed.bytes(self.0.block))
                     .fold(0, u64::saturating_add)
             };
             let (needed, reserved) = (owed(true), owed(false));
@@ -688,12 +706,12 @@ impl Games {
         if state.claims.contains_key(key) {
             return None;
         }
-        let owed = Arc::<Owed>::default();
-        state.claims.insert(*key, owed.clone());
+        let shared = Arc::<Claimed>::default();
+        state.claims.insert(*key, shared.clone());
         Some(Claim {
             games: self.clone(),
             key: *key,
-            owed,
+            shared,
         })
     }
 
@@ -862,6 +880,11 @@ fn welcome(stored: &Stored, offer: &Offer, purpose: Purpose) -> io::Result<GameR
     record.is_passing &= purpose == Purpose::Passing;
     if !offer.additions.is_empty() {
         record.additions = offer.additions.clone();
+    }
+    if let Some(cover) = &record.cover
+        && !cover.read(&stored.root).is_ok_and(|bytes| bytes.is_some())
+    {
+        record.cover = None;
     }
     if record != *stored.record {
         record.write(&stored.root)?;

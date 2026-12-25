@@ -197,10 +197,13 @@ impl Cover {
         }))
     }
 
-    /// The picture, unless its bytes changed.
+    /// The picture, unless it is gone or its bytes changed.
     pub fn read(&self, root: &Path) -> io::Result<Option<Vec<u8>>> {
         let mut bytes = Vec::new();
-        let file = tree::open(root, self.format.name(), OFlags::RDONLY)?;
+        let file = match tree::open(root, self.format.name(), OFlags::RDONLY) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            file => file?,
+        };
         io::copy(&mut io::Read::take(file, COVER_LIMIT as u64), &mut bytes)?;
         Ok((Digest::of(&bytes) == self.digest).then_some(bytes))
     }

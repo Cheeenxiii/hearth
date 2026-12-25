@@ -6,6 +6,7 @@ use std::io::{self, Seek as _, SeekFrom};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use hearth_save::Digest;
@@ -44,8 +45,9 @@ struct Awaited {
 
 type Files = BTreeMap<Digest, Awaited>;
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 struct Progress {
+    claim: Claim,
     /// The files that this transfer began: another one of the same name is not its own.
     begun: HashSet<Digest>,
     /// Those found right, and in all their places.
@@ -57,14 +59,13 @@ struct Progress {
 /// another game needs its room.
 #[derive(Debug)]
 pub struct Transfer {
-    claim: Claim,
     root: PathBuf,
     /// Of the file system to sync once every file came. Before Linux 5.8, that does not tell of
     /// a write that failed: each file is synced for itself too.
     directory: File,
     record: GameRecord,
     files: Files,
-    /// None once the game has left for the store.
+    /// None once the game has left for the store, which others may then change.
     progress: Mutex<Option<Progress>>,
 }
 
@@ -105,17 +106,20 @@ impl Transfer {
         let directory = File::open(&root)?;
         record.write(&root)?;
         let awaited = files.values().filter(|file| file.size > 0);
-        claim.owed.expect_files(awaited.flat_map(|file| {
+        claim.shared.owed.expect_files(awaited.flat_map(|file| {
             let paths = std::iter::once(&file.path).chain(&file.copies);
             paths.map(|path| (root.join(path), file.size))
         }));
         Ok(Self {
-            claim,
             root,
             directory,
             record,
             files,
-            progress: Mutex::new(Some(Progress::default())),
+            progress: Mutex::new(Some(Progress {
+                claim,
+                begun: HashSet::new(),
+                checked: HashSet::new(),
+            })),
         })
     }
 
@@ -198,11 +202,10 @@ impl Transfer {
         }
         if let Some(progress) = lock(&self.progress).as_mut() {
             progress.checked.insert(*digest);
+            let paths = std::iter::once(&awaited.path).chain(&awaited.copies);
+            let paths = paths.map(|path| self.root.join(path));
+            progress.claim.shared.owed.forget(paths);
         }
-        let paths = std::iter::once(&awaited.path).chain(&awaited.copies);
-        self.claim
-            .owed
-            .forget(paths.map(|path| self.root.join(path)));
         Ok(())
     }
 
@@ -233,11 +236,18 @@ impl Transfer {
             return Ok(Commit::Missing(missing));
         }
         let progress = lock(&self.progress).take().ok_or(Error::Ended)?;
-        let stored = self.store();
-        if stored.is_err() {
+        let claim = &progress.claim;
+        if let Err(error) = self.store(claim) {
             *lock(&self.progress) = Some(progress);
+            return Err(error);
         }
-        stored.map(|()| Commit::Stored)
+        let (games, key, shared) = (claim.games.clone(), claim.key, claim.shared.clone());
+        // Whoever sends it from now on finds it in the store.
+        drop(progress);
+        if shared.is_kept.load(Ordering::Relaxed) {
+            games.keep(&key)?;
+        }
+        Ok(Commit::Stored)
     }
 
     /// When a file still awaited was last written.
@@ -256,7 +266,7 @@ impl Transfer {
         Ok(tree::remove(&self.root)?)
     }
 
-    fn store(&self) -> Result<()> {
+    fn store(&self, claim: &Claim) -> Result<()> {
         rustix::fs::syncfs(&self.directory).map_err(io::Error::from)?;
         let record = GameRecord {
             added: now(),
@@ -264,7 +274,7 @@ impl Transfer {
             ..self.record.clone()
         };
         record.write(&self.root)?;
-        self.claim.games.put_in_place(&self.root, record)
+        claim.games.put_in_place(&self.root, record)
     }
 
     fn missing_file(&self, digest: Digest, awaited: &Awaited) -> Missing {

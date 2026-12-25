@@ -601,8 +601,8 @@ fn what_transfers_need_follows_what_came() -> TestResult {
     let block = games.0.block;
     let owed = || {
         let state = games.state();
-        let owed = state.claims.get(&quest.key());
-        owed.map(|owed| owed.bytes(block))
+        let claimed = state.claims.get(&quest.key());
+        claimed.map(|claimed| claimed.owed.bytes(block))
     };
     assert_eq!(owed(), Some(2 * block));
     let digest = Digest::of(b"right");
@@ -814,6 +814,52 @@ fn a_passing_game_stays_once_a_player_sends_it() -> TestResult {
     assert_eq!(list.games[0].description.title, "Quest Remade");
     assert_eq!(games.cover(&key)?.as_deref(), Some(PNG));
     assert!(data.path().join("games/pc/Quest").is_dir());
+    Ok(())
+}
+
+#[test]
+fn a_game_sent_to_stay_while_it_passes_stays() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let games = Games::open(data.path())?;
+    let quest = offer("Quest", &[("a.bin", file(b"a"))])?;
+    let transfer = accepted(games.offer(&quest, Purpose::Passing)?)?;
+    for purpose in [Purpose::Kept, Purpose::Passing] {
+        assert!(matches!(games.offer(&quest, purpose)?, Answer::UnderWay));
+    }
+    send(&transfer, &[("a.bin", b"a")])?;
+    assert_eq!(transfer.commit()?, Commit::Stored);
+    // The transfer is not dropped yet, and does not hold the game any more.
+    assert!(matches!(
+        games.offer(&quest, Purpose::Passing)?,
+        Answer::AlreadyHere
+    ));
+    assert!(!games.forget_passing(&quest.key())?);
+    let games = Games::open(data.path())?;
+    assert!(games.keeps(&quest.key()));
+    Ok(())
+}
+
+#[test]
+fn a_lost_cover_is_replaced_once_the_game_is_offered() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let games = Games::open(data.path())?;
+    let key = keep(&games, "Quest", &[("a.bin", b"a")])?;
+    let quest = offer("Quest", &[("a.bin", file(b"a"))])?;
+    let cover = data.path().join("games/pc/Quest/hearth.png");
+    let damage: [&dyn Fn() -> TestResult; 2] = [&|| rot(&cover), &|| Ok(fs::remove_file(&cover)?)];
+    for damage in damage {
+        games.set_cover(&key, PNG)?;
+        damage()?;
+        assert_eq!(games.cover(&key)?, None);
+        assert!(matches!(
+            games.offer(&quest, Purpose::Kept)?,
+            Answer::AlreadyHere
+        ));
+        assert_eq!(games.list()?.games[0].cover, None);
+        games.set_cover(&key, PNG)?;
+        assert_eq!(games.list()?.games[0].cover, Some(Digest::of(PNG)));
+        assert_eq!(games.cover(&key)?.as_deref(), Some(PNG));
+    }
     Ok(())
 }
 
