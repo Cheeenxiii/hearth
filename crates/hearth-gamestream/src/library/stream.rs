@@ -2,6 +2,7 @@
 //! callbacks nothing that tells whose they are: [`CURRENT`] does.
 
 use std::ffi::{c_char, c_int, c_short, c_uchar, c_ushort, c_void};
+use std::mem;
 use std::net::IpAddr;
 use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
@@ -22,6 +23,9 @@ const COLOR_RANGE_LIMITED: c_int = 0;
 const ENCFLG_ALL: c_int = -1;
 /// Fits the Ethernet frame of a home network. The library takes less for a computer elsewhere.
 const PACKET_SIZE: c_int = 1392;
+
+/// Where the number is in the capabilities of a decoder: `CAPABILITY_SLICES_PER_FRAME`.
+const SLICES_PER_PICTURE: c_int = 24;
 
 const FRAME_TYPE_IDR: c_int = 1;
 const DR_OK: c_int = 0;
@@ -170,7 +174,8 @@ impl Streaming {
     }
 }
 
-/// Who the callbacks are for.
+/// Who the callbacks are for. That of an end comes from a thread that the library does not
+/// wait for: one that came later than the start of the next stream would end that one.
 static CURRENT: RwLock<Option<Arc<dyn Receiver>>> = RwLock::new(None);
 /// The stage that failed, with its code, while a stream starts.
 static FAILED: Mutex<Option<(c_int, c_int)>> = Mutex::new(None);
@@ -218,6 +223,7 @@ impl Library {
                 });
             }
         };
+        let configuration = configuration(connection)?;
         let address = c_string(&connection.address.to_string())?;
         let version = c_string(connection.version)?;
         let geforce_version = c_string(connection.geforce_version)?;
@@ -229,9 +235,11 @@ impl Library {
             rtsp_session_url: session.as_ptr(),
             codec_mode_support: connection.codecs,
         };
-        let configuration = configuration(connection);
         let mut connection_callbacks = CONNECTION_CALLBACKS;
-        let mut video_callbacks = VIDEO_CALLBACKS;
+        let mut video_callbacks = VideoCallbacks {
+            capabilities: c_int::from(connection.settings.slices) << SLICES_PER_PICTURE,
+            ..VIDEO_CALLBACKS
+        };
         let mut audio_callbacks = AUDIO_CALLBACKS;
         *lock(&FAILED) = None;
         set_current(Some(receiver));
@@ -322,15 +330,16 @@ impl Drop for OpenStream {
     }
 }
 
-fn configuration(connection: &Connection<'_>) -> StreamConfiguration {
+fn configuration(connection: &Connection<'_>) -> Result<StreamConfiguration> {
     let settings = connection.settings;
     let mut iv = [0; 16];
     iv[..4].copy_from_slice(&connection.key_id.to_be_bytes());
-    StreamConfiguration {
+    let bit_rate = settings.bit_rate.try_into();
+    Ok(StreamConfiguration {
         width: settings.width.into(),
         height: settings.height.into(),
         fps: settings.rate.into(),
-        bitrate: settings.bit_rate.cast_signed(),
+        bitrate: bit_rate.map_err(|_| Error::Invalid("the bit rate".to_owned()))?,
         packet_size: PACKET_SIZE,
         streaming_remotely: STREAM_CFG_AUTO,
         audio_configuration: STEREO,
@@ -344,7 +353,7 @@ fn configuration(connection: &Connection<'_>) -> StreamConfiguration {
         encryption_flags: ENCFLG_ALL,
         remote_input_aes_key: connection.key,
         remote_input_aes_iv: iv,
-    }
+    })
 }
 
 fn format(codec: Codec) -> c_int {
@@ -360,7 +369,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn set_current(receiver: Option<Arc<dyn Receiver>>) {
-    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = receiver;
+    let mut current = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+    let before = mem::replace(&mut *current, receiver);
+    // Dropping a receiver may wait for a thread of its own, which may be in a callback.
+    drop(current);
+    drop(before);
 }
 
 fn current() -> Option<Arc<dyn Receiver>> {

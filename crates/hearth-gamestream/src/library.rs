@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::mem;
 use std::path::Path;
 use std::ptr::{self, NonNull};
 use std::time::Duration;
@@ -91,8 +92,6 @@ pub struct Library {
     compute_server_identity: ComputeServerIdentity,
     free_server_identity: FreeServerIdentity,
     streaming: Streaming,
-    /// Last: the functions above are in it.
-    _library: libloading::Library,
 }
 
 /// A certificate that its owner signed, and its private key, in PEM.
@@ -122,10 +121,10 @@ impl Library {
     pub fn load(path: &Path) -> Result<Self> {
         // SAFETY: the library is the one that Hearth builds, whose initialisation has no
         // requirement, and each function has the type that its header declares. They are
-        // called only while the library, held by the same value, is loaded.
+        // called only once it is loaded, for ever.
         unsafe {
             let library = libloading::Library::new(path)?;
-            Ok(Self {
+            let functions = Self {
                 generate_client_key_pair: *library.get(b"LiGenerateClientKeyPair\0")?,
                 free_client_key_pair: *library.get(b"LiFreeClientKeyPair\0")?,
                 allocate_pairing_context: *library.get(b"LiAllocatePairingContext\0")?,
@@ -135,8 +134,10 @@ impl Library {
                 compute_server_identity: *library.get(b"LiComputeServerIdentityFromCert\0")?,
                 free_server_identity: *library.get(b"LiFreeServerIdentity\0")?,
                 streaming: Streaming::load(&library)?,
-                _library: library,
-            })
+            };
+            // Never unloaded: the thread that tells the end of a stream outlives the stream.
+            mem::forget(library);
+            Ok(functions)
         }
     }
 

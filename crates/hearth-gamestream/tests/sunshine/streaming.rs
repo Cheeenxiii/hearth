@@ -69,6 +69,7 @@ fn play(library: &Arc<Library>, host: &Host<'_>, game: u32) -> Result<(Stream, I
         rate: 60,
         bit_rate: 10_000,
         codecs: vec![Codec::H264, Codec::Hevc, Codec::Av1],
+        slices: 4,
     };
     let (sender, events) = mpsc::channel();
     let console = Arc::new(Console(sender));
@@ -108,20 +109,27 @@ fn watch(events: &Inbox<Event>) -> Result<()> {
         "the software encoder makes H.264"
     );
     let library = hearth_decoder::Library::load(&libraries()?.join("libavcodec.so"))?;
-    let mut decoder = Decoder::new(&Arc::new(library), hearth_decoder::Codec::H264, None)?;
+    let library = Arc::new(library);
+    let new_decoder = || Decoder::new(&library, hearth_decoder::Codec::H264, None);
+    let mut decoder = new_decoder()?;
+    let mut last = None;
     for number in 0..PICTURES {
         match events.recv_timeout(TIMEOUT)? {
             Event::Picture { data, whole } => {
                 ensure!(number > 0 || whole, "the first picture is not whole");
-                let picture = decoder.decode(&data)?;
-                let picture = picture.context("the picture waits for the next")?;
-                check(&picture)?;
+                last = Some(decoder.decode(&data)?);
+                let alone = new_decoder()?.decode(&data);
+                ensure!(
+                    alone.is_ok() == whole,
+                    "drawn from pictures that it never had"
+                );
             }
             Event::Start(..) => bail!("started twice"),
             Event::End(end) => bail!("ended: {end:?}"),
         }
     }
-    Ok(())
+    // The first ones are black when they are sent before the screen is read.
+    check(&last.context("no picture")?)
 }
 
 fn number_of(host: &Host<'_>, title: &str) -> Result<u32> {

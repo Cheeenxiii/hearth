@@ -12,7 +12,7 @@ use crate::library::{
 };
 use crate::{Codec, Error, Library, Result};
 
-/// A GPU that has a driver of VA-API.
+/// A GPU that has a driver of VA-API. Unverified: no GPU has decoded with it yet.
 pub struct Gpu {
     library: Arc<Library>,
     device: NonNull<Buffer>,

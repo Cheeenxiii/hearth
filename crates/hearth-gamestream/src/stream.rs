@@ -27,6 +27,9 @@ pub struct Settings {
     pub bit_rate: u32,
     /// Those that the console decodes. The computer takes the best that it encodes.
     pub codecs: Vec<Codec>,
+    /// Parts of a picture that are decoded apart, for as many threads of the processor. One
+    /// is best for a GPU.
+    pub slices: u8,
 }
 
 /// Why a stream ended by itself.
@@ -41,7 +44,8 @@ pub enum End {
 }
 
 /// What becomes of all that a computer sends. The library calls it from threads of its own,
-/// which must not end the stream themselves.
+/// which must not end the stream themselves, from before [`Stream::open`] returns on. When that
+/// fails, `start` may have been called, and `end` is not.
 pub trait Receiver: Send + Sync {
     /// Once, before the first picture.
     fn start(&self, codec: Codec, width: u16, height: u16);
@@ -50,7 +54,7 @@ pub trait Receiver: Send + Sync {
     /// `false` asks for a whole one, when this could not be used.
     fn picture(&self, data: Vec<u8>, whole: bool) -> bool;
 
-    /// A packet of Opus in stereo, at 48 kHz, or `None` for one that was lost.
+    /// 5 ms of Opus in stereo, at 48 kHz, or `None` for one that was lost.
     fn sound(&self, packet: Option<&[u8]>);
 
     fn vibrate(&self, controller: u8, low: u16, high: u16);
@@ -125,7 +129,7 @@ pub struct ControllerState {
 /// Most controllers that Sunshine takes.
 pub const CONTROLLERS: u8 = 16;
 
-/// A game of a computer that is played here. Dropping it leaves the game open there.
+/// A game of a computer that is played here, opened and dropped on one thread. Dropping it leaves the game open there.
 pub struct Stream {
     open: OpenStream,
     /// A bit for each controller that was announced.
@@ -167,12 +171,19 @@ impl Stream {
             },
             receiver,
         )?;
-        Ok(Self { open, connected: 0 })
+        let mut stream = Self { open, connected: 0 };
+        // Those that a stream left there when it was cut.
+        for number in 0..CONTROLLERS {
+            stream.disconnect(number);
+        }
+        Ok(stream)
     }
 
     /// Gives the game a controller, `number` from 0, or changes what it is.
     pub fn connect(&mut self, number: u8, controller: Controller) {
         if let Some(bit) = bit(number) {
+            // The computer keeps what a controller is for as long as it has it.
+            self.disconnect(number);
             self.connected |= bit;
             self.open.announce(number, self.connected, controller);
         }
@@ -187,10 +198,16 @@ impl Stream {
 
     /// Takes a controller from the game.
     pub fn disconnect(&mut self, number: u8) {
-        if let Some(bit) = bit(number).filter(|bit| self.connected & bit != 0) {
+        if let Some(bit) = bit(number) {
             self.connected &= !bit;
-            self.open
-                .send(number, self.connected, ControllerState::default());
+            // The library makes one event of two that hold the same buttons, and the second,
+            // of a controller that comes back, would take the place of this one. The computer
+            // ignores what a controller that leaves holds.
+            let state = ControllerState {
+                buttons: button::ALL,
+                ..ControllerState::default()
+            };
+            self.open.send(number, self.connected, state);
         }
     }
 }

@@ -59,6 +59,7 @@ pub enum Planes<'a> {
 }
 
 pub struct MemoryPlane<'a> {
+    /// Up to the last sample of the last line.
     pub samples: &'a [u8],
     /// From the start of a line to that of the next one.
     pub pitch: usize,
@@ -74,21 +75,24 @@ pub struct GpuPlane<'a> {
 }
 
 impl Picture {
-    pub(crate) fn new(frame: OwnedFrame) -> Result<Self> {
+    /// Takes what the decoder gave. It turns to the processor by itself when the GPU refuses a
+    /// stream, which is an error for one that was to be decoded `on_gpu`.
+    pub(crate) fn new(frame: OwnedFrame, on_gpu: bool) -> Result<Self> {
         let codecs = &frame.library.codecs;
         // SAFETY: the names are C strings.
         let [in_memory, vaapi, drm] = unsafe {
             [c"yuv420p", c"vaapi", c"drm_prime"].map(|name| (codecs.format)(name.as_ptr()))
         };
         let format = frame.fields().format;
-        if format == in_memory {
-            return Ok(Self {
-                frame,
-                on_gpu: false,
-            });
+        if !on_gpu {
+            return if format == in_memory {
+                Ok(Self { frame, on_gpu })
+            } else {
+                Err(Error::Format(format))
+            };
         }
         if format != vaapi {
-            return Err(Error::Format(format));
+            return Err(Error::NotOnGpu);
         }
         let mapped = OwnedFrame::new(&frame.library)?;
         // SAFETY: `mapped` is empty but for the format asked for, and once mapped it holds a
@@ -99,7 +103,7 @@ impl Picture {
         })?;
         Ok(Self {
             frame: mapped,
-            on_gpu: true,
+            on_gpu,
         })
     }
 
@@ -119,15 +123,19 @@ impl Picture {
     fn memory_plane(&self, plane: usize) -> MemoryPlane<'_> {
         let fields = self.frame.fields();
         let pitch = fields.line_size[plane].unsigned_abs() as usize;
-        let height = fields.height.unsigned_abs() as usize;
-        let lines = if plane == 0 {
-            height
-        } else {
-            height.div_ceil(2)
-        };
+        let [width, lines] = [fields.width, fields.height].map(|length| {
+            let length = length.unsigned_abs() as usize;
+            if plane == 0 {
+                length
+            } else {
+                length.div_ceil(2)
+            }
+        });
+        let length = pitch * lines.saturating_sub(1) + width;
         // SAFETY: each plane of a picture in memory has that many lines of that pitch, which
-        // is positive for a decoder's own pictures, for as long as the frame.
-        let samples = unsafe { std::slice::from_raw_parts(fields.data[plane], pitch * lines) };
+        // is positive for a decoder's own pictures, for as long as the frame. What follows the
+        // last sample may not be the frame's, when the stream crops its pictures.
+        let samples = unsafe { std::slice::from_raw_parts(fields.data[plane], length) };
         MemoryPlane { samples, pitch }
     }
 

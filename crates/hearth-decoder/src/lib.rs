@@ -29,6 +29,11 @@ pub enum Error {
     Failed(String),
     #[error("a decoded picture is in the unknown format {0}")]
     Format(i32),
+    /// The stream leaves out what this one is drawn from.
+    #[error("no picture came out of the decoder")]
+    NoPicture,
+    #[error("the GPU does not decode this stream")]
+    NotOnGpu,
     #[error("there is no memory left for a picture")]
     Memory,
 }
@@ -54,14 +59,18 @@ impl Codec {
 pub struct Decoder {
     library: Arc<Library>,
     context: NonNull<Context>,
+    on_gpu: bool,
 }
 
 // SAFETY: the context belongs to this value alone, and the library has no thread in mind.
 unsafe impl Send for Decoder {}
 
 impl Decoder {
-    /// Decodes with `gpu`, or on the processor, where AV1 cannot be.
+    /// Decodes with `gpu`, or on the processor, which does not do AV1.
     pub fn new(library: &Arc<Library>, codec: Codec, gpu: Option<&Gpu>) -> Result<Self> {
+        if gpu.is_none() && codec == Codec::Av1 {
+            return Err(Error::NotOnGpu);
+        }
         let codecs = &library.codecs;
         // SAFETY: the name is a C string, and the library's own decoders live as long as it.
         let decoder = unsafe { (codecs.find_decoder)(codec.name().as_ptr()) };
@@ -72,10 +81,12 @@ impl Decoder {
         let this = Self {
             library: Arc::clone(library),
             context,
+            on_gpu: gpu.is_some(),
         };
-        // A picture is given as soon as it is decoded, and the processor shares out the
-        // slices of one rather than several pictures, which would each wait for the next.
-        this.set(c"flags", c"+low_delay")?;
+        // A damaged picture is an error where the decoder sees it, rather than a wrong one.
+        this.set(c"err_detect", c"+explode")?;
+        // The processor shares out the slices of one picture rather than several pictures,
+        // which would each wait for the next.
         this.set(c"thread_type", c"slice")?;
         this.set(c"threads", c"auto")?;
         if let Some(gpu) = gpu {
@@ -100,9 +111,8 @@ impl Decoder {
         })
     }
 
-    /// Decodes one picture as it was encoded. There is none to show when the decoder needs
-    /// more. After an error, the next one has to be whole.
-    pub fn decode(&mut self, data: &[u8]) -> Result<Option<Picture>> {
+    /// Decodes one picture as it was encoded. After an error, the next one has to be whole.
+    pub fn decode(&mut self, data: &[u8]) -> Result<Picture> {
         let packet = OwnedPacket::new(&self.library, data)?;
         let codecs = &self.library.codecs;
         // SAFETY: the context is open, and it takes a reference of its own to the packet.
@@ -119,7 +129,7 @@ impl Decoder {
             self.library.check(status)?;
             newest = Some(frame);
         }
-        newest.map(Picture::new).transpose()
+        Picture::new(newest.ok_or(Error::NoPicture)?, self.on_gpu)
     }
 }
 
