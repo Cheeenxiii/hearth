@@ -1,5 +1,5 @@
-# Temporary, never merged: repeats the scenario `wireless` until a frame is lost, and records
-# what the threads of QEMU do meanwhile.
+# Temporary, never merged: measures the memory of the shell while the only controller goes and
+# comes back during a game.
 name: late-frame-lab
 
 on:
@@ -12,54 +12,52 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  repeat:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    container:
-      image: archlinux:base-20261213.0.638843
-      options: --privileged
+  memory:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/arch-snapshot
+      - uses: ./.github/actions/workspace
         with:
-          packages: >-
-            rustup gcc
-            dosfstools mtools
-            qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
-            qemu-img edk2-ovmf virt-firmware
-            python python-cryptography python-pyee elfutils
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          packages: libwayland-egl1 dbus-user-session fontconfig
+      - uses: ./.github/actions/rust-cache
         with:
-          name: vm-inputs
-          path: out
-          run-id: 51813856527
-          github-token: ${{ github.token }}
-      - shell: sh -e {0}
+          name: captures
+          save: false
+      - name: Install the interface typeface
         run: |
-          tar --extract --file=out/vm-inputs.tar.zst
-          rm out/vm-inputs.tar.zst
-          uname -r; grep -m1 'model name' /proc/cpuinfo; nproc; free -m; pacman -Q qemu-system-x86 glibc
-      - run: rustup toolchain install && cargo build --locked -p xtask
-      - shell: bash {0}
+          install -D --mode=0644 --target-directory="$HOME/.local/share/fonts" image/typeface/Manrope.ttf
+          fc-cache --force
+      # The shell starts a game on the systemd user manager, as in the image.
+      - name: Start a user service manager
         run: |
-          mkdir -p out/lab
-          python lab/watch-qemu.py out/lab/threads.log out/vm/wireless/qmp.sock > out/lab/watch.err 2>&1 &
-          end=$((SECONDS + 3300))
-          for run in $(seq 14); do
-            [ $SECONDS -gt $end ] && break
-            if ! target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 360 > "out/lab/run-$run.txt" 2>&1; then
-              echo "run $run failed"; tail -5 "out/lab/run-$run.txt"; break
-            fi
-            echo "run $run passed"
-          done
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: late-frame-lab
-          path: |
-            out/lab
-            out/vm/wireless
-            !out/vm/wireless/*.qcow2
+          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user daemon-reload
+          # The runner has no sound card: the volume shown is this sink's.
+          mkdir -p ~/.config/pipewire/pipewire.conf.d
+          cat > ~/.config/pipewire/pipewire.conf.d/sink.conf <<'EOF'
+          context.objects = [
+            { factory = adapter
+              args = {
+                factory.name = support.null-audio-sink
+                node.name = "hearth-screens-sink"
+                media.class = Audio/Sink
+                audio.position = [ FL FR ]
+              }
+            }
+          ]
+          EOF
+          systemctl --user start pipewire.service wireplumber.service
+          # Game units see /home, /tmp, /var and /run replaced.
+          sudo install -d --owner="$USER" /srv/hearth-shell-screens
+      - name: Capture the shell
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          cargo xtask shell-screens --out target/shell-screens --games-dir /srv/hearth-shell-screens --size 1920x1080

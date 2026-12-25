@@ -24,8 +24,7 @@ pub fn capture_all(
     first_boot::complete(data)?;
     session.localed.set_locale(FRENCH)?;
     let mut plumber = FakeInputPlumber::start(session.bus)?;
-    plumber.add_device()?;
-    let others = [plumber.add_device()?, plumber.add_device()?];
+    let mut last = plumber.add_device()?;
     let Console {
         compositor,
         mut shell,
@@ -67,29 +66,21 @@ pub fn capture_all(
     )?;
     plumber.wait_mode(CONTROLLER, GAME_MODE)?;
 
-    let mut dialog = |screen: &str| {
-        captures.take(
-            screen,
-            MOVING,
-            &|frame| Home::new(frame).shows_dialog(frame),
-            "the dialog about the controllers that went",
-        )
-    };
-    plumber.remove_device(others[1])?;
-    plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-    dialog("one")?;
-    plumber.remove_device(others[0])?;
-    dialog("two")?;
-    for _ in others {
-        plumber.add_device()?;
+    let pid = captures.shell.0.id();
+    for round in 0..60 {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;
+        let used: Vec<_> = status
+            .lines()
+            .filter(|l| l.starts_with("Rss") || l.starts_with("VmHWM"))
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        println!("round {round}: {used:?}");
+        plumber.remove_device(last)?;
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        last = plumber.add_device()?;
+        std::thread::sleep(std::time::Duration::from_millis(600));
     }
-    plumber.wait_mode(CONTROLLER, GAME_MODE)?;
-    captures.take(
-        "game-back",
-        MOVING,
-        &|frame| Home::new(frame).shows_the_game(frame),
-        "the game with its controllers back",
-    )?;
+    println!("{}", std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))?);
     if let Some(status) = shell.0.try_wait()? {
         bail!("the shell exited with {status}; see its log");
     }

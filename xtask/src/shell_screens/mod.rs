@@ -276,6 +276,7 @@ pub fn run(args: &Args) -> Result<()> {
         Ok(())
     };
 
+    if false {
     at_each_size(
         "no-controller",
         PLAYED_LIBRARY,
@@ -283,6 +284,7 @@ pub fn run(args: &Args) -> Result<()> {
             no_controller::capture_all(session, &upower, data, catalog, engine.manifests())
         },
     )?;
+    }
     at_each_size(
         "lost-controllers",
         PLAYED_LIBRARY,
@@ -290,6 +292,7 @@ pub fn run(args: &Args) -> Result<()> {
             lost_controllers::capture_all(session, data, catalog, engine.manifests())
         },
     )?;
+    if true { return Ok(()); }
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
