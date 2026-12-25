@@ -4,7 +4,7 @@ use wayland_client::protocol::wl_output::{Subpixel as WlSubpixel, Transform};
 
 /// Connector name prefixes of panels built into the device, as the kernel
 /// names them.
-const BUILT_IN_CONNECTORS: [&str; 3] = ["eDP", "DSI", "LVDS"];
+const BUILT_IN_CONNECTORS: [&str; 4] = ["eDP", "DSI", "LVDS", "DPI"];
 
 /// Where a screen sits relative to its viewer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn connectors_of_built_in_panels_are_recognised() {
-        for name in ["eDP-1", "DSI-1", "LVDS-2"] {
+        for name in ["eDP-1", "DSI-1", "LVDS-2", "DPI-1"] {
             assert_eq!(Screen::from_output(&output(name)).panel, Panel::BuiltIn);
         }
         for name in ["HDMI-A-1", "DP-3", "Virtual-1", ""] {

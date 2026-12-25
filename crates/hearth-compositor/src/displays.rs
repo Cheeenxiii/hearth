@@ -17,7 +17,7 @@ pub type DisplayId = u32;
 
 /// The connector types that carry a machine's own panel, as the kernel
 /// names them.
-const PANEL_CONNECTORS: [&str; 3] = ["eDP", "LVDS", "DSI"];
+const PANEL_CONNECTORS: [&str; 4] = ["eDP", "LVDS", "DSI", "DPI"];
 
 /// What a display's EDID says it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn panel_connectors_are_told_by_their_type() {
-        for connector in ["eDP-1", "LVDS-1", "DSI-2"] {
+        for connector in ["eDP-1", "LVDS-1", "DSI-2", "DPI-1"] {
             assert!(is_panel_connector(connector), "{connector}");
         }
         for connector in ["HDMI-A-1", "DP-3", "DVI-D-1", "Virtual-1", "eDP", ""] {
