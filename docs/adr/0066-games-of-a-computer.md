@@ -1,4 +1,4 @@
-# 0063: The games of a computer are played by an engine of Hearth
+# 0066: The games of a computer are played by an engine of Hearth
 
 Status: accepted (2026-12-25). Only `hearth-computer` is built, and nothing starts it yet. Amends [0038](0038-home-goes-home.md) (a game that home cannot freeze) and [0007](0007-games-as-transient-systemd-units.md) (closing a game is no longer only stopping its unit). Replaces, for this engine, the network that [0020](0020-offline-first-and-player-engines.md) gives. Follows [0051](0051-one-place-to-add-games-and-apps.md) for the page "Add" and [0048](0048-what-a-machine-can-run.md) for the size of the picture.
 

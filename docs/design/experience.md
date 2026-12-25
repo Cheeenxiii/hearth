@@ -33,7 +33,7 @@
    - (a) Preparing a USB drive on a computer: games, a system update, the installer.
    - (b) The firmware, before Hearth's first frame, including choosing the boot device for the installer, which uses the device's own key, taken from its manufacturer's documentation ([lifecycle.md](lifecycle.md#installation)).
    - (c) The power key where no controller can answer: powering the console on, waking it where controller wake is unavailable ([lifecycle.md](lifecycle.md#sleep-and-wake)), the failure screen with no paired controller, the last-resort boot sentence and a forced power off.
-   - (d) Setting up a computer whose games are played on the console: installing its program there, and typing the four digits that the console shows ([ADR 0063](../adr/0063-games-of-a-computer.md), to build).
+   - (d) Setting up a computer whose games are played on the console: installing its program there, and typing the four digits that the console shows ([ADR 0066](../adr/0066-games-of-a-computer.md), to build).
    With no device that can drive the interface, the shell shows the [no-controller state](feedback.md#no-controller), so a console with none says what to do.
 
 ## Screens

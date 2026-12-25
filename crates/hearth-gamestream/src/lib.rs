@@ -1,5 +1,5 @@
 //! The computers whose games are played on the console
-//! ([ADR 0063](../../../docs/adr/0063-games-of-a-computer.md)): finding one on the home
+//! ([ADR 0066](../../../docs/adr/0066-games-of-a-computer.md)): finding one on the home
 //! network, pairing with it, and asking what it has and what is open on it.
 //!
 //! The program on the computer is Sunshine, or another that speaks its protocol. All that a

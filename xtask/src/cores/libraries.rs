@@ -1,6 +1,6 @@
 //! `cargo xtask libraries`: checks and builds the libraries of `libraries/`, which Hearth's
 //! engines load and no package of the image brings as they need them
-//! ([ADR 0063](../../../docs/adr/0063-games-of-a-computer.md)).
+//! ([ADR 0066](../../../docs/adr/0066-games-of-a-computer.md)).
 
 use std::path::{Path, PathBuf};
 
