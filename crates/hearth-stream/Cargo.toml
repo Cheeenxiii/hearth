@@ -13,5 +13,11 @@ rustix = { version = "1", features = ["event", "net"] }
 str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 thiserror.workspace = true
 
+[dev-dependencies]
+anyhow.workspace = true
+openh264 = "0.9"
+openh264-sys2 = "0.9"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
+
 [lints]
 workspace = true

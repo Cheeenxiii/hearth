@@ -78,7 +78,7 @@ impl Session for Guest {
     }
 
     fn tick(&mut self, now: Instant) {
-        if self.peer.ready() {
+        if self.peer.connected() {
             self.ask(now);
             loop {
                 let unconfirmed = self.peer.unconfirmed();
@@ -201,7 +201,7 @@ impl Guest {
     }
 
     fn wake(&self) -> Option<Instant> {
-        if !self.peer.ready() {
+        if !self.peer.connected() {
             return None;
         }
         let pictures = self.pictures.as_ref().and_then(|(_, p)| p.wake());
@@ -210,7 +210,7 @@ impl Guest {
 
     fn handle(&mut self, happening: Happening) {
         match happening {
-            Happening::Ready => self.events.push_back(GuestEvent::Connected),
+            Happening::Connected => self.events.push_back(GuestEvent::Connected),
             Happening::Word(word) => self.hear(word),
             // The console has no states to tell.
             Happening::State(_) => self.peer.refuse(),

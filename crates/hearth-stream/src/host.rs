@@ -165,32 +165,36 @@ impl Host {
             .sdp_api()
             .accept_offer(offer)
             .map_err(|error| exchange(&error))?;
+        let answer = answer.to_sdp_string();
         let (mut video, mut audio) = (None, None);
-        while let Output::Event(happening) = peer.poll() {
-            let Happening::Media(Event::MediaAdded(media)) = happening else {
+        // The library names them itself only once the device is there.
+        for mid in answer
+            .lines()
+            .filter_map(|line| line.strip_prefix("a=mid:"))
+        {
+            let mid = Mid::from(mid);
+            let rtc = peer.rtc();
+            let Some(media) = rtc
+                .media(mid)
+                .filter(|media| media.direction().is_sending())
+            else {
                 continue;
             };
-            let Some(writer) = peer.rtc().writer(media.mid) else {
-                continue;
-            };
-            let format = writer
-                .payload_params()
-                .find(|params| match media.kind {
-                    MediaKind::Video => {
-                        Codec::of_library(params.spec().codec) == Some(settings.codec)
-                    }
-                    MediaKind::Audio => params.spec().codec == format::Codec::Opus,
-                })
-                .map(|params| params.pt());
-            if let Some(format) = format.filter(|_| media.direction.is_sending()) {
-                let track = match media.kind {
+            let (kind, formats) = (media.kind(), media.remote_pts());
+            let format = rtc.codec_config().find(|params| {
+                let codec = params.spec().codec;
+                let wanted = match kind {
+                    MediaKind::Video => Codec::of_library(codec) == Some(settings.codec),
+                    MediaKind::Audio => codec == format::Codec::Opus,
+                };
+                wanted && formats.contains(&params.pt())
+            });
+            if let Some(format) = format.map(|params| params.pt()) {
+                let track = match kind {
                     MediaKind::Video => &mut video,
                     MediaKind::Audio => &mut audio,
                 };
-                track.get_or_insert(Track {
-                    mid: media.mid,
-                    format,
-                });
+                track.get_or_insert(Track { mid, format });
             }
         }
         let video = video.ok_or(Error::Codec)?;
@@ -212,12 +216,12 @@ impl Host {
             weak: false,
             origin: None,
         };
-        Ok((host, answer.to_sdp_string()))
+        Ok((host, answer))
     }
 
     fn handle(&mut self, happening: Happening) {
         let event = match happening {
-            Happening::Ready => HostEvent::Connected,
+            Happening::Connected => HostEvent::Connected,
             Happening::Word(word) => return self.hear(word),
             Happening::State(message) => {
                 let Ok((state, number)) = State::read(&message) else {
@@ -263,7 +267,7 @@ impl Host {
     /// Sends a picture, unless the device could not decode it, or the link still carries those
     /// before.
     pub fn picture(&mut self, now: Instant, picture: &Picture) {
-        if !self.peer.ready() {
+        if !self.peer.connected() {
             return;
         }
         if self
@@ -289,7 +293,7 @@ impl Host {
 
     /// Sends a packet of sound.
     pub fn sound(&mut self, now: Instant, sound: &Sound) {
-        if !self.peer.ready() {
+        if !self.peer.connected() {
             return;
         }
         let time = self.since_origin(sound.time);

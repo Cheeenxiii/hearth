@@ -159,8 +159,15 @@ impl Assembler {
         self.packets
             .iter()
             .rev()
+            .filter(|&(&number, packet)| self.begins(number, packet))
             .filter(|(_, packet)| self.starts_whole(&packet.data))
             .map(|(&number, _)| number)
+    }
+
+    /// Whether this packet is not known to go on with the picture of the one before.
+    fn begins(&self, number: u64, packet: &Packet) -> bool {
+        let before = number.checked_sub(1).and_then(|n| self.packets.get(&n));
+        before.is_none_or(|before| before.last || before.time != packet.time)
     }
 
     /// The last packet of the picture that starts with `first`, when none is missing.
@@ -210,20 +217,22 @@ impl Assembler {
         self.next = None;
     }
 
-    /// Whether a whole picture has to be asked for now.
+    /// Whether a whole picture has to be asked for now. The one that is awaited still counts if
+    /// its missing part comes before the whole one.
     pub fn asks(&mut self, now: Instant) -> bool {
-        if self.wake().is_some_and(|at| now < at) || (self.next.is_some() && self.wake().is_none())
-        {
-            return false;
+        let due = match self.wake() {
+            Some(at) => now >= at,
+            None => self.next.is_none(),
+        };
+        if due {
+            self.asked = Some(now);
         }
-        self.next = None;
-        self.asked = Some(now);
-        true
+        due
     }
 
     /// When [`Assembler::asks`] may change its mind.
     pub fn wake(&self) -> Option<Instant> {
-        // When the picture that is awaited, or the whole one that started to come, is given up.
+        // When the picture that is awaited, or the whole one that started to come, is overdue.
         let overdue = self
             .next
             .or_else(|| self.starts().next())

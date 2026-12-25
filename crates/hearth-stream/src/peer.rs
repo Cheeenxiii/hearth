@@ -79,8 +79,8 @@ pub trait Session {
 /// What happened, for the role.
 #[expect(clippy::large_enum_variant, reason = "one at a time, handled at once")]
 pub(crate) enum Happening {
-    /// Both channels are open.
-    Ready,
+    /// The other end is there, and is the one that is expected.
+    Connected,
     Word(Word),
     /// A message of the channel of the states.
     State(Vec<u8>),
@@ -102,7 +102,9 @@ pub(crate) struct Peer {
     words: Option<ChannelId>,
     /// Words that wait for their channel.
     unsaid: VecDeque<Word>,
-    ready: bool,
+    connected: bool,
+    /// Whether both channels are.
+    open: bool,
     start: Instant,
     heard: Option<Instant>,
     next_here: Instant,
@@ -120,6 +122,7 @@ pub(crate) fn configuration(identity: &Identity) -> RtcConfig {
         .clear_codecs()
         .enable_opus(true, false)
         .set_extension(5, Extension::PlayoutDelay)
+        .set_snap_enabled(true)
         .set_sctp_max_message_size(LONGEST as u32)
         .set_sctp_max_buffered_amount(UNSENT)
 }
@@ -145,7 +148,8 @@ impl Peer {
             controls: None,
             words: None,
             unsaid: VecDeque::new(),
-            ready: false,
+            connected: false,
+            open: false,
             start: now,
             heard: None,
             next_here: now,
@@ -165,9 +169,10 @@ impl Peer {
         self.now
     }
 
-    /// Whether both channels are open and nobody leaves.
-    pub fn ready(&self) -> bool {
-        self.ready && self.ending.is_none()
+    /// Whether the other end is there and nobody leaves. The channels may open later: pictures
+    /// and sound do not wait for them.
+    pub fn connected(&self) -> bool {
+        self.connected && self.ending.is_none()
     }
 
     /// Counts the time that the other end has to connect from here.
@@ -201,7 +206,7 @@ impl Peer {
     pub fn tick(&mut self, now: Instant) {
         self.now = now;
         self.watch();
-        if self.ready() && now >= self.next_here {
+        if self.open && now >= self.next_here {
             self.next_here = now + HERE;
             self.say(now, Word::Here);
         }
@@ -221,8 +226,10 @@ impl Peer {
                     self.close();
                 }
             }
+        } else if self.connected && !self.open && now >= self.start + ARRIVAL {
+            self.refuse();
         } else if now >= self.patience() {
-            let end = if self.ready {
+            let end = if self.connected {
                 End::Silent
             } else {
                 End::NeverCame
@@ -239,7 +246,7 @@ impl Peer {
     /// Until when the other end may say nothing.
     fn patience(&self) -> Instant {
         match self.heard {
-            Some(heard) if self.ready => heard + SILENCE,
+            Some(heard) if self.connected => heard + SILENCE,
             _ => self.start + ARRIVAL,
         }
     }
@@ -280,8 +287,8 @@ impl Peer {
     fn next_tick(&self) -> Instant {
         match &self.ending {
             Some(ending) => ending.until,
-            None if self.ready => self.patience().min(self.next_here),
-            None => self.patience(),
+            None if self.open => self.patience().min(self.next_here),
+            None => self.patience().min(self.start + ARRIVAL),
         }
     }
 
@@ -321,7 +328,14 @@ impl Peer {
                 None
             }
             _ if self.ending.is_some() => None,
-            Event::ChannelOpen(id, label) => self.open(id, &label),
+            Event::Connected => {
+                self.connected = true;
+                Some(Happening::Connected)
+            }
+            Event::ChannelOpen(id, label) => {
+                self.take_channel(id, &label);
+                None
+            }
             Event::ChannelClose(_) => {
                 self.finish(End::Closed);
                 None
@@ -332,7 +346,7 @@ impl Peer {
     }
 
     /// Takes the channel `label`, if it is one of the two and in the same version.
-    fn open(&mut self, id: ChannelId, label: &str) -> Option<Happening> {
+    fn take_channel(&mut self, id: ChannelId, label: &str) {
         let channel = self.rtc.channel(id);
         let same = channel
             .as_ref()
@@ -341,25 +355,20 @@ impl Peer {
         let place = match label {
             CONTROLS => &mut self.controls,
             WORDS => &mut self.words,
-            _ => {
-                self.refuse();
-                return None;
-            }
+            _ => return self.refuse(),
         };
         let taken = place.replace(id).is_some();
         if taken || !same {
-            self.refuse();
-            return None;
+            return self.refuse();
         }
         if self.controls.is_none() || self.words.is_none() {
-            return None;
+            return;
         }
-        self.ready = true;
+        self.open = true;
         self.next_here = self.now + HERE;
         for word in std::mem::take(&mut self.unsaid) {
             self.say(self.now, word);
         }
-        Some(Happening::Ready)
     }
 
     fn read(&mut self, id: ChannelId, binary: bool, message: Vec<u8>) -> Option<Happening> {
@@ -395,7 +404,7 @@ impl Peer {
         if self.ending.is_some() {
             return;
         }
-        if !self.ready {
+        if !self.open {
             self.unsaid.push_back(word);
         } else if !self.write(self.words, &word.write()) {
             self.finish(End::Failed("the other end does not listen".to_owned()));
