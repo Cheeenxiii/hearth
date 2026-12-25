@@ -1,10 +1,12 @@
-"""Checks that QML takes its colours, sizes and durations from Hearth.Design.
+"""Check that QML takes its colours, sizes, durations and type weights from Hearth.Design.
 
     python3 -B tools/design/check.py <directory>...
 
-Tokens, Metrics and Motion alone hold values (docs/design/design-system.md). Zero is
-allowed everywhere, as are the shares of a size, such as `width / 2`, and the single
-pixel of an item that only takes a place.
+Tokens, Metrics and Motion alone hold values (docs/design/design-system.md). A size
+may be a share or a multiple of another, such as `width / 2`, and 0, 1 and 2 may stand in
+a calculation. Alone, 1 is only the width or height of an item that takes a place and
+draws nothing. A drawing in units of its own, scaled as a whole, is
+in DRAWINGS.
 """
 
 import re
@@ -12,48 +14,92 @@ import sys
 from pathlib import Path
 
 VALUES = {"Tokens.qml", "Metrics.qml", "Motion.qml"}
+DRAWINGS = {"ControllerDrawing.qml"}
 
-NUMBER = r"-?(?!0+(?:\.0+)?\b)\d+(?:\.\d+)?"
-MORE_THAN_ONE = rf"(?!1 *(?:$|[;}}])){NUMBER}"
-SIZES = (
-    r"(?:implicit)?(?:[wW]idth|[hH]eight)|x|y|radius|spacing|padding|size|pixelSize"
-    r"|(?:left|right|top|bottom)?(?:[mM]argins?|[pP]adding)"
-    r"|(?:horizontal|vertical)CenterOffset|baselineOffset"
+SIZE = re.compile(
+    r"\b(?:(?:[\w.]*(?:[wW]idth|(?<!line)[hH]eight|[sS]pacing|[rR]adius|[mM]argins?|[pP]adding|[gG]ap)"
+    r"|[\w.]*(?:[cC]enterOffset|baselineOffset)|size|pixelSize|pointSize|x|y): *)(?P<value>.*)"
 )
-RULES = [
-    ("a colour", re.compile(r"[\"']#[0-9a-fA-F]{3,8}[\"']|\bQt\.(?:rgba|hsla|hsva)\(")),
-    ("a size", re.compile(rf"(?:^|[\s{{;.])(?:{SIZES}): *{MORE_THAN_ONE} *(?:$|[;}}])")),
-    ("a size", re.compile(rf"\b{NUMBER} *\* *(?:\w+\.)*metrics\.unit\b")),
-    ("a size", re.compile(rf"\bmetrics\.unit *\* *{NUMBER}")),
-    ("a duration", re.compile(rf"\b(?:duration|interval): *{NUMBER}")),
-    ("a type weight", re.compile(r"\bfont\.(?:weight|bold):(?! *Tokens\.)")),
+SPACER = re.compile(r"(?<![\w.])(?:width|height): *1 *(?:$|[;}])")
+DURATION = re.compile(r"\b(?:duration|interval): *(?P<value>.*)")
+UNITS = re.compile(r"\d[\d.]* *\* *(?:\w+\.)*metrics\.unit\b|\bmetrics\.unit *\* *\d")
+COLOUR = re.compile(
+    r"[\"']#[0-9a-fA-F]{3,8}[\"']|\bQt\.(?:rgba|hsla|hsva)\("
+    r"|\b\w*[cC]olor: .*[\"'](?!transparent[\"'])\w+[\"']"
+    r"|\bQt\.(?:alpha|darker|lighter|tint)\([\"']"
+)
+WEIGHT = re.compile(r"\bfont\.(?:weight|bold):(?! *Tokens\.)")
+STRING = re.compile(r"\"[^\"]*\"|'[^']*'")
+# A share or a multiple of something, and a count given to a function of a component.
+FACTOR = re.compile(r"[*/] *\d[\d.]*|\d[\d.]* *\*|(?<!Math)\.\w+\(\d+\)")
+NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+
+
+def numbers(rule: re.Pattern[str], code: str) -> list[float]:
+    """The numbers in the value of the property that `rule` finds."""
+    found = rule.search(code)
+    # A function's own statements follow its value on a line; so do other properties.
+    value = found["value"].split(";")[0] if found else ""
+    return [float(number) for number in NUMBER.findall(FACTOR.sub("", STRING.sub("", value)))]
+
+
+def literals(line: str) -> list[str]:
+    """The kinds of values that a line of QML writes itself."""
+    code = re.sub(r"(?:^|\s)//.*", "", line)
+    kinds = []
+    if COLOUR.search(code):
+        kinds.append("a colour")
+    sizes = numbers(SIZE, code)
+    lone = bool(sizes) and re.fullmatch(r"[12]", SIZE.search(code)["value"].strip(" ;}"))
+    if UNITS.search(code) or any(size not in (0, 1, 2) for size in sizes) or (
+        lone and not SPACER.search(code)
+    ):
+        kinds.append("a size")
+    if any(duration != 0 for duration in numbers(DURATION, code)):
+        kinds.append("a duration")
+    if WEIGHT.search(code):
+        kinds.append("a type weight")
+    return kinds
+
+
+# What the rules are for, checked at each run.
+REFUSED = [
+    'color: "#fff"', 'color: "red"', 'color: Qt.alpha("black", 0.3)', "width: 40",
+    "width: wide ? 40 : 20", "width: parent.width - 40", "width: Math.max(300, x)",
+    "Layout.preferredWidth: 300", "rowSpacing: 12", "strokeWidth: 3", "topLeftRadius: 8",
+    "property real gap: 12", "width: 3 * root.metrics.unit", "x: metrics.unit * 0.5",
+    "border.width: 1", "anchors.margins: 1", "duration: a ? 200 : 100", "font.bold: true",
+]
+ACCEPTED = [
+    'color: "transparent"', "color: Tokens.bgBase", "width: 1", "width: parent.width / 2",
+    "x: (parent.width - width) / 2", "spacing: root.metrics.space3", "strokeWidth: -1",
+    "y: root.metrics.space3 // 12 units", "duration: Tokens.durationFast", "height: 0",
+    "width: (width - 2 * metrics.marginX) * 0.28", "lineHeight: 1", "width: tiles.widthOf(3)",
+    "font.weight: Tokens.fontWeight", 'text: "40 games"',
 ]
 
 
-def literals(path: Path) -> list[str]:
-    found = []
-    text = path.read_text(encoding="utf-8")
-    for number, line in enumerate(text.splitlines(), 1):
-        code = re.sub(r"(?:^|\s)//.*", "", line)
-        found += [
-            f"{path}:{number}: {kind} written as a value: {line.strip()}"
-            for kind, rule in RULES
-            if rule.search(code)
-        ]
-    return found
-
-
 def main() -> int:
+    missed = [line for line in REFUSED if not literals(line)]
+    missed += [line for line in ACCEPTED if literals(line)]
+    if missed:
+        print("the rules are wrong about:", *missed, sep="\n", file=sys.stderr)
+        return 2
     files = [
         file
         for directory in sys.argv[1:]
         for file in sorted(Path(directory).rglob("*.qml"))
-        if file.name not in VALUES
+        if file.name not in VALUES | DRAWINGS
     ]
     if not files:
         print("no QML file to check", file=sys.stderr)
         return 2
-    found = [line for file in files for line in literals(file)]
+    found = [
+        f"{file}:{number}: {kind} written as a value: {line.strip()}"
+        for file in files
+        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1)
+        for kind in literals(line)
+    ]
     print("\n".join(found) or f"{len(files)} files take their values from Hearth.Design")
     return int(bool(found))
 

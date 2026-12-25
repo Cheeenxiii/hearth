@@ -25,6 +25,18 @@ Window {
         return item instanceof Image && item.status === Image.Loading || Array.from(item.children).some(reads);
     }
 
+    // An icon that the design system does not have draws nothing and says nothing.
+    function unknownIcon(item: Item): string {
+        if (item instanceof Icon && item.name !== "" && item.path === "")
+            return item.name;
+        return Array.from(item.children).reduce((found, child) => found || unknownIcon(child), "");
+    }
+
+    function fail(reason: string): void {
+        console.error(reason);
+        Qt.exit(1);
+    }
+
     function show(): void {
         if (page === "") {
             Qt.exit(0);
@@ -43,17 +55,23 @@ Window {
     }
 
     function keep(): void {
-        canvas.grabToImage(result => {
+        const icon = unknownIcon(frame);
+        if (icon !== "") {
+            fail(`${page}: no icon is called ${icon}`);
+            return;
+        }
+        const taken = canvas.grabToImage(result => {
             const file = `${out}${name}-${size}.png`;
             if (!result.saveToFile(Qt.url(file))) {
-                console.error(`${file} could not be written`);
-                Qt.exit(1);
+                fail(`${file} could not be written`);
                 return;
             }
             frame.source = "";
             shot += 1;
             show();
         }, Qt.size(width, height));
+        if (!taken)
+            fail(`${page} could not be drawn`);
     }
 
     visible: true
@@ -61,8 +79,7 @@ Window {
 
     Component.onCompleted: {
         if (!Qt.fontFamilies().includes(Tokens.fontFamily)) {
-            console.error(`${Tokens.fontFamily} is not installed: see image/typeface/README.md`);
-            Qt.exit(1);
+            fail(`${Tokens.fontFamily} is not installed: see image/typeface/README.md`);
             return;
         }
         Motion.reduced = true;

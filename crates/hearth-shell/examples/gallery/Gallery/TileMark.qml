@@ -18,7 +18,7 @@ Rectangle {
 
     Icon {
         anchors.centerIn: parent
-        size: root.metrics.captionSize
+        size: root.metrics.chevronSize
         name: root.icon
         color: Tokens.textPrimary
     }

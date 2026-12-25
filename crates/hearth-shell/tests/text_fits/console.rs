@@ -4,14 +4,19 @@
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use cxx::UniquePtr;
+use cxx_qt::QObject;
+use cxx_qt::casting::Upcast;
+use cxx_qt_lib::QObjectMutPtr;
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
 use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName};
 use hearth_shell::audio;
+use hearth_shell::bridge::controller::ffi::QAbstractListModel;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::drives::{Drive, DriveId};
@@ -178,6 +183,18 @@ pub struct Console {
 }
 
 impl Console {
+    /// The controller as QML takes it.
+    pub fn object(&mut self) -> QObjectMutPtr {
+        let model: Pin<&mut QAbstractListModel> = self.controller.pin_mut().upcast_pin();
+        let object: Pin<&mut QObject> = model.upcast_pin();
+        // SAFETY: the only engine that gets it goes before the console does, and uses
+        // it while the console runs nothing else.
+        #[allow(unsafe_code)]
+        unsafe {
+            QObjectMutPtr::from_raw(std::ptr::from_mut(object.get_unchecked_mut()))
+        }
+    }
+
     /// A console with `games` games and two controllers, at home.
     pub fn new(games: usize, scale: UiScale) -> Result<Self, Box<dyn Error>> {
         Self::prepared(games, scale, |_| {})

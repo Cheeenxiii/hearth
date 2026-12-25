@@ -8,7 +8,8 @@ Rectangle {
 
     required property Metrics metrics
     required property string icon
-    required property string text
+    // Empty where the name is always written beside the button.
+    property string text
     property bool focused: false
     // Whether A only says why nothing happens.
     property bool held: false

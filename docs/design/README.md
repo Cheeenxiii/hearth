@@ -21,7 +21,7 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [technical-needs.md](technical-needs.md) | What the shell needs from the compositor, the game host, the system image and services, and the library, with the current state of each |
 | [review-checklist.md](review-checklist.md) | The review list every design change is checked against |
 
-Mockups are drawn with the [gallery](charter.md#the-gallery), at 1280x800, 1920x1080 and on two outputs (1920x1080 above 1240x1080). They are kept outside the repository; the values in these documents and in `Hearth.Design` are the reference, and a mockup that disagrees with them is wrong.
+Mockups are drawn with the [gallery](charter.md#the-gallery), at 1920x1080 and 1280x800, and at 640x480 for the layouts of very small screens; for two outputs, one picture is drawn at the size of each (1920x1080 above 1240x1080). They are kept outside the repository; the values in these documents and in `Hearth.Design` are the reference, and a mockup that disagrees with them is wrong.
 
 ## Open questions
 

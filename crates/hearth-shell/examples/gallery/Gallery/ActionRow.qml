@@ -44,7 +44,6 @@ Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 metrics: root.metrics
                 icon: other.modelData.icon
-                text: ""
                 focused: root.focusIndex === other.index + 1
             }
 
@@ -54,7 +53,7 @@ Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: button.height + root.metrics.space3
                 metrics: root.metrics
-                textStyle: UiText.Caption
+                textStyle: UiText.Label
                 color: button.focused ? Tokens.textPrimary : Tokens.textSecondary
                 text: other.modelData.text
             }

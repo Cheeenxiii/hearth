@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
-import "../pieces"
+import Gallery
 
 // The rows, the buttons and what tells progress: at rest, focused and greyed.
 Screen {

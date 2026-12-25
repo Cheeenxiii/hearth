@@ -10,7 +10,7 @@ Shared by templates 1 to 4 and by T9 to T11.
 
 | Region | Geometry | Content |
 |---|---|---|
-| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List, T9 Controller, T10 Browse); nothing on T4 Stage and T11 Item; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, on Home only ([experience.md](experience.md#home)), left to right: airplane mode ([content.md](content.md#airplane-mode)), Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
+| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List, T9 Controller, T10 Browse); nothing on T11 Item, nor on T4 Stage unless it stands for the empty or failed content of a page, whose title stays; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, on Home only ([experience.md](experience.md#home)), left to right: airplane mode ([content.md](content.md#airplane-mode)), Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
 | Content | between the status bar and the hint bar | The template's regions |
 | Hint bar | right-aligned at `marginX`, `marginBottom` from the bottom | At most three hints, primary action rightmost |
 
@@ -38,19 +38,19 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 - **Top.** On the console, the title and the tab bar of T2, whose tabs never take the focus. In an application, the menu of `Hearth.Kit`: profile or settings at the left, search and pages in the middle, time at the right; the focus enters it from the first row.
 - **What has the focus**, in words, at `marginX`, from `tabbedContentTop` on the console and under the menu in an application: its name in display type on one line, or its logo; one line of facts in label type, `textSecondary`, separated by " · "; in an application, a summary on at most three lines in body type. It has no button, since A acts on the tile, and does not repeat the cover, which is in the row.
 - **Behind**, `bgBase`. A film or a series has its backdrop. A cover is never enlarged or blurred into one.
-- **Rows.** A heading in label type, then the tiles `space4` under it, `homeTileGap` apart, the first at `marginX`, the last cut by the edge of the screen when the row goes on. A row has at most twelve tiles, then one that opens the rest as a T2 Grid. Games are `homeTile` in the first row and `libraryTile` in the others. An empty row is not shown, and a row keeps the tile that it was left on.
+- **Rows.** A heading in label type, then the tiles `space4` under it, `homeTileGap` apart, the first at `marginX`, the last cut by the edge of the screen when the row goes on. A row has at most twelve tiles, then one that opens the rest as a T2 Grid. Games are `homeTile` in the first row and `libraryTile` in the others; the covers of films and books keep their shape and are `uprightTile` wide. An empty row is not shown, and a row keeps the tile that it was left on.
 - **Scrolling.** The row with the focus comes to one fixed line, and rows end under the hint zone as in T2.
 - **Focus on entry**: the first tile of the first row; on return, the tile that was left.
-- **Buttons.** A opens the tile, or does the one thing that it is there for; Menu shows its options; B goes back one level. On the home of an application, B goes from the rows to the menu, and from the menu asks to quit.
+- **Buttons.** A opens the tile, or, on a game that is not on the console, does the one thing to do with it; ≡ shows its options; B goes back one level. On the home of an application, B goes from the rows to the menu, and from the menu asks to quit.
 
 ### T11 Item
 
-- **Picture.** The cover at `marginX` from `contentTop`: `homeTile` wide when it is square, 300 when it is upright. A film or a series has its backdrop behind the page instead.
+- **Picture.** The cover at `marginX` from `contentTop`: `homeTile` wide when it is square, `uprightCover` when it is upright. A film or a series has its backdrop behind the page instead.
 - **Words**, `space6` beside the cover, or at `marginX` over the backdrop: the name in display type on at most two lines, or its logo; its facts as in T10; its progress when it is under way; a summary on at most four lines in body type, `readingWidth` at most.
-- **Actions**, on one line, an [ActionRow](design-system.md#components): the main one, then at most four round buttons with their names. What is rarely used is behind the last, "More", which Menu opens too.
+- **Actions**, on one line, an [ActionRow](design-system.md#components): the main one, then at most four round buttons with their names. What is rarely used is behind the last, "More", which ≡ opens too.
 - **What it holds**, under them: volumes in a row, episodes or songs as Rows; then what is like it, as one row of T10.
 - **Focus on entry**: the main action. Down goes to what it holds.
-- **Buttons.** B goes back; Menu opens "More" from the actions, and the options of what has the focus below them.
+- **Buttons.** B goes back; ≡ opens "More" from the actions, and the options of what has the focus below them.
 
 ### T12 Player
 
@@ -66,8 +66,8 @@ Every template has these.
 | State | What shows |
 |---|---|
 | Loading | The frame at once, with its title and the hints that act. After 500 ms, a [Spinner](design-system.md#components) where the content will be; never its outline in grey. A picture that is not read yet is a plain tile in `stroke` |
-| Empty | T4 in place of the content: the icon of the subject, what is missing, one sentence that says how to fill it, and the button that does it |
-| Failed | T4: the icon, what cannot be done and why, in plain words, and "Try again", focused. When a part alone fails, the rest stays and one line says so |
+| Empty | T4 in place of the content, under the title of the page: the icon of the subject, what is missing, one sentence that says how to fill it, and the button that does it |
+| Failed | T4 in the same place: the icon, what cannot be done and why, in plain words, and "Try again", focused. When a part alone fails, the rest stays and one line says so |
 | Without a network | What is on the machine shows first and works. The rest says that its server does not answer. No page is a dead end |
 | Cannot act yet | Greyed and focusable, with its reason ([Rules](#rules)) |
 
@@ -76,10 +76,12 @@ Every template has these.
 | Screen | Layout |
 |---|---|
 | 1920x1080, 1280x720, 1280x800, 1024x768, 2560x1080 | The templates as they are written: the number of columns and the height left change |
-| 640x480, 720x480, 720x720, on a panel of 3 to 4 inches | The same templates in the same order. Text keeps a size that can be read, so fewer things show at once |
+| 640x480, 720x480, 720x720, on a panel of 3 to 4 inches | Layouts of their own, below |
 | Upright, on a phone or a tablet; applications only | The same pages, words and order, with the regions one under the other |
 | Touch | Everything in an application; on the console, what [interaction.md](interaction.md#touch) lists |
-| Electronic paper; Hearth Reader only | The same pages, names and words. Nothing has the focus, so T10 has no words above its rows. Pages turn instead of scrolling, nothing fades and no tile is cut by the edge. Loading is said in words, since a spinner cannot turn. In T12, a tap in the middle shows the controls until the next one |
+| Electronic paper; Hearth Reader only | Layouts of its own, below. Nothing has the focus, so T10 has no words above its rows. Pages turn instead of scrolling, nothing fades and no tile is cut by the edge. Loading is said in words, since a spinner cannot turn. In T12, a tap in the middle shows the controls until the next one |
+
+A panel of 3 to 4 inches and electronic paper do not get the large layouts made smaller: each template has a layout drawn for them, with the same purpose, names, words, buttons and elements, and its own regions. A template says here how it is laid out there before a screen that uses it is built for them. None is settled yet.
 
 ## Layers
 
@@ -92,7 +94,7 @@ Every template has these.
 
 ## Rules
 
-- One template per screen; a screen never mixes two.
+- One template per screen; a screen never mixes two. The empty or failed state of a page is T4 in its place.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
 - Centred elements are exactly the boot scene, the failure screen, the T1 system row, the setting and the controller of T9, the row of tiles of Profiles and of "Who's playing?", the names under profile tiles and round buttons and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the area that an open panel does not cover: the centre of the output with no panel open, x = (`overlayPanelWidth` + W) / 2 over a left panel (game options, sort and filter), x = (W − `overlayPanelWidth`) / 2 over quick access. Where the area beside a panel is narrower than the dialog's width + 2 × `space4`, the dialog is centred on the output, over the panel. Notices sit at the top right of the output. Both have start-aligned text.
 - A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A greyed row whose value still matters (Date and Time while the network sets the clock) keeps it, in `textDisabled`, and its reason is the description. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).

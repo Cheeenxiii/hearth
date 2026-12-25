@@ -9,7 +9,7 @@ Read this before drawing a screen of Hearth, for the console or for one of its a
 5. **Use the words that exist**: those of the shell, and those that the applications share in [interface.md](https://github.com/hearth-console/hearth-cinema/blob/main/docs/interface.md).
 6. **Design the other states too**: loading, empty, failed, without a network ([States](templates.md#states)).
 7. **Compare** the screen with those of the consoles and applications that players know ([Models](design-system.md#models)). Their pictures stay out of the repositories.
-8. **Show it at the sizes that it must hold**: 1920x1080, 1280x800 and 640x480, and upright for an application on a phone ([Screens covered](templates.md#screens-covered)).
+8. **Show it on the screens that it must hold**: at 1920x1080 and 1280x800, upright for an application on a phone, and in the layout of its own that a very small screen or electronic paper has ([Screens covered](templates.md#screens-covered)).
 
 ## The gallery
 
@@ -19,6 +19,8 @@ A mockup is drawn with the components that the product has, never in HTML or in 
 cargo run -p hearth-shell --example gallery -- --out <directory>
 ```
 
-To draw a mockup, copy the page of [`examples/gallery/pages`](../../crates/hearth-shell/examples/gallery/pages) that is nearest to its template, change it, and give its path, with `--size 640x480` for another screen. A page is read when the gallery starts, so a change needs no new build. The covers need a graphics API: `QT_QPA_PLATFORM=offscreen` draws the rest without one, and `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` draws everything on a machine without a screen.
+To draw a mockup, copy the page of [`examples/gallery/pages`](../../crates/hearth-shell/examples/gallery/pages) that is nearest to its template to a directory outside the repository, change it, and give its path, with `--size 640x480` for another screen. A page is read when the gallery starts, so a change needs no new build. The covers need a graphics API: `QT_QPA_PLATFORM=offscreen` draws the rest without one, and `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` draws everything on a machine without a screen.
 
-CI draws the gallery with each change, so it cannot fall behind the components.
+CI draws the gallery with each change to the code and fails on any warning, so a page cannot name a component, a value, an icon or a picture that is gone.
+
+The pieces of the gallery that the shell does not have yet, the ActionRow and the TileMark, move to `Hearth.Shell` with its first screen that uses them. The applications have the ActionRow in `Hearth.Kit`.

@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import "../pieces"
+import Gallery
 
 // The type scale, and the colours of surfaces and states.
 Screen {

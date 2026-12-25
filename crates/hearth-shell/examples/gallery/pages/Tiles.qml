@@ -1,5 +1,5 @@
 import QtQuick
-import "../pieces"
+import Gallery
 
 // What a tile tells: its focus, and the marks on its cover.
 Screen {

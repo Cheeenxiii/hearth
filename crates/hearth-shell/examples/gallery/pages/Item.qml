@@ -1,7 +1,7 @@
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
-import "../pieces"
+import Gallery
 
 // T11 Item.
 Screen {
@@ -10,6 +10,10 @@ Screen {
     readonly property var game: Prints.all[1]
 
     hints: [
+        {
+            button: HintBar.Menu,
+            label: "More"
+        },
         {
             button: HintBar.Back,
             label: "Back"

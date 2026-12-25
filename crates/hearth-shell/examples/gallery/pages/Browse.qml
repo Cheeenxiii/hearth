@@ -1,6 +1,6 @@
 import QtQuick
 import Hearth.Design
-import "../pieces"
+import Gallery
 
 // T10 Browse.
 Screen {

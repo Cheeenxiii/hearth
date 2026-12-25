@@ -58,7 +58,7 @@ Manrope for Latin, Greek, Cyrillic and Vietnamese, a geometric sans serif chosen
 
 | Style | Size / line (units) | Use |
 |---|---|---|
-| display | 64 / 72 | First boot titles, the companion's title |
+| display | 64 / 72 | First boot titles, the companion's title, the name on T10 Browse and T11 Item |
 | title | 44 / 52 | Screen titles, dialog titles |
 | heading | 38 / 46 | Panel titles, settings page names, generated tile titles |
 | body | 32 / 42 | Rows, body text |
@@ -78,7 +78,7 @@ A television is read from a couch and a 7-inch panel at arm's length, so nothing
 | Any text | caption, 26 |
 | Text the player needs in order to act: rows, values, hints, tabs, notices, warnings, the reason a choice is greyed, the title of the focused tile | label, 30 |
 | Time and battery percentage in the status bar and the quick access header | `clockSize`, 40 |
-| Icons | `iconRow`, 44; the icon of the profile button when the profile has no picture, 39, three quarters of its disc; chevrons and the check of a Row, `chevronSize`, 36; an icon inside a line of text, the size of that text |
+| Icons | `iconRow`, 44; the icon of the profile button when the profile has no picture, 39, three quarters of its disc; chevrons and the check of a Row and the icon of a mark on a tile or an avatar, `chevronSize`, 36; an icon inside a line of text, the size of that text |
 | Button glyphs | `glyphSize`, 48 |
 
 A string that does not fit is shortened, wrapped or elided as its component says; its type is never made smaller. The secondary output during a game follows the same rule.
@@ -112,6 +112,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile grows into its gaps ([Motion](#motion)) and its slot keeps its size |
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
 | `libraryTile`, `libraryGap` | 228, 32 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGap`) / (`libraryTile` + `libraryGap`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGap`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the gap is the same between rows and between columns |
+| `uprightTile`, `uprightCover` | 200, 300 | Width of the cover of a film or a book, in a row and on its own page; its height follows its shape |
 | `systemButton`, `systemButtonGap`, `systemButtonIcon` | 96, 40, 52 | System row; the icon in a button |
 | `profileButton` | 52 | Disc of Home's profile button, as high as the status bar (`statusBarHeight`): 38.5 px on a 1280x800 panel, 34.7 px at 1280x720, 52 px at 1080p |
 | `profileTile`, `profileTileGap` | 192, 16 | [ProfileTile](#components): widest column of a profile; gap between two columns |
@@ -172,7 +173,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | Component | Specification |
 |---|---|
 | **GameTile** | Square; art cropped to fill; radius `radiusLarge`; focused, it grows in its slot ([Motion](#motion)) and nothing around it moves. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), `libraryGap` apart, the grid left-aligned at `marginX`; the title of the focused one is on the line of the hints ([Library](experience.md#library)). Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a plain tile, in `stroke`, with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, `space4` from its edges; nothing else is drawn. |
-| **TileMark** | What is told about a tile, one mark at most in a corner so that they never collide: at the top left, its state ("Paused", on this device); at the top right, the rest (seen, how many are left to read, its device is off). `space3` from the edges, `playerDot` high, radius `radiusSmall`, `bgElevated`, with an icon or caption text in `textPrimary`; "Paused" alone is in `accent`. What is under way (a download, a film, a book) has a ProgressBar `sliderTrack` high at the bottom, `space3` from the edges. |
+| **TileMark** | What is told about a tile, one mark at most in a corner so that they never collide: at the top left, its state ("Paused", on this device); at the top right, the rest (seen, how many are left to read, its device is off). `space3` from the edges, `playerDot` high, radius `radiusSmall`, `bgElevated`, with an icon at `chevronSize` or caption text in `textPrimary`; "Paused" alone is in `accent`. What is under way (a download, a film, a book) has a ProgressBar `sliderTrack` high at the bottom, `space3` from the edges. |
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
 | **FocusRing** | Around tiles, empty slots, system buttons and avatars: `focusGap` in the colour of the surface (`bgBase`; `bgElevated` in a dialog), then `focusRingWidth` in `focusRing`. It grows with what it surrounds. No glow and no breathing: once settled, focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. Greyed ([Unavailable elements](navigation.md#within-a-screen)): its icon in `textDisabled`, and the fill stays `bgElevated` when focused. |
@@ -186,7 +187,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **ProgressBar** | Track `meterHeight` high in `strokeStrong`, fully rounded, fill `accent`, no knob; when it reports a share, the percentage beneath in label type, `textSecondary`, tabular figures (update, installation, import); the storage bar shows no percentage. In a Row or on a tile, it is `sliderTrack` high and has no percentage beneath. |
 | **Speed graph** | On the page of downloads only, in its right column: the last minute, filled in `strokeStrong` under a line in `accent`, the speed above it at the left in label type with tabular figures and the period at the right in `textSecondary`. Redrawn once a second, while the page shows. |
 | **Button** | At least `buttonHeight` high, pill (radius `buttonHeight` / 2), label type, label centred, horizontal padding `buttonPadding`, at least `buttonMinWidth` wide; buttons stacked with other buttons are all as wide as the longest label among them asks, at least `buttonStackWidth` and at most the width of their column. A label longer than its button wraps, and the button grows ([Room for text](#room-for-text)). A button's fill at rest is `stroke`, whatever it does. Focused: `focusFill` with `textOnFocus` text. The main action of T11 has its icon at `iconRow` before its label, `space3` apart; no other button has one. |
-| **ActionRow** | The actions of T11, `space6` apart: a Button with its icon, then round buttons drawn as SystemButtons, each with its name of one or two words centred `space3` under it in caption type, `textSecondary`, `textPrimary` when focused. |
+| **ActionRow** | The actions of T11, `space6` apart: a Button with its icon, then round buttons drawn as SystemButtons, each with its name of one or two words centred `space3` under it in label type, `textSecondary`, `textPrimary` when focused. |
 | **Key** | A share of the [keyboard](keyboard.md) less `keyGap`, radius `radiusMedium`. Characters, Space and the ":" key of an address are `bgElevated`, the other keys `bgRaised`. A character, that ":" included, is in heading type; "Space", "Done", the name of the arrangement and that of the other page in label type; the rest are icons at `iconRow`, alone, as on any keyboard. The button that presses the key stands before them, `space2` apart. Pressed: `focusFill` with `textOnFocus` at once, back in `durationFast`. Focused: the same fill with the FocusRing, which leaves while the key is held. Shift shows an outlined arrow when off and a filled one for one capital; locked, it stays drawn as pressed, its arrow underlined. The forms of a letter are keys on a `bgOverlay` strip, the keyboard under them dimmed as by `scrim`. |
 | **Text field** | `textFieldWidth` wide and at least `textFieldHeight` high, radius `radiusMedium`, `bgRaised`, outline `strokeStrong`, padding `rowPadding`; the text on one line in heading type, scrolled to keep the caret in sight; a still caret `focusFrameWidth` wide in `accent`. The message, in `textPrimary`, and the line under it, in `textSecondary`, are in label type, `space3` from it. |
 | **Callout** | What one button of the controller does, on T9 Controller: `bgRaised`, radius `radiusMedium`, the button's glyph in `textSecondary` on the side of the drawing and the text beside it, aligned to it; focused, as a Row. Its line, in `textDisabled`, leaves level and goes straight to the button, where it ends in a dot in `textTertiary`; focused, both are in `focusRing`. A callout that takes no focus has no background and is in `textTertiary`. |
@@ -244,11 +245,12 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Quick access: Close game | `x` |
 | Quick access: Sleep | `moon` |
 | Quick access: Power | `power` |
+| Mark of a tile whose device is off | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
 | Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Avatar of a profile without a known picture | `user` |
-| Add a profile | `plus` |
+| Add a profile; "My list", among an item's actions | `plus` |
 | A profile's page: Name, Picture, Delete profile | `pencil-simple`, `user`, `trash` |
 | Settings > Language and region | `globe` |
 | Battery in five steps, charging | `battery-empty`, `battery-low`, `battery-medium`, `battery-high`, `battery-full`; `battery-charging` |
@@ -291,7 +293,7 @@ For each element, ask whether a picture would help the player find it among seve
 
 **In every case:**
 
-- An icon stands beside its label, never instead of it. Exceptions: the system row, which labels its focused button; the status bar and the quick access header; Home's bottom left; the level and bottom rows of quick access; the level indicator; the spinner; the [keyboard](keyboard.md)'s keys that every keyboard marks with a symbol.
+- An icon stands beside its label, never instead of it. Exceptions: the system row, which labels its focused button; the mark of a tile, whose words are in the facts of the focused tile; the status bar and the quick access header; Home's bottom left; the level and bottom rows of quick access; the level indicator; the spinner; the [keyboard](keyboard.md)'s keys that every keyboard marks with a symbol.
 - The rows of one group (under one SectionHeader, or between two gaps) all have a picture, or none has.
 - An icon stands for the subject or action that the [icon table](#icons) gives it. On one screen it repeats only for the same subject, such as several displays.
 - Colour is never the only sign of a state.

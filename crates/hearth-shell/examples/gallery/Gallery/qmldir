@@ -1,3 +1,4 @@
+module Gallery
 singleton Prints 1.0 Prints.qml
 Group 1.0 Group.qml
 TileRow 1.0 TileRow.qml

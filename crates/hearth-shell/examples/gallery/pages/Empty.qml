@@ -1,7 +1,7 @@
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
-import "../pieces"
+import Gallery
 
 // The empty state of any page, on T4 Stage.
 Screen {

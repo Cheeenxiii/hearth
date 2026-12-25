@@ -32,7 +32,8 @@ Rectangle {
 
     Icon {
         anchors.verticalCenter: parent.verticalCenter
-        x: (parent.width - root.iconRoom - label.contentWidth) / 2
+        anchors.right: label.horizontalCenter
+        anchors.rightMargin: label.contentWidth / 2 + root.metrics.space3
         visible: root.icon !== ""
         size: root.metrics.iconRow
         name: root.icon

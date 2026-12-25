@@ -6,28 +6,29 @@
 //! ```
 //!
 //! Without a page, it draws its own, in `pages/`. A page is an `Item` with the
-//! properties `metrics` and `shell`; its size is that of the screen.
+//! properties `metrics` and `shell`; its size is that of the screen. The pieces of
+//! those in `pages/` are the module `Gallery`.
 
 #[path = "../../tests/text_fits/console.rs"]
 #[expect(dead_code, reason = "a page needs a console at home, and no more")]
 mod console;
 
 use std::error::Error;
+use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::process::ExitCode;
 
 use clap::Parser;
-use cxx_qt::QObject;
-use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{
-    QGuiApplication, QList, QMap, QMapPair_QString_QVariant, QObjectMutPtr, QQmlApplicationEngine,
-    QString, QStringList, QUrl, QVariant,
+    QGuiApplication, QList, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QString,
+    QStringList, QUrl, QVariant,
 };
 use hearth_shell::settings::UiScale;
 
 use console::Console;
 
+/// Holds the module `Gallery`, which a page imports wherever it is.
+const MODULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/gallery");
 const PAGES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/gallery/pages");
 const STAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/gallery/stage.qml");
 
@@ -37,7 +38,7 @@ struct Options {
     #[arg(long)]
     out: PathBuf,
     /// A size of screen; those of a television and of a handheld without any.
-    #[arg(long = "size", default_values = ["1920x1080", "1280x800"])]
+    #[arg(long = "size", value_parser = size, default_values = ["1920x1080", "1280x800"])]
     sizes: Vec<String>,
     pages: Vec<PathBuf>,
 }
@@ -61,7 +62,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut properties = QMap::<QMapPair_QString_QVariant>::default();
     let out = format!("{}/", local_url(&options.out.canonicalize()?)?);
     for (name, value) in [
-        ("shell", QVariant::from(&object(&mut console))),
+        ("shell", QVariant::from(&console.object())),
         ("out", QVariant::from(&QString::from(out))),
         ("sizes", list(&options.sizes)),
         ("pages", list(&pages)),
@@ -70,6 +71,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     }
     let mut engine = QQmlApplicationEngine::new();
     let mut engine = engine.pin_mut();
+    engine.as_mut().add_import_path(&MODULES.into());
     engine.as_mut().set_initial_properties(&properties);
     engine
         .as_mut()
@@ -78,6 +80,16 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     engine.load(&QUrl::from_local_file(&STAGE.into()));
     let failed = app.pin_mut().exec() != 0;
     Ok(ExitCode::from(u8::from(failed)))
+}
+
+/// A size as `stage.qml` reads it.
+fn size(text: &str) -> Result<String, String> {
+    let side = |side: &str| side.parse::<NonZeroU16>().ok();
+    let (width, height) = text
+        .split_once('x')
+        .and_then(|(width, height)| Some((side(width)?, side(height)?)))
+        .ok_or("a size is a width and a height, as in 1280x800")?;
+    Ok(format!("{width}x{height}"))
 }
 
 fn own_pages() -> std::io::Result<Vec<PathBuf>> {
@@ -96,17 +108,4 @@ fn local_url(path: &Path) -> Result<String, Box<dyn Error>> {
 fn list(texts: &[String]) -> QVariant {
     let texts: Vec<_> = texts.iter().map(QString::from).collect();
     QVariant::from(&QStringList::from(&QList::from(texts)))
-}
-
-/// The controller of the console as QML takes it.
-fn object(console: &mut Console) -> QObjectMutPtr {
-    let model: Pin<&mut hearth_shell::bridge::controller::ffi::QAbstractListModel> =
-        console.controller.pin_mut().upcast_pin();
-    let object: Pin<&mut QObject> = model.upcast_pin();
-    // SAFETY: `main` drops the engine, declared last, before the console, which it
-    // does not touch while the engine runs.
-    #[allow(unsafe_code)]
-    unsafe {
-        QObjectMutPtr::from_raw(std::ptr::from_mut(object.get_unchecked_mut()))
-    }
 }
