@@ -52,6 +52,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
+# The licence of the C library in the static builds of the home service.
+[[annotations]]
+path = "crates/hearth-home/dist/licenses/musl.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2005-2020 Rich Felker, et al."
+SPDX-License-Identifier = "MIT"
+
 [[annotations]]
 path = "crates/hearth-shell/assets/vector-gamepads/**"
 precedence = "override"

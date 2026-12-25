@@ -18,6 +18,8 @@ pub struct Graph {
     pub crates: Vec<Crate>,
     /// Directories of the crates of the programs' own workspace.
     pub own: Vec<PathBuf>,
+    /// The crates that `crates.toml` names and no program is built from.
+    pub unused: BTreeSet<String>,
 }
 
 /// A crate from outside of the workspace.
@@ -157,14 +159,17 @@ impl Graph {
                 texts: installed,
             });
         }
-        for name in supplied.keys().filter(|name| !used.contains(*name)) {
-            problems.push(format!(
-                "{} names {name}, which is not used",
-                path.display()
-            ));
-        }
         ensure!(problems.is_empty(), "{}", problems.join("\n"));
-        Ok(Self { crates, own })
+        let unused = supplied
+            .keys()
+            .filter(|name| !used.contains(*name))
+            .map(|name| (*name).to_owned())
+            .collect();
+        Ok(Self {
+            crates,
+            own,
+            unused,
+        })
     }
 
     /// Installs the texts of every crate under `licenses`, in `crates/<id>/`.
@@ -377,10 +382,12 @@ bare v0.3.0
     }
 
     #[test]
-    fn a_listed_text_that_is_not_needed_is_refused() -> Result<()> {
-        let error = Fixture::new()?.error(&["bare", "full", "unused"]);
+    fn a_listed_text_that_is_not_needed_is_told() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let error = fixture.error(&["bare", "full"]);
         assert!(error.contains("full-1.0.0 is now published"), "{error}");
-        assert!(error.contains("names unused"), "{error}");
+        let graph = fixture.resolve(&["bare", "unused"])?;
+        assert_eq!(graph.unused, BTreeSet::from(["unused".to_owned()]));
         Ok(())
     }
 
