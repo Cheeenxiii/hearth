@@ -10,6 +10,7 @@ mod controllers_view;
 mod devices_view;
 mod drawing;
 pub mod drives;
+mod drives_view;
 mod files;
 pub mod first_boot;
 mod first_boot_view;

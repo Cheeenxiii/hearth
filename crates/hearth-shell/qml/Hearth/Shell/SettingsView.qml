@@ -25,6 +25,7 @@ Item {
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
     readonly property bool inStorageGames: shell.settingsPlace === Shell.AtStorageGames
     readonly property bool inKeptSaves: shell.settingsPlace === Shell.AtKeptSaves
+    readonly property bool inDrive: shell.settingsPlace === Shell.AtGamesDrive
     readonly property bool inController: shell.settingsPlace === Shell.AtController
     readonly property bool inControllerTest: shell.settingsPlace === Shell.AtControllerTest
     readonly property int firstController: shell.settingsRows.indexOf(Shell.ControllerRow)
@@ -38,6 +39,10 @@ Item {
     readonly property int firstHeadphones: shell.settingsRows.indexOf(Shell.HeadphonesRow)
     // The paired device of the focused row, or of the page open from it.
     readonly property var device: deviceAt(shell.settingsFocus)
+    readonly property int firstDrive: shell.settingsRows.indexOf(Shell.GamesDriveRow)
+    readonly property int firstDisk: shell.settingsRows.indexOf(Shell.DiskRow)
+    // The drive for games of the page open.
+    readonly property var pageDrive: shell.gamesDrives[shell.pageDrive] ?? null
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -59,7 +64,7 @@ Item {
             return Strings.clockHints(shell.editedField !== Shell.NoField);
         if (inSections && shell.settingsFocus < 0)
             return [back];
-        if (inSections || inZones || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
+        if (inSections || inZones || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || inDrive || opensPage(focusedRow, driveAt(shell.settingsFocus)) || focusedRow === Shell.DiskRow || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -73,7 +78,7 @@ Item {
                     label: Strings.switches(isOn(focusedRow))
                 }
             ];
-        if (value(focusedRow, network, device, null) !== "")
+        if (value(focusedRow, network, device, null, null) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
@@ -96,6 +101,19 @@ Item {
             return shell.devices[index - firstDevice] ?? null;
         case Shell.HeadphonesRow:
             return shell.headphones[index - firstHeadphones] ?? null;
+        default:
+            return null;
+        }
+    }
+
+    // The drive for games, or the disk that could be one, of the row at `index`;
+    // null for another row.
+    function driveAt(index) {
+        switch (shell.settingsRows[index]) {
+        case Shell.GamesDriveRow:
+            return shell.gamesDrives[index - firstDrive] ?? null;
+        case Shell.DiskRow:
+            return shell.disks[index - firstDisk] ?? null;
         default:
             return null;
         }
@@ -183,7 +201,7 @@ Item {
         }
     }
 
-    function label(row, network, device, controller) {
+    function label(row, network, device, controller, drive) {
         switch (row) {
         case Shell.ControllerRow:
             return Strings.controllerNumber(controller?.player ?? 0);
@@ -220,6 +238,12 @@ Item {
             return qsTr("System and other data");
         case Shell.FreeSpaceRow:
             return qsTr("Free space");
+        case Shell.NewGamesPlaceRow:
+            //: Where the games that the player adds are kept: on the console or on a drive.
+            return qsTr("New games go to");
+        case Shell.GamesDriveRow:
+        case Shell.DiskRow:
+            return Strings.driveName(drive);
         case Shell.InterfaceSizeRow:
             return qsTr("Interface size");
         case Shell.ScreenOffRow:
@@ -309,6 +333,8 @@ Item {
             return qsTr("Joins a network that doesn't show its name.");
         case Shell.DateAndTimeRow:
             return qsTr("Set here by hand, or by the network while the console is connected.");
+        case Shell.DiskRow:
+            return qsTr("Erases the drive, then keeps games on it. Saves stay on the console.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -389,7 +415,7 @@ Item {
         }
     }
 
-    function value(row, network, device, controller) {
+    function value(row, network, device, controller, drive) {
         switch (row) {
         case Shell.ControllerRow:
             return controller ? Strings.connectedController(controller) : "";
@@ -423,6 +449,16 @@ Item {
             return measured(shell.storageOther);
         case Shell.FreeSpaceRow:
             return measured(shell.storageFree);
+        case Shell.NewGamesPlaceRow:
+            //: Where new games are kept: on this console.
+            return shell.newGamesDrive < 0 ? qsTr("This console") : Strings.driveName(shell.gamesDrives[shell.newGamesDrive]);
+        case Shell.GamesDriveRow:
+            return drive ? driveRoom(drive) : "";
+        case Shell.DiskRow:
+            if (drive?.preparing)
+                //: A drive is being erased to keep games.
+                return qsTr("Preparing…");
+            return Strings.size(drive?.size ?? 0);
         case Shell.InterfaceSizeRow:
             return Strings.interfaceSize(shell.interfaceSize);
         case Shell.ScreenOffRow:
@@ -453,6 +489,30 @@ Item {
             return Strings.hourCycle(shell.twelveHour);
         default:
             return "";
+        }
+    }
+
+    // How a drive for games is.
+    function driveRoom(drive) {
+        if (!drive.connected)
+            return drive.damaged ? qsTr("Can't be read") : qsTr("Not connected");
+        if (drive.free < 0)
+            return qsTr("Calculating…");
+        //: %1 is what is free on a drive, such as "42 GB".
+        return qsTr("%1 free").arg(Strings.size(drive.free));
+    }
+
+    // The rows of the page of a drive: what can be done with it, then its games.
+    function driveRows(drive) {
+        const games = drive.games.map(game => storedGame(game));
+        switch (drive.action) {
+        case Shell.EjectDrive:
+            //: Makes a drive safe to remove.
+            return [{ text: qsTr("Eject") }, ...games];
+        case Shell.ForgetDrive:
+            return [{ text: qsTr("Forget this drive") }, ...games.map(game => Object.assign(game, { held: true }))];
+        default:
+            return games;
         }
     }
 
@@ -496,7 +556,9 @@ Item {
         }
     }
 
-    function opensPage(row) {
+    function opensPage(row, drive) {
+        if (row === Shell.GamesDriveRow)
+            return drive !== null && (drive.action !== Shell.NoDriveAction || drive.games.length > 0);
         if (row === Shell.StorageGamesRow)
             return shell.storageGames.length > 0;
         return [Shell.PairHeadphonesRow, Shell.HeadphonesRow, Shell.KeptSavesRow, Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow,
@@ -580,8 +642,8 @@ Item {
                     // above.
                     y: root.metrics.contentTop - headerRoom
                     height: {
-                        const end = description.text !== "" ? description.y : usage.visible ? root.contentBottom - usage.height : -1;
-                        return (end < 0 ? root.contentBottom : end - root.metrics.space4) - y;
+                        const end = description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom;
+                        return end - (usage.visible ? usage.height + root.metrics.space4 : 0) - y;
                     }
                     metrics: root.metrics
                     focusIndex: root.shell.settingsFocus
@@ -609,12 +671,18 @@ Item {
                                 if (index === root.firstHeadphones)
                                     //: The header of the headphones and speakers paired.
                                     return qsTr("Headphones");
+                                if (index === root.firstDrive)
+                                    return qsTr("Drives for games");
+                                if (index === root.firstDisk)
+                                    //: The header of the disks that can be erased to keep games.
+                                    return qsTr("Keep games on another drive");
                                 return root.header(modelData);
                             }
                             readonly property bool headed: header !== ""
                             readonly property var network: root.networkAt(index)
                             readonly property var device: root.deviceAt(index)
                             readonly property var controller: root.controllerAt(index)
+                            readonly property var drive: root.driveAt(index)
                             // Whether the search stands in the place of the networks.
                             readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
 
@@ -628,16 +696,16 @@ Item {
                                     return Strings.deviceIcon(device);
                                 return network ? root.signalIcon(network) : "";
                             }
-                            text: root.label(modelData, network, device, controller)
+                            text: root.label(modelData, network, device, controller, drive)
                             textElide: Text.ElideRight
-                            value: root.value(modelData, network, device, controller)
-                            cycles: value !== "" && !toggles && !opensPage && !network && !root.isReadOnly(modelData)
+                            value: root.value(modelData, network, device, controller, drive)
+                            cycles: value !== "" && !toggles && !opensPage && !network && !drive && !root.isReadOnly(modelData)
                             aligned: network !== null
                             mark: network?.secured ? "lock-simple" : ""
                             held: root.isGreyed(modelData, network)
                             toggles: root.toggles(modelData)
                             on: root.isOn(modelData)
-                            opensPage: network ? network.known && !held : root.opensPage(modelData)
+                            opensPage: network ? network.known && !held : root.opensPage(modelData, drive)
                             focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
 
                             UiText {
@@ -782,6 +850,25 @@ Item {
                 focusIndex: root.inKeptSaves ? root.shell.settingsPageFocus : -1
                 showsFocus: root.showsFocus
                 visible: root.inKeptSaves
+            }
+
+            ChoicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                metrics: root.metrics
+                title: Strings.driveName(root.pageDrive)
+                description: {
+                    if (root.pageDrive?.damaged)
+                        return qsTr("This drive can't be read. To use it again, forget it, then erase it.");
+                    if (!root.pageDrive?.connected)
+                        return qsTr("Connect the drive to play its games.");
+                    return root.pageDrive.games.length > 0 ? qsTr("Games, largest first. Choose one to remove it.") : "";
+                }
+                rows: root.pageDrive ? root.driveRows(root.pageDrive) : []
+                focusIndex: root.inDrive ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inDrive
             }
 
             Item {

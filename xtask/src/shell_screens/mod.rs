@@ -1411,6 +1411,7 @@ impl Session<'_> {
                 label: "GAMES",
                 size: 64_000_000_000,
                 mounts_at: Some(&drive),
+                for_games: None,
             })?;
             let layout = &layout;
             let step = |step| move |frame: &Frame| layout.shows_import_step(frame, step);
@@ -1456,6 +1457,7 @@ impl Session<'_> {
                 label: "HEARTH",
                 size: 32_000_000_000,
                 mounts_at: Some(&fixture::update_drive(data)?),
+                for_games: None,
             })?;
             let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
             capture("update-found", STILL, &choice, "the update of the drive")?;

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """A Bluetooth gamepad and headphones in pairing mode, for the wireless scenario.
 
-QEMU connects the guest's second serial port to this program, where Bumble emulates a
+QEMU connects a USB serial converter of the guest to this program, where Bumble emulates a
 Bluetooth adapter and what is within its range: a low-energy gamepad and classic
 headphones, which pair as such devices do, without a code. Once paired, the gamepad's B
 button is pressed again and again, as by a player whom the console asks to press a button.
 The headphones tell when sound reaches them.
 
-Usage: bluetooth.py <Unix socket to create for the serial port>
+Usage: bluetooth.py <Unix socket to create for the converter>
 """
 
 import asyncio

@@ -53,6 +53,29 @@ RemainAfterExit=yes
 ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
 ";
 
+/// Guest unit that writes the state of the kernel to the journal each time the compositor
+/// reports a frame that did not reach its output: the interrupts and the time of each CPU, its
+/// timers and what it runs, and the blocked tasks. The interrupts are read again a second after
+/// the rest: next to the timers due, they tell whether a CPU still takes its timer interrupt.
+pub const LATE_FRAMES_SERVICE: &str = "hearth-vm-late-frames.service";
+
+const LATE_FRAMES_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Report the state of the kernel when a frame is late
+# systemd.wants= on the kernel command line also applies in the initrd.
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+ExecStart=/usr/bin/sh -c '\
+journalctl --follow --lines=0 --output=cat _COMM=hearth-composit | \
+while read -r line; do \
+case \"$$line\" in *\"has not reached its output\"*) \
+cat /proc/interrupts /proc/stat; \
+for key in q w l; do echo $$key > /proc/sysrq-trigger; done; \
+sleep 1; cat /proc/interrupts;; \
+esac; done'
+";
+
 /// User unit of the scenarios that break the compositor from outside.
 const CRASH_SERVICE: &str = "hearth-vm-crash.service";
 
@@ -213,6 +236,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             IMPORTED_PACKAGE,
             DAMAGED_PACKAGE,
         ],
+        Scenario::GamesDrive => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::WindowsGame => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -378,6 +402,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
@@ -570,19 +595,20 @@ ExecStart=/usr/bin/rm /run/hearth/vm-restart-network
 ExecStart=/usr/bin/systemctl restart NetworkManager.service
 ";
 
-/// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
-/// which `bluetooth.py` emulates on the host.
+/// System unit of the wireless scenario: the Bluetooth adapter that `bluetooth.py` emulates on
+/// the host, behind a USB serial converter.
 const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
 
 const ADAPTER_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Bluetooth adapter on a serial port (VM wireless scenario)
+Description=Bluetooth adapter behind a USB serial converter (VM wireless scenario)
 ConditionPathExists=!/etc/initrd-release
 RequiresMountsFor=/run/payload
 
 [Service]
 Type=exec
-ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
+ExecStartPre=/usr/bin/udevadm wait --timeout=60 /dev/ttyUSB0
+ExecStart=/run/payload/radios/btattach --bredr /dev/ttyUSB0 --protocol h4 --speed 115200
 ";
 
 /// Drop-in of the network services in the wireless scenario: they start only once the
@@ -877,6 +903,10 @@ pub fn credentials(
             format!("systemd.extra-unit.{RESULTS_SERVICE}"),
             RESULTS_SERVICE_UNIT,
         ),
+        Credential::new(
+            format!("systemd.extra-unit.{LATE_FRAMES_SERVICE}"),
+            LATE_FRAMES_SERVICE_UNIT,
+        ),
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
@@ -1049,7 +1079,7 @@ pub fn credentials(
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
@@ -1137,7 +1167,9 @@ pub fn release_credentials(certificate: &str) -> [Credential; 2] {
 /// Extra kernel command line arguments, handed to systemd-stub. `serial_port` takes the
 /// kernel's messages.
 pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output]) -> String {
-    let mut cmdline = format!("console={serial_port} systemd.wants={RESULTS_SERVICE}");
+    let mut cmdline = format!(
+        "console={serial_port} systemd.wants={RESULTS_SERVICE} systemd.wants={LATE_FRAMES_SERVICE}"
+    );
     match scenario {
         // The initrd reads only `rd.` options for its own units.
         Scenario::InitrdFailure => {
@@ -1202,7 +1234,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1300,6 +1332,7 @@ mod tests {
         assert_eq!(
             kernel_cmdline("ttyS0", Scenario::Boot, &outputs),
             "console=ttyS0 systemd.wants=hearth-vm-results.service \
+             systemd.wants=hearth-vm-late-frames.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline("ttyS0", Scenario::Boot, &outputs[1..]).contains("video="));
@@ -1427,6 +1460,7 @@ mod tests {
                 "journal.forward_to_socket",
                 "systemd.extra-unit.run-hearthvm.mount",
                 "systemd.extra-unit.hearth-vm-results.service",
+                "systemd.extra-unit.hearth-vm-late-frames.service",
             ]
         );
         assert_eq!(
@@ -1434,7 +1468,7 @@ mod tests {
             Some("tmpfiles.extra")
         );
         assert_eq!(
-            names(Scenario::Games)[3..],
+            names(Scenario::Games)[4..],
             [
                 "systemd.extra-unit.run-payload.mount",
                 "systemd.extra-unit.hearth-vm-payload.service",
@@ -1465,6 +1499,7 @@ mod tests {
             (Scenario::Import, IMPORTED_COVER),
             (Scenario::Import, IMPORTED_PACKAGE),
             (Scenario::Import, DAMAGED_PACKAGE),
+            (Scenario::GamesDrive, TEST_ROM),
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),

@@ -604,9 +604,21 @@ impl Hearth {
         self.service.ready();
     }
 
+    /// Records that a watchdog ping is due. It goes out after the dispatch,
+    /// or once no output is stalled any more.
+    pub fn watchdog_ping_due(&mut self) {
+        if let Some(output) = self.stalled_output() {
+            tracing::error!(
+                output = output.name(),
+                "a frame has not reached its output in time; the watchdog ping waits for it"
+            );
+        }
+        self.service.ping_due();
+    }
+
     /// An output that has shown no frame for longer than the presentation
     /// deadline while it had one to show, if any.
-    pub fn stalled_output(&self) -> Option<&Output> {
+    fn stalled_output(&self) -> Option<&Output> {
         self.outputs
             .iter()
             .find(|e| {
@@ -893,8 +905,8 @@ impl State {
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
     /// where the layout put it, cancels the touches it took a toplevel away
-    /// from, forgets the surfaces of clients that are gone, and sends the
-    /// events queued for clients.
+    /// from, forgets the surfaces of clients that are gone, sends the
+    /// events queued for clients, and pings the watchdog if a ping is due.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
@@ -911,6 +923,8 @@ impl State {
         self.backend
             .retain_snapshots(|id| hearth.wants_snapshot(id));
         self.flush_clients();
+        let stalled = self.hearth.stalled_output().is_some();
+        self.hearth.service.ping_if_due(stalled);
     }
 
     /// Sends the events queued for clients.
