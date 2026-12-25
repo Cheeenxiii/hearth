@@ -15,8 +15,8 @@ Text over a picture is hard to read when the picture is bright or busy there, an
 - **A theme is a picture behind Home's recent view, or none.** It changes nothing else: neither a colour of the interface, nor an icon, nor a sound. The first one, Graphite, is the flat background of before, and that of every profile whose player chose nothing.
 - **Every other screen stays flat**: the library, Settings, the page of a game, dialogs, quick access and the companion screen. They hold dense text in three greys, and lists that fade into the background at their edges.
 - **It belongs to the profile.** Changing profile changes what is behind Home with the games and the avatar. It is chosen in Settings > Display, whose first row, "Theme", opens the list, with a small Home over the focused one at its side. It is the only setting that follows the profile: the others adapt the console to its screen, its room and its controllers, and not to a taste.
-- **The library stores it by name**, in a table `themes` of `library.sqlite` (`profile`, `theme`), an addition that an earlier version ignores. A profile without a row, or with a name this version does not know, has the first theme. A theme that has shipped is never renamed. Removing a profile deletes its row.
-- **Each picture lets the background through, enough for the text to be read.** `hearth-design` gives each its opacity over `bgBase`. A test computes the contrast of `textPrimary` on the brightest place of every picture, and refuses less than 4.5:1 (WCAG 2, level AA). All the text over the picture is therefore `textPrimary`. A tile without art and an empty slot are opaque.
+- **The library stores it by name**, in a table `themes` of `library.sqlite` (`profile`, `theme`), an addition that an earlier version ignores. A profile without a row, or with a name this version does not know, has the first theme. A theme that has shipped is never renamed. Removing a profile deletes its row; the row that an earlier version leaves there is read by nothing, since the id of a profile is never used again.
+- **Each picture lets the background through, enough for the text to be read.** `hearth-design` gives each its opacity over `bgBase`. A test computes the contrast of `textPrimary` on the brightest place of every picture, averaged over the width of the stroke of a letter, and refuses less than 4.5:1 (WCAG 2, level AA). All the text and icons over the picture are therefore `textPrimary`, the battery included: its shape and its notice tell that it is low. A tile without art and an empty slot are opaque.
 - **The pictures are files that the image installs**, as the avatars are, and not a choice of the player's own. Their sources and licences are in [assets.md](../design/assets.md#themes).
 
 ## Alternatives rejected
@@ -31,7 +31,7 @@ Text over a picture is hard to read when the picture is bright or busy there, an
 
 ## Consequences
 
-- The image grows by 4 MB. The shell reads one picture, at the size of the screen, and frees it for the flat theme.
+- The image grows by 4 MB. The shell holds one picture, at the size of the screen and no larger than its file: 4 MB decoded at 1280x800, 8 MB at 1080p, 15 MB on a 2160-line screen. Like the covers of Home, it stays during a game, so that Home shows at once. The flat theme costs nothing.
 - The [design system](../design/design-system.md#colour) no longer has a single background: a test of the pixels of Home sets its theme.
 - A new picture comes with its licence, its opacity and its name in the interface's languages.
 

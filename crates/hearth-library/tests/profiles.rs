@@ -273,6 +273,12 @@ fn a_profile_keeps_its_theme_until_it_is_removed() -> TestResult {
     for gone in [ada, ProfileId::generate()] {
         assert!(!console.library.set_theme(&gone, "coast")?);
     }
+    console.reopen_after(|database| {
+        let database = rusqlite::Connection::open(database)?;
+        let rows: u32 = database.query_row("SELECT count(*) FROM themes", [], |row| row.get(0))?;
+        assert_eq!(rows, 1);
+        Ok(())
+    })?;
     Ok(())
 }
 

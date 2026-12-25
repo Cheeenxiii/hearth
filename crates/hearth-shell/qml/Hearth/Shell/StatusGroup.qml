@@ -9,6 +9,7 @@ Row {
 
     required property ShellController shell
     required property Metrics metrics
+    property bool overPicture: false
 
     spacing: metrics.space5
 
@@ -32,6 +33,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         shell: root.shell
         metrics: root.metrics
+        overPicture: root.overPicture
     }
 
     Clock {

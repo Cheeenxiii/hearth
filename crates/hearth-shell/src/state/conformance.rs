@@ -5596,6 +5596,7 @@ impl State {
         for profile in profiles.listed() {
             (profile.id, &profile.avatar, &profile.theme).hash(&mut hasher);
         }
+        profiles.theme().hash(&mut hasher);
         (self.current, profiles.current(), profiles.waiting()).hash(&mut hasher);
         profiles.spinner().hash(&mut hasher);
         // What the screen last showed leads nowhere once it is closed.

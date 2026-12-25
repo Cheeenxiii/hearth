@@ -1,4 +1,5 @@
 import QtQuick
+import Hearth.Design
 import Hearth.Shell
 
 // The picture of a theme, which lets the background of the screens through so
@@ -12,8 +13,9 @@ Image {
 
     source: height > 0 ? shell.themeSource(theme) : ""
     opacity: shell.themeOpacity(theme)
-    // Read at the size it shows, without its shape being known.
-    sourceSize.height: Math.max(height, width * 9 / 16) * Screen.devicePixelRatio
+    // Read at the size it shows, and never larger than its file.
+    sourceSize.height: Math.min(Tokens.themeHeight, Math.max(height, width * 9 / 16) * Screen.devicePixelRatio)
+    retainWhileLoading: true
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
 }

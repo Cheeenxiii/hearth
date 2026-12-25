@@ -298,6 +298,7 @@ WindowContent {
                 metrics: metrics
                 shell: root.shell
                 showsTime: root.recentOpen
+                overPicture: recent.overPicture
 
                 ProfileButton {
                     visible: root.recentOpen
@@ -485,6 +486,7 @@ WindowContent {
         GameTile {
             anchors.fill: parent
             metrics: metrics
+            color: Tokens.bgTile
             name: launch.game >= 0 ? root.shell.titleName(launch.game) : ""
             cover: launch.game >= 0 ? root.shell.titleCover(launch.game) : ""
             paused: launch.launched < 0 && launch.game === root.shell.suspendedGame

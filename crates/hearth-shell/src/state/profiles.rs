@@ -112,6 +112,8 @@ pub struct Profiles {
     removing: BTreeSet<ProfileId>,
     /// The picture of the profile that the library is adding.
     adding: Option<&'static str>,
+    /// The theme that the library is storing, and whose it is: it shows already.
+    theming: Option<(ProfileId, &'static str)>,
     /// How the view words the name of a player who chose none, `%1` its
     /// number.
     default_name: String,
@@ -206,9 +208,14 @@ impl Profiles {
     /// The theme of the current profile, by its place in [`themes::THEMES`].
     pub fn theme(&self) -> usize {
         let current = self.current();
-        self.listed()
-            .find(|profile| Some(profile.id) == current)
-            .map_or(0, |profile| themes::position(&profile.theme))
+        let chosen = self
+            .theming
+            .filter(|&(profile, _)| Some(profile) == current);
+        let stored = || {
+            let profile = self.listed().find(|profile| Some(profile.id) == current);
+            profile.map_or("", |profile| &profile.theme)
+        };
+        themes::position(chosen.map_or_else(stored, |(_, theme)| theme))
     }
 
     /// The profile whose tile is focused, or whose page shows.
@@ -679,19 +686,11 @@ impl Shell {
     }
 
     /// Gives the current profile the theme at `index`.
-    pub(super) fn choose_theme(&self, index: usize) -> Vec<Effect> {
-        let theme = themes::THEMES.get(index);
-        self.profiles
-            .current()
-            .zip(theme)
-            .map(|(profile, theme)| {
-                Effect::Profile(Request::SetTheme {
-                    profile,
-                    theme: theme.name,
-                })
-            })
-            .into_iter()
-            .collect()
+    pub(super) fn choose_theme(&mut self, index: usize) -> Vec<Effect> {
+        let theme = themes::THEMES.get(index).map(|theme| theme.name);
+        self.profiles.theming = self.profiles.current().zip(theme);
+        let set = |(profile, theme)| Effect::Profile(Request::SetTheme { profile, theme });
+        self.profiles.theming.map(set).into_iter().collect()
     }
 
     /// Asks for the name of the focused profile, from the one that shows.
@@ -799,6 +798,9 @@ impl Shell {
                 Vec::new()
             }
             Report::ThemeSet { profile, theme } => {
+                self.profiles
+                    .theming
+                    .take_if(|chosen| *chosen == (profile, theme));
                 for listed in &mut self.profiles.list {
                     if listed.id == profile {
                         theme.clone_into(&mut listed.theme);
@@ -860,9 +862,13 @@ impl Shell {
                 profiles.adding = None;
                 NoticeKind::ProfileNotAdded
             }
-            Request::SetAvatar { .. } | Request::SetTheme { .. } | Request::Rename { .. } => {
+            Request::SetTheme { profile, theme } => {
+                profiles
+                    .theming
+                    .take_if(|chosen| *chosen == (profile, theme));
                 NoticeKind::ProfileNotChanged
             }
+            Request::SetAvatar { .. } | Request::Rename { .. } => NoticeKind::ProfileNotChanged,
             Request::Remove(profile) => {
                 profiles.removing.remove(&profile);
                 NoticeKind::ProfileNotRemoved

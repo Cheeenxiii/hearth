@@ -3,9 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use hearth_games::{ButtonLayout, Picture, Surround};
-
 use hearth_design::themes::THEMES;
+use hearth_games::{ButtonLayout, Picture, Surround};
 
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};

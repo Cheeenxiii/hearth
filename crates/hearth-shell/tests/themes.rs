@@ -1,4 +1,5 @@
-//! The text of Home can be read over the picture of every theme.
+//! `textPrimary`, the one colour of the text over the picture of a theme, can be
+//! read on every picture.
 
 use std::error::Error;
 use std::path::Path;

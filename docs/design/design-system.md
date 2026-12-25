@@ -26,7 +26,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgOverlay` | `#18191c`, opaque | Quick access and other panels |
 | `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panel it opens itself (sort and filter); under quick access the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
 | `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under quick access, so that the game under it, which goes on, stays readable; also over the blurred ground of a [cover](#components) |
-| `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks; `stroke` also fills a button at rest, the tile of a game without art and the disc of an avatar whose picture is not read or missing, on any surface |
+| `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks; `stroke` also fills a button at rest, the tile of a game without art, but on Home (`bgTile`), and the disc of an avatar whose picture is not read or missing, on any surface |
 | `bgTile` | `stroke` over `bgBase`, opaque | The tile of a game without art on Home, over which the picture of a theme does not show |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#c3c6cc` | Values, secondary text |
@@ -53,7 +53,7 @@ Contrast of each text colour on the surfaces it is used on (WCAG 2 ratio; `bgOve
 
 On `focusFill` only `textOnFocus` is used.
 
-Over the picture of a theme, all the text of Home is `textPrimary`. Each picture has an opacity over `bgBase` that leaves it 4.5:1 at least on the brightest place, which a test computes (`crates/hearth-shell/tests/themes.rs`).
+Over the picture of a theme, all the text and icons of Home are `textPrimary`, the battery included, which keeps its shape and loses its colour. Each picture has an opacity over `bgBase` that leaves `textPrimary` 4.5:1 at least on its brightest place, averaged over the width of the stroke of a letter; a test computes it (`crates/hearth-shell/tests/themes.rs`).
 
 `textDisabled` (2.9 on `bgBase`, 2.7 on `bgOverlay`, 2.4 on `bgElevated`) marks a button or row that cannot act yet (it stays focusable, and A on it shows the reason in a notice), always next to a line in `textSecondary` that says why. Colour is never the only signal: focus also adds a frame or a ring, or inverts the fill, and a destructive entry names its action and asks for confirmation.
 
@@ -398,6 +398,7 @@ A spring is a pair of `SpringAnimation` values. Its stiffness is 62.5 times `spr
 | `pressScale`, `rowPressScale` | 0.96, 0.985 |
 | `launchScale` | 1.5 |
 | `coverFillShare` | 0.9, the least part of a cover that shows when it fills its [tile](#components) |
+| `themeHeight` | 1440, the lines of the files of the [themes](content.md#themes), whose pictures are never read larger |
 | `dialogScale`, `knobScale` | 0.94, 1.22 |
 | `liftEpsilon` | 0.0005, how near its end a change of size stops |
 

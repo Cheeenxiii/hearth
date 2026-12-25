@@ -64,9 +64,9 @@ Item {
 
                         visible: entry.game !== root.away
                         width: root.metrics.homeTile
-                        color: Tokens.bgTile
                         height: width
                         metrics: root.metrics
+                        color: Tokens.bgTile
                         name: entry.name
                         cover: entry.cover
                         showsTitle: false

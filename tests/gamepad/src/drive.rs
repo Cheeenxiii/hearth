@@ -222,7 +222,7 @@ const DONE: Key = (4, 10);
 pub const CANYON: usize = 2;
 pub const COAST: usize = 3;
 
-/// More than a list or the tabs of the settings hold, so that Down or R1 as many times ends on
+/// More than the tabs of the settings and any of their lists but the themes hold, so that Down or R1 as many times ends on
 /// the last one.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);

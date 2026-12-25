@@ -1097,7 +1097,8 @@ fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output
                 continue;
             }
             if let Some((other, ..)) = screens.iter().find(|(_, other_content, other)| {
-                [content, *other_content].contains(&Content::Screen)
+                (*other_content == content && content == Content::Themed
+                    || [content, *other_content].contains(&Content::Screen))
                     && !picture.shows_other_screen(other)
             }) {
                 bail!(

@@ -70,4 +70,7 @@ QtObject {
     readonly property real dialogScale: 0.94
     readonly property real knobScale: 1.22
     readonly property int pressTime: 75
+
+    // Lines of the files of the themes' pictures, which are never read larger.
+    readonly property int themeHeight: 1440
 }

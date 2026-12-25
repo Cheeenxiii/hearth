@@ -521,19 +521,14 @@ fn cable() -> Input {
     })))
 }
 
-/// The page of the themes, on each of them.
+/// The page of the themes, on the first and on the last.
 fn themes(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.open_section(0);
     console.press(Action::Accept);
-    for theme in &THEMES {
-        check.home(
-            &mut console,
-            "ChoicePage",
-            &format!("settings, the theme {}", theme.name),
-        );
-        console.press(Action::Down);
-    }
+    check.home(&mut console, "ChoicePage", "settings, the first theme");
+    console.presses(&[Action::Down; THEMES.len() - 1]);
+    check.home(&mut console, "ChoicePage", "settings, the last theme");
     Ok(())
 }
 

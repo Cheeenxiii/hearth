@@ -11,6 +11,8 @@ Item {
     required property Metrics metrics
     required property ShellController shell
     property bool showsTime
+    // Whether the picture of a theme is behind it.
+    property bool overPicture: false
     default property alias leading: leadingRow.data
 
     anchors.left: parent.left
@@ -34,5 +36,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         shell: root.shell
         metrics: root.metrics
+        overPicture: root.overPicture
     }
 }

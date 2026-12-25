@@ -680,7 +680,7 @@ SETTINGS = [
          OPENER_GONE),
     section_page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), OPENER_GONE),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
-    single_choice("Theme page", "content.md#display", "row:theme", "apply the theme to the current profile",
+    single_choice("Theme page", "content.md#themes", "row:theme", "apply the theme to the current profile",
                   *SECTION_TABS),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump(), *SECTION_TABS),

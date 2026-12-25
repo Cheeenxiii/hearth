@@ -116,7 +116,7 @@ pub struct ShellControllerRust {
     services: Services,
     /// Read once: none of it changes while the shell runs.
     about: About,
-    /// Where the files of the pictures of profiles are.
+    /// Where the files of the pictures of the profiles and of the themes are.
     pictures: Pictures,
     text_entry: UniquePtr<TextEntryView>,
     program_keyboard: UniquePtr<TextEntryView>,
