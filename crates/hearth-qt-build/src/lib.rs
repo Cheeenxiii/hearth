@@ -1,5 +1,5 @@
-//! What the build scripts of the shell, of the recovery client and of the
-//! design module share: Qt's own tools, the `hearth_shell_v1` client generated
+//! What the build scripts of the shell, of the programs that take its place and
+//! of the design module share: Qt's own tools, the `hearth_shell_v1` client generated
 //! from the protocol XML, and the compiled translations.
 
 use std::env;

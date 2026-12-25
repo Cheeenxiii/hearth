@@ -27,7 +27,6 @@ mod network_view;
 pub mod paths;
 pub mod profiles;
 pub mod settings;
-pub mod sounds;
 pub mod state;
 pub mod supervisor;
 pub mod updates;

@@ -30,6 +30,7 @@ use hearth_games::{
     SaveError, SeenButtons, Surround, SystemId,
 };
 use hearth_library::{Candidate, Game, NotImported, Play, Profile, ProfileName, Reason};
+use hearth_sounds::SoundSender;
 use hearth_wireless::{bluetooth, network};
 use tracing::{debug, error, info};
 
@@ -51,7 +52,6 @@ use crate::library::Library;
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
-use crate::sounds::SoundSender;
 use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
@@ -162,7 +162,7 @@ impl ShellController {
         self.as_mut().rust_mut().publish_text_entry();
         self.as_mut().request_game_buttons(&before);
         if let Some(sound) = self.shell.sound()
-            && self.services.sounds.send(sound).is_err()
+            && self.services.sounds.send(sound.into()).is_err()
         {
             error!("nothing plays the interface sounds any more");
         }

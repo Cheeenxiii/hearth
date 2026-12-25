@@ -678,6 +678,16 @@
       <arg name="labels" type="uint" enum="hearth_shell_v1.button_labels"/>
     </event>
 
+    <event name="vibration">
+      <description summary="whether the controller can vibrate">
+        Sent before the first controllers_done if the controller has motors
+        that InputPlumber drives, and whenever that changes, each time followed
+        by controllers_done: its motors are often found after the rest of it.
+        Without this event it cannot vibrate.
+      </description>
+      <arg name="available" type="uint" summary="0 when it cannot"/>
+    </event>
+
     <event name="player">
       <description summary="the controller's player number">
         Sent before the first controllers_done and whenever the number
@@ -720,6 +730,15 @@
         it, which it does on guide and quick.
       </description>
       <arg name="input" type="new_id" interface="hearth_controller_input_v1"/>
+    </request>
+
+    <request name="vibrate">
+      <description summary="make the controller vibrate for a moment">
+        Turns the motors on at full strength for half a second, to test them.
+        The compositor turns them off. Does nothing while a game is connected,
+        whose motors they are, after set_vibration with 0, and on a controller
+        that cannot vibrate.
+      </description>
     </request>
   </interface>
 

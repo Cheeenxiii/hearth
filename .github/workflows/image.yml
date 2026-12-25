@@ -77,7 +77,7 @@ jobs:
             ^crates/hearth-compositor/src/backend/drm/
             ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
-            ^crates/hearth-(machine|recovery|system)/src/
+            ^crates/hearth-(machine|recovery|report|self-test|shell-client|system)/(cpp|src)/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -361,9 +361,9 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --payload out/payload --timeout 600
 
-      - name: The self-test drive starts the console, reports on the machine and leaves its disk alone
+      - name: The self-test drive goes through its tests, reports on the machine and leaves its disk alone
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
-        run: target/debug/xtask vm --twin steam-deck-lcd --scenario self-test --label self-test
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario self-test --label self-test --timeout 400
 
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}

@@ -104,6 +104,7 @@ pub enum ControllerEvent {
     Connection(ConnectionType),
     Device(String),
     ButtonLabels(ButtonLabels),
+    Vibration(bool),
     Player(u32),
     Active,
     Removed,
@@ -630,6 +631,12 @@ impl Client {
         self.shell()?.stop_vibration();
         self.connection.flush()?;
         Ok(())
+    }
+
+    /// Makes controller `id` vibrate for a moment.
+    pub fn vibrate(&mut self, id: u32) -> anyhow::Result<()> {
+        self.controller(id)?.vibrate();
+        self.roundtrip()
     }
 
     /// The object of the controller `id`.
@@ -1875,6 +1882,9 @@ impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for ClientState {
             hearth_controller_v1::Event::ButtonLabels {
                 labels: WEnum::Value(labels),
             } => ControllerEvent::ButtonLabels(labels),
+            hearth_controller_v1::Event::Vibration { available } => {
+                ControllerEvent::Vibration(available != 0)
+            }
             hearth_controller_v1::Event::Player { number } => ControllerEvent::Player(number),
             hearth_controller_v1::Event::Active => ControllerEvent::Active,
             hearth_controller_v1::Event::Removed => ControllerEvent::Removed,

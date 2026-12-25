@@ -1551,8 +1551,8 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-qt-build",
+ "hearth-shell-client",
  "hearth-system",
- "thiserror 2.0.21",
  "tracing",
  "zbus 6.8.0",
 ]
@@ -1574,6 +1574,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-self-test"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "hearth-design",
+ "hearth-qt-build",
+ "hearth-shell-client",
+ "hearth-sounds",
+ "hearth-system",
+ "serde",
+ "tempfile",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
@@ -1592,6 +1613,7 @@ dependencies = [
  "hearth-library",
  "hearth-machine",
  "hearth-qt-build",
+ "hearth-sounds",
  "hearth-system",
  "hearth-test-inputplumber",
  "hearth-test-localed",
@@ -1600,11 +1622,9 @@ dependencies = [
  "hearth-test-timedated",
  "hearth-test-udisks",
  "hearth-wireless",
- "hound",
  "libc",
  "pipewire",
  "pkg-config",
- "rtrb",
  "rustix 1.1.6",
  "serde",
  "serde_json",
@@ -1613,6 +1633,35 @@ dependencies = [
  "toml",
  "tracing",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-shell-client"
+version = "0.0.0"
+dependencies = [
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "hearth-design",
+ "hearth-qt-build",
+ "hearth-system",
+ "thiserror 2.0.21",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-sounds"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "hearth-design",
+ "hearth-test-pipewire",
+ "hound",
+ "pipewire",
+ "rtrb",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

@@ -13,10 +13,17 @@ pub mod ffi {
         type Direction = hearth_design::bridge::Direction;
     }
 
-    // SAFETY: defined in cpp/recovery_host.cpp with this signature; it only
+    // SAFETY: the types of hearth-shell-client, declared with its headers.
+    unsafe extern "C++" {
+        include!("hearth-shell-client/shell_client.h");
+        type Button = hearth_shell_client::Button;
+        type ShellClient = hearth_shell_client::ShellClient;
+    }
+
+    // SAFETY: defined in cpp/controller_factory.cpp with this signature; it only
     // constructs the object.
     unsafe extern "C++" {
-        include!("hearth-recovery/recovery_host.h");
+        include!("hearth-recovery/controller_factory.h");
         #[rust_name = "new_recovery_controller"]
         fn newRecoveryController(setup: RecoverySetup) -> UniquePtr<RecoveryController>;
     }
@@ -26,17 +33,6 @@ pub mod ffi {
         state: Box<RecoveryControllerRust>,
     }
 
-    /// `crate::state::Button`.
-    enum Button {
-        Accept,
-        Back,
-        Up,
-        Down,
-        Left,
-        Right,
-        Home,
-    }
-
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
     // implemented in Rust.
     #[auto_cxx_name]
@@ -44,6 +40,7 @@ pub mod ffi {
         #[qobject]
         #[qml_element]
         #[qml_uncreatable]
+        #[base = ShellClient]
         // Whether the client has something to show.
         #[qproperty(bool, shown)]
         // The boot scene shows, not the failure screen.
@@ -66,11 +63,18 @@ pub mod ffi {
         #[qsignal]
         fn boundary_reached(self: Pin<&mut RecoveryController>, direction: Direction);
 
-        fn press(self: Pin<&mut RecoveryController>, button: Button);
-        /// Whether a game is in front.
+        #[inherit]
+        #[qsignal]
+        fn show_requested(self: Pin<&mut RecoveryController>);
+
+        #[cxx_override]
+        fn press(self: Pin<&mut RecoveryController>, button: Button, controller: i64);
+        #[cxx_override]
         fn foreground(self: Pin<&mut RecoveryController>, game: bool);
-        /// The primary output shows the first frame of its window.
-        fn drawn(self: &RecoveryController);
+        #[cxx_override]
+        fn hints(self: Pin<&mut RecoveryController>, labels: ButtonLabels, confirms_right: bool);
+        #[cxx_override]
+        fn drawn(self: Pin<&mut RecoveryController>);
     }
 
     impl cxx_qt::Threading for RecoveryController {}
@@ -78,4 +82,4 @@ pub mod ffi {
     impl UniquePtr<RecoveryController> {}
 }
 
-pub use ffi::{Button, RecoveryController, RecoverySetup, new_recovery_controller};
+pub use ffi::{RecoveryController, RecoverySetup, new_recovery_controller};

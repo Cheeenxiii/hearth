@@ -42,24 +42,48 @@ const AUDIBLE: f32 = 0.02;
 /// Sounds that wait for the output, at most.
 const QUEUE: usize = 16;
 
-pub type SoundSender = pw::channel::Sender<Sound>;
+/// Asks for sounds.
+pub type SoundSender = pw::channel::Sender<Play>;
 
-/// What the shell asks for, and where it is played from.
-pub fn channel() -> (SoundSender, pw::channel::Receiver<Sound>) {
-    pw::channel::channel()
-}
-
+/// The left and the right channel.
 type Frame = [f32; CHANNELS];
 
+/// A sound to play.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Play {
+    sound: Sound,
+    /// Over the level of the sound, for each channel.
+    gains: Frame,
+}
+
+impl From<Sound> for Play {
+    /// On both sides, at its level.
+    fn from(sound: Sound) -> Self {
+        let gains = [1.0; CHANNELS];
+        Self { sound, gains }
+    }
+}
+
+impl Play {
+    /// On the left only, or on the right only, its loudest sample at `peak_db`
+    /// decibels of full scale.
+    pub fn on_one_side(sound: Sound, right: bool, peak_db: f32) -> Self {
+        let mut gains = [0.0; CHANNELS];
+        gains[usize::from(right)] = 10_f32.powf((peak_db - sound.peak_db()) / 20.0);
+        Self { sound, gains }
+    }
+}
+
 /// Plays each sound sent to the returned sender, on a thread of its own, for
-/// as long as the process lives.
-pub fn play() -> Result<SoundSender> {
+/// as long as the process lives. `name` is that of the program, for the sound
+/// server.
+pub fn play(name: &'static str) -> Result<SoundSender> {
     let clips = Arc::new(Clips::decode()?);
-    let (sender, asked) = channel();
+    let (sender, asked) = pw::channel::channel();
     thread::Builder::new()
         .name("sounds".into())
         .spawn(move || {
-            if let Err(error) = serve(None, &clips, asked) {
+            if let Err(error) = serve(name, None, &clips, asked) {
                 error!(
                     error = format!("{error:#}"),
                     "the interface sounds are lost"
@@ -119,18 +143,19 @@ fn decode(sound: Sound) -> Result<Vec<Frame>> {
 /// at the socket `remote` or the session's, is made for the first sound, and
 /// again for the first one after it is lost.
 fn serve(
+    name: &str,
     remote: Option<&str>,
     clips: &Arc<Clips>,
-    asked: pw::channel::Receiver<Sound>,
+    asked: pw::channel::Receiver<Play>,
 ) -> Result<()> {
     pw::init();
     let main_loop = MainLoopRc::new(None).context("cannot create the loop")?;
     let waiting = Rc::new(RefCell::new(Vec::new()));
     let _asked = asked.attach(main_loop.loop_(), {
         let waiting = Rc::clone(&waiting);
-        move |sound| {
+        move |play| {
             waiting.borrow_mut().push(Cue {
-                sound,
+                play,
                 asked: Instant::now(),
             });
         }
@@ -149,7 +174,9 @@ fn serve(
         for cue in waiting.take() {
             let connected = match &mut player {
                 Some(player) => Ok(player),
-                None => Player::connect(remote, &main_loop, clips).map(|new| player.insert(new)),
+                None => {
+                    Player::connect(name, remote, &main_loop, clips).map(|new| player.insert(new))
+                }
             };
             let was_reached = std::mem::replace(&mut reached, connected.is_ok());
             match connected {
@@ -171,7 +198,7 @@ fn serve(
 
 /// A sound to play, and when it was asked for.
 struct Cue {
-    sound: Sound,
+    play: Play,
     asked: Instant,
 }
 
@@ -190,7 +217,12 @@ struct Player {
 }
 
 impl Player {
-    fn connect(remote: Option<&str>, main_loop: &MainLoopRc, clips: &Arc<Clips>) -> Result<Self> {
+    fn connect(
+        name: &str,
+        remote: Option<&str>,
+        main_loop: &MainLoopRc,
+        clips: &Arc<Clips>,
+    ) -> Result<Self> {
         let context =
             pw::context::ContextRc::new(main_loop, None).context("cannot create the context")?;
         let server = remote.map(|remote| {
@@ -214,12 +246,12 @@ impl Player {
             .register();
         let stream = StreamRc::new(
             core.clone(),
-            "hearth-shell",
+            name,
             pw::properties::properties! {
                 *pw::keys::MEDIA_TYPE => "Audio",
                 *pw::keys::MEDIA_CATEGORY => "Playback",
                 *pw::keys::MEDIA_ROLE => "Notification",
-                *pw::keys::NODE_NAME => "hearth-shell",
+                *pw::keys::NODE_NAME => name,
                 *pw::keys::NODE_LATENCY => NODE_LATENCY,
             },
         )
@@ -318,9 +350,9 @@ fn format() -> Result<Vec<u8>> {
 struct Mix {
     clips: Arc<Clips>,
     queue: rtrb::Consumer<Cue>,
-    /// The next frame of each sound that plays, in the order of
+    /// The next frame of each sound that plays and its gains, in the order of
     /// [`Sound::ALL`].
-    playing: [Option<usize>; Sound::ALL.len()],
+    playing: [Option<(usize, Frame)>; Sound::ALL.len()],
 }
 
 impl Mix {
@@ -337,7 +369,7 @@ impl Mix {
     fn start(&mut self) {
         while let Ok(cue) = self.queue.pop() {
             if cue.asked.elapsed() < STALE_AFTER {
-                self.playing[cue.sound as usize] = Some(0);
+                self.playing[cue.play.sound as usize] = Some((0, cue.play.gains));
             }
         }
     }
@@ -346,12 +378,14 @@ impl Mix {
     fn next(&mut self) -> Frame {
         let mut mixed = [0.0; CHANNELS];
         for (playing, clip) in self.playing.iter_mut().zip(&self.clips.0) {
-            let Some(at) = *playing else { continue };
+            let Some((at, gains)) = *playing else {
+                continue;
+            };
             *playing = clip.get(at).map(|frame| {
-                for (mixed, sample) in mixed.iter_mut().zip(frame) {
-                    *mixed += sample;
+                for ((mixed, sample), gain) in mixed.iter_mut().zip(frame).zip(gains) {
+                    *mixed += sample * gain;
                 }
-                at + 1
+                (at + 1, gains)
             });
         }
         mixed
@@ -410,7 +444,7 @@ mod tests {
 
     fn cue(sound: Sound) -> Cue {
         Cue {
-            sound,
+            play: sound.into(),
             asked: Instant::now(),
         }
     }
@@ -532,7 +566,7 @@ mod tests {
 
         if let Some(asked) = Instant::now().checked_sub(STALE_AFTER) {
             cues.push(Cue {
-                sound: Sound::Move,
+                play: Sound::Move.into(),
                 asked,
             })?;
         }
@@ -545,14 +579,14 @@ mod tests {
     fn serve_in(dir: &Path) -> Result<SoundSender> {
         let socket = dir.join("pipewire-0");
         let clips = Arc::new(Clips::decode()?);
-        let (sender, asked) = channel();
-        thread::spawn(move || serve(socket.to_str(), &clips, asked));
+        let (sender, asked) = pw::channel::channel();
+        thread::spawn(move || serve("sounds", socket.to_str(), &clips, asked));
         Ok(sender)
     }
 
-    fn send(sender: &SoundSender, sound: Sound) -> Result<()> {
+    fn send(sender: &SoundSender, play: impl Into<Play>) -> Result<()> {
         sender
-            .send(sound)
+            .send(play.into())
             .map_err(|_| anyhow!("the thread of the sounds ended"))
     }
 
@@ -588,6 +622,27 @@ mod tests {
             loudness[2..].iter().copied().any(as_expected),
             "the second: {loudness:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_sound_on_one_side_leaves_the_other_silent() -> Result<()> {
+        const PEAK_DB: f32 = -6.0;
+        let dir = tempfile::tempdir()?;
+        let graph = PipeWire::start(dir.path())?;
+        let sounds = serve_in(dir.path())?;
+        for right in [false, true] {
+            let recording = graph.record(&dir.path().join(format!("right-{right}.wav")))?;
+            send(&sounds, Play::on_one_side(Sound::Launch, right, PEAK_DB))?;
+            thread::sleep(ACTIVE_FOR);
+            let mut peaks = recording.stop()?.peaks();
+            if right {
+                peaks.reverse();
+            }
+            let [asked, other] = peaks;
+            assert!((20.0 * asked.log10() - PEAK_DB).abs() < 1.5, "{asked}");
+            assert!(other < THRESHOLD, "{other}");
+        }
         Ok(())
     }
 

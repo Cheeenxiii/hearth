@@ -52,8 +52,8 @@ impl Sound {
     }
 
     /// The level its loudest sample plays at, in decibels of full scale. It
-    /// gives the sound the loudness of the design system, which the shell's
-    /// tests measure.
+    /// gives the sound the loudness of the design system, which the tests of
+    /// `hearth-sounds` measure.
     pub fn peak_db(self) -> f32 {
         match self {
             Self::Move => -26.4,

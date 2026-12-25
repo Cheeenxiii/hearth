@@ -371,11 +371,11 @@ Other values in `Tokens`:
 
 ## Sound
 
-Every interface sound is one of Google's [Material sound resources](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by the shell through one PipeWire stream, its loudest sample at the peak below. The silence some files begin with is skipped, so that a sound answers the press at once. A replacement comes from the same set.
+Every interface sound is one of Google's [Material sound resources](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by `hearth-sounds` through one PipeWire stream, its loudest sample at the peak below. The silence some files begin with is skipped, so that a sound answers the press at once. A replacement comes from the same set.
 
 The sounds are cheerful and soft: short, rounded notes, most of them of one major chord, rising to accept, falling to go back, without shrill highs. A set that is dark, slides down or sounds minor makes the interface gloomy. The project owner chose this set by ear among four, played at equal loudness over the same film of the shell. It is provisional: too close to a phone, it is to be reworked sound by sound ([#140](https://github.com/hearth-console/hearth/issues/140)).
 
-Sounds with the same peak are not equally loud, so the peak is what gives each the loudness of its rank: that of its loudest 100 ms, weighted as in ITU-R BS.1770. The more often a sound plays, the quieter it is, and the rarest, the launch, stays 10 LU above the focus. The tests of the shell measure it. The levels lean towards quiet and are still to be judged by ear on real speakers. A sound is heard for as long as it stays within 20 dB of its loudest.
+Sounds with the same peak are not equally loud, so the peak is what gives each the loudness of its rank: that of its loudest 100 ms, weighted as in ITU-R BS.1770. The more often a sound plays, the quieter it is, and the rarest, the launch, stays 10 LU above the focus. The tests of `hearth-sounds` measure it. The levels lean towards quiet and are still to be judged by ear on real speakers. A sound is heard for as long as it stays within 20 dB of its loudest.
 
 | Sound | File | Heard for | Loudness | Peak | When |
 |---|---|---|---|---|---|

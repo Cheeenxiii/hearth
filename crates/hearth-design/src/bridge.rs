@@ -110,9 +110,24 @@ pub mod ffi {
 
 pub use ffi::{ButtonLabels, ControllerButton, Direction};
 
+use std::fmt;
+
 use cxx_qt_lib::QString;
 
 use crate::{glyphs, icons};
+
+// By number: cxx-qt derives nothing for its enums.
+impl fmt::Debug for ControllerButton {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "ControllerButton({})", self.repr)
+    }
+}
+
+impl fmt::Debug for Direction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Direction({})", self.repr)
+    }
+}
 
 #[derive(Default)]
 pub struct IconsRust;

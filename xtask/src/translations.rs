@@ -1,5 +1,5 @@
-//! `cargo xtask translations`: keeps the translation files of the shell and of
-//! the recovery client (ADR 0030).
+//! `cargo xtask translations`: keeps the translation files of the programs that
+//! draw the interface (ADR 0030).
 
 use anyhow::{Result, ensure};
 use clap::Subcommand;
@@ -7,7 +7,8 @@ use clap::Subcommand;
 use crate::repo_root;
 
 const SHELL: &str = "hearth-shell";
-const RECOVERY: &str = "hearth-recovery";
+/// Those that take the shell's place.
+const OTHERS: [&str; 2] = ["hearth-recovery", "hearth-self-test"];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -21,28 +22,29 @@ enum Task {
     /// and drop those the interface no longer has.
     Update,
     /// Check that the files hold the strings of the interface, all translated,
-    /// and that both programs are in the same languages.
+    /// and that every program is in the same languages.
     Check,
 }
 
 pub fn run(args: &Args) -> Result<()> {
     let crates = repo_root().join("crates");
-    let programs = [SHELL, RECOVERY];
+    let programs = || std::iter::once(SHELL).chain(OTHERS);
     match args.task {
-        Task::Update => programs
-            .iter()
-            .try_for_each(|name| hearth_linguist::update(&crates.join(name), name)),
+        Task::Update => {
+            programs().try_for_each(|name| hearth_linguist::update(&crates.join(name), name))
+        }
         Task::Check => {
-            for name in programs {
+            for name in programs() {
                 hearth_linguist::check(&crates.join(name), name)?;
             }
-            let [shell, recovery] =
-                programs.map(|name| hearth_linguist::locales(&crates.join(name)));
-            let (shell, recovery) = (shell?, recovery?);
-            ensure!(
-                shell == recovery,
-                "{SHELL} is in {shell:?}, and {RECOVERY} in {recovery:?}"
-            );
+            let shell = hearth_linguist::locales(&crates.join(SHELL))?;
+            for name in OTHERS {
+                let other = hearth_linguist::locales(&crates.join(name))?;
+                ensure!(
+                    shell == other,
+                    "{SHELL} is in {shell:?}, and {name} in {other:?}"
+                );
+            }
             Ok(())
         }
     }

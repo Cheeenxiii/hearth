@@ -655,6 +655,25 @@ impl Home {
         brightness(frame) < brightness(home)
     }
 
+    /// Whether the test pattern of the self-test drive shows: red, green and
+    /// blue at the top, from left to right, in a white frame.
+    pub fn shows_test_pattern(&self, frame: &Frame) -> bool {
+        let column = |place: f64| frame.colour(self.width * place, self.height / 20.0);
+        [column(0.2), column(0.5), column(0.8)] == [[255, 0, 0], [0, 255, 0], [0, 0, 255]].map(Some)
+            && [0.0, self.width - 1.0]
+                .iter()
+                .all(|&x| frame.colour(x, self.height / 2.0) == Some([255; 3]))
+            && [0.0, self.height - 1.0]
+                .iter()
+                .all(|&y| frame.colour(self.width / 2.0, y) == Some([255; 3]))
+    }
+
+    /// Whether something shows in the middle, as the control asked for does.
+    pub fn shows_prompt(&self, frame: &Frame) -> bool {
+        let (left, right) = (self.width / 3.0, self.width * 2.0 / 3.0);
+        frame.draws_in(left, self.height / 3.0, right, self.height * 2.0 / 3.0)
+    }
+
     /// Whether a hint shows at the bottom right.
     pub fn shows_hint(&self, frame: &Frame) -> bool {
         let right = self.width - self.px(MARGIN_X);

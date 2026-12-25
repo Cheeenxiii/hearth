@@ -1,0 +1,22 @@
+[Unit]
+Description=Tests of the machine with its player
+# On the self-test drive only, before the shell and in its place (ADR 0061).
+# The shell starts once it has ended, whatever became of it.
+ConditionKernelCommandLine=hearth.self-test
+# Once for each start of the machine, whose state is in memory: a session that
+# starts again after a failure must not write over the first answers.
+ConditionPathExists=!%S/hearth/self-test.toml
+Requires=hearth-compositor.service
+After=hearth-compositor.service
+Before=hearth-shell.service
+PartOf=hearth-session.target
+
+[Service]
+Slice=session.slice
+Type=oneshot
+ExecStart=/usr/bin/hearth-self-test
+StateDirectory=hearth
+# Longer than the tests go on in any case. A program that hangs may not end when
+# it is asked to.
+TimeoutStartSec=660
+TimeoutStartFailureMode=kill

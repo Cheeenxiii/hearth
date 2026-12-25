@@ -329,6 +329,14 @@ impl Capture {
         self.recorded_for.saturating_sub(self.duration())
     }
 
+    /// The magnitude of the loudest sample on the left and on the right.
+    pub fn peaks(&self) -> [f32; 2] {
+        [0, 1].map(|side| {
+            let samples = self.samples.iter().skip(side).step_by(2);
+            samples.fold(0.0, |peak, sample| sample.abs().max(peak))
+        })
+    }
+
     /// The left channel between `from` and `to` after the start of the recording.
     pub fn window(&self, from: Duration, to: Duration) -> Vec<f32> {
         let frame = |time: Duration| (time.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
