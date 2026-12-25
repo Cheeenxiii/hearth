@@ -170,7 +170,7 @@ Hints: B Back, A Choose. When the last transfer ends, the list closes and Add sh
 
 ### A download
 
-A transfer that comes over a network, or from a recipe, has a row of the same shape. The title and the size stay; the second line names its origin, and the third tells its state, on as many lines as it takes:
+A transfer that comes over a network, from a recipe, or that [needs its questions answered](#a-game-that-asks-questions) has a row of the same shape. The title and the size stay; the second line names its origin, and the third tells its state, on as many lines as it takes:
 
 | State | Third line | Entries of its options |
 |---|---|---|
@@ -189,6 +189,26 @@ A transfer that comes over a network, or from a recipe, has a row of the same sh
 - **Room.** What does not fit, with what the others and a running import have still to write, is refused where it is asked, with the text of [Import](#import)'s Choose.
 - **Notices**, Info with the `download-simple` icon, 6 s, none while the list is on screen: "<title> was added". The two that need the player are Warnings: "<title> needs you to continue" and "<title> couldn't be added". A start, a pause or a wait for the network gives none.
 - **Power.** Only a copy from a drive is a [write in progress](navigation.md#system-events). A download is interrupted by a sleep, a restart or a power off, and goes on afterwards.
+
+### A game that asks questions
+
+A game whose installer cannot do without the player leaves its import and joins the list ([ADR 0056](../adr/0056-a-pointer-moved-by-the-controller.md)). Its row and its options are those of a download, its origin the drive it came from, with these states:
+
+| State | Third line | Entries of its options |
+|---|---|---|
+| It waits for an answer, in `warning` | "This game asks questions before it installs" | Answer, Remove |
+| It failed without a window, in `warning` | "Couldn't be installed" | Open, Remove |
+| Either, without its drive, in `warning` | "Needs the drive it was asked from" | Remove |
+| It starts, before its first window | "Opening" | None: A does nothing |
+| It is open, behind home | "Paused" | Resume |
+| It goes on without a window, or it has ended and its game is being kept | "Installing" | None: A does nothing |
+
+- **Answer and Open** ask first, in a T6 dialog over the options: "Install <title>?", "It starts again from the beginning. Keep the USB drive connected. The left stick moves a pointer, and the menu, when you hold HOME, has a keyboard.", then a line for each button that acts on the pointer, after its glyph: the confirm button "Click, or drag while held", the left face button "Right click". With a game or an app open, it adds "<title> closes first." and what closing it loses; with another installation open, "The installation of <title> stops first." Buttons Cancel (focused), Install.
+- **Opening.** The list stays, with the state "Opening". The window comes to the front once it shows, unless the player has left the list: it is then paused behind home, with the notice "<title> needs you to continue".
+- **While it is open** it is in front as a game is. HOME goes home and pauses it, and "Resume" goes back to it. [Quick access](experience.md#quick-access) names it, has the keyboard, and "Stop installing" in place of "Close game", from the state "Opening" on, which asks: "Stop installing <title>?", "The game won't be installed. Its questions can be answered again later." The same dialog, with its own button, opens before another game starts in its place.
+- **Between two windows,** a second after the last one closed, home shows, and the next window comes to the front by itself, unless the player pressed a button meanwhile: it is then paused behind home, with the same notice as above.
+- **At its end** the game joins the library, with the notice "<title> was added". Closed, by the player or by itself, its entry goes back to what it was; when it ended well without a game to keep, it becomes "Couldn't be installed". Without its drive it closes at once, with the notice "USB drive removed".
+- **Power.** It is not a write in progress: a sleep pauses it, a restart or a power off closes it.
 
 ## Import
 
@@ -223,14 +243,14 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: the `usb` icon, its label (or "USB drive" without one), value its size | B Back, A Choose |
 | Choose (step 1) | "<n> new games" (or "No new games") | "On the USB drive “<label>”. Choose the games to copy to the console." ("Choose the games to copy from the USB drive to the console." without a label) then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets the plain tile of [GameTile](design-system.md#components), without the title the row already shows), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A new game [beyond the console](#games-beyond-the-console) has its toggle off too, value "Can't run on this console", and can still be included. A on a game row includes or excludes it. While the selection does not fit, the body adds, in `warning` with the `warning` icon, "Not enough space: <size> needed, <size> free. Exclude some games, or remove games from the console." (without ", or remove games from the console" when the row below does not show), the button is greyed ([Unavailable elements](navigation.md#within-a-screen): A on it shows the notice "Not enough space on the console") and a row "Manage storage" `caret-right` follows it, unless the console holds no game ([Unavailable elements](navigation.md#within-a-screen)); the button is enabled, and the row goes, once the selection fits. With no game selected the button reads "Import games" and is greyed too, with the reason line "No game is included" and the notice "Include a game to import it" | B Back, A Import <k> games, Choose on Manage storage or a recipe, or Include / Exclude on a game row |
 | Copy (step 2) | "Importing games" | "Keep the USB drive connected until the end. You can go back home and play while games are copied." | The game being copied: its cover (`panelArt`, or a plain tile as in Choose), then its title (heading) and "Game <i> of <k>" beside it; progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
-| Done (step 3) | "<n> games imported" (or "No games imported") | "They are at the front of home. You can unplug the drive." ("It is at the front of home. …" with one, "You can unplug the drive." with none) | Button "OK" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right; no row is focusable, and a list longer than the screen scrolls ([Read-only lists](navigation.md#within-a-screen)) | B OK; L2 R2 Page when the list is longer than the screen |
+| Done (step 3) | "<n> games imported" (or "No games imported") | "They are at the front of home. You can unplug the drive." ("It is at the front of home. …" with one, "You can unplug the drive." with none; "Keep the USB drive connected for the games that wait for you." when any does) | Button "OK" (focused); row "Waiting for you in Transfers" with "<n> games" when any [asks questions](#a-game-that-asks-questions); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right; no row is focusable, and a list longer than the screen scrolls ([Read-only lists](navigation.md#within-a-screen)) | B OK; L2 R2 Page when the list is longer than the screen |
 | Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "OK" | B OK |
 | Storage full | "Storage is full" | "<n> of <k> games were imported.", then "Remove games to make room." when the row shows | Row "Manage storage" `caret-right` (focused; [hidden](navigation.md#within-a-screen) when the console holds no game), then button "OK" | B OK, A Choose on the row |
 
 - **Titles** of raw files are cleaned file names (experience.md rule) until the library knows better; a `.hearth` package gives its own title and art. Other games take as cover a PNG or JPEG image with the same name next to them, and otherwise get the plain tile ([ADR 0021](../adr/0021-game-visuals.md)).
 - **Already on the console**: before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console" (unverified heuristic, [ADR 0018](../adr/0018-game-library.md)); during the copy the game id (SHA-256) decides. A game found identical after copying is discarded and counted in "Already on the console", not as a failure. Two identical files on one drive are listed once.
 - **Copy**: one game at a time, written to a temporary file, verified, then moved into the library; the game appears in the library and on home as soon as it is moved, with its art. A game never appears half-copied.
-- **Installers**: the installer of a Windows game is a game like any other in the list, by the name of its file without the words that say it installs, and its size is that of its files. It is run, unattended and without a window, where another game would be copied, with the same progress bar, and the game takes the name its installer gives it ([ADR 0054](../adr/0054-installers-of-windows-games.md)). One that asks questions will be opened for the player to answer ([ADR 0056](../adr/0056-a-pointer-moved-by-the-controller.md), not built).
+- **Installers**: the installer of a Windows game is a game like any other in the list, by the name of its file without the words that say it installs, and its size is that of its files. It is run, unattended and without a window, where another game would be copied, with the same progress bar, and the game takes the name its installer gives it ([ADR 0054](../adr/0054-installers-of-windows-games.md)). One that stays blocked, or that fails, joins the list of transfers, where the player [answers its questions](#a-game-that-asks-questions), and the import goes on.
 - **Updates and add-ons** of a game on the console get their rows here, and theirs in [Game details](#game-details), with "Developer mode and polish". [ADR 0055](../adr/0055-updates-and-add-ons-of-imported-games.md) says what they show; the texts, the dialogs and the navigation graph are written then.
 - **Reasons** for "Not imported", the only place where a file name is shown (exception to [review-checklist](review-checklist.md) item 27: the player must find the file on the drive):
 
@@ -240,7 +260,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Package made by a newer Hearth | "Needs a newer Hearth" |
 | Not recognised as a game | "Not a recognised game" |
 | Nintendo 3DS game its console's keys still protect | "Encrypted game" |
-| Installer of a Windows game that fails, asks for something or leaves no game | "Couldn't be installed" |
+| Installer of a Windows game that leaves no game | "Couldn't be installed" |
 | Read error on the drive | "Couldn't be read" |
 | Storage filled during the copy | "Not enough space" |
 | The console's storage cannot be written | "Couldn't be copied" |

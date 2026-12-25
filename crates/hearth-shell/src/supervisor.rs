@@ -21,6 +21,11 @@
 //! running, paused or ended, its play time is recorded and `Played` reports the
 //! profile's new history of it, before the end if it ended.
 //!
+//! An installer that the player answers takes the place of a game: `GameStarted`
+//! and what follows a pause, a resume or a stop answer for it too, but for its
+//! end, `InstallerEnded`. The library then finishes the installation, and tells
+//! what comes of its transfer.
+//!
 //! A change of the profiles is answered by its
 //! [`profiles::Report`](crate::profiles::Report). It keeps its turn among the
 //! starts and what follows them, so a game starts for a profile the library
@@ -32,6 +37,7 @@
 use std::collections::VecDeque;
 use std::pin::pin;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{self, Either};
@@ -39,20 +45,22 @@ use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
     App, ControllerHints, DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch,
-    PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, Speed, SystemId,
+    OpenInstaller, PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, Speed, SystemId,
 };
+use hearth_library::{Candidate, Interrupt, TransferId};
 use hearth_machine_report::Machine;
 use hearth_recipe::{Kind, Recipe};
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};
-use crate::importer::clear_caches;
+use crate::importer::{Report, clear_caches};
+use crate::installers::{self, Opener};
 use crate::library::Library;
 use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
 use crate::profiles;
 use crate::settings::Settings;
-use crate::state::{Discs, Input, RecoveredGame};
+use crate::state::{Discs, Input, RecoveredGame, TransferEvent, TransferRun, TransferStopped};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -61,6 +69,12 @@ pub enum Command {
         profile: ProfileId,
         game: hearth_library::Game,
         program: ProgramSettings,
+    },
+    /// Opens the installer of a transfer, for the player to answer.
+    OpenInstaller {
+        id: TransferId,
+        run: TransferRun,
+        candidate: Candidate,
     },
     Pause,
     Resume,
@@ -113,6 +127,8 @@ enum Event {
     /// Whether the console keeps up with it, if its engine can tell.
     Speed(zbus::Result<Option<Speed>>),
     Ended(hearth_games::Result<Exit>),
+    /// The installer that the player answers.
+    InstallerEnded(hearth_games::Result<()>),
 }
 
 /// The play time of the current game's session, recorded in the library
@@ -208,6 +224,16 @@ impl Owed {
     }
 }
 
+/// What has a unit that the shell shows.
+enum Open {
+    Game(Game),
+    /// An installer that the player answers, for the library, which `interrupt` ends.
+    Installer {
+        installer: OpenInstaller,
+        interrupt: Arc<Interrupt>,
+    },
+}
+
 pub struct Supervisor<R> {
     games: Games,
     library: Arc<hearth_library::Library>,
@@ -216,7 +242,7 @@ pub struct Supervisor<R> {
     settings: Settings,
     controller: ControllerHints,
     owed: Owed,
-    current: Option<Game>,
+    current: Option<Open>,
     session: Option<Session>,
     /// logind's delay inhibitor for sleep and shutdown, held while the console
     /// is awake.
@@ -224,7 +250,7 @@ pub struct Supervisor<R> {
     report: R,
 }
 
-impl<R: Fn(Input)> Supervisor<R> {
+impl<R: Fn(Input) + Clone + Send + 'static> Supervisor<R> {
     pub fn new(
         games: Games,
         library: Arc<hearth_library::Library>,
@@ -321,7 +347,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         let recipe = blocking::unblock(move || library.recipe(&title?)).await;
         (self.report)(asks_for_keyboard(recipe.as_ref()));
         self.session = Some(Session::new(game.profile(), game.id(), !paused));
-        self.current = Some(game);
+        self.current = Some(Open::Game(game));
         self.owed = Owed::Settings;
         Some(recovered)
     }
@@ -378,14 +404,28 @@ impl<R: Fn(Input)> Supervisor<R> {
                     self.ended(input).await;
                     events = self.watch().await;
                 }
+                Either::Right(Event::InstallerEnded(ended)) => {
+                    info!(?ended, "the installer that the player answers ended");
+                    if matches!(ended, Err(hearth_games::Error::ManagerGone)) {
+                        self.end_lost().await;
+                    }
+                    self.ended(Input::InstallerEnded).await;
+                    events = self.watch().await;
+                }
             }
         }
     }
 
     /// What happens to the current game by itself; nothing without one.
     async fn watch(&self) -> Fuse<BoxStream<'static, Event>> {
-        let Some(game) = self.current.clone() else {
-            return stream::pending().boxed().fuse();
+        let game = match &self.current {
+            Some(Open::Game(game)) => game.clone(),
+            Some(Open::Installer { installer, .. }) => {
+                let installer = installer.clone();
+                let ended = async move { Event::InstallerEnded(installer.ended().await) };
+                return ended.into_stream().boxed().fuse();
+            }
+            None => return stream::pending().boxed().fuse(),
         };
         let saves = game.save_errors().await.map(Event::Save);
         let discs = game.disc_drive().await.map(Event::Discs);
@@ -419,7 +459,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         let instance = game.unit().to_string();
                         self.session = Some(Session::new(profile, game.id(), true));
                         self.owed = Owed::Nothing;
-                        self.current = Some(game);
+                        self.current = Some(Open::Game(game));
                         Input::GameStarted { instance }
                     }
                     Err(StartError::Games(hearth_games::Error::StartFailed(exit))) => {
@@ -434,6 +474,17 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                 };
                 (self.report)(input);
+                self.current.is_some()
+            }
+            Command::OpenInstaller { id, run, candidate } => {
+                let stopped = stop_asked(commands, waiting);
+                self.current = self.open_installer(id, run, candidate, stopped).await;
+                (self.report)(match &self.current {
+                    Some(Open::Installer { installer, .. }) => Input::GameStarted {
+                        instance: installer.unit().to_string(),
+                    },
+                    _ => Input::GameStartFailed(None),
+                });
                 self.current.is_some()
             }
             Command::Shown => {
@@ -484,16 +535,24 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::Stop => {
-                let Some(game) = &self.current else {
-                    return false;
+                let stopped = match &self.current {
+                    Some(Open::Game(game)) => game.stop().await.map(Input::GameExited),
+                    Some(Open::Installer {
+                        installer,
+                        interrupt,
+                    }) => {
+                        interrupt.stop();
+                        close(installer).await.map(|()| Input::InstallerEnded)
+                    }
+                    None => return false,
                 };
-                match game.stop().await {
-                    Ok(exit) => {
-                        self.ended(Input::GameExited(exit)).await;
+                match stopped {
+                    Ok(input) => {
+                        self.ended(input).await;
                         true
                     }
                     Err(error) => {
-                        error!(unit = %game.unit(), %error, "cannot stop the game");
+                        error!(%error, "cannot stop what is open");
                         (self.report)(Input::GameStopFailed);
                         false
                     }
@@ -571,7 +630,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Records whether the console keeps up with the open game, whose page says
     /// when it does not.
     async fn record_speed(&self, speed: Speed) {
-        let Some(game) = self.current.as_ref().map(Game::id) else {
+        let Some(game) = self.game().map(Game::id) else {
             return;
         };
         let slow = speed == Speed::Slow;
@@ -584,7 +643,7 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     /// Gives the open game the settings; returns whether it ended instead.
     async fn configure(&mut self) -> bool {
-        let Some(game) = &self.current else {
+        let Some(game) = self.game() else {
             return false;
         };
         match game.configure(self.game_settings()).await {
@@ -599,7 +658,7 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     /// Asks the open game for another disc; returns whether it ended instead.
     async fn change_disc(&mut self, place: usize) -> bool {
-        let Some(game) = &self.current else {
+        let Some(game) = self.game() else {
             return false;
         };
         let disc = u32::try_from(place + 1).unwrap_or(u32::MAX);
@@ -625,7 +684,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Reports the discs of the open game under the numbers they have in the
     /// library, unless it has no other to change to.
     async fn report_discs(&self, drive: DiscDrive) {
-        let Some(game) = self.current.as_ref().filter(|_| drive.discs > 1) else {
+        let Some(game) = self.game().filter(|_| drive.discs > 1) else {
             return;
         };
         let library = Arc::clone(&self.library);
@@ -657,7 +716,11 @@ impl<R: Fn(Input)> Supervisor<R> {
     async fn out_of_control(&mut self, error: hearth_games::Error) -> bool {
         if let hearth_games::Error::Ended(exit) = error {
             info!(?exit, "the game ended instead of answering");
-            self.ended(Input::GameExited(exit)).await;
+            let input = match self.current {
+                Some(Open::Installer { .. }) => Input::InstallerEnded,
+                _ => Input::GameExited(exit),
+            };
+            self.ended(input).await;
             return true;
         }
         error!(%error, "cannot control the game");
@@ -668,19 +731,28 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Has systemd kill the game's unit, whose end is then reported like any
     /// other.
     async fn kill(&self) {
-        let Some(game) = &self.current else {
-            return;
+        let killed = match &self.current {
+            Some(Open::Game(game)) => game.kill().await,
+            Some(Open::Installer { installer, .. }) => installer.close().await,
+            None => return,
         };
-        if let Err(error) = game.kill().await {
-            error!(unit = %game.unit(), %error, "cannot kill the game");
+        if let Err(error) = killed {
+            error!(%error, "cannot kill what is open");
         }
     }
 
-    /// Ends the game whose end can no longer be watched, so that it does not
+    /// Ends what is open and whose end can no longer be watched, so that it does not
     /// run on unseen once forgotten: a unit that cannot be stopped is killed.
     async fn end_lost(&self) {
-        let Some(game) = &self.current else {
-            return;
+        let game = match &self.current {
+            Some(Open::Game(game)) => game,
+            Some(Open::Installer { installer, .. }) => {
+                if let Err(error) = installer.close().await {
+                    error!(%error, "cannot tell whether the installer lost track of has ended");
+                }
+                return;
+            }
+            None => return,
         };
         let unit = game.unit();
         let ended = match game.stop().await {
@@ -758,7 +830,13 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Pauses the current game; returns whether it ended instead, as a game
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
-        let Some(game) = &self.current else {
+        if let Some(Open::Installer { installer, .. }) = &self.current {
+            return match installer.pause().await {
+                Ok(()) => false,
+                Err(error) => self.out_of_control(error).await,
+            };
+        }
+        let Some(game) = self.game() else {
             return false;
         };
         self.report_session();
@@ -776,7 +854,13 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Resumes the current game, with the settings it has yet to take; returns
     /// whether it ended instead.
     async fn resume(&mut self) -> bool {
-        let Some(game) = &self.current else {
+        if let Some(Open::Installer { installer, .. }) = &self.current {
+            return match installer.resume().await {
+                Ok(()) => false,
+                Err(error) => self.out_of_control(error).await,
+            };
+        }
+        let Some(game) = self.game() else {
             return false;
         };
         let owed = (self.owed != Owed::Nothing).then(|| self.game_settings());
@@ -790,6 +874,79 @@ impl<R: Fn(Input)> Supervisor<R> {
             }
             Err(error) => self.out_of_control(error).await,
         }
+    }
+
+    fn game(&self) -> Option<&Game> {
+        match &self.current {
+            Some(Open::Game(game)) => Some(game),
+            Some(Open::Installer { .. }) | None => None,
+        }
+    }
+
+    /// Has the library install the game of the installer `candidate`, which the player
+    /// answers; none when it did not open, or was `cancelled` before. What becomes of the
+    /// transfer `id` is reported apart, once the library is done.
+    async fn open_installer(
+        &self,
+        id: TransferId,
+        run: TransferRun,
+        candidate: Candidate,
+        cancelled: impl Future<Output = ()>,
+    ) -> Option<Open> {
+        let stopped = {
+            let report = self.report.clone();
+            move |stopped| report(Input::Transfer(id, run, TransferEvent::Stopped(stopped)))
+        };
+        let engine = self.engines.for_system(SystemId::Pc).cloned();
+        let (None, Some(engine)) = (&self.current, engine) else {
+            stopped(TransferStopped::Closed);
+            return None;
+        };
+        (self.report)(asks_for_keyboard(None));
+        let interrupt = Arc::new(Interrupt::new());
+        let (opened, opening) = async_channel::bounded(1);
+        let spawned = thread::Builder::new().name("installer".into()).spawn({
+            let (library, report) = (Arc::clone(&self.library), self.report.clone());
+            let (interrupt, stopped) = (Arc::clone(&interrupt), stopped.clone());
+            let games = self.games.clone();
+            move || {
+                let opener = Opener {
+                    games,
+                    engine,
+                    opened,
+                };
+                match library.install_answered(&candidate, &opener, &interrupt) {
+                    Ok(game) => {
+                        if let Some(game) = game {
+                            report(Input::Import(Report::Imported(game)));
+                        }
+                        report(Input::Transfer(id, run, TransferEvent::Done));
+                    }
+                    Err(end) => stopped(installers::stopped(end)),
+                }
+            }
+        });
+        if let Err(error) = spawned {
+            error!(%error, "cannot open an installer");
+            stopped(TransferStopped::Closed);
+            return None;
+        }
+        let installer = match future::select(pin!(opening.recv()), pin!(cancelled)).await {
+            Either::Left((opened, _)) => opened.ok()?,
+            Either::Right(((), opening)) => {
+                interrupt.stop();
+                if let Ok(installer) = opening.await
+                    && let Err(error) = close(&installer).await
+                {
+                    error!(%error, "cannot close an installer that opened too late");
+                }
+                return None;
+            }
+        };
+        Some(Open::Installer {
+            installer,
+            interrupt,
+        })
     }
 
     async fn start(
@@ -850,6 +1007,15 @@ impl<R: Fn(Input)> Supervisor<R> {
             )
             .await?;
         Ok(game)
+    }
+}
+
+/// Ends an installer, whatever it installed.
+async fn close(installer: &OpenInstaller) -> hearth_games::Result<()> {
+    installer.close().await?;
+    match installer.ended().await {
+        Err(hearth_games::Error::ManagerGone) => Err(hearth_games::Error::ManagerGone),
+        Ok(()) | Err(_) => Ok(()),
     }
 }
 

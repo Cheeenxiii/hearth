@@ -98,10 +98,12 @@ WindowContent {
             // Kept while the block fades out after the game has ended.
             property string title
             property bool app: false
+            property bool installs: false
+            readonly property string installing: root.shell.sessionInstaller.title ?? ""
 
             Binding on title {
-                when: root.playing && root.shell.sessionGame >= 0
-                value: root.shell.titleName(root.shell.sessionGame)
+                when: root.playing && (root.shell.sessionGame >= 0 || installing !== "")
+                value: installing || root.shell.titleName(root.shell.sessionGame)
                 restoreMode: Binding.RestoreNone
             }
 
@@ -111,13 +113,24 @@ WindowContent {
                 restoreMode: Binding.RestoreNone
             }
 
+            Binding on installs {
+                when: root.playing && (root.shell.sessionGame >= 0 || installing !== "")
+                value: installing !== ""
+                restoreMode: Binding.RestoreNone
+            }
+
             width: root.width - 2 * metrics.marginX - metrics.burnInShift
             metrics: metrics
             textStyle: UiText.Heading
             color: Tokens.textTertiary
             elide: Text.ElideRight
-            //: %1 is the title of a game.
-            text: app ? title : qsTr("Now playing: %1").arg(title)
+            text: {
+                if (installs)
+                    //: %1 is the title of a game.
+                    return qsTr("Installing: %1").arg(title);
+                //: %1 is the title of a game.
+                return app ? title : qsTr("Now playing: %1").arg(title);
+            }
         }
 
         // In text: Kenney Input Prompts has a HOME glyph for single brands only.

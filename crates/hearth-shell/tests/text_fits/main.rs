@@ -138,6 +138,7 @@ fn fits_at(scale: UiScale) -> Result<()> {
     importing(&mut check, scale)?;
     recipes(&mut check, scale)?;
     downloads(&mut check, scale)?;
+    questions(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
@@ -1414,6 +1415,7 @@ fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
                 resumable: true,
                 size: 987_654_321,
                 room: 1000,
+                hold: None,
             },
             &[],
         )?;
@@ -1495,6 +1497,111 @@ fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
             &format!("notice of a download, {event:?}"),
         );
     }
+    Ok(())
+}
+
+/// A game that asks questions before it installs: its entry, the dialog that opens it,
+/// and what names it while it is open.
+fn questions(check: &mut Check, scale: UiScale) -> Result<()> {
+    let (drive, scan) = (DriveId(1), ScanId(1));
+    let found = found(scan)?;
+    let asks = found.contents.games.first().ok_or("no game")?;
+    let dir = tempfile::tempdir()?;
+    let library = Library::open(
+        &dir.path().join("library"),
+        &dir.path().join("catalog"),
+        Path::new(DISC_READER),
+    )?;
+    let transfer = library.add_transfer(
+        &TransferRequest {
+            title: GAME.to_owned(),
+            cover: None,
+            origin: DRIVE.to_owned(),
+            subject: serde_json::json!({
+                "installer": asks.file_name().file,
+                "size": asks.size(),
+            })
+            .to_string(),
+            carrier: Carrier::Drive,
+            resumable: false,
+            size: asks.size(),
+            room: 0,
+            hold: Some(Hold::Needs(Need::Answer)),
+        },
+        &[],
+    )?;
+    let transfer = transfer.ok_or("no room for a transfer")?;
+    let open = |hold| -> Result<Console> {
+        let mut console = Console::new(3, scale)?;
+        console.plug(1);
+        console.import(Report::Scanned {
+            drive,
+            scan,
+            found: Some(Arc::clone(&found)),
+        });
+        console.input(Input::Transfers(vec![Transfer {
+            hold: Some(hold),
+            ..transfer.clone()
+        }]));
+        Ok(console)
+    };
+    let list = [Action::Down, Action::Accept, Action::Up, Action::Accept];
+
+    for hold in [
+        Hold::Needs(Need::Answer),
+        Hold::Failed(TransferFailure::NotInstalled),
+    ] {
+        let mut console = open(hold)?;
+        console.presses(&list);
+        check.home(&mut console, "AddView", &format!("a held game, {hold:?}"));
+        console.press(Action::Accept);
+        let options = format!("options of a held game, {hold:?}");
+        check.home(&mut console, "TransferOptions", &options);
+    }
+
+    let mut console = open(Hold::Needs(Need::Answer))?;
+    console.suspend();
+    console.presses(&list);
+    console.presses(&[Action::Accept, Action::Accept]);
+    check.home(
+        &mut console,
+        "OpenInstallerDialog",
+        "a game that asks questions, over another one",
+    );
+
+    let mut console = open(Hold::Needs(Need::Answer))?;
+    console.presses(&list);
+    console.presses(&[
+        Action::Accept,
+        Action::Accept,
+        Action::Right,
+        Action::Accept,
+    ]);
+    check.home(&mut console, "AddView", "a game about to ask");
+    let instance = "installer".to_owned();
+    console.input(Input::GameStarted {
+        instance: instance.clone(),
+    });
+    console.input(Input::GameMapped(instance.clone()));
+    console.input(Input::Foreground(Some(instance)));
+    check.companion(&mut console, "companion while a game asks");
+    console.press(Action::Quick);
+    check.menu(
+        &mut console,
+        "RowList",
+        "Quick access over a game that asks",
+    );
+    console.presses(&[Action::Down; MENU_ENTRIES]);
+    console.press(Action::Accept);
+    check.menu(&mut console, "PowerMenu", "power menu while a game asks");
+    console.press(Action::Back);
+    // Stop installing, above Sleep and Power.
+    console.presses(&[Action::Up, Action::Up, Action::Accept]);
+    check.menu(&mut console, "ConfirmDialog", "stopping a game that asks");
+    console.presses(&[Action::Back, Action::Guide]);
+    console.input(Input::Foreground(None));
+    console.presses(&list);
+    check.home(&mut console, "AddView", "a game that asks, paused");
     Ok(())
 }
 

@@ -59,7 +59,7 @@ Other facts from the same trials:
 - **The size of what is written, for the progress**: no tool says how much it will write.
 
 ## Consequences
-- Until [0056](0056-a-pointer-moved-by-the-controller.md) is built, a game whose installer asks something cannot be installed on the console. It can be installed on a computer, and its folder brought instead.
+- A game whose installer asks something needs the player, with the pointer of [0056](0056-a-pointer-moved-by-the-controller.md).
 - An installer that needs the internet, a store's client, or that starts another one is not supported.
 - An old game that starts through DOSBox installs, then fails for want of a program that counts, as its folder is not offered today.
 - The import takes as long as the installer, whose time does not follow the bytes: the time left is an estimate.

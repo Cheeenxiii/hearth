@@ -99,6 +99,7 @@ mod tests {
                     resumable: true,
                     size: 10,
                     room: 10,
+                    hold: None,
                 },
                 &[],
             )?

@@ -44,10 +44,11 @@ impl Shell {
     pub(super) fn program_keyboard_offered(&self) -> bool {
         self.program_keyboard.entry.is_none()
             && self.screen.shows_the_game()
-            && self
-                .session_game()
-                .and_then(|game| self.library.get(game))
-                .is_some_and(|game| game.system == SystemId::Pc || game.program.is_some())
+            && (self.session_installer().is_some()
+                || self
+                    .session_game()
+                    .and_then(|game| self.library.get(game))
+                    .is_some_and(|game| game.system == SystemId::Pc || game.program.is_some()))
     }
 
     /// Whether the program in front has the keyboard focus: nothing of the shell

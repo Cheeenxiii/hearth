@@ -74,6 +74,8 @@ pub struct TransferRequest {
     pub size: u64,
     /// Bytes it writes to the storage in all, what it unpacks included.
     pub room: u64,
+    /// What holds it back from the start.
+    pub hold: Option<Hold>,
 }
 
 /// What the player has to do for a transfer to go on.
@@ -83,6 +85,8 @@ pub enum Need {
     OtherFiles,
     /// The drive that holds what is missing.
     Drive,
+    /// Answers to the questions of an installer.
+    Answer,
 }
 
 /// Why a transfer failed.
@@ -93,6 +97,8 @@ pub enum TransferFailure {
     NeedsNewerHearth,
     UnreadableDrive,
     CannotPrepare,
+    /// Its installer failed.
+    NotInstalled,
 }
 
 /// What holds a transfer back until the player acts.
@@ -104,15 +110,17 @@ pub enum Hold {
 }
 
 impl Hold {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Paused,
         Self::Needs(Need::OtherFiles),
         Self::Needs(Need::Drive),
+        Self::Needs(Need::Answer),
         Self::Failed(TransferFailure::DamagedFile),
         Self::Failed(TransferFailure::NotEnoughSpace),
         Self::Failed(TransferFailure::NeedsNewerHearth),
         Self::Failed(TransferFailure::UnreadableDrive),
         Self::Failed(TransferFailure::CannotPrepare),
+        Self::Failed(TransferFailure::NotInstalled),
     ];
 
     const fn name(self) -> &'static str {
@@ -120,11 +128,13 @@ impl Hold {
             Self::Paused => "paused",
             Self::Needs(Need::OtherFiles) => "needs-other-files",
             Self::Needs(Need::Drive) => "needs-drive",
+            Self::Needs(Need::Answer) => "needs-answer",
             Self::Failed(TransferFailure::DamagedFile) => "damaged-file",
             Self::Failed(TransferFailure::NotEnoughSpace) => "not-enough-space",
             Self::Failed(TransferFailure::NeedsNewerHearth) => "needs-newer-hearth",
             Self::Failed(TransferFailure::UnreadableDrive) => "unreadable-drive",
             Self::Failed(TransferFailure::CannotPrepare) => "cannot-prepare",
+            Self::Failed(TransferFailure::NotInstalled) => "not-installed",
         }
     }
 }
@@ -203,8 +213,8 @@ impl Library {
         let transfer = transaction.query_row(
             &format!(
                 "INSERT INTO transfers
-                     (title, cover, origin, subject, carrier, resumable, size, to_write)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     (title, cover, origin, subject, carrier, resumable, size, to_write, hold)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  RETURNING {COLUMNS}"
             ),
             params![
@@ -216,6 +226,7 @@ impl Library {
                 request.resumable,
                 sql_size(request.size),
                 sql_size(request.room),
+                request.hold.map(Hold::name),
             ],
             transfer_of_row,
         )?;

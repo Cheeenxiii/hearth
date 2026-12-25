@@ -416,8 +416,8 @@ impl Shell {
     /// be removed, nor the one whose game's unit is alive.
     pub fn profile_rows(&self) -> Vec<ProfileRow> {
         let focused = self.profiles.focused().map(|profile| profile.id);
-        let in_game =
-            focused == self.profiles.current() && (self.session.is_some() || self.recovering);
+        let in_game = focused == self.profiles.current()
+            && (self.session_game().is_some() || self.recovering);
         let mut rows = vec![ProfileRow::Name, ProfileRow::Picture];
         if self.profiles.several() && !in_game {
             rows.push(ProfileRow::Remove);
@@ -732,7 +732,7 @@ impl Shell {
     /// game's unit is left: its end calls this again.
     pub(super) fn change_profile(&mut self) -> Vec<Effect> {
         match self.profiles.chosen {
-            Some(choice) if self.session.is_none() && !self.profiles.changing => {
+            Some(choice) if self.session_game().is_none() && !self.profiles.changing => {
                 self.profiles.changing = true;
                 vec![Effect::Profile(Request::MakeCurrent(choice.profile))]
             }

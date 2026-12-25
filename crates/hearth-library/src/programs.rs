@@ -24,7 +24,7 @@ use tracing::{info, warn};
 use crate::cover::ArtFormat;
 use crate::files::{At, GameFile};
 use crate::format;
-use crate::import::{self, CopyFailure, Failure, ImportEnd, Staging};
+use crate::import::{self, COPY_STAGING, CopyFailure, Failure, ImportEnd, Staging};
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{
     CONTENT_DIR, Error, Game, Installed, Library, ProgramRecord, Result, lock, remove_tree,
@@ -143,6 +143,9 @@ pub enum InstallProgress {
 #[derive(Debug)]
 pub enum NotInstalled {
     Interrupted(Interruption),
+    /// The installer that the player answered ended without installing: what held it back
+    /// still does.
+    Closed,
     /// No drive has this download, by its place in the recipe.
     LacksDownload(usize),
     /// The player did not supply this file, which the recipe requires.
@@ -159,6 +162,7 @@ impl From<Failure> for NotInstalled {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Skip(reason) => Self::Failed(reason),
+            Failure::Hold(_) => Self::Closed,
             Failure::End(ImportEnd::Interrupted(interruption), _) => {
                 Self::Interrupted(interruption)
             }
@@ -661,7 +665,7 @@ impl Library {
         let supplied = self.supplied(recipe, supplied, interrupt)?;
         let sizes = self.sizes(recipe, &supplied)?;
         self.make_room(sizes.room)?;
-        let staging = Staging::create(&self.incoming_dir())?;
+        let staging = Staging::create(&self.incoming_dir(), COPY_STAGING)?;
         let content = staging.path().join(CONTENT_DIR);
         let work = staging.path().join("work");
         fs::create_dir(&work)?;

@@ -35,24 +35,21 @@ OptionsPanel {
             return qsTr("Remove");
         case Shell.ContinueTransfer:
             return qsTr("Continue");
+        case Shell.AnswerTransfer:
+            //: Goes to the questions that a game asks before it installs.
+            return qsTr("Answer");
+        case Shell.OpenTransfer:
+            //: Shows what a game that couldn't be installed has to say.
+            return qsTr("Open");
         default:
             return qsTr("Resume");
         }
     }
 
-    PanelHeader {
+    PanelTransferHeader {
         width: parent.width
         metrics: root.metrics
-        name: root.transfer.title ?? ""
-        captions: root.transfer.title === undefined ? [] : [root.transfer.origin, Strings.size(root.transfer.total)]
-
-        GameTile {
-            width: root.metrics.panelArt
-            height: width
-            metrics: root.metrics
-            name: ""
-            cover: root.transfer.cover ?? ""
-            showsTitle: false
-        }
+        transfer: root.transfer
+        captions: root.transfer.title === undefined ? [] : [root.transfer.origin !== "" ? root.transfer.origin : Strings.drive(root.transfer.drive), Strings.size(root.transfer.total)]
     }
 }
