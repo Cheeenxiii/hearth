@@ -39,7 +39,7 @@ jobs:
       packages: read
     container:
       # The packages of the date in image/mkosi.conf.d/arm64.
-      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:4022acc4596905a8981da95f3e5bd54af3954075ad9a00fba151699f9aef373c
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:939a172e5acdc18382a4f0313b3659777c9136b78fca863f16ee00a2b52fbfcb
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -58,6 +58,8 @@ jobs:
             tar --extract --file "$(find /srv/packages -name "$package-[0-9]*" ! -name '*.sig')" \
               --directory "$RUNNER_TEMP/packages"
           done
+          # The indexes of the modules, which pacman makes when it installs the kernel.
+          depmod --basedir "$RUNNER_TEMP/packages/usr" "$(ls "$RUNNER_TEMP/packages/usr/lib/modules")"
           cargo --locked xtask machines --check --packages "$RUNNER_TEMP/packages"
       - name: Build image
         # The container's overlay root cannot host mkosi's overlay mounts.

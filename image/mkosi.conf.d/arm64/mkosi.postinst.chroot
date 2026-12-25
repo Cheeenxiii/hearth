@@ -8,7 +8,7 @@ modules=$(echo /usr/lib/modules/*)
 mv /boot/Image "$modules/vmlinuz"
 rm -r /boot/*
 
-# Of the 221 MB of firmware for Qualcomm's chips, that of the GPUs: the files at the
+# Of the 593 MB of firmware for Qualcomm's chips, that of the GPUs: the files at the
 # top, and the one that each maker signs. And that of a Snapdragon 7c's video decoder.
 cd /usr/lib/firmware/qcom
 for file in * */*_zap.mbn* */*/*/*_zap.mbn* */qcdxkms*.mbn* */*/*/qcdxkms*.mbn* venus-5.4/*; do

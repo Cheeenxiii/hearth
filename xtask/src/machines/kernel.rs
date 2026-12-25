@@ -81,8 +81,10 @@ impl Kernel {
     }
 
     pub fn has_firmware(&self, name: &str) -> bool {
-        // Each file is compressed.
-        self.firmware.join(format!("{name}.zst")).exists()
+        // The files are compressed in some packages.
+        ["", ".zst"]
+            .iter()
+            .any(|suffix| self.firmware.join(format!("{name}{suffix}")).exists())
     }
 
     /// The driver of a device with these identifiers, the most precise first.
