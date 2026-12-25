@@ -128,7 +128,7 @@ place = "home/.local/share/heroes"
 A recipe of `type = "engine"` also holds an `engine.toml`: it is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `type`, `id`, which is the engine's and at most 32 characters, `revision`, `title`, equal to the engine's `name`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. The `exec` of `engine.toml` also takes `{language}` and `{player}`, and `[settings.language]`, with the rules above. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
 
 ### The engine `hearth-native`
-Native games and apps belong to the system `native`, run by one engine that Hearth ships and that knows none of them. It is the main process of the unit and serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), as `hearth-pc` does, and shares its code for the layers, the syncs and the connection to the compositor.
+Native games and apps belong to the system `native`, run by one engine that Hearth ships and that knows none of them. It is the main process of the unit and serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), as `hearth-pc` does, and shares its code for the layers, the syncs and the control.
 
 `{home}`, which is also `HOME`, and `{program}` are two overlays mounted as in 0037. Each layer has a `home` and a `program` directory; the first is on top:
 

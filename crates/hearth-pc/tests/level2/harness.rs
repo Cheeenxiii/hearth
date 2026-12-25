@@ -8,10 +8,23 @@ use std::process::Command;
 use hearth_test_unit::Unit;
 use tempfile::TempDir;
 
+use crate::compositor::{Compositor, Shown};
+
+/// A 4K television.
+const TELEVISION: Shown = Shown {
+    width: 3840,
+    height: 2160,
+};
+
+pub type Game = Unit<Compositor>;
+
 /// What stays between two games: the content, the saves and the cache.
 pub struct Console {
     dir: TempDir,
     units: u32,
+    /// What the driver tells of the GPU.
+    pub gpu_power: &'static str,
+    pub vulkan: &'static str,
 }
 
 impl Console {
@@ -19,6 +32,8 @@ impl Console {
         let console = Console {
             dir: tempfile::tempdir()?,
             units: 0,
+            gpu_power: "unknown",
+            vulkan: "unknown",
         };
         for directory in ["proton/files/bin", "content/bin", "cache", "saves"] {
             fs::create_dir_all(console.path(directory))?;
@@ -64,7 +79,7 @@ impl Console {
     }
 
     /// Starts the program `script`, in the game's `bin/`, for `player`.
-    pub fn play(&mut self, player: &str, script: &str) -> anyhow::Result<Unit> {
+    pub fn play(&mut self, player: &str, script: &str) -> anyhow::Result<Game> {
         fs::write(self.path("content/bin/game.exe"), format!("MZ=\n{script}"))?;
         self.start(player)
     }
@@ -95,12 +110,12 @@ impl Console {
     }
 
     /// Starts what is in the game's `bin/game.exe`.
-    pub fn start(&mut self, player: &str) -> anyhow::Result<Unit> {
+    pub fn start(&mut self, player: &str) -> anyhow::Result<Game> {
         self.start_in("content", "bin/game.exe", player, false)
     }
 
     /// Starts `program` of what an installer left.
-    pub fn start_installed(&mut self, program: &str, player: &str) -> anyhow::Result<Unit> {
+    pub fn start_installed(&mut self, program: &str, player: &str) -> anyhow::Result<Game> {
         self.start_in("staging/setup", program, player, true)
     }
 
@@ -110,7 +125,7 @@ impl Console {
         program: &str,
         player: &str,
         installed: bool,
-    ) -> anyhow::Result<Unit> {
+    ) -> anyhow::Result<Game> {
         self.units += 1;
         let saves = self.path("saves").join(player);
         fs::create_dir_all(&saves)?;
@@ -124,9 +139,15 @@ impl Console {
             .arg("--content-dir")
             .arg(self.path(files))
             .args(["--installed", &installed.to_string()])
+            .args(["--gpu", "A GPU"])
+            .args(["--gpu-power", self.gpu_power, "--pixel-power", "225"])
+            .args(["--vulkan", self.vulkan])
             .arg(self.path(files).join(program))
             .env("CACHE_DIRECTORY", self.path("cache"))
             .env("HEARTH_TEST_LOG", self.path("log"));
-        Unit::start(engine, &self.path(format!("unit-{}", self.units)))
+        let directory = self.path(format!("unit-{}", self.units));
+        Unit::start_with(engine, &directory, |socket| {
+            Compositor::listen(socket, TELEVISION)
+        })
     }
 }

@@ -16,12 +16,13 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
 ///
-/// `setups` lists the games whose files an installer wrote.
+/// `setups` lists the games whose files an installer wrote, and `slow_games` those that the
+/// console did not keep up with the last times they were played.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -49,6 +50,9 @@ CREATE TABLE IF NOT EXISTS disc_files (
     digests BLOB NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS setups (
+    game TEXT PRIMARY KEY REFERENCES games (id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS slow_games (
     game TEXT PRIMARY KEY REFERENCES games (id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
@@ -102,6 +106,10 @@ const TABLES: &[Table] = &[
     },
     Table {
         name: "setups",
+        columns: "game",
+    },
+    Table {
+        name: "slow_games",
         columns: "game",
     },
     Table {

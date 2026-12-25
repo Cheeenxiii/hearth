@@ -447,9 +447,15 @@ WindowContent {
     RemoveGameDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
-        panelWidth: root.shell.detailsOpen ? 0 : metrics.overlayPanelWidth
+        active: [Shell.Home, Shell.SettingsScreen].includes(root.shell.screen) && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        panelWidth: root.shell.detailsOpen || root.shell.settingsOpen ? 0 : metrics.overlayPanelWidth
         panelAtLeft: true
+    }
+
+    DeleteSaveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     RemoveProfileDialog {

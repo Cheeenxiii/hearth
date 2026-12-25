@@ -21,6 +21,8 @@ pub struct Library {
     rows: Vec<usize>,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
+    /// Those that this machine lacks something for.
+    beyond: Vec<SystemId>,
     /// What the current profile did with each game it played or marked,
     /// listed or not: a game added later has its history here.
     history: HashMap<GameId, Play>,
@@ -41,6 +43,7 @@ impl Library {
             games,
             rows,
             systems: Vec::new(),
+            beyond: Vec::new(),
             history,
             buttons: HashMap::new(),
         }
@@ -89,6 +92,20 @@ impl Library {
         &self.systems
     }
 
+    /// Which systems this machine lacks something for.
+    pub fn set_beyond(&mut self, systems: Vec<SystemId>) {
+        self.beyond = systems;
+    }
+
+    pub fn beyond(&self) -> &[SystemId] {
+        &self.beyond
+    }
+
+    /// Whether this machine runs the games of `system`, as far as is known.
+    pub fn runs(&self, system: SystemId) -> bool {
+        !self.beyond.contains(&system)
+    }
+
     /// The current profile's history of the game at `index`.
     pub fn play(&self, index: usize) -> Play {
         self.get(index)
@@ -128,6 +145,13 @@ impl Library {
         let index = self.position(&game.id)?;
         self.games[index].clone_from(game);
         Some(index)
+    }
+
+    /// Whether the console does not keep up with a game from now on.
+    pub fn set_slow(&mut self, id: &GameId, slow: bool) {
+        if let Some(index) = self.position(id) {
+            self.games[index].slow = slow;
+        }
     }
 
     /// Lists a game that is not; its row, returned, moves those after it down.
@@ -210,6 +234,7 @@ pub(crate) mod tests {
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,
+            slow: false,
         })
     }
 

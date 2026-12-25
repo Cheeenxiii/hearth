@@ -10,7 +10,7 @@ publish.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 clap.workspace = true
-goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
+goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd", "pe32", "pe64"] }
 hearth-games = { path = "../crates/hearth-games" }
 hearth-library = { path = "../crates/hearth-library" }
 hearth-linguist = { path = "../crates/hearth-linguist" }

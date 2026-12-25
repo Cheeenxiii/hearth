@@ -36,6 +36,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
+| `requires` | table | Optional. What the engine cannot do without; see [Requirements](#requirements). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
@@ -50,7 +51,9 @@ there, one per core, and the image installs each as
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
+| `{gpu}` | What the GPU and its driver call themselves, as `hearth-machine` read it, or `unknown`. |
 | `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
+| `{vulkan}` | Whether a driver offers Vulkan 1.1 or later, `true` or `false` as `hearth-machine` found, or `unknown`. |
 | `{language}` | The language of the shell, as a code such as `fr`. |
 | `{interface_size}` | The shell's setting "Interface size": `standard`, `large` or `larger`, which it draws at 1, 1.15 and 1.3 times. |
 | `{reduced_motion}` | The shell's setting "Reduced motion": `true` or `false`. |
@@ -105,7 +108,8 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 
 - `"--level", "<scale>:<key>=<value>"`, once for each size: the option that makes
   the core draw `<scale>` times the console's pixels in both directions. `exec` sets
-  no value for that option otherwise.
+  no value for that option otherwise. The core must take a lighter one in play, at its
+  next picture.
 - `"--pixel-power", "<number>"`: the power that a pixel of the game's picture takes, in
   thousands of operations a second. One number per system, measured on a real GPU
   or, until then, estimated.
@@ -113,10 +117,27 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 - `"--console-size", "<width>x<height>"`: the console's screen in its own pixels.
   That of a console with two is in `--screen`, below.
 
-`hearth-emu` reads the size of its windows before it loads the core. A game starts at
-the richest level that needs at most a quarter of the GPU's power, and at none
-richer than the smallest that covers the picture on every screen; when the power
-is unknown or no level fits, at the lightest. The log line `level chosen` tells which.
+`hearth-emu` reads the size of its windows before it loads the core. A game
+starts at the level that its last starts call for, or, when it was never played,
+the last games of its system. When nothing was measured, it starts at the
+richest level that needs at most a quarter of the GPU's power, or at the
+lightest when the power is unknown or no level fits. It never starts at one
+richer than the smallest that covers the picture on every screen. The log line
+`level chosen` tells which level it is.
+
+As the game is played, `hearth-emu` measures how many of its frames were shown
+and the time that the GPU took for each, and picks the level of the next start
+from them. A game goes down in play when it comes back from a pause, or at once
+when it is far behind because of the GPU; the log line is then `level lowered in
+play`. `hearth-emu` keeps its measurements per game, `HEARTH_GAME`, in the
+directory `levels` of `$CACHE_DIRECTORY`, in a file for each system, GPU,
+driver, build of the core and size of the picture.
+
+`hearth-pc` picks the size of the display that a Windows game is offered in the
+same way: 720, 1080, 1440 or 2160 lines, or the real display. It takes
+`"--gpu", "{gpu}"`, under which it keeps its measurements, `--gpu-power`,
+`--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`, Proton draws Direct3D with OpenGL.
+The log line is `size of display chosen`.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
@@ -271,6 +292,25 @@ layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
 asks for the table of every system of the cores Hearth ships, and the cores'
 controls test compares it with what a game reads.
+
+## Requirements
+
+```toml
+[requires]
+opengl-es = "3.2"
+processor.x86_64 = ["sse4_1", "sse4_2"]
+```
+
+| Key | Meaning |
+|---|---|
+| `opengl-es` | The oldest version of OpenGL ES with which the engine draws. |
+| `processor` | By architecture, as Rust names it: the extensions of the processor that the engine is compiled for, as `/proc/cpuinfo` names them. |
+
+`hearth-machine` asks the driver and the kernel what the console has
+([ADR 0048](../docs/adr/0048-what-a-machine-can-run.md)). When something is
+missing, the shell says that the console cannot run the games of these systems
+and starts none. What could not be read refuses nothing. An engine lists only
+what it fails without on every game.
 
 ## Saves
 
@@ -459,9 +499,8 @@ game that waits for it.
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
 exits with status 6. `hearth-pc` and `hearth-native` do the same with a
-connection that they open for that alone; each process of the game opens its own
-besides, so the end of one says nothing of the game, which is gone when its unit
-has ended.
+connection of their own; each process of the game opens one besides, so the end
+of one says nothing of the game, which is gone when its unit has ended.
 
 ## Sandbox
 
