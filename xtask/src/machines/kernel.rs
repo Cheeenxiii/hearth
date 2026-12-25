@@ -1,6 +1,6 @@
 //! The devices that a kernel has a driver for, and the module that holds each driver.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +17,9 @@ pub struct Kernel {
     mentions: HashMap<String, String>,
     /// The modules for the devices that another module creates, by the name of that one.
     created: HashMap<String, Vec<String>>,
+    /// The modules for the devices that the kernel image creates by itself, such as a GPIO
+    /// that two devices share.
+    created_built_in: BTreeSet<String>,
     firmware: PathBuf,
 }
 
@@ -35,6 +38,7 @@ impl Kernel {
             modules: HashMap::new(),
             mentions: HashMap::new(),
             created: HashMap::new(),
+            created_built_in: BTreeSet::new(),
             firmware: root.join("usr/lib/firmware"),
         };
         let built_in = read(&modules_dir.join("modules.builtin.modinfo"))?;
@@ -65,9 +69,13 @@ impl Kernel {
             {
                 if let Some(device) = device(alias) {
                     kernel.modules.insert(device, name.clone());
-                } else if let Some(creator) = creator(alias).and_then(|name| names.get(name)) {
-                    let created = kernel.created.entry(creator.clone()).or_default();
-                    created.push(name.clone());
+                } else if let Some(creator) = creator(alias) {
+                    if let Some(creator) = names.get(creator) {
+                        let created = kernel.created.entry(creator.clone()).or_default();
+                        created.push(name.clone());
+                    } else {
+                        kernel.created_built_in.insert(name.clone());
+                    }
                 }
             }
         }
@@ -78,6 +86,11 @@ impl Kernel {
     /// The modules for the devices that `module` creates, which no device tree lists.
     pub fn created_by(&self, module: &str) -> &[String] {
         self.created.get(module).map_or(&[], Vec::as_slice)
+    }
+
+    /// The modules for the devices that the kernel image may create on any machine.
+    pub fn created_built_in(&self) -> &BTreeSet<String> {
+        &self.created_built_in
     }
 
     pub fn has_firmware(&self, name: &str) -> bool {

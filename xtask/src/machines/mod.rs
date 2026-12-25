@@ -293,7 +293,10 @@ impl Machine {
             let devices = devices.iter().filter(move |&&(_, of)| of == role);
             devices.map(move |&(node, role)| (node, Needs::of(tree, kernel, node, role)))
         };
-        let mut needs = Needs::default();
+        let mut needs = Needs {
+            modules: kernel.created_built_in().clone(),
+            ..Needs::default()
+        };
         for role in [storage, Role::Usb] {
             needs.add_any(of_role(role).map(|(_, needs)| needs).collect());
         }
@@ -479,19 +482,21 @@ mod tests {
             ),
             (
                 "usr/lib/modules/7/modules.dep",
-                b"kernel/gpu-drm.ko:\nkernel/gpu-power.ko:\nkernel/panel-thin.ko:\n",
+                b"kernel/gpio-shared.ko:\nkernel/gpu-drm.ko:\nkernel/gpu-power.ko:\nkernel/panel-thin.ko:\n",
             ),
             (
                 "usr/lib/modules/7/modules.alias",
                 b"# Aliases\nalias of:N*T*Cmaker,gpuC* gpu_drm\n\
                   alias of:N*T*Cmaker,gpu gpu_drm\nalias usb:v1 other\n\
                   alias of:N*T*Cmaker,panel panel_thin\n\
-                  alias auxiliary:gpu_drm.power gpu_power\n",
+                  alias auxiliary:gpu_drm.power gpu_power\n\
+                  alias auxiliary:gpiolib.shared gpio_shared\n",
             ),
             (
                 "usr/lib/modules/7/kernel/gpu-drm.ko",
                 b"\x7fELF\0maker,display\0",
             ),
+            ("usr/lib/modules/7/kernel/gpio-shared.ko", b"\x7fELF\0"),
             ("usr/lib/modules/7/kernel/gpu-power.ko", b"\x7fELF\0"),
             ("usr/lib/modules/7/kernel/panel-thin.ko", b"\x7fELF\0"),
             ("usr/lib/firmware/maker/gpu.mbn.zst", b""),
@@ -511,10 +516,9 @@ mod tests {
             bail!("{} machines", machines.complete.len());
         };
         assert_eq!(machine.missing, BTreeSet::new());
-        assert!(
-            modules(&machines)
-                .ends_with("=\n        gpu-drm\n        gpu-power\n        panel-thin\n")
-        );
+        assert!(modules(&machines).ends_with(
+            "=\n        gpio-shared\n        gpu-drm\n        gpu-power\n        panel-thin\n"
+        ));
         let report = report(&machines);
         assert!(report.contains("all four for 1 of them"));
         assert!(report.contains("| `maker,chip` | Tablet |\n"));
