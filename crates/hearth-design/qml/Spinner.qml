@@ -16,6 +16,7 @@ Icon {
         to: 360
         duration: Tokens.spinnerPeriod
         loops: Animation.Infinite
-        running: root.visible
+        // An item stays visible in a hidden window, where it would turn on.
+        running: root.visible && root.Window.visibility !== Window.Hidden
     }
 }
