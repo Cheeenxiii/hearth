@@ -1666,7 +1666,6 @@ dependencies = [
  "clap",
  "evdev",
  "rustix 1.1.6",
- "sd-notify",
  "serde_json",
 ]
 

@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use sd_notify::NotifyState;
 
 use crate::controller::{Controller, Press};
 use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
@@ -113,7 +112,6 @@ fn main() -> Result<()> {
     let Args { handheld, command } = Args::parse();
     let _controller = drive(handheld, command)?;
     println!("done");
-    sd_notify::notify(&[NotifyState::Ready]).context("telling systemd that it is done")?;
     // A player's gamepad stays plugged in: a game whose own goes is paused.
     loop {
         thread::park();
