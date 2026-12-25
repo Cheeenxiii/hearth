@@ -18,7 +18,7 @@ serde = { version = "1", features = ["derive"] }
 sha1 = "0.11"
 sha2 = "0.11"
 thiserror.workspace = true
-toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+toml = { version = "1", default-features = false, features = ["display", "parse", "serde"] }
 tracing.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
