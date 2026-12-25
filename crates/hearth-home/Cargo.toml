@@ -14,10 +14,11 @@ hearth-id = { path = "../hearth-id" }
 hearth-library = { path = "../hearth-library" }
 hearth-save = { path = "../hearth-save" }
 rusqlite = { version = "0.44", features = ["bundled"] }
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["fs", "net", "process", "system"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
+signal-hook = "0.3"
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
