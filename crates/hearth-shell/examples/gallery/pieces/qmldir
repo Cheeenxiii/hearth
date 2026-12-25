@@ -1,0 +1,7 @@
+singleton Prints 1.0 Prints.qml
+Group 1.0 Group.qml
+TileRow 1.0 TileRow.qml
+TileMark 1.0 TileMark.qml
+Screen 1.0 Screen.qml
+Title 1.0 Title.qml
+ActionRow 1.0 ActionRow.qml

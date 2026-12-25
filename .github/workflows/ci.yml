@@ -37,7 +37,7 @@ jobs:
       - id: changes
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs/images|tools/navigation|LICENSES)/|\.md$|^REUSE\.toml$
+          unrelated: ^(docs/images|tools/(design|navigation)|LICENSES)/|\.md$|^REUSE\.toml$
 
   reuse:
     name: REUSE compliance and session links
@@ -70,7 +70,7 @@ jobs:
       - uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
 
   navigation:
-    name: Navigation graph
+    name: Navigation graph and design values
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -81,6 +81,8 @@ jobs:
         run: |
           python3 -B tools/navigation/gen.py "$RUNNER_TEMP/navigation.toml"
           diff -u docs/design/navigation.toml "$RUNNER_TEMP/navigation.toml"
+      - name: Check that QML names its colours, sizes and durations
+        run: python3 -B tools/design/check.py crates/*/qml crates/hearth-shell/examples
 
   lint:
     name: Format and lint
