@@ -8,7 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use std::{mem, ptr};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
+use rustix::process::{Signal, getpid};
 
 /// Starts `command` with no signal blocked. The engine blocks those it reads
 /// from its event loop, and a program inherits that: Wine's server would never
@@ -45,5 +46,23 @@ pub fn wait_within(mut child: Child, limit: Duration) -> anyhow::Result<ExitStat
             anyhow::bail!("a program did not end within {limit:?}");
         }
         thread::sleep(INTERVAL);
+    }
+}
+
+/// Sends `signal` to every process of the unit but the engine, its first.
+pub fn signal_all(signal: Signal) -> anyhow::Result<()> {
+    ensure!(
+        getpid().is_init(),
+        "the engine is not the first process of a unit"
+    );
+    // SAFETY: the call takes no pointer. From the first process of a PID
+    // namespace, -1 names the others of that namespace.
+    match unsafe { libc::kill(-1, signal.as_raw()) } {
+        0 => Ok(()),
+        _ => match io::Error::last_os_error() {
+            // None is left.
+            error if error.raw_os_error() == Some(libc::ESRCH) => Ok(()),
+            error => Err(error).context("cannot signal the processes of the unit"),
+        },
     }
 }

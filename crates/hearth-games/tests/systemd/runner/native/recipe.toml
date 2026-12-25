@@ -1,0 +1,19 @@
+format = 1
+id = "test-program"
+revision = 1
+type = "game"
+title = "Test program"
+version = "1.0"
+licence = "GPL-3.0-or-later"
+sources = "https://example.org/test-program"
+build = "official"
+
+exec = ["{program}/program", "--language={language}", "--player={player}"]
+
+[[download]]
+url = "https://example.org/test-program"
+size = 1
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+kind = "file"
+name = "program"
+executable = true

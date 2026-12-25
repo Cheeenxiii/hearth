@@ -32,8 +32,9 @@ Item {
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
     readonly property int firstDevice: shell.settingsRows.indexOf(Shell.DeviceRow)
-    // The controller or keyboard of the focused row, or of the page open from
-    // it.
+    // The place of the first headphones in the rows; -1 for none.
+    readonly property int firstHeadphones: shell.settingsRows.indexOf(Shell.HeadphonesRow)
+    // The paired device of the focused row, or of the page open from it.
     readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
@@ -86,7 +87,14 @@ Item {
 
     // The device of the row at `index`; null for another row.
     function deviceAt(index) {
-        return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+        switch (shell.settingsRows[index]) {
+        case Shell.DeviceRow:
+            return shell.devices[index - firstDevice] ?? null;
+        case Shell.HeadphonesRow:
+            return shell.headphones[index - firstHeadphones] ?? null;
+        default:
+            return null;
+        }
     }
 
     // The controller of the row at `index`; null for another row.
@@ -124,7 +132,7 @@ Item {
     function isGreyed(row, network) {
         if (row === Shell.WifiRow)
             return shell.wifiBlocked;
-        if (row === Shell.PairControllerRow)
+        if (row === Shell.PairControllerRow || row === Shell.PairHeadphonesRow)
             return !shell.bluetoothOn;
         if (row === Shell.BluetoothRow)
             return shell.bluetoothNeeded;
@@ -173,8 +181,11 @@ Item {
         case Shell.PlayerOrderRow:
             return Strings.changePlayerOrder;
         case Shell.PairControllerRow:
-            return qsTr("Pair a controller");
+            return Strings.pairController;
+        case Shell.PairHeadphonesRow:
+            return Strings.pairHeadphones;
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             return device?.name ?? "";
         case Shell.AirplaneModeRow:
             return Strings.airplaneMode;
@@ -232,6 +243,8 @@ Item {
             return qsTr("Reduced motion");
         case Shell.SystemUpdateRow:
             return qsTr("System update");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Look for updates");
         case Shell.AboutRow:
             return qsTr("About");
         case Shell.FactoryResetRow:
@@ -239,6 +252,16 @@ Item {
         default:
             return "";
         }
+    }
+
+    // What the focused row says of itself, at the bottom of the rows.
+    component Description: UiText {
+        x: root.metrics.rowPadding
+        width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+        metrics: root.metrics
+        color: Tokens.textSecondary
+        wrapMode: Text.Wrap
+        visible: root.showsFocus
     }
 
     function description(row) {
@@ -249,18 +272,22 @@ Item {
             return qsTr("Choose which controller is player 1, 2 and so on.");
         case Shell.PairControllerRow:
             return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
+        case Shell.PairHeadphonesRow:
+            return qsTr("Connects wireless headphones or a speaker by Bluetooth.");
         case Shell.AirplaneModeRow:
             if (shell.airplaneMode && shell.bluetoothOn)
                 return qsTr("Bluetooth stays on for your controller.");
             return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
         case Shell.BluetoothRow:
-            return qsTr("Wireless controllers use Bluetooth.");
+            return qsTr("Wireless controllers and headphones use Bluetooth.");
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:
             return qsTr("The console works without a network.");
         case Shell.OtherNetworkRow:
             return qsTr("Joins a network that doesn't show its name.");
+        case Shell.DateAndTimeRow:
+            return qsTr("Set here by hand, or by the network while the console is connected.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -291,7 +318,9 @@ Item {
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
         case Shell.SystemUpdateRow:
-            return qsTr("Update from a USB drive.");
+            return qsTr("Update online or from a USB drive.");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Tells you when an update is online. Nothing is downloaded until you choose to.");
         case Shell.FactoryResetRow:
             return qsTr("Erases games, profiles, saves and settings.");
         default:
@@ -317,12 +346,14 @@ Item {
         case Shell.ControllerRow:
             return controller ? Strings.connectedController(controller) : "";
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             if (!device)
                 return "";
             if (device.player > 0)
                 return Strings.controllerNumber(device.player);
             return device.connected ? qsTr("Connected") : qsTr("Not connected");
         case Shell.PairControllerRow:
+        case Shell.PairHeadphonesRow:
             return shell.bluetoothOn ? "" : Strings.bluetoothOff;
         case Shell.BluetoothRow:
             return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
@@ -365,7 +396,7 @@ Item {
 
     function toggles(row) {
         return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
-            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow].includes(row);
     }
 
     function isOn(row) {
@@ -386,14 +417,16 @@ Item {
             return shell.wifiOn;
         case Shell.ReducedMotionRow:
             return shell.reducedMotion;
+        case Shell.LookForUpdatesRow:
+            return shell.lookForUpdates;
         default:
             return false;
         }
     }
 
     function opensPage(row) {
-        return [Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
-            Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+        return [Shell.PairHeadphonesRow, Shell.HeadphonesRow, Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow,
+            Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -496,6 +529,9 @@ Item {
                                 if (index === root.firstDevice)
                                     //: The header of the controllers and keyboards paired.
                                     return qsTr("Paired devices");
+                                if (index === root.firstHeadphones)
+                                    //: The header of the headphones and speakers paired.
+                                    return qsTr("Headphones");
                                 return root.header(modelData);
                             }
                             readonly property bool headed: header !== ""
@@ -562,16 +598,10 @@ Item {
                     }
                 }
 
-                UiText {
+                Description {
                     id: description
 
-                    x: root.metrics.rowPadding
                     y: root.contentBottom - height
-                    width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
-                    metrics: root.metrics
-                    color: Tokens.textSecondary
-                    wrapMode: Text.Wrap
-                    visible: root.showsFocus
                     text: root.description(root.focusedRow)
                 }
             }
@@ -670,6 +700,11 @@ Item {
                         metrics: root.metrics
                         focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
                     }
+                }
+
+                Description {
+                    y: root.contentBottom - parent.y - height
+                    text: root.shell.networkSetsClock ? Strings.networkSetsClock : ""
                 }
             }
 

@@ -37,7 +37,7 @@ DialogTemplate {
     }
 
     shown: here && shell.powerFocus >= 0
-    active: shown && !shell.criticalInFront
+    active: shown && !shell.criticalInFront && !shell.lostDialogOverPowerMenu
     takesTouch: !shell.layersOverGame
     hints: shell.requestPending ? [] : [
         {

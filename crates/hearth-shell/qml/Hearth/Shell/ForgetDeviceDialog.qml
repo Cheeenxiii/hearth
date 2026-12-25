@@ -2,16 +2,16 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Confirms that the console forgets a controller or a keyboard.
+// Confirms that the console forgets a paired device.
 QuestionDialog {
     id: root
 
-    // One of the shell's `devices`.
+    // One of the shell's `devices` or `headphones`.
     required property var device
 
     shown: shell.homeDialog === Shell.ForgetDeviceDialog
     focusIndex: shell.homeDialogFocus
-    //: Makes the console forget a controller or a keyboard.
+    //: Makes the console forget a paired Bluetooth device.
     confirmation: qsTr("Forget")
 
     UiText {
@@ -19,7 +19,7 @@ QuestionDialog {
         metrics: root.metrics
         textStyle: UiText.Title
         wrapMode: Text.Wrap
-        //: %1 is the name of a controller or a keyboard.
+        //: %1 is the name of a Bluetooth device.
         text: qsTr("Forget %1?").arg(root.device?.name ?? "")
     }
 

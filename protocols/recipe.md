@@ -3,8 +3,8 @@
 A recipe says where a native game or an app is published, how to start it and
 which files the player supplies
 ([ADR 0041](../docs/adr/0041-recipes.md)). `hearth-recipe` reads the format,
-and `hearth-library` the file that holds it. Nothing installs a recipe yet
-(Developer mode and polish).
+`hearth-library` the file that holds it, and `hearth-native` runs the program.
+Nothing installs a recipe yet (Developer mode and polish).
 
 A `.hearth-recipe` file is a ZIP archive of at most 16 MiB, 64 MiB unpacked,
 that holds:
@@ -84,6 +84,34 @@ Hearth sets, and a recipe cannot: `HOME`, `LANG`, `WAYLAND_DISPLAY`, those that
 start with `XDG_` or `HEARTH_`, `SDL_JOYSTICK_DISABLE_UDEV`, `APPDIR` when a
 download is an AppImage, and the variables of systemd.
 
+The program starts in `{program}`. What it writes there and in `{home}` is
+kept for each player apart, over files that never change; what it writes in
+`XDG_CACHE_HOME` can go at any time. The program ends with its last process. A first
+process that ends with another status than 0, or by a signal, is a crash, and
+ends the others. When the player closes it, every process gets SIGTERM, then
+SIGKILL after 3 seconds.
+
+## What a program finds
+
+Its processor is x86-64: the image for 64-bit ARM has no engine for recipes
+([ADR 0050](../docs/adr/0050-an-image-for-64-bit-arm.md)).
+
+The image offers a program the files that
+[recipe-offers.txt](recipe-offers.txt) names, and no other that it can count on:
+
+- the libraries of glibc and of C++, and those for windows, graphics, video,
+  fonts and sound, with the graphics drivers behind them;
+- `bash`, also as `sh`, and the commands of `coreutils`, `findutils`, `grep` and
+  `sed`;
+- the certificate authorities.
+
+It also offers the fonts `sans-serif` and `monospace`, through fontconfig, for
+the characters of the languages of Hearth's interface.
+
+It brings the rest. It draws on Wayland, since there is no X server, and can be
+used with a controller alone. It looks for controllers in `/dev/input`: one
+that knows them only through udev sees none, and needs another build.
+
 ## Downloads
 
 At least one `[[download]]`. They are put together in the directory of the
@@ -159,9 +187,11 @@ program's word for each value, and `other` for any value not listed.
 ```sh
 cargo run -p hearth-recipe-tool -- check <directory>...
 cargo run -p hearth-recipe-tool -- pack --output <directory> <directory>...
+cargo run -p hearth-recipe-tool -- index --name <name> --output <directory> <directory>...
 ```
 
 A recipe is written as a directory, named by its id, that holds what the file
 will. `check` says what is wrong with it, without the network. `pack` writes
-the file, the same for the same content. Neither takes a recipe that bears
-Hearth's name.
+the file, the same for the same content. `index` writes the files and their
+[index](recipe-index.md). None takes a recipe that bears Hearth's name, but
+`index` with the `--number` of a list of Hearth's own apps.

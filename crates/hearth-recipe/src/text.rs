@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 
 use hearth_games::{TITLE_LIMIT, is_bidi_format};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const ENGLISH: &str = "en";
 
 /// A text a recipe gives in one language, or in several by their codes.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize)]
 #[serde(untagged, expecting = "a text, or a table of texts by language")]
 pub enum Text {
     One(String),

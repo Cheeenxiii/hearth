@@ -1,0 +1,17 @@
+systems = ["native"]
+exec = [
+    "/usr/bin/hearth-native", "run",
+    "--save-dir", "{save_dir}",
+    "--content-dir", "{content_dir}",
+    "--language", "{language}",
+    "--interface-size", "{interface_size}",
+    "--reduced-motion", "{reduced_motion}",
+    "--button-labels", "{button_labels}",
+    "--confirm-button", "{confirm_button}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "--player", "{player}",
+    "{content}",
+]

@@ -19,6 +19,7 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
@@ -251,10 +252,12 @@ impl Console {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
                 Subject::Console
                 | Subject::Displays
+                | Subject::Sound
                 | Subject::Import
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
+                | Subject::UpdateOnline
                 | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
@@ -8850,11 +8853,26 @@ fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> ImportResult {
 
 const NEXT: &str = "0.2.0";
 
+fn directory_of(drive: u32) -> PathBuf {
+    format!("/run/media/{drive}").into()
+}
+
 fn update_on(drive: u32) -> Update {
     Update {
+        version: NEXT.into(),
+        source: updates::Source::Drive {
+            drive: DriveId(drive),
+            directory: directory_of(drive),
+        },
+    }
+}
+
+/// `drive` holds the update of [`update_on`].
+fn found_update(drive: u32) -> updates::Report {
+    updates::Report::Found {
         drive: DriveId(drive),
         version: NEXT.into(),
-        source: format!("/run/media/{drive}").into(),
+        directory: directory_of(drive),
     }
 }
 
@@ -8866,7 +8884,7 @@ impl Console {
     /// Connects `drive`, which holds an update.
     fn offer_update(&mut self, drive: u32) {
         self.drives(&[drive]);
-        self.update(updates::Report::Found(update_on(drive)));
+        self.update(found_update(drive));
         self.settle();
     }
 
@@ -8884,7 +8902,10 @@ impl Console {
         self.open_update();
         assert_eq!(self.update_step(), Some(UpdateStep::Waiting));
         self.offer_update(1);
-        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        assert_eq!(
+            self.update_step(),
+            Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+        );
     }
 
     /// Connects drive 1, which holds an update, and applies it.
@@ -8933,7 +8954,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     console.apply_update();
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 40,
     });
     assert_eq!(
@@ -8941,7 +8962,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
         Progress::Applying {
             version: NEXT.into(),
             percent: 40,
-            drive: Some(DriveId(1)),
+            from: Some(Origin::Drive(DriveId(1))),
         }
     );
     console.update_ready();
@@ -8962,6 +8983,309 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     Ok(())
 }
 
+impl Console {
+    /// A cable connects the console to a network, or no longer does; returns the
+    /// effects but those on the clock.
+    fn cable(&mut self, connected: bool) -> Vec<Effect> {
+        let mut effects = self.input(by_cable(if connected {
+            WiredLink::Connected
+        } else {
+            WiredLink::Unplugged
+        }));
+        effects.retain(|effect| !matches!(effect, Effect::FollowNetworkTime(_)));
+        effects
+    }
+
+    fn answer_online(&mut self, answer: updates::Online) -> Vec<Effect> {
+        self.update(updates::Report::Online(answer))
+    }
+
+    /// Opens the stage of the update, which finds one online.
+    fn find_online(&mut self) {
+        self.cable(true);
+        self.open_update();
+        self.wait(SPINNER_MINIMUM_MS);
+        self.answer_online(updates::Online::Newer(NEXT.into()));
+        self.settle();
+        assert_eq!(self.update_step(), Some(UpdateStep::Found(Origin::Online)));
+    }
+}
+
+#[test]
+fn a_stage_without_an_update_looks_for_one_online() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.shell.preferences.look_for_updates = false;
+    let looks = Effect::LookForUpdateOnline;
+    assert_eq!(console.cable(true), []);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::SystemUpdate);
+    assert_eq!(console.press(Action::Accept), std::slice::from_ref(&looks));
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::Searching));
+
+    console.answer_online(updates::Online::UpToDate);
+    assert_eq!(
+        console.shell.online_search(),
+        Some(OnlineSearch::Searching),
+        "its spinner shows long enough"
+    );
+    assert_eq!(console.wait(SPINNER_MINIMUM_MS), []);
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::UpToDate));
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+
+    console.press(Action::Back);
+    assert_eq!(console.press(Action::Accept), [looks], "opened again");
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.answer_online(updates::Online::Unanswered), []);
+    assert_eq!(
+        console.shell.online_search(),
+        Some(OnlineSearch::Unanswered)
+    );
+    assert_eq!(console.wait(60_000), [], "it does not insist");
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn a_console_without_a_network_says_nothing_of_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update();
+    assert_eq!(console.shell.online_search(), None);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    assert_eq!(console.cable(false), []);
+    assert_eq!(console.shell.online_search(), None);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    assert_eq!(console.cable(false), []);
+    console.answer_online(updates::Online::Unanswered);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::Searching));
+    Ok(())
+}
+
+#[test]
+fn a_look_left_and_asked_for_again_is_the_same() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.open_update();
+    console.press(Action::Back);
+    assert_eq!(console.press(Action::Accept), []);
+    console.press(Action::Back);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(console.kinds(), [], "the notice waits for home");
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    Ok(())
+}
+
+const HOUR_MS: u64 = 60 * 60 * 1000;
+
+#[test]
+fn the_console_looks_for_an_update_by_itself_and_tells_of_it_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = Effect::LookForUpdateOnline;
+    assert_eq!(console.cable(true), std::slice::from_ref(&looks));
+    console.answer_online(updates::Online::Unanswered);
+    assert!(!console.wait(RETRY_MS - 1).contains(&looks));
+    assert!(console.wait(1).contains(&looks), "without an answer");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    assert!(!console.wait(23 * HOUR_MS).contains(&looks));
+    assert!(console.wait(HOUR_MS).contains(&looks), "a day later");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [], "told already");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_is_never_told_over_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.cable(true);
+    console.play(0, "one");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    let during = console.wait(48 * HOUR_MS);
+    assert!(!during.contains(&Effect::LookForUpdateOnline));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Guide);
+    console.input(Input::Released(Action::Guide));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    console.press(Action::Accept);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.kinds(), [], "it goes with home");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_waits_for_the_picture_to_be_told() -> TestResult {
+    let mut console = left_alone()?;
+    console.cable(true);
+    console.wait(2 * MINUTE_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Right);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn a_version_online_that_did_not_start_is_offered_by_the_stage_only() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.open_update();
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    Ok(())
+}
+
+#[test]
+fn the_console_looks_again_once_connected_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = [Effect::LookForUpdateOnline];
+    assert_eq!(console.cable(true), looks);
+    console.cable(false);
+    assert_eq!(console.cable(true), looks);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.cable(false);
+    assert_eq!(console.cable(true), [], "it has its answer");
+    Ok(())
+}
+
+#[test]
+fn an_update_that_the_stage_showed_is_not_told_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    console.presses(Action::Back, 3);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_can_be_off() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.press(Action::Accept);
+    assert!(!console.shell.preferences().look_for_updates);
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), [Effect::LookForUpdateOnline]);
+    console.presses(Action::Back, 3);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert!(
+        !console
+            .wait(48 * HOUR_MS)
+            .contains(&Effect::LookForUpdateOnline)
+    );
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_turned_on_again_looks_at_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.presses(Action::Accept, 2);
+    let back = [Action::Back, Action::Back].map(|action| console.press(action));
+    assert!(back.concat().contains(&Effect::LookForUpdateOnline));
+    Ok(())
+}
+
+#[test]
+fn an_update_online_is_downloaded_and_waits_for_the_restart() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    let online = Update {
+        version: NEXT.into(),
+        source: updates::Source::Online,
+    };
+    assert_eq!(console.press(Action::Accept), [Effect::ApplyUpdate(online)]);
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        directory: None,
+        progress: 40,
+    });
+    assert_eq!(console.shell.update_origin(), Some(Origin::Online));
+    console.drives(&[1]);
+    console.drives(&[]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    console.update_ready();
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    Ok(())
+}
+
+#[test]
+fn an_update_online_goes_with_the_connection() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    console.cable(false);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    assert_eq!(console.press(Action::Accept), []);
+    Ok(())
+}
+
+#[test]
+fn a_download_that_stops_is_told_and_can_be_started_again() -> TestResult {
+    for failure in [Failure::Damaged, Failure::NotWritten] {
+        let mut console = Console::new(3)?;
+        console.find_online();
+        console.press(Action::Accept);
+        console.update(updates::Report::Stopped(failure));
+        console.settle();
+        assert_eq!(console.update_stop(), Some(Stop::NotDownloaded));
+        console.press(Action::Accept);
+        assert_eq!(console.place().1, Place::Rows);
+        assert_eq!(console.press(Action::Accept), [Effect::LookForUpdateOnline]);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_on_a_drive_comes_before_the_one_online() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.offer_update(1);
+    console.open_update();
+    let on_drive = UpdateStep::Found(Origin::Drive(DriveId(1)));
+    assert_eq!(console.update_step(), Some(on_drive));
+    assert_eq!(console.shell.online_search(), None);
+    assert!(console.drives(&[]).contains(&Effect::LookForUpdateOnline));
+
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    console.offer_update(2);
+    let on_drive = UpdateStep::Found(Origin::Drive(DriveId(2)));
+    assert_eq!(console.update_step(), Some(on_drive));
+    Ok(())
+}
+
 #[test]
 fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
     let mut console = Console::new(3)?;
@@ -8971,7 +9295,7 @@ fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
     assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
     assert_eq!(
         console.update_step(),
-        Some(UpdateStep::Found(DriveId(1))),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1)))),
         "it stays"
     );
     assert_eq!(console.kinds(), [NoticeKind::ConnectToUpdate]);
@@ -9024,7 +9348,10 @@ fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_stage() -> Test
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.offer_update(2);
     assert!(!console.kinds().contains(&found));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(2))))
+    );
     Ok(())
 }
 
@@ -9035,10 +9362,13 @@ fn a_drive_there_at_the_start_is_not_announced() -> TestResult {
         plugged_in: false,
         ..usb(1)
     }]));
-    console.update(updates::Report::Found(update_on(1)));
+    console.update(found_update(1));
     assert_eq!(console.kinds(), []);
     console.open_update();
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     Ok(())
 }
 
@@ -9059,10 +9389,16 @@ fn the_stage_waits_for_a_drive_again_once_its_own_is_gone() -> TestResult {
     console.open_update();
     console.offer_update(1);
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(update_on(2)));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.update(found_update(2));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     console.drives(&[2]);
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(2))))
+    );
     assert_eq!(
         console.press(Action::Accept),
         [],
@@ -9120,7 +9456,7 @@ fn a_stage_opened_before_the_first_report_follows_the_update() -> TestResult {
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 40,
     });
     assert_eq!(console.update_step(), Some(UpdateStep::Applying));
@@ -9139,7 +9475,7 @@ fn a_shell_that_restarts_during_an_update_names_the_removal_of_its_drive() -> Te
         console.drives(&drives);
         console.update(updates::Report::Applying {
             version: NEXT.into(),
-            source: update_on(1).source,
+            directory: Some(directory_of(1)),
             progress: 0,
         });
         console.drives(&[2]);
@@ -9194,7 +9530,7 @@ fn a_damaged_update_shows_on_the_stage() -> TestResult {
     assert_eq!(console.kinds(), [], "the stage tells it");
 
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(update_on(2)));
+    console.update(found_update(2));
     assert!(!console.shell.system_update().damaged());
     console.drives(&[1, 2, 3]);
     console.update(updates::Report::Untrusted(DriveId(3)));
@@ -9210,7 +9546,7 @@ fn only_the_last_look_at_a_drive_counts() -> TestResult {
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
     console.update(updates::Report::NotFound(DriveId(1)));
-    console.update(updates::Report::Found(update_on(1)));
+    console.update(found_update(1));
     assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
     Ok(())
 }
@@ -9221,10 +9557,13 @@ fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
     for removal_first in [true, false] {
         let mut console = Console::new(3)?;
         console.copy(&three_games()?);
-        console.update(updates::Report::Found(update_on(1)));
+        console.update(found_update(1));
         console.leave_import();
         console.open_update();
-        assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        assert_eq!(
+            console.update_step(),
+            Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+        );
         if removal_first {
             console.drives(&[]);
         }
@@ -9260,10 +9599,11 @@ fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
     console.open_update();
     console.offer_update(1);
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(Update {
+    console.update(updates::Report::Found {
+        drive: DriveId(2),
         version: "0.3.0".into(),
-        ..update_on(2)
-    }));
+        directory: directory_of(2),
+    });
     assert_eq!(console.shell.update_version(), Some(NEXT));
     assert_eq!(
         console.press(Action::Accept),
@@ -9281,8 +9621,11 @@ fn the_stage_waits_while_its_drive_is_looked_at_again() -> TestResult {
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
-    console.update(updates::Report::Found(update_on(1)));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.update(found_update(1));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     assert_eq!(console.kinds(), []);
     Ok(())
 }
@@ -9305,7 +9648,7 @@ fn nothing_restarts_or_erases_the_console_during_a_write() -> ImportResult {
     let mut console = Console::new(3)?;
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 0,
     });
     console.open_factory_reset();
@@ -9320,7 +9663,7 @@ fn a_drive_without_games_is_told_once_it_holds_no_update_either() -> ImportResul
     let no_games = found(&[])?;
     let version = NoticeKind::UpdateFound(NEXT.into());
     for (held, told) in [
-        (updates::Report::Found(update_on(1)), version),
+        (found_update(1), version),
         (
             updates::Report::Untrusted(DriveId(1)),
             NoticeKind::UpdateDamaged,
@@ -10076,6 +10419,83 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
     Ok(())
 }
 
+fn by_cable(link: WiredLink) -> Input {
+    Input::Network(wireless::Event::State(Some(State {
+        wifi: None,
+        wired: Some(Wired {
+            enabled: true,
+            link,
+        }),
+    })))
+}
+
+#[test]
+fn the_clock_follows_the_network_while_the_console_is_connected() -> NetworkResult {
+    let mut console = Console::new(1)?;
+    console.shell.preferences.look_for_updates = false;
+    // It may still follow it, if the shell has restarted.
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connecting)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Connected)),
+        [Effect::FollowNetworkTime(true)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connected)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    // Each network may give the time that the one before did not.
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let effects = console.is_joined(in_range.clone(), &home);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    let away = secured("Away")?;
+    let effects = console.is_joined(in_range, &away);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(by_cable(WiredLink::Connected));
+    console.edit_date();
+    console.input(Input::NetworkTime(true));
+    assert_eq!(console.shell.editor(), None, "the edited value is dropped");
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(
+        console.shell.notices().is_empty(),
+        "that A was meant to keep the value"
+    );
+    console.wait(GRACE_MS);
+
+    for row in [ClockRow::Date, ClockRow::Time] {
+        console.focus_clock_row(row);
+        let effects = console.press(Action::Accept);
+        assert!(!effects.contains(&Effect::ReadClock), "{effects:?}");
+        let last = console.shell.notices().last().map(|notice| &notice.kind);
+        assert_eq!(last, Some(&NoticeKind::NetworkSetsClock));
+    }
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+
+    console.input(by_cable(WiredLink::Unplugged));
+    console.wait(GRACE_MS);
+    console.press(Action::Up);
+    console.edit_date();
+    Ok(())
+}
+
 #[test]
 fn the_time_format_changes_from_settings() -> TestResult {
     let mut console = region_setting(SettingsRow::TimeFormat)?;
@@ -10652,7 +11072,7 @@ fn a_game_pauses_until_a_controller_drives_the_console() -> TestResult {
 }
 
 #[test]
-fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
+fn a_console_left_without_a_controller_over_a_game_sleeps_until_one_connects() -> TestResult {
     let mut console = left_alone()?;
     console.connect(1, None);
     console.unplug_keyboard();
@@ -10665,6 +11085,10 @@ fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
     assert_eq!(*console.screen(), Screen::Playing);
+
+    console.connect(1, None);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert!(console.prompt().is_none());
     Ok(())
 }
 
@@ -11233,6 +11657,313 @@ fn a_console_without_a_controller_asks_for_one_after_the_critical_dialog() -> Te
     Ok(())
 }
 
+/// In a game with `players` controllers, whose ids are their numbers, and a keyboard.
+fn playing_with(players: u32) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    for number in 1..=players {
+        console.takes_part(number);
+    }
+    console.wait(10_000);
+    console.play(0, UNIT);
+    Ok(console)
+}
+
+impl Console {
+    fn lost_players(&self) -> Vec<u32> {
+        self.shell.lost_players().collect()
+    }
+
+    fn takes_part(&mut self, number: u32) -> Vec<Effect> {
+        self.controller(ControllerEvent::Connected { id: number });
+        self.controller(ControllerEvent::Player { id: number, number });
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+}
+
+#[test]
+fn a_controller_lost_during_a_game_pauses_it_until_it_is_back() -> TestResult {
+    let mut console = playing_with(2)?;
+    let effects = console.disconnect(2);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    assert_eq!(console.notice_kinds(), [], "the dialog tells it");
+    assert_eq!(console.press(Action::Accept), [], "meant for the game");
+    assert_eq!(console.lost_players(), [2]);
+
+    let effects = console.disconnect(1);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [1, 2]);
+    console.takes_part(1);
+    assert_eq!(console.lost_players(), [2]);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(!console.shell.lost_dialog_in_front());
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn the_player_goes_on_without_a_lost_controller() -> TestResult {
+    for (over_menu, answer, screen) in [
+        (false, Action::Accept, Screen::Playing),
+        (false, Action::Back, Screen::Playing),
+        (true, Action::Accept, Screen::Playing),
+        (true, Action::Back, menu_over_game()),
+    ] {
+        let mut console = playing_with(2)?;
+        if over_menu {
+            console.press(Action::Quick);
+        }
+        console.disconnect(2);
+        assert!(console.shell.game_held());
+        console.wait(ACCEPT_SWALLOW_MS);
+        let effects = console.press(answer);
+        assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert!(console.lost_players().is_empty());
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn home_leaves_a_game_that_lost_a_controller_paused() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    let effects = console.press(Action::Guide);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    assert!(console.lost_players().is_empty());
+    console.disconnect(1);
+    assert!(console.lost_players().is_empty());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_closes_the_dialog_about_its_controllers() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::GameExited(Exit::Normal));
+    assert!(console.lost_players().is_empty());
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn the_last_controller_lost_leads_to_the_no_controller_layer_alone() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.unplug_keyboard();
+    console.disconnect(2);
+    assert_eq!(console.lost_players(), [2]);
+    let effects = console.disconnect(1);
+    assert!(effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    assert_eq!(console.notice_kinds(), [], "the layer tells it");
+    let effects = console.takes_part(1);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_comes_before_a_lost_controller() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    assert!(console.lost_players().is_empty());
+    console.wait(ACCEPT_SWALLOW_MS);
+    let effects = console.press(Action::Back);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+    Ok(())
+}
+
+#[test]
+fn a_controller_back_during_an_interruption_closes_the_dialog() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    assert_eq!(console.lost_players(), [2], "the first comes back");
+    console.takes_part(1);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_lost_controller_may_come_back_as_another_player() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(1);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [3]);
+    let effects = console.takes_part(1);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_interruption_that_renumbers_the_controllers_loses_none() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(2);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.disconnect(3);
+    console.takes_part(1);
+    console.takes_part(2);
+    let effects = console.wait(INTERRUPTED_GRACE_MS);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_dialog_outlasts_an_interruption_that_brings_all_but_one_back() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(2);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [2], "the others are to come back");
+    console.takes_part(1);
+    let effects = console.takes_part(2);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    console.wait(INTERRUPTED_GRACE_MS);
+    assert_eq!(console.lost_players(), [3], "by the numbers now");
+    let effects = console.takes_part(3);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_controller_still_missing_after_a_sleep_is_told_again() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::GoingToSleep);
+    assert!(console.lost_players().is_empty());
+    let effects = console.input(Input::Woke);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    let effects = console.wait(GRACE_MS);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
+fn home_tells_of_a_controller_that_the_dialog_had_yet_to() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    console.press(Action::Guide);
+    assert!(
+        console
+            .notice_kinds()
+            .contains(&(&NoticeKind::ControllerDisconnected, Subject::Controller(2)))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_an_interruption_does_not_bring_back_is_lost() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    let effects = console.disconnect(2);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    console.takes_part(1);
+    assert!(console.lost_players().is_empty());
+    let effects = console.wait(INTERRUPTED_GRACE_MS);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_takes_the_place_of_another_at_once_pauses_nothing() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.controller(ControllerEvent::Removed { id: 2 });
+    console.controller(ControllerEvent::Connected { id: 3 });
+    console.controller(ControllerEvent::Player { id: 3, number: 2 });
+    let effects = console.input(Input::Controller(ControllerEvent::Done));
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerConnected, Subject::Controller(2))]
+    );
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.notice_kinds(), [], "the dialog says otherwise");
+    Ok(())
+}
+
+#[test]
+fn a_lost_controller_is_told_whatever_answers_the_critical_battery() -> TestResult {
+    for answer in [Action::Back, Action::Accept, Action::Quick] {
+        let mut console = playing_with(3)?;
+        console.disconnect(2);
+        console.input(battery(5, Charge::Discharging, Warning::Critical));
+        console.disconnect(3);
+        assert_eq!(console.lost_players(), [2], "{answer:?}");
+        console.wait(ACCEPT_SWALLOW_MS);
+        console.press(Action::Right);
+        let effects = console.press(answer);
+        assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert!(console.shell.lost_dialog_in_front(), "{answer:?}");
+        assert!(console.lost_players().contains(&3), "{answer:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_press_meant_for_the_dialog_of_a_controller_that_is_back_does_nothing() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.press(Action::Quick);
+    console.press(Action::Up);
+    console.disconnect(2);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.takes_part(2);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+#[test]
+fn a_game_pauses_at_the_loss_of_a_controller_while_a_request_waits() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert!(console.shell.request_pending());
+    let effects = console.disconnect(2);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    let effects = console.input(Input::RequestRefused(PowerRequest::Restart));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
 #[test]
 fn a_controller_answers_the_critical_dialog_that_opened_without_one() -> TestResult {
     let mut console = Console::without_controller(20)?;
@@ -11520,7 +12251,10 @@ fn a_network_is_joined_with_its_password() -> NetworkResult {
     );
     assert_eq!(console.network_dialog(), Some(Confirm::Joining));
     assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
-    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(
+        console.is_joined(in_range, &home),
+        [Effect::FollowNetworkTime(true), SCAN]
+    );
     assert_eq!(console.network_dialog(), None);
     assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
@@ -11935,6 +12669,13 @@ fn keyboard(name: &str) -> bluetooth::Device {
     }
 }
 
+fn headphones(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        kind: bluetooth::Kind::Audio,
+        ..trusted(name)
+    }
+}
+
 fn trusted(name: &str) -> bluetooth::Device {
     bluetooth::Device {
         trusted: true,
@@ -12152,6 +12893,38 @@ fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
 }
 
 #[test]
+fn a_new_sound_output_is_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    let headphones = SoundOutput::Device("WH-1000XM5".to_owned());
+    console.input(Input::SoundOutput(headphones.clone()));
+    console.wait(SETTLE_MS);
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::SoundOn(headphones), Subject::Sound)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_sound_of_a_display_that_comes_back_at_the_wake_is_not_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    console.input(Input::GoingToSleep);
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(10 * SETTLE_MS);
+    console.input(Input::Woke);
+    console.input(Input::Tick);
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    Ok(())
+}
+
+#[test]
 fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
     let mut console = Console::with_bluetooth(Section::Controllers)?;
     console.bluetooth(bluetooth::Event::Paired(vec![
@@ -12195,6 +12968,95 @@ fn the_page_of_a_device_follows_it_and_closes_with_it() -> TestResult {
     console.bluetooth(bluetooth::Event::Paired(vec![trusted("a")]));
     assert_eq!(console.settings_dialog(), None);
     assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_paired_from_the_sound_section() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.focus_setting(SettingsRow::PairHeadphones);
+    console.press(Action::Accept);
+    let found = vec![gamepad(GAMEPAD), headphones("b")];
+    console.bluetooth(bluetooth::Event::Found(found));
+    assert_eq!(console.found(), [("b", Pairable::Ready)]);
+    assert_eq!(console.press(Action::Accept), [pair("b")]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        trusted(GAMEPAD),
+        headphones("b"),
+    ]));
+    assert_eq!(console.pairing_ends("b", Ok(())), [STOP_SEARCH]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(1)));
+    assert_eq!(console.shell.paired_devices().count(), 1);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_forgotten_from_their_page() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("b")]));
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    assert_eq!(console.shell.controller_rows(), [ControllerRow::Forget]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        headphones("b"),
+    ]));
+    console.press(Action::Accept);
+    assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
+    console.press(Action::Right);
+    let forget = bluetooth::Command::Forget(DeviceId("b".into()));
+    assert_eq!(console.press(Action::Accept), [bluetooth_command(forget)]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("a")]));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(0)));
+    Ok(())
+}
+
+#[test]
+fn each_section_follows_its_own_device() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    let paired = |console: &mut Console, devices| {
+        console.bluetooth(bluetooth::Event::Paired(devices));
+    };
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    console.focus_setting(SettingsRow::Device(0));
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    // The controller that went is not the page's.
+    paired(&mut console, vec![headphones("a"), headphones("b")]);
+    let focused = console.shell.focused_device();
+    assert_eq!(focused.map(|device| device.name.as_str()), Some("b"));
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
+    paired(&mut console, vec![headphones("a")]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+
+    // The section behind keeps its row too.
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(0))
+    );
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Right);
+    paired(
+        &mut console,
+        vec![trusted("pad"), headphones("a"), headphones("b")],
+    );
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(1))
+    );
     Ok(())
 }
 
@@ -12317,6 +13179,30 @@ fn the_test_shows_what_the_controller_reports() -> TestResult {
     assert!(!holds(TestButton::L3));
     assert_eq!(test.map(|test| test.axis(TestAxis::L2)), Some(40));
     assert_eq!(console.place().1, Place::ControllerTest);
+    Ok(())
+}
+
+#[test]
+fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestResult {
+    let mut console = Console::with_players(2)?;
+    console.input(Input::Language(french()));
+    console.input(Input::Marks(ButtonMarks::Nintendo));
+    console.input(Input::ConfirmsRight(true));
+    console
+        .shell
+        .profiles
+        .set_default_name("Joueur %1".to_owned());
+    assert_eq!(
+        console.shell.program_settings(),
+        ProgramSettings {
+            language: "fr",
+            interface_size: "standard",
+            reduced_motion: false,
+            button_marks: ButtonMarks::Nintendo,
+            confirms_right: true,
+            player: "Joueur 1".to_owned(),
+        }
+    );
     Ok(())
 }
 

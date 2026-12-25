@@ -96,6 +96,7 @@ impl PipeWire {
     pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
         let props = format!(
             "{{ factory.name = support.null-audio-sink, node.name = {name}, \
+             node.description = {name}, \
              media.class = Audio/Sink, audio.position = [ FL FR ], \
              priority.session = 2000, object.linger = true }}"
         );

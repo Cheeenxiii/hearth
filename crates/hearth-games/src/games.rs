@@ -26,7 +26,7 @@ use crate::unit::{
     ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths, UnitName,
     UnitPlan, is_apart,
 };
-use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, SystemId};
+use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId};
 
 /// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
@@ -109,6 +109,8 @@ pub struct Launch<'a> {
     pub vibration: bool,
     /// The raw power of the GPU in billions of operations a second, if known.
     pub gpu_power: Option<u32>,
+    /// What a native program can be told besides.
+    pub program: &'a ProgramSettings,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -197,6 +199,7 @@ impl Games {
             picture,
             vibration,
             gpu_power,
+            program,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -245,6 +248,7 @@ impl Games {
                 picture,
                 vibration,
                 gpu_power,
+                program,
             }),
             game,
             profile,

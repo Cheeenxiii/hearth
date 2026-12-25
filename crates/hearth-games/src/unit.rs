@@ -215,8 +215,9 @@ fn address_families(system: SystemId) -> &'static [&'static str] {
     match system {
         // Without netlink, the controllers a Windows program sees have no force feedback, and
         // Proton then sees none at all; Windows programs talk to each other through the local
-        // address (ADR 0037).
-        SystemId::Pc => &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
+        // address (ADR 0037). Native programs need netlink for their controllers too, and the
+        // runtimes of some end when it is refused (ADR 0041).
+        SystemId::Pc | SystemId::Native => &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
         _ => &["AF_UNIX"],
     }
 }
@@ -705,11 +706,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_windows_game_creates_other_sockets_than_local_ones() -> TestResult {
+    fn only_games_for_computers_create_other_sockets_than_local_ones() -> TestResult {
         for (system, families) in [
             (SystemId::Gba, &["AF_UNIX"][..]),
             (
                 SystemId::Pc,
+                &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
+            ),
+            (
+                SystemId::Native,
                 &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
             ),
         ] {

@@ -47,9 +47,9 @@ The repository now belongs to an organization, so it has [GitHub's merge queue](
 The rule of `main` on GitHub sets the queue, and two of its settings are part of this decision:
 
 - **Every entry must pass, not only the last of a group** (`ALLGREEN`). Each is compared with the one ahead to decide whether it needs the image, so a documentation PR behind a failed image PR would otherwise carry it into `main`.
-- **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 145, and they may wait for a runner. An entry that runs out of time leaves the queue.
+- **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 175, and they may wait for a runner. An entry that runs out of time leaves the queue.
 
-Three entries are tested at the same time, for the 20 jobs of the free plan.
+Four entries are tested at the same time, for the 20 jobs of the free plan.
 
 A scenario that a PR breaks now shows after it joined the queue, where it delays those behind it, and GitHub does not stop the runs that this makes useless. A PR that is likely to break one therefore runs them by hand first.
 
@@ -63,3 +63,7 @@ On its first day the queue waited. From 08:51 to 10:46 UTC, 20 jobs ran at a tim
 - **What is short shares a job:** the game host is tested in the job of the cores, before them, and one job copies the four repositories to GitLab.
 
 From 07:05 UTC that day, right after the repositories moved to the organization, only five jobs ran at a time, and 20 again from 09:47. GitHub reported no incident. [Another organization](https://github.com/devantler-tech/monorepo/issues/5520) saw the same on 2026-12-20, without finding why.
+
+The same afternoon, PR 318 added packages to build with. Only runs of `main` save the caches, so it and each PR behind it in the queue compiled all the cores and InputPlumber again: 38 minutes to build the image instead of 12. `image` therefore also runs on `main` after a merge that changes what the keys of its caches are made from, about ten a day at the pace of that week, once the run of `main` under way has ended.
+
+From 13:40 to 16:20 that day, all 20 runners were busy, and `ARM` on ready PRs took 12 % of them, once for each push. It now runs once for each PR, when it is marked ready.

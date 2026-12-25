@@ -178,6 +178,13 @@ fn an_app_reads_the_drives_and_follows_the_buttons() -> TestResult {
             "--confirm=bottom",
         ]
     );
+    assert_eq!(
+        start.environment,
+        BTreeMap::from(
+            [("APPDIR", "/run/hearth/program"), ("FILMS_CACHE", "small"),]
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        )
+    );
     assert_eq!(recipe.claim_to_be_hearths(), None);
     Ok(())
 }
@@ -326,7 +333,7 @@ fn what_breaks_the_format_is_refused() {
         assert!(
             matches!(
                 refused,
-                Err(RecipeError::Invalid(_) | RecipeError::Syntax(_))
+                Err(RecipeError::Invalid(_) | RecipeError::Syntax(..))
             ),
             "{from} as {to}: {refused:?}"
         );

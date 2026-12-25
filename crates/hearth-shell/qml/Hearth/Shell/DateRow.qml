@@ -10,6 +10,7 @@ ClockRow {
 
     text: qsTr("Date")
     value: WallClock.fullDate
+    held: shell.networkSetsClock
     editing: shell.editedField !== Shell.NoField
     parts: {
         const [day, month, year] = root.shell.editedValues;

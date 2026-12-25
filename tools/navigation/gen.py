@@ -187,7 +187,8 @@ EVENTS = [
                 effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state",
                 effect="never within 5 s of the first screen or of waking"),
-    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front"),
+    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front, not request-pending",
+                effect="after waking or an interruption, only once the controllers had the time to come back"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
@@ -438,13 +439,32 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
-                    event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
+                    event("gamepad-found", "No-controller state", when="not critical-battery-open",
+                          effect="the screen comes back, and the gamepad is paired"),
+                    event("gamepad-found", "pop", when="critical-battery-open",
+                          effect="the dialog shows again, and the gamepad is paired"),
+                    event("controller-connected", "pop", when="game-in-front",
+                          effect="the screen comes back, and the no-controller state closes where it is open"),
+                    event("gamepad-answers", "pop",
+                          effect="the screen comes back, and the no-controller state closes where it is open"),
                     event("no-controller",
                           effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
-                                 "mode, or the power key where it does not ask for sleep, shows the no-controller state"),
+                                 "mode, or the power key where it does not ask for sleep, shows the no-controller "
+                                 "state, or the critical battery dialog that it waits for"),
                     event("power-key-short", "No-controller state",
-                          when="no-controller, not sleep-available, not write-in-progress"),
-                    event("power-key-held", "No-controller state", when="no-controller, not write-in-progress"),
+                          when="no-controller, not critical-battery-open, not sleep-available, not write-in-progress, "
+                               "not request-pending"),
+                    event("power-key-short", "pop",
+                          when="no-controller, critical-battery-open, not sleep-available, not write-in-progress, "
+                               "not request-pending",
+                          effect="the dialog shows again"),
+                    event("power-key-held", "No-controller state",
+                          when="no-controller, not critical-battery-open, not write-in-progress, "
+                               "not request-pending"),
+                    event("power-key-held", "pop",
+                          when="no-controller, critical-battery-open, not write-in-progress, "
+                               "not request-pending",
+                          effect="the dialog shows again"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -490,18 +510,22 @@ PROFILES = [
 
 SETTINGS_ROWS = [
     ("Button layout", "Button layout"),
-    ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
+BLUETOOTH_OFF = "greyed: notice Bluetooth is off in airplane mode"
+SOUND_ROWS = [
+    accept("row:Pair headphones", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
+    accept("row:Pair headphones", "Choose", when="bluetooth-adapter, bluetooth-off", effect=BLUETOOTH_OFF),
+    accept("row:audio-device", "Choose", "Headphones page", when="headphones-listed"),
+]
 CONTROLLER_ROWS = [
     accept("row:controller", "Choose", "Controller page", when="controllers-listed"),
     accept("row:Change player order", "Choose", "Change player order", when="several-controllers"),
     accept("row:Pair a controller", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
-    accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off",
-           effect="greyed: notice Bluetooth is off in airplane mode"),
+    accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off", effect=BLUETOOTH_OFF),
 ]
 UPDATE_STEPS = {
     "applying": "update-running",
@@ -550,6 +574,7 @@ SETTINGS = [
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
+                    *SOUND_ROWS,
                     *CONTROLLER_ROWS,
                     *NETWORK_ROWS,
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
@@ -607,12 +632,14 @@ SETTINGS = [
          OPENER_GONE,
          template="T4", fresh="none"),
     page("Pairing", "feedback.md#bluetooth-pairing",
-         accept("row:device-with-display", "Choose", "Pairing (confirm)", when="not connecting"),
-         accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting"),
-         accept("row:gamepad", "Choose", when="not connecting", effect="pair, trust and connect"),
-         accept("row:audio-device", "Choose", when="not connecting", effect="pair, trust and connect"),
-         *[accept(f"row:{family}", "Choose", when="connecting", effect=CONNECTING)
-           for family in ("device-with-display", "keyboard", "gamepad", "audio-device")],
+         accept("row:device-with-display", "Choose", "Pairing (confirm)",
+                when="not connecting, not pairs-headphones"),
+         accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting, not pairs-headphones"),
+         accept("row:gamepad", "Choose", when="not connecting, not pairs-headphones", effect="pair, trust and connect"),
+         accept("row:audio-device", "Choose", when="not connecting, pairs-headphones", effect="pair, trust and connect"),
+         *[accept(f"row:{family}", "Choose", when="connecting, not pairs-headphones", effect=CONNECTING)
+           for family in ("device-with-display", "keyboard", "gamepad")],
+         accept("row:audio-device", "Choose", when="connecting, pairs-headphones", effect=CONNECTING),
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
@@ -757,7 +784,8 @@ FIRST_BOOT_FLOW = [
     first_boot_step("Controller", 2, "first", *controller_check()),
     first_boot_step("Date and time", 3, "first",
                     accept("row:Time zone", "Choose", "Time zone: regions"),
-                    accept("row:field", "Edit", "Editing (date/time field)"),
+                    accept("row:field", "Edit", "Editing (date/time field)", when="not network-time"),
+                    accept("row:field", "Edit", when="network-time", effect=NETWORK_SETS_CLOCK),
                     press("left-right", "Adjust", on="row:Time format", effect="cycle 24-hour, 12-hour"),
                     accept("button:Next", "Next", "First boot: Interface size")),
     first_boot_step("Interface size", 4, "current-value",
@@ -827,7 +855,7 @@ def update_state(name, fresh, *actions, **kw):
 
 UPDATE_FLOW = [
     update_state("none", "none",
-                 event("update-found", "Update (found)", effect="a drive that is connected holds an update")),
+                 event("update-found", "Update (found)", effect="a drive that is connected, or the network, has an update")),
     update_state("found", "primary-action",
                  accept("button:Update", "Update", "Update (applying)", when="not battery-low"),
                  accept("button:Update", "Update", when="battery-low",
@@ -836,10 +864,13 @@ UPDATE_FLOW = [
                  event("drive-removed", "Update (none)", when="read-drive, not other-update"),
                  event("drive-removed", "Update (found)", when="read-drive, other-update",
                        effect="the update of another drive"),
+                 event("update-found", "Update (found)", when="read-network",
+                       effect="the update of the drive that is connected"),
+                 event("network-lost", "Update (none)", when="read-network"),
                  back_hint="Later"),
     update_state("applying", "none",
                  event("update-ready", "Update (ready)"),
-                 event("update-stopped", "Update (stopped)", effect="a verification or write error"),
+                 event("update-stopped", "Update (stopped)", effect="a verification or write error, or a download cut short"),
                  event("drive-removed", "Update (stopped)", when="read-drive")),
     update_state("ready", "primary-action",
                  *held(request("button:Restart", "Restart", "restart", "not write-in-progress")),
@@ -895,6 +926,8 @@ SYSTEM_LAYERS = [
                    event("request-refused", effect="the matching notice; the dialog stays"),
                    event("no-controller",
                          effect="nothing: gamepads are paired, and the no-controller state opens once the dialog closes"),
+                   event("controller-lost", when="game-in-front",
+                         effect="nothing: the controller lost dialog opens once this one closes"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
     overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",
