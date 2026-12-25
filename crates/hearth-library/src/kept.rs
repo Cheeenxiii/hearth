@@ -17,11 +17,11 @@ use rusqlite::{Row, params};
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
-use crate::files::{At, GameFile};
+use crate::files::{Found, GameFile};
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Staged};
 use crate::interrupt::{Interrupt, Interruption};
 use crate::library::{CONTENT_DIR, Library, Result, decoded, lock, remove_tree, sql_size};
-use crate::package::{self, Archive};
+use crate::package::Archive;
 use crate::places::Root;
 use crate::scan::{Candidate, Reason};
 
@@ -304,25 +304,8 @@ impl<'a> Copy<'a> {
             fs::create_dir_all(parent).map_err(CopyFailure::Write)?;
         }
         let mut destination = File::create(destination).map_err(CopyFailure::Write)?;
-        let size = file.found.size;
-        match (&file.found.at, archive) {
-            (At::File(path), _) => {
-                let mut source = File::open(path).map_err(CopyFailure::Read)?;
-                import::copy(&mut source, &mut destination, size, interrupt, progress)
-            }
-            (At::Entry(index), Some(archive)) => {
-                let mut source = archive.by_index(*index).map_err(package::from_zip)?;
-                import::copy(&mut source, &mut destination, size, interrupt, progress)
-            }
-            (At::Entry(_), None) => Err(CopyFailure::Damaged),
-            (At::Written(text), _) => import::copy(
-                &mut text.as_bytes(),
-                &mut destination,
-                size,
-                interrupt,
-                progress,
-            ),
-        }
+        let Found { at, size, .. } = &file.found;
+        import::copy_from(at, *size, archive, &mut destination, interrupt, progress)
     }
 
     /// Makes the files finished durable, then records them.
