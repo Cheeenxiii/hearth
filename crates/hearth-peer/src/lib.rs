@@ -6,6 +6,7 @@ mod address;
 mod devices;
 mod key;
 mod message;
+mod node;
 mod pairing;
 mod shared;
 mod store;
@@ -17,6 +18,10 @@ pub use devices::{
 };
 pub use key::{InvalidHex, KeyError, PublicKey, SecretKey, Signature};
 pub use message::{ANSWER_LIMIT, ASK_LIMIT, Answer, COVER_LIMIT, REQUEST_LIMIT, Request};
+pub use node::{
+    Candidate, CandidateId, Event, Friend, Node, NodeSettings, PairingFailure, Part, RequestError,
+    Services, TransferFailure, TransferState,
+};
 pub use pairing::{Digits, Introduction, Random, Side};
 pub use shared::{
     CoverSize, GameKey, GameList, GameOffer, Layout, ListedGame, Marks, PlayTime, Player,
