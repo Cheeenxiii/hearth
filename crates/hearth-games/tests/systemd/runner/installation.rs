@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::future::{self, Future};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use hearth_games::{
 };
 
 use super::{ENGINE_ID, Outcome, Run, fail, within};
-use crate::installer::{FILES_SEEN, LOCALE_SEEN, PROGRESS};
+use crate::installer::{DISPLAY_REACHED, FILES_SEEN, LOCALE_SEEN, PROGRESS};
 
 /// More than an installation of the probe takes, start and end included.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -26,6 +26,21 @@ fn run(command: &mut Command) -> Outcome {
     }
 }
 
+/// An installer of the first two of `files`.
+fn installation<'a>(
+    engine: &'a Engine,
+    files: &'a [PathBuf; 3],
+    staging_dir: &'a Path,
+) -> Installation<'a> {
+    Installation {
+        engine,
+        kind: InstallerKind::Msi,
+        installer: &files[0],
+        files: &files[..2],
+        staging_dir,
+    }
+}
+
 impl Run {
     pub(super) async fn installations(&mut self) {
         let outcome = self.installed().await;
@@ -36,6 +51,8 @@ impl Run {
         self.record("installation-cancelled", outcome);
         let outcome = self.left_behind().await;
         self.record("installation-left-behind", outcome);
+        let outcome = self.opened().await;
+        self.record("installation-opened", outcome);
         let outcome = self.unpacked().await;
         self.record("unpacking", outcome);
         self.clean_up();
@@ -97,6 +114,17 @@ impl Run {
         progress: impl FnMut(u32),
         cancelled: impl Future<Output = ()>,
     ) -> Result<PathBuf, Error> {
+        let (engine, files, staging_dir) = self.installer(options)?;
+        let installation = installation(&engine, &files, &staging_dir);
+        self.games
+            .install(installation, progress, cancelled)
+            .await?;
+        Ok(staging_dir)
+    }
+
+    /// The probe as an engine that installs, with `options`, the files of its installer and
+    /// its staging directory.
+    fn installer(&self, options: &[&str]) -> Result<(Engine, [PathBuf; 3], PathBuf), Error> {
         let drive = self.root.join("drive");
         let staging_dir = self.root.join("staging");
         fs::create_dir_all(&drive)?;
@@ -105,18 +133,7 @@ impl Run {
         for file in &files {
             fs::write(file, "probe")?;
         }
-        let engine = self.installing_engine(options)?;
-        let installation = Installation {
-            engine: &engine,
-            kind: InstallerKind::Msi,
-            installer: &files[0],
-            files: &files[..2],
-            staging_dir: &staging_dir,
-        };
-        self.games
-            .install(installation, progress, cancelled)
-            .await?;
-        Ok(staging_dir)
+        Ok((self.installing_engine(options)?, files, staging_dir))
     }
 
     /// An engine that runs no game, only the probe as an installer, with `options`.
@@ -148,6 +165,9 @@ impl Run {
         if seen != locale {
             return Err(format!("the installer has the locale {seen:?}"));
         }
+        if staging_dir.join(DISPLAY_REACHED).exists() {
+            return Err("an unattended installer reaches the display".to_owned());
+        }
         self.no_unit_left()
     }
 
@@ -157,8 +177,12 @@ impl Run {
                 .await
         };
         match within(PATIENCE, install("3")).await? {
-            Err(Error::InstallerRefused) => {}
+            Err(Error::InstallerFailed) => {}
             other => return Err(format!("a refusal gave {other:?}")),
+        }
+        match within(PATIENCE, install("5")).await? {
+            Err(Error::InstallerAsks) => {}
+            other => return Err(format!("a question gave {other:?}")),
         }
         match within(PATIENCE, install("1")).await? {
             Err(Error::InstallationFailed(Exit::Crashed(Termination::Status(1)))) => {}
@@ -182,6 +206,43 @@ impl Run {
             Ok(_) => Err("an endless installer ended".to_owned()),
             Err(_) if said.get() != PROGRESS => Err(format!("progress {}", said.get())),
             Err(error) => Ok(error),
+        }
+    }
+
+    /// Opens an installer that ends by itself, then one that is frozen and closed.
+    async fn opened(&self) -> Outcome {
+        let open = async |options: &[&str]| {
+            let (engine, files, staging_dir) = self.installer(options)?;
+            let installation = installation(&engine, &files, &staging_dir);
+            let opened = self.games.open_installer(installation).await?;
+            Ok::<_, Error>((opened, staging_dir))
+        };
+        let (opened, staging_dir) = within(PATIENCE, open(&["--exit", "0"]))
+            .await?
+            .map_err(fail)?;
+        within(PATIENCE, opened.ended()).await?.map_err(fail)?;
+        if !staging_dir.join(DISPLAY_REACHED).exists() {
+            return Err("the installer reached no display".to_owned());
+        }
+
+        let (opened, _) = within(PATIENCE, open(&[])).await?.map_err(fail)?;
+        for frozen in [true, false, true] {
+            let done = if frozen {
+                opened.pause().await
+            } else {
+                opened.resume().await
+            };
+            done.map_err(fail)?;
+            if self.frozen(opened.unit()).await? != frozen {
+                return Err(format!("the unit is not frozen={frozen}"));
+            }
+        }
+        opened.close().await.map_err(fail)?;
+        match within(PATIENCE, opened.ended()).await? {
+            Err(Error::InstallationFailed(Exit::Crashed(Termination::Signal(_)))) => {
+                self.no_unit_left()
+            }
+            other => Err(format!("a closed installer gave {other:?}")),
         }
     }
 

@@ -538,16 +538,15 @@ impl Run {
         Ok(PathBuf::from(format!("/sys/fs/cgroup{cgroup}")))
     }
 
-    async fn frozen(&self, game: &Game) -> Result<bool, String> {
-        let events =
-            fs::read_to_string(self.control_group(game.unit()).await?.join("cgroup.events"))
-                .map_err(fail)?;
+    async fn frozen(&self, unit: &UnitName) -> Result<bool, String> {
+        let events = fs::read_to_string(self.control_group(unit).await?.join("cgroup.events"))
+            .map_err(fail)?;
         Ok(events.lines().any(|line| line == "frozen 1"))
     }
 
     async fn expect_state(&self, game: &Game, expected: GameState) -> Outcome {
         let state = game.state().await.map_err(fail)?;
-        let frozen = self.frozen(game).await?;
+        let frozen = self.frozen(game.unit()).await?;
         if state != expected {
             return Err(format!("state {state:?}, expected {expected:?}"));
         }

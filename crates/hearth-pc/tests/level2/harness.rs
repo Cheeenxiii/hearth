@@ -84,9 +84,19 @@ impl Console {
         self.start(player)
     }
 
-    /// Runs the installer `script`, made with the tool `kind`, and returns the
-    /// engine's exit status. What it leaves is in `staging`.
+    /// Runs the installer `script`, made with the tool `kind`, unattended, and
+    /// returns the engine's exit status. What it leaves is in `staging`.
     pub fn install(&mut self, kind: &str, script: &str) -> anyhow::Result<Option<i32>> {
+        self.install_on(None, kind, script)
+    }
+
+    /// The same, on a `display` if there is one.
+    pub fn install_on(
+        &mut self,
+        display: Option<&str>,
+        kind: &str,
+        script: &str,
+    ) -> anyhow::Result<Option<i32>> {
         self.units += 1;
         let runtime = self.path(format!("unit-{}", self.units));
         for directory in [&runtime, &self.path("drive"), &self.path("staging")] {
@@ -94,7 +104,12 @@ impl Console {
         }
         let installer = self.path("drive/setup quest.exe");
         fs::write(&installer, format!("MZ=\n{script}"))?;
-        let status = Command::new(env!("CARGO_BIN_EXE_hearth-pc"))
+        let mut engine = Command::new(env!("CARGO_BIN_EXE_hearth-pc"));
+        match display {
+            Some(display) => engine.env("WAYLAND_DISPLAY", display),
+            None => engine.env_remove("WAYLAND_DISPLAY"),
+        };
+        let status = engine
             .args(["install", "--kind", kind, "--proton"])
             .arg(self.path("proton"))
             .arg("--staging-dir")
@@ -102,7 +117,6 @@ impl Console {
             .arg(installer)
             .env("RUNTIME_DIRECTORY", &runtime)
             .env("CACHE_DIRECTORY", self.path("cache"))
-            .env("WAYLAND_DISPLAY", "a compositor out of reach")
             .env("HEARTH_TEST_LOG", self.path("log"))
             .env_remove("JOURNAL_STREAM")
             .status()?;

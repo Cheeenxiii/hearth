@@ -41,8 +41,9 @@ struct Cli {
 enum Command {
     /// Run a game, as the main process of its unit.
     Run(Run),
-    /// Run the installer of a game to its end, without a display, and keep
-    /// what it writes.
+    /// Run the installer of a game to its end, and keep what it writes. With a
+    /// display, the player sees it and answers it; without one, it runs
+    /// unattended.
     Install(Install),
     /// Report the crash of a Windows program to the engine that runs it.
     /// Windows' postmortem debugger, started by Wine in the game's unit.
