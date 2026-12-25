@@ -9,7 +9,7 @@ Status: proposed (2026-12-25). Not built. The project owner wants GOG, and perha
 - **No client for Linux yet.** GOG [announced one](https://www.gamingonlinux.com/2026/11/a-new-gog-galaxy-is-coming-in-2027-with-full-linux-support/) for 2027, part of a new Galaxy for every system, which stays optional. Nothing is said of a controller.
 - **The tool.** `gogdl` (GPL-3.0, in Python), the part of Heroic that talks to GOG: 1.4.1 was read and run. It signs in, downloads, updates by pieces or by patches, and moves saves.
 - **Signing in** is a page of GOG that ends on an address with a code in it, as with Epic. The tool uses the identity of Galaxy.
-- **Offline.** A start needs no account, no token and no argument. Only the parts of a game that use Galaxy need it running: scores, achievements, some games of several players.
+- **Offline.** A start needs no account and no token. A file of the game names its program and its arguments. Some old games start through DOSBox or ScummVM, which come with them. Only the parts of a game that use Galaxy need it running: scores, achievements, some games of several players.
 - **Saves.** Those of games that declare folders, sometimes several, each file apart, with dates and digests.
 - **Linux versions** come only as installers, outside the system that gives the updates.
 
@@ -20,9 +20,9 @@ The downloader was run without an account, against a local server with two versi
 | An installation killed, then started again | Right, but only whole files are kept: 33 of the 34 pieces were asked for in the second run, after 16 in the first |
 | An update of a hard-linked copy of the game | The new version is right, and **the old one is damaged**, as with Legendary |
 | A piece damaged by the server | Noticed, and asked for again without end: still running after 40 s |
-| The server gone | Still running after 45 s, with 92 requests. Its new tries add the name of the piece to the address each time, so they ask for a file that does not exist |
+| The server gone | Still running after 45 s, with 92 requests. In each round of five tries, all but the first ask for an address that does not exist, since the name of the piece is added to it again |
 
-**The terms say more than Epic's.** The [agreement](https://support.gog.com/hc/en-us/articles/212632089-GOG-User-Agreement), last changed on 9 March 2026, could not be opened from here. An undated [copy](https://gitweb.gentoo.org/repo/gentoo.git/plain/licenses/GOG-EULA) forbids, in its section 11, software that interacts with GOG's services, and names "unauthorised third party programs that intercept, emulate, or redirect" what GOG and its services say to each other. The same section invites those who want a permission to ask for it, and says that GOG wants to open its protocols some day. `gogdl` has none that was found. Heroic does this in public since 2021, and no statement of GOG against it was found.
+**The terms say more than Epic's.** The [agreement](https://support.gog.com/hc/en-us/articles/212632089-GOG-User-Agreement), last changed on 9 March 2026, could not be opened from here. An undated [copy](https://gitweb.gentoo.org/repo/gentoo.git/plain/licenses/GOG-EULA) forbids, in its section 11, software that interacts with GOG's services, and names "unauthorised third party programs that intercept, emulate, or redirect" what GOG and its services say to each other. It names the emulation of protocols too, and calls a breach of these rules a serious one, which can suspend or end the player's access to GOG and to their games there. For changing or studying GOG's own software, the same section invites people to ask for a permission, and says that GOG wants to open its protocols some day. `gogdl` has none that was found. Heroic does this in public since 2021, and no statement of GOG against it was found.
 
 ### itch.io
 - **It has a way for other launchers.** Its manual has a page on [building a launcher](https://itch.io/docs/butler/launcher-integration.html) with `butler`, itch.io's own tool, whose service signs in, lists, installs, updates and says what to start. The page was read through a search, since itch.io refuses the requests made from here. Its terms were not read. `butler` is [MIT](https://github.com/itchio/butler), and carries 7-Zip under the LGPL.
@@ -39,22 +39,24 @@ The downloader was run without an account, against a local server with two versi
 | Program | Legendary, as a library | `gogdl`, as a library | `butler`, over its standard input and output |
 | Sign-in | Page | Page | Code to scan, or page |
 | Token at the start | Yes | No | No |
+| Arguments at the start | From the store | From a file of the game | None, or from `butler` |
 | Saves at the store | One folder | Several | None |
 | Place in Hearth's list | Exception, decided | Exception, to decide | Its own way for launchers, once its terms are read |
 
 - **A game of GOG or itch.io starts as one from a drive**, without a network. What asks for Galaxy is left out: the program that stands for it, [`comet`](https://github.com/imLinguin/comet), listens on a local port and would run beside each game.
-- **`hearth-gog` ends when a piece stays wrong or the server stays away**, where `gogdl` goes on without end. Its fault in the addresses is reported to its authors, and the program is not released on a version that has it.
+- **`hearth-gog` ends when a piece stays wrong or the server stays away**, where `gogdl` goes on without end, and asks for new addresses when they expire. The fault in the addresses is one to mend in `gogdl`, for everyone.
+- **Games that start through DOSBox or ScummVM** are listed as not playable here at first: [0037](0037-the-engine-for-windows-games.md) does not take them.
 - **The Windows version first.** That is the one GOG updates, and the one `hearth-pc` runs. A Linux version is taken when there is no other, and only when it can draw on Wayland and uses the libraries of [0041](0041-recipes.md#the-engine-hearth-native): `hearth-native` then runs it.
 - **itch.io lists what can be played here**: a version for Windows or Linux to download. A page to play in a browser is not one. A game whose page does not say that it has a controller is listed with "May need a keyboard or a mouse".
-- **Installers to keep already work.** The player can put GOG's installers on a drive and import them ([0054](0054-installers-of-windows-games.md)), without any of this. It stays the way that depends on nobody.
+- **Installers to keep are the way that depends on nobody.** The player can put GOG's installers on a drive and import them ([0054](0054-installers-of-windows-games.md)), without any of this. No installer of a store was tried with it yet.
 
 ### The order
-1. **GOG.** Its games ask for no network, no token and no file of proof, so none of the parts of 0063 that are still to prove. It is the store that fits an offline console best, and shows the contract with the least.
+1. **GOG.** Its games ask for no network, no token and no file of proof, so not the parts of 0063 that are hardest to prove. The sign-in page and a download whose addresses expired remain. It is the store that fits an offline console best, and shows the contract with the least.
 2. **Epic**, which adds the token and the network of a game. Its program is the most advanced.
 3. **itch.io**, whose approval for the code to scan is asked early, since it may take time.
 4. **Steam** ([0064](0064-steam-as-valves-own-client.md)), which goes another way and needs a real GPU to be tried on.
 
-GOG is asked for its permission before `hearth-gog` is listed, since its agreement invites it. If it refuses, GOG waits for its own client, and the order goes on without it.
+GOG is asked for its permission before `hearth-gog` is listed: the account of the player is at stake, not only the project. If it refuses, GOG waits for its own client. Without an answer when the contract is ready, Epic goes first.
 
 ## Alternatives rejected
 - **Waiting for Galaxy on Linux**: 2027 is a year, not a date, and it is a client with a screen of its own. It is looked at when it comes.
