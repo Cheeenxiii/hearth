@@ -12,7 +12,7 @@ When an external display is connected and the device has a built-in panel (and i
 | This screen | The built-in panel | The built-in panel |
 | Both | Both | The external display; the built-in panel shows its [companion](#secondary-output-home-in-the-foreground) |
 
-A game's picture is never duplicated: each of its screens is on exactly one output. A one-screen game is on the primary output, and the other output, in Both, follows the rules of the sections below. With a two-screen game in Both, screen 0 is on the primary output and screen 1 on the other ([Two-screen game on two outputs](#two-screen-game-on-two-outputs)).
+A game's picture is never duplicated: each of its screens is on exactly one output. A one-screen game is on the primary output, and the other output, in Both, follows the rules of the sections below. With a two-screen game in Both, screen 0 is on the primary output and screen 1 on the other, unless [swapped](#swap-screens) ([Two-screen game on two outputs](#two-screen-game-on-two-outputs)).
 
 - **Where to change it.** The "Screen" row of [quick access](experience.md#quick-access), a value row whose values left and right cycle in the order above, and the same setting in [Settings > Display](content.md#display). Both rows are present only while `screen-choice` holds: otherwise there is no choice to make, and they are [hidden](navigation.md#within-a-screen). Their value does not repeat while a direction is held, and it applies once it has rested for 1 s (a timer of the shell's Rust state), so going from External to Both never runs a modeset per step; a value that has not rested yet applies at once when focus leaves the row or the menu closes, but sleep, or a change of the connected displays or of the lid, discards it. The change needs no dialog and the game keeps running ([Game continuity](#game-continuity)).
 - **Icons.** `monitor` for External, `device-tablet` for This screen, `devices` for Both ([icon table](design-system.md#icons)). The icon of the current mode shows at the bottom left of Home, beside the connected controllers, and at the left of the quick access bottom row, while `screen-choice` holds. The Screen row of quick access shows its value as text; its own icon is `monitor` in every mode.
@@ -47,7 +47,7 @@ The compositor dims the secondary home. The shell shows one block, its left edge
 
 ## Two-screen game on two outputs
 
-Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. After the beta, a phone that shows the second screen comes before the secondary output ([0047](../adr/0047-a-phone-as-second-screen.md)). Quick access opens on the primary output; the secondary is dimmed by the compositor while it is open.
+Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit, or the other way round once [swapped](#swap-screens). After the beta, a phone that shows one of the screens comes before the secondary output ([0047](../adr/0047-a-phone-as-second-screen.md)). Quick access opens on the primary output; the secondary is dimmed by the compositor while it is open.
 
 ## One output
 
@@ -58,7 +58,13 @@ A two-screen game alone on one output is shown side by side, as [`hearth-game-v1
 | Side by side | Both screens at the same scale (default on landscape outputs) |
 | Stacked | Screen 0 above screen 1 (default on portrait outputs) |
 | Large and small | Screen 0 large, screen 1 small in a corner |
-| Screen 0 only, screen 1 only | One screen at a time: these are two values of the row, so the row also chooses which screen shows |
+| One screen | Screen 0 alone |
+
+[Swapped](#swap-screens), the two screens trade places in every layout: screen 1 is on the left, above, large or alone.
+
+## Swap screens
+
+To build, with "Companion screen" ([ADR 0047](../adr/0047-a-phone-as-second-screen.md#swapping-the-two-screens)). The quick access row "Swap screens" shows while a two-screen game is open. A makes its two screens trade places at once, on two outputs as on one, and the menu stays open. The game is not paused. The choice is remembered for each game, once for two outputs and once, with the layout, for one.
 
 ## Arrangement
 
@@ -85,7 +91,7 @@ The boundary between the shell, which holds the policy, and the compositor, whic
 
 A change of output never pauses a game and never ends it.
 
-- **Never duplicated.** Each screen of the game is on exactly one output: a one-screen game on the primary output, the two screens of a two-screen game as [Two-screen game on two outputs](#two-screen-game-on-two-outputs) says. Nothing is mirrored.
+- **Never duplicated.** Each screen of the game is on exactly one output: a one-screen game on the primary output, the two screens of a two-screen game as [Two-screen game on two outputs](#two-screen-game-on-two-outputs) says, swapped or not. Nothing is mirrored.
 - **Last frame held.** The compositor keeps showing the game's last frame until the new output shows the game's first frame at its new size, so the picture never goes black. The held frame is scaled to fit and centred on black, playing or paused, as the [bars](design-system.md#game-picture) are, and so is that of a game that keeps another size; for a paused game the first frame at the new size comes after Resume. The game receives the new size through the usual configure sequence and keeps running.
 - **Audio.** The shell's audio policy moves the audio to the new primary display only when the current audio output is the previous display's or the built-in speakers. Headphones and a speaker the player chose stay ([feedback.md](feedback.md#volume)).
 - **Original screen.** The game's "Original screen" setting settles again on the new output, as [ADR 0024](../adr/0024-original-screen.md#fit-to-the-screen-and-to-the-machine) specifies: a level already in the engine's cache for that output applies at once, and an output not yet in it is measured during the held frame, a short hitch with no pause. The game host tells a built-in panel by its connector name; a device whose profile overrides the compositor's `built_in` flag needs the game host to learn that flag too ([technical-needs.md](technical-needs.md#built-in-flag-for-the-game-host)).
