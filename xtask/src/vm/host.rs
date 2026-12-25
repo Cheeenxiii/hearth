@@ -96,14 +96,14 @@ mod tests {
 
     #[test]
     fn the_load_is_that_of_the_scenario_alone() {
-        let start = Time::parse("cpu  100 0 100 800 0 0 0 0 50 0\ncpu0 1 0 1 8\n").expect("a time");
-        let end = Time::parse("cpu  400 0 300 1000 100 0 0 200 90 0\n").expect("a time");
+        let start = Time::parse("cpu  100 0 100 800 0 0 0 0 50 0\ncpu0 1 0 1 8\n");
+        let end = Time::parse("cpu  400 0 300 1000 100 0 0 200 90 0\n");
         assert_eq!(
-            end.since(start),
-            Load {
+            start.zip(end).map(|(start, end)| end.since(start)),
+            Some(Load {
                 idle_percent: 30,
                 stolen_percent: 20,
-            }
+            })
         );
         assert!(Time::parse("intr 1 2 3\n").is_none());
     }
