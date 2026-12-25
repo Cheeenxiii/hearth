@@ -71,13 +71,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
-          # From the second line on, for Sunshine: what its tests run it with, and what its
+          # From the third line on, for Sunshine: what its tests run it with, and what its
           # package depends on.
           packages: >-
             g++ make cmake git python3 bsdextrautils libfreetype-dev libexpat1-dev
-            avahi-daemon xvfb xauth
+            libdrm-dev libva-dev nasm
+            avahi-daemon xvfb xauth x11-xserver-utils
             libavahi-client3 libevdev2 libminiupnpc17 libnuma1 libopus0 libpulse0 libqt6svg6 libqt6widgets6
-            libva2 libva-drm2 libvulkan1 libxtst6 miniupnpc qt6-qpa-plugins
+            libvulkan1 libxtst6 miniupnpc qt6-qpa-plugins
           qt: false
       - uses: ./.github/actions/rust-cache
         with:
@@ -88,25 +89,18 @@ jobs:
       - run: cargo test --locked --package hearth-emu
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.
-      - name: Restore the built cores
+      - name: Restore the built cores and libraries
         if: ${{ !cancelled() }}
         id: cores
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/cores-build/built
-          key: cores-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
+          key: cores-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'libraries/*/recipe.toml', 'libraries/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
           restore-keys: cores-${{ runner.arch }}-${{ inputs.runner }}-
       - name: Build the cores that changed
         if: ${{ !cancelled() }}
         id: build
         run: cargo xtask cores build --toolchain ${{ inputs.runner }} --destdir target/cores
-      # Saved on main only, where every branch finds it.
-      - name: Save the built cores
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: target/cores-build/built
-          key: ${{ steps.cores.outputs.cache-primary-key }}
       - name: Run the cores in the game host
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked
@@ -114,6 +108,13 @@ jobs:
         if: ${{ !cancelled() }}
         id: libraries
         run: cargo xtask libraries build --toolchain ${{ inputs.runner }} --destdir target/libraries
+      # Saved on main only, where every branch finds it.
+      - name: Save the built cores and libraries
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.libraries.outcome == 'success' && github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/cores-build/built
+          key: ${{ steps.cores.outputs.cache-primary-key }}
       # Its packages are in its image, for both architectures.
       - name: Install Sunshine
         if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
@@ -126,6 +127,6 @@ jobs:
           docker cp "$container:/artifacts" "$RUNNER_TEMP/sunshine"
           docker rm "$container"
           sudo dpkg --install "$RUNNER_TEMP"/sunshine/*.deb
-      - name: Pair with Sunshine
+      - name: Play with Sunshine
         if: ${{ !cancelled() && steps.sunshine.outcome == 'success' }}
-        run: HEARTH_LIBRARIES_DIR=$PWD/target/libraries/usr/lib/hearth xvfb-run cargo test -p hearth-gamestream --test sunshine --locked
+        run: HEARTH_LIBRARIES_DIR=$PWD/target/libraries/usr/lib/hearth xvfb-run -s "-screen 0 1280x720x24 -noreset" cargo test -p hearth-gamestream --test sunshine --locked

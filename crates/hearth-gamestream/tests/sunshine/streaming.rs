@@ -1,11 +1,13 @@
 //! A game played through the library, as the engine does.
 
-use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver as Inbox, Sender};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use hearth_decoder::{Decoder, Picture, Planes};
 use hearth_gamestream::Error;
 use hearth_gamestream::computer::Computer as Kept;
 use hearth_gamestream::host::Host;
@@ -19,6 +21,10 @@ use crate::computer::Computer;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PICTURES: usize = 30;
+/// What the computer's screen shows, and the same in the colours of the stream (BT.709, in
+/// the narrow range).
+const COLOUR: &str = "#c03020";
+const SAMPLES: [u8; 3] = [83, 106, 192];
 
 enum Event {
     Start(Codec, u16, u16),
@@ -70,18 +76,46 @@ fn play(library: &Arc<Library>, host: &Host<'_>, game: u32) -> Result<(Stream, I
     Ok((stream, events))
 }
 
-/// Watches until enough pictures came, the first one whole.
+fn libraries() -> Result<PathBuf> {
+    let directory = std::env::var_os("HEARTH_LIBRARIES_DIR").context("HEARTH_LIBRARIES_DIR")?;
+    Ok(directory.into())
+}
+
+/// Checks that a picture is of the size asked for, and of [`COLOUR`] where the pointer is not.
+fn check(picture: &Picture) -> Result<()> {
+    ensure!(picture.size() == (1280, 720), "{:?}", picture.size());
+    let Planes::Memory([y, u, v]) = picture.planes() else {
+        bail!("no GPU decodes here");
+    };
+    let samples = [
+        y.samples[180 * y.pitch + 320],
+        u.samples[90 * u.pitch + 160],
+        v.samples[90 * v.pitch + 160],
+    ];
+    let close = samples
+        .iter()
+        .zip(SAMPLES)
+        .all(|(&is, was)| is.abs_diff(was) <= 3);
+    ensure!(close, "the samples are {samples:?}");
+    Ok(())
+}
+
+/// Decodes until enough pictures came, the first one whole.
 fn watch(events: &Inbox<Event>) -> Result<()> {
     let start = events.recv_timeout(TIMEOUT)?;
     ensure!(
         matches!(start, Event::Start(Codec::H264, 1280, 720)),
         "the software encoder makes H.264"
     );
+    let library = hearth_decoder::Library::load(&libraries()?.join("libavcodec.so"))?;
+    let mut decoder = Decoder::new(&Arc::new(library), hearth_decoder::Codec::H264, None)?;
     for number in 0..PICTURES {
         match events.recv_timeout(TIMEOUT)? {
             Event::Picture { data, whole } => {
-                ensure!(data.starts_with(&[0, 0, 0, 1]), "not H.264");
                 ensure!(number > 0 || whole, "the first picture is not whole");
+                let picture = decoder.decode(&data)?;
+                let picture = picture.context("the picture waits for the next")?;
+                check(&picture)?;
             }
             Event::Start(..) => bail!("started twice"),
             Event::End(end) => bail!("ended: {end:?}"),
@@ -100,8 +134,9 @@ fn number_of(host: &Host<'_>, title: &str) -> Result<u32> {
 fn a_game_is_played_left_found_again_and_ends_by_itself() -> Result<()> {
     let computer = Computer::start("Player", 25_000)?;
     let paired = Paired::new(&computer)?;
-    let directory = std::env::var_os("HEARTH_LIBRARIES_DIR").context("HEARTH_LIBRARIES_DIR")?;
-    let library = Library::load(&Path::new(&directory).join("libmoonlight-common-c.so"))?;
+    let painted = Command::new("xsetroot").args(["-solid", COLOUR]).status()?;
+    ensure!(painted.success(), "xsetroot: {painted}");
+    let library = Library::load(&libraries()?.join("libmoonlight-common-c.so"))?;
     let library = Arc::new(library);
     let kept = Kept::load(paired.0.path())?;
     let host = Host::new(&library, &kept)?;

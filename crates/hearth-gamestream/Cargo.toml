@@ -24,6 +24,7 @@ toml.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
+hearth-decoder = { path = "../hearth-decoder" }
 tempfile.workspace = true
 
 [[test]]

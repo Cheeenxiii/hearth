@@ -65,7 +65,7 @@ These were tried against the real Sunshine (build 2026.1225 for Ubuntu), with a 
 - **HOME and quick access never reach the computer.** Keyboard, mouse and touch are not sent.
 
 ### The code
-`moonlight-common-c` and libavcodec are built from pinned sources as the cores are ([0022](0022-libretro-cores.md)), with their notices ([0039](0039-licence-notices-from-the-build.md)). A crate, `hearth-gamestream`, holds the protocol for both programs: the calls to the library, the requests over HTTP and the question of multicast DNS. The library brings the steps of the pairing, so Hearth writes no cryptography. libcurl, already in the image, carries the requests: it can present the console's key and accept one certificate alone.
+`moonlight-common-c` and libavcodec are built from pinned sources as the cores are ([0022](0022-libretro-cores.md)), with their notices ([0039](0039-licence-notices-from-the-build.md)). A crate, `hearth-gamestream`, holds the protocol for both programs: the calls to the library, the requests over HTTP and the question of multicast DNS. The library brings the steps of the pairing, so Hearth writes no cryptography. libcurl, already in the image, carries the requests: it can present the console's key and accept one certificate alone. Another, `hearth-decoder`, calls libavcodec, and asks libva what the GPU decodes and up to which size.
 
 ### What remains
 - **The picture can be read on the home network.** The engine asks to encrypt all that the computer offers to encrypt. What the controllers send always is, and the sound is. By default Sunshine does not offer it for the picture between two machines of one network, for speed; its settings can demand it.

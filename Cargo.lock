@@ -1343,6 +1343,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-decoder"
+version = "0.0.0"
+dependencies = [
+ "libloading 0.9.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hearth-design"
 version = "0.0.0"
 dependencies = [
@@ -1447,6 +1455,7 @@ dependencies = [
  "base64",
  "clap",
  "curl",
+ "hearth-decoder",
  "if-addrs",
  "libloading 0.9.1",
  "roxmltree",
