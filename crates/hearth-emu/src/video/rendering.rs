@@ -34,6 +34,7 @@ pub const UNMEASURED_LEVEL: Level = Level::Fast;
 pub enum Handheld {
     GameBoyColor,
     GameBoyAdvance,
+    GameGear,
     /// The first model's, for both screens.
     NintendoDs,
 }
@@ -60,8 +61,9 @@ impl Kind {
             "nes" | "snes" => Some(Kind::Television {
                 phase_per_scanline: 1.0 / 3.0,
             }),
-            // 3420 master clocks of 1/15 of a cycle: 228 cycles a line.
-            "md" => Some(Kind::Television {
+            // 228 cycles a line: 3420 master clocks of 1/15 of a cycle on the Mega
+            // Drive, 342 dots of 2/3 of one on the Master System.
+            "md" | "sms" => Some(Kind::Television {
                 phase_per_scanline: 0.0,
             }),
             // 3413 video clocks of 1/15 of a cycle: 227 8/15 cycles a line.
@@ -71,6 +73,7 @@ impl Kind {
             // A Game Boy Color plays the games of both.
             "gb" | "gbc" => Some(Kind::HandheldLcd(Handheld::GameBoyColor)),
             "gba" => Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
+            "gg" => Some(Kind::HandheldLcd(Handheld::GameGear)),
             "nds" => Some(Kind::HandheldLcd(Handheld::NintendoDs)),
             _ => None,
         }
@@ -331,7 +334,7 @@ mod tests {
 
     #[test]
     fn systems_have_the_screen_of_their_row() {
-        for system in ["nes", "snes", "md", "ps1"] {
+        for system in ["nes", "snes", "md", "sms", "ps1"] {
             assert!(matches!(
                 Kind::of_system(system),
                 Some(Kind::Television { .. })
@@ -341,6 +344,7 @@ mod tests {
             ("gb", Handheld::GameBoyColor),
             ("gbc", Handheld::GameBoyColor),
             ("gba", Handheld::GameBoyAdvance),
+            ("gg", Handheld::GameGear),
             ("nds", Handheld::NintendoDs),
         ] {
             assert_eq!(Kind::of_system(system), Some(Kind::HandheldLcd(handheld)));

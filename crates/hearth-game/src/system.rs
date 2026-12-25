@@ -12,6 +12,10 @@ pub enum SystemId {
     Nes,
     Snes,
     Md,
+    /// Master System.
+    Sms,
+    /// Game Gear.
+    Gg,
     Ps1,
     Nds,
     N3ds,
@@ -23,13 +27,15 @@ pub enum SystemId {
 }
 
 impl SystemId {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Gba,
         Self::Gb,
         Self::Gbc,
         Self::Nes,
         Self::Snes,
         Self::Md,
+        Self::Sms,
+        Self::Gg,
         Self::Ps1,
         Self::Nds,
         Self::N3ds,
@@ -47,6 +53,8 @@ impl SystemId {
             Self::Nes => "nes",
             Self::Snes => "snes",
             Self::Md => "md",
+            Self::Sms => "sms",
+            Self::Gg => "gg",
             Self::Ps1 => "ps1",
             Self::Nds => "nds",
             Self::N3ds => "3ds",

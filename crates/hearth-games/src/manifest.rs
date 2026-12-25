@@ -703,7 +703,8 @@ exec = [
     #[test]
     fn system_ids_round_trip() -> TestResult {
         let expected = [
-            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp", "pc", "native",
+            "gba", "gb", "gbc", "nes", "snes", "md", "sms", "gg", "ps1", "nds", "3ds", "psp", "pc",
+            "native",
         ];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {

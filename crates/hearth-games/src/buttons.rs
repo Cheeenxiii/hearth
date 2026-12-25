@@ -48,6 +48,10 @@ impl Position {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GameButton {
+    #[serde(rename = "1")]
+    One,
+    #[serde(rename = "2")]
+    Two,
     A,
     B,
     C,
@@ -57,6 +61,8 @@ pub enum GameButton {
     L,
     R,
     Mode,
+    /// On the console itself, for the Master System.
+    Pause,
     Cross,
     Circle,
     Square,
