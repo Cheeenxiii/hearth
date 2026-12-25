@@ -41,6 +41,14 @@ pub fn run() -> Result<()> {
     )?;
     println!("Its installer: {}", installer.display());
 
+    let patch = output.join("Hearth Test Patch.msi");
+    package(
+        &sources.join("patch.wxs"),
+        &patch,
+        &[("data", &sources.join("README.md"))],
+    )?;
+    println!("Its patch: {}", patch.display());
+
     let question = output.join("question.dll");
     compile(
         &sources.join("question.c"),

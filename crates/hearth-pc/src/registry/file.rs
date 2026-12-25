@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{ErrorKind, Write as _};
+use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::iter::successors;
 use std::path::Path;
 
@@ -13,6 +13,10 @@ use anyhow::{Context as _, ensure};
 
 /// The first line of the format this module knows.
 const VERSION: &str = "WINE REGISTRY Version 2";
+
+/// The bytes of a file at most: a game can write what it wants there. The whole
+/// registry of an environment takes a few millions.
+const LIMIT: u64 = 1 << 28;
 
 /// Between the names of a key's path.
 const SEPARATOR: &str = r"\\";
@@ -44,10 +48,20 @@ struct Value {
     data: String,
 }
 
+/// Reads a file of text of this module's or of Wine's.
+pub fn read_text(path: &Path) -> io::Result<String> {
+    let mut text = String::new();
+    let mut file = File::open(path)?.take(LIMIT + 1);
+    if file.read_to_string(&mut text)? as u64 > LIMIT {
+        return Err(ErrorKind::FileTooLarge.into());
+    }
+    Ok(text)
+}
+
 impl Registry {
     /// Reads a file, or returns `None` if there is none.
     pub fn read(path: &Path) -> anyhow::Result<Option<Registry>> {
-        let text = match fs::read_to_string(path) {
+        let text = match read_text(path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             text => text.with_context(|| format!("cannot read {}", path.display()))?,
         };

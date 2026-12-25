@@ -156,7 +156,10 @@ fn install_with(
     let reading = Reading::of(&install.installer)?;
     let system = Snapshot::read(&prefix(environment.path()))?;
     let game = install.content_dir.as_deref();
-    let mut changes = game.map(Changes::of_game).transpose()?;
+    let mut changes = match game {
+        Some(game) => Changes::of_game(game)?,
+        None => Changes::default(),
+    };
     let layers = Layers::mount_setup(&environment, game, &install.staging_dir, &scratch, &cache)?;
     let data = layers.data();
     let end = || {
@@ -190,14 +193,12 @@ fn install_with(
         Audience::Player => {
             // What a newer Proton refreshes when it starts is not the
             // installer's work.
-            if game.is_some() {
-                wait(spawn(
-                    proton
-                        .run_without_display(data)
-                        .args(["reg", "query", "HKCU"]),
-                )?)?;
-                end()?;
-            }
+            wait(spawn(
+                proton
+                    .run_without_display(data)
+                    .args(["reg", "query", "HKCU"]),
+            )?)?;
+            end()?;
             let before = registry()?;
             let mut installer = spawn(proton.run_prepared(data).args(command))?;
             let status = installer.wait()?;
@@ -211,10 +212,8 @@ fn install_with(
     scratch.remove()?;
     programs.write(&install.staging_dir)?;
     let setup = finish_setup(&install.staging_dir)?;
-    if let Some(changes) = &mut changes {
-        changes.add(&before, &after);
-        changes.write_with_game(&setup)?;
-    }
+    changes.add(&before, &after);
+    changes.write_with_game(&setup)?;
     sync_file_system(&staging)?;
     Ok(status)
 }

@@ -418,11 +418,11 @@ impl Shell {
         self.change_transfers(|transfers| transfers.set_open(open))
     }
 
-    /// Whether a transfer replaces the files of `program` now, which cannot start
-    /// meanwhile.
+    /// Whether the files of `program` are being replaced, which cannot start meanwhile.
     pub(super) fn is_being_installed(&self, program: &GameId) -> bool {
         let mut entries = self.transfers.entries().iter();
-        entries.any(|entry| entry.program == Some(*program) && entry.phase.has_turn())
+        self.changing.contains(program)
+            || entries.any(|entry| entry.program == Some(*program) && entry.phase.has_turn())
     }
 
     /// Whether a transfer that nothing holds back installs `program`, now or later.

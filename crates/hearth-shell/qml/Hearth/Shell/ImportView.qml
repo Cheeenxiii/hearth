@@ -29,6 +29,8 @@ Item {
     // files, which show over the step.
     readonly property bool onRecipe: [Shell.ImportRecipe, Shell.ImportRecipeFile].includes(step)
 
+    readonly property bool onDestination: step === Shell.ImportDestination
+
     //: Closes a screen that has nothing more to do.
     readonly property string finish: qsTr("OK")
     readonly property var hints: {
@@ -59,10 +61,20 @@ Item {
                 return accept(qsTr("Choose"));
             if (shell.importFocus < 0)
                 return accept(shell.importSelected > 0 ? qsTr("Import %Ln games", "", shell.importSelected) : qsTr("Import games"));
-            //: Whether the focused game is among those to import.
-            return accept(shell.importIncluded[shell.importFocus] ? qsTr("Exclude") : qsTr("Include"));
+            {
+                //: Whether the focused game is among those to import.
+                const include = accept(shell.importIncluded[shell.importFocus] ? qsTr("Exclude") : qsTr("Include"));
+                const destination = {
+                    button: HintBar.Menu,
+                    //: What a button does: says which game of the console an update or an add-on is for.
+                    label: qsTr("Choose its game")
+                };
+                return shell.foundMayGoIntoAGame ? [destination, ...include] : include;
+            }
         case Shell.ImportCopy:
             return accept(qsTr("Stop importing"));
+        case Shell.ImportDestination:
+            return accept(qsTr("Choose"));
         case Shell.ImportRecipe:
         case Shell.ImportRecipeFile:
             return accept(recipePage.acceptHint);
@@ -102,6 +114,8 @@ Item {
         case Shell.ImportCopy:
             return qsTr("Importing games");
         case Shell.ImportDone:
+            if (shell.importUpdated > 0)
+                return qsTr("%Ln games updated", "", shell.importUpdated);
             return shell.importImported === 0 ? qsTr("No games imported") : qsTr("%Ln games imported", "", shell.importImported);
         case Shell.ImportDriveRemoved:
             return qsTr("The USB drive was removed");
@@ -140,7 +154,7 @@ Item {
         case Shell.ImportDone:
             if (shell.importHeld > 0)
                 return qsTr("Keep the USB drive connected for the games that wait for you.");
-            return shell.importImported > 0 ? qsTr("They are at the front of home. You can unplug the drive.", "", shell.importImported) : qsTr("You can unplug the drive.");
+            return shell.importImported > 0 && shell.importUpdated === 0 ? qsTr("They are at the front of home. You can unplug the drive.", "", shell.importImported) : qsTr("You can unplug the drive.");
         case Shell.ImportDriveRemoved:
             return partlyImported + " " + qsTr("Plug the drive back in to import the rest.");
         case Shell.ImportStorageFull:
@@ -154,7 +168,7 @@ Item {
         id: stage
 
         anchors.fill: parent
-        visible: root.step !== Shell.ImportHelp && !root.onRecipe
+        visible: root.step !== Shell.ImportHelp && !root.onRecipe && !root.onDestination
         shell: root.shell
         metrics: root.metrics
         active: root.active && visible
@@ -201,6 +215,15 @@ Item {
 
         anchors.fill: parent
         visible: root.onRecipe
+        shell: root.shell
+        metrics: root.metrics
+        showsFocus: root.showsFocus
+        active: root.active && visible
+    }
+
+    DestinationPage {
+        anchors.fill: parent
+        visible: root.onDestination
         shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
@@ -288,6 +311,7 @@ Item {
 
                     // Its scan does not change while a game is copied.
                     readonly property int game: root.shell.importCopying
+                    readonly property int into: root.shell.importGoesInto[game] ?? -1
 
                     width: parent.width
                     spacing: root.metrics.space4
@@ -297,7 +321,7 @@ Item {
                         height: root.metrics.panelArt
                         metrics: root.metrics
                         name: title.text
-                        cover: root.shell.foundCover(subject.game)
+                        cover: subject.into >= 0 ? root.shell.titleCover(subject.into) : root.shell.foundCover(subject.game)
                         coverSize: width
                         showsTitle: false
                     }
@@ -408,7 +432,7 @@ Item {
                 return {
                     //: A file inside another: %1 is its name, %2 the archive's.
                     text: inside !== "" ? qsTr("%1 in %2").arg(inside).arg(file) : file,
-                    value: Strings.importFailure(root.shell.failureReason(index))
+                    value: Strings.importFailure(root.shell.failureReason(index), root.shell.failureGame(index))
                 };
             }
 

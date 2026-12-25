@@ -31,7 +31,9 @@ use crate::cover::ArtFormat;
 use crate::discs;
 use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
-use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
+use crate::library::{
+    Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir, write_source,
+};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 use crate::transfers::Hold;
@@ -70,7 +72,7 @@ pub enum ImportEvent<'a> {
     Updated(&'a Game),
     Left(GameId),
     /// The installer of a game waits for the player, for this reason; the report says
-    /// nothing of it.
+    /// nothing of it. The candidate goes into the game that it was for here.
     Held {
         candidate: &'a Candidate,
         hold: Hold,
@@ -155,10 +157,11 @@ pub(crate) struct Setup {
 
 impl Library {
     /// Imports `candidates`, found by [`Library::scan`], until done or until `interrupt`
-    /// is set, calling `on_event` as it goes. They are taken as they come: [`arrange`](crate::arrange) gives
-    /// the order in which several for one game go together. Another import waits for this one to end;
-    /// reads, updates and removals do not, but for the report of a game imported, which a
-    /// removal waits for: it must not call [`Library::remove`].
+    /// is set, calling `on_event` as it goes. They are taken as they come:
+    /// [`arrange`](crate::arrange) gives the order in which several for one game go
+    /// together. Another import waits for this one to end; reads, updates and removals do
+    /// not, but for the report of a game imported, which a removal waits for: it must not
+    /// call [`Library::remove`].
     /// When the console's own storage fails, the import ends there, and the candidates
     /// left are not imported for [`Reason::NotCopied`].
     pub fn import(
@@ -282,7 +285,12 @@ impl Library {
                     if let Some(game) = into {
                         steps.note(game, false);
                     }
-                    on_event(ImportEvent::Held { candidate, hold });
+                    let mut candidate = candidate.clone();
+                    candidate.send_to(into);
+                    on_event(ImportEvent::Held {
+                        candidate: &candidate,
+                        hold,
+                    });
                 }
                 Err(Failure::End(end, reason)) => {
                     report.not_imported.extend(reason.map(not_imported));
@@ -347,6 +355,9 @@ impl Library {
             return Err(Failure::Skip(Reason::AfterAnother));
         }
         let over = into.map(|game| self.to_change(game)).transpose()?;
+        if into.is_some_and(|game| self.is_open(game)) {
+            return Err(Failure::Skip(Reason::GameOpen));
+        }
         let staged = match candidate.source {
             Source::Installer { .. } => {
                 let runner = self.installers.as_deref();
@@ -519,14 +530,14 @@ impl Library {
             staging.sync()?;
             return Ok(Some(self.replace(
                 &game,
-                Some((&source_name, source_size)),
+                |db| write_source(db, &id, (&source_name, source_size)),
                 || staging.exchange(&place),
             )?));
         }
         if setup.is_some() || changed.is_some() {
             let entry = game.entry.unwrap_or_default().to_owned();
             let mut state =
-                Self::state_of_import(staging.path(), entry, game.size, setup.is_some())?;
+                Self::state_of_import(staging.path(), &title, entry, game.size, setup.is_some())?;
             if changed.is_some() {
                 state.origin = Some(digest.to_string());
                 state.additions.push(candidate.added(&digest, added));
@@ -873,7 +884,11 @@ mod tests {
                 fs::rename(&games, &aside)
             }
         };
-        let replaced = library.replace(&game("New"), Some(("new.chd", 2)), exchange);
+        let replaced = library.replace(
+            &game("New"),
+            |db| write_source(db, &old.id, ("new.chd", 2)),
+            exchange,
+        );
         assert!(replaced.is_err());
         assert!(!swapped.get());
         assert_eq!(library.game(&old.id)?, Some(old));

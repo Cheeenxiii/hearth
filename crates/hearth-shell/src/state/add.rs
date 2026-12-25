@@ -253,7 +253,7 @@ impl Shell {
         match entry.phase {
             Phase::Open if self.installer_waits(id) => &[TransferAction::Open],
             Phase::Open | Phase::Installing => &[],
-            _ if self.installer_of(id).is_some() && !self.recovering => {
+            _ if self.find_installer(id).is_some() && !self.recovering => {
                 &[TransferAction::Open, TransferAction::Remove]
             }
             _ => &[TransferAction::Remove],
@@ -261,8 +261,11 @@ impl Shell {
     }
 
     /// The installer of a transfer, on a connected drive.
-    pub fn installer_of(&self, id: TransferId) -> Option<&Candidate> {
-        self.find_installer(id).map(|(_, installer)| installer)
+    pub fn installer_of(&self, id: TransferId) -> Option<Candidate> {
+        let (_, installer) = self.find_installer(id)?;
+        let mut installer = installer.clone();
+        installer.send_to(self.transfers.get(id)?.program);
+        Some(installer)
     }
 
     /// Whether the installer of a transfer has yet to show its first window.

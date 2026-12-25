@@ -42,7 +42,8 @@ impl Phase {
 pub struct Entry {
     pub transfer: Transfer,
     pub phase: Phase,
-    /// The program whose files it puts in place, if it installs one.
+    /// The program whose files it puts in place, if it installs one, or the game that its
+    /// installer goes into.
     pub program: Option<GameId>,
     /// The installer that the player answers, if it has one.
     pub installer: Option<installers::Subject>,
@@ -174,7 +175,14 @@ impl Transfers {
     /// its place.
     pub fn hold(&mut self, transfer: Transfer) {
         match self.entry(transfer.id) {
-            Some(entry) => entry.transfer = transfer,
+            Some(entry) => {
+                *entry = Entry {
+                    phase: entry.phase,
+                    drive: entry.drive,
+                    origin_came: entry.origin_came,
+                    ..waiting(transfer)
+                }
+            }
             None => self.entries.push(waiting(transfer)),
         }
     }
@@ -416,12 +424,13 @@ impl Entry {
 }
 
 fn waiting(transfer: Transfer) -> Entry {
-    let subject = Subject::of(&transfer);
+    let recipe = Subject::of(&transfer).map(|subject| GameId::of_recipe(&subject.id));
+    let installer = installers::Subject::of(&transfer);
     Entry {
-        installer: installers::Subject::of(&transfer),
+        program: recipe.or_else(|| installer.as_ref()?.game()),
+        installer,
         transfer,
         phase: Phase::Waiting,
-        program: subject.map(|subject| GameId::of_recipe(&subject.id)),
         drive: None,
         origin_came: false,
     }

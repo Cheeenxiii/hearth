@@ -15,7 +15,7 @@ use anyhow::Context as _;
 use hearth_program::layers::Saves;
 use serde::{Deserialize, Serialize};
 
-use file::{Registry, write_whole};
+use file::{Registry, read_text, write_whole};
 pub use programs::Programs;
 
 /// The list of changes, in what the installers of a game wrote and, for the
@@ -138,14 +138,14 @@ impl Change {
 }
 
 impl Changes {
-    /// Those that made the game's files in `directory`: none for a game that no
-    /// installer changed since it is there.
+    /// Those that made the game's files in `directory`: none for a game without
+    /// an installer.
     pub fn of_game(directory: &Path) -> anyhow::Result<Changes> {
         Changes::read(&directory.join(LIST)).map(Option::unwrap_or_default)
     }
 
     fn read(path: &Path) -> anyhow::Result<Option<Changes>> {
-        let text = match fs::read_to_string(path) {
+        let text = match read_text(path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             text => text.with_context(|| format!("cannot read {}", path.display()))?,
         };
@@ -358,6 +358,22 @@ mod tests {
                 // Cut short, it is done again.
                 assert!(!old.settle_part(new, Part::User, &mut user));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_imported_again_at_another_version_settles_who_played_either() -> anyhow::Result<()> {
+        let again = changes(&["", PATCHED])?;
+        let settled = [
+            (FIRST, changes(&["", FIRST])?),
+            (PATCHED, changes(&["", FIRST, PATCHED])?),
+        ];
+        for (played, old) in settled {
+            let mut user = snapshot(played, "")?.user;
+            old.settle_part(&again, Part::User, &mut user);
+            let left = differences(Part::User, &user, &snapshot(PATCHED, "")?.user).count();
+            assert_eq!(left, 0, "{played}");
         }
         Ok(())
     }

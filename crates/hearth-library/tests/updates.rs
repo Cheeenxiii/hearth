@@ -432,17 +432,18 @@ fn the_player_corrects_which_game_it_is_for() -> TestResult {
     console.install(&["setup_quest_1.0"])?;
     let id = console.game()?.id;
 
-    // Nothing in its name says so: run alone, it leaves no game.
+    // Nothing in its name says that it is for one.
     let report = console.install(&["tool"])?;
     assert_eq!(
         refusals(&report),
-        [("tool.exe", Reason::ForWhichGame, None)]
+        [("tool.exe", Reason::NotInstalled, None)]
     );
 
     console.put_installers(&["quest_dlc_island"])?;
     let mut found = console.scan()?;
-    let games = console.library.games_it_may_go_into(&found[0])?;
+    let games = console.library.games()?;
     assert_eq!(games.len(), 1);
+    assert!(found[0].may_go_into(&games[0]));
     found[0].send_to(None);
     let report = console.import_these(&found);
     assert_eq!(
@@ -540,6 +541,33 @@ fn a_newer_version_of_a_removed_game_finds_its_saves() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn what_was_undone_or_refused_is_a_game_of_its_own_again() -> TestResult {
+    let console = Console::new()?;
+    console.put(&borrowed(&folder("1.0")))?;
+    console.import()?;
+    let quest = console.game()?.id;
+    console.put(&borrowed(&folder("1.1")))?;
+    console.library.set_open_games(Some(HashSet::from([quest])));
+    assert_eq!(console.import()?.not_imported[0].reason, Reason::GameOpen);
+    console.library.set_open_games(Some(HashSet::new()));
+    console.import()?;
+    console.library.go_back(&quest)?;
+    assert!(console.library.remove(&quest, |_| {})?);
+
+    let newer = console.import()?.imported;
+    assert_ne!(newer, [quest]);
+    // It stays that game, even once it changed the other one.
+    assert!(console.library.remove(&newer[0], |_| {})?);
+    console.put(&borrowed(&folder("1.0")))?;
+    assert_eq!(console.import()?.imported, [quest]);
+    console.put(&borrowed(&folder("1.1")))?;
+    assert_eq!(console.import()?.updated, [quest]);
+    assert!(console.library.remove(&quest, |_| {})?);
+    assert_eq!(console.import()?.imported, newer);
+    Ok(())
+}
+
 /// A game brought as a folder, at `version`.
 fn folder(version: &'static str) -> Vec<(String, Vec<u8>)> {
     let name = |file: &str| format!("Quest v{version}/{file}");
@@ -603,7 +631,7 @@ fn a_folder_and_an_installer_never_go_together() -> TestResult {
     console.put(&borrowed(&folder("1.1")))?;
     let found = console.scan()?;
     assert_eq!(found[0].goes_into(), None);
-    assert_eq!(console.library.games_it_may_go_into(&found[0])?, []);
+    assert!(!found[0].may_go_into(&console.library.games()?[0]));
     Ok(())
 }
 

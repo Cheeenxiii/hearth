@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="0f7c5d3e-94b1-4c7e-8a25-6e1d2b9f4c83" Name="Hearth Test Patch" Manufacturer="Hearth" Version="1.1.0" Language="1033">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine"/>
+    <Media Id="1" Cabinet="patch.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Hearth Test">
+          <Directory Id="Data" Name="data">
+            <Component Id="Added" Guid="a4e81b57-3d0c-4f62-b7a9-58c1d6e20f94" Win64="yes">
+              <File Id="Added" Name="added.txt" Source="$(var.data)" KeyPath="yes"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Patch" Level="1">
+      <ComponentRef Id="Added"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -249,6 +249,16 @@ impl Library {
         Ok(changed == 1)
     }
 
+    /// Records what a transfer that waits asks for from now on, and what holds it back. False
+    /// when the list has no such transfer.
+    pub fn hold_again(&self, id: TransferId, subject: &str, hold: Hold) -> Result<bool> {
+        let changed = self.db().execute(
+            "UPDATE transfers SET subject = ?2, hold = ?3 WHERE id = ?1",
+            params![id.0, subject, hold.name()],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Records how far a transfer is. False when the list has no such transfer.
     pub fn record_progress(&self, id: TransferId, progress: TransferProgress) -> Result<bool> {
         let changed = self.db().execute(

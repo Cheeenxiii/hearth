@@ -871,7 +871,7 @@ impl Library {
         let place = self.game_dir(&id);
         let installed = if self.is_installed(&id)? {
             info!(game = %id, revision = recipe.revision, "a program takes the place of another version");
-            self.replace(&game, None, || staging.exchange(&place))?
+            self.replace(&game, |_| Ok(()), || staging.exchange(&place))?
         } else {
             self.record(&game)?;
             staging.commit(&place, &self.incoming_dir())?;

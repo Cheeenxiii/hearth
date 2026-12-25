@@ -364,6 +364,9 @@ fn an_installer_with_a_display_is_left_to_the_player() -> TestResult {
         format!(
             r"prepared
 wineserver -w
+reg query HKCU
+wineserver -k
+wineserver -w
 on wayland-7: Z:{installer} /NORESTART /SP-
 wineserver -k
 wineserver -w
@@ -404,7 +407,10 @@ fn an_installed_game_runs_where_its_installer_put_it() -> TestResult {
         "changed\n"
     );
     assert!(fs::read_to_string(console.path("staging/setup/user.reg"))?.ends_with(QUEST_KEY));
-    assert_eq!(fs::read_dir(console.path("saves/ann"))?.count(), 1);
+    assert_eq!(
+        names_in(&console.path("saves/ann"))?,
+        ["environment", "registry.toml"]
+    );
 
     // Another player starts from what the installer wrote.
     assert_eq!(console.start_installed(program, "bob")?.status()?, 0);

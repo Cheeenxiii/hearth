@@ -2,15 +2,16 @@
 //! steps of the Import screen, and the copy, which goes on while the screen
 //! is closed (`docs/design/content.md`, "Import").
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use hearth_games::GameId;
 use hearth_library::{
-    Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE,
+    Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE, arrange,
 };
 use hearth_recipe::Recipe;
 
+use super::destination::DestinationPage;
 use super::recipe::{RecipePage, RecipeRow};
 use super::transfers::Rate;
 use super::{
@@ -84,6 +85,10 @@ pub struct Choice {
     /// The focused game, or recipe after the games; none while the button has
     /// the focus.
     focus: Option<usize>,
+    /// The game that the player has a find go into, or none for a new one, where they chose.
+    pub(super) destinations: BTreeMap<usize, Option<GameId>>,
+    /// The list of those it may go into, while it is open.
+    pub(super) destination: Option<DestinationPage>,
 }
 
 /// An import that copies.
@@ -92,8 +97,10 @@ pub struct Copying {
     drive: DriveId,
     label: Option<String>,
     found: Arc<Found>,
-    /// Positions among the games found.
+    /// Positions among the games found, in the order of the import.
     games: Vec<usize>,
+    /// The same games, each for the game of the console that it goes into.
+    candidates: Arc<[Candidate]>,
     index: usize,
     copied: u64,
     /// Bytes of `copied` that were there when the import started.
@@ -104,6 +111,8 @@ pub struct Copying {
     stopping: bool,
     /// How many of its games wait for the player, in the transfers.
     held: usize,
+    /// How many went into a game of the console.
+    added: usize,
     /// The drive connected last when the one it reads went.
     last_before_removal: Option<DriveId>,
 }
@@ -122,6 +131,10 @@ impl Copying {
     /// The games of the import: positions among those found.
     pub fn games(&self) -> &[usize] {
         &self.games
+    }
+
+    pub fn candidates(&self) -> &Arc<[Candidate]> {
+        &self.candidates
     }
 
     pub fn drive(&self) -> DriveId {
@@ -167,7 +180,10 @@ enum End {
 pub struct Outcome {
     drive: DriveId,
     end: End,
+    /// Those that went into a game of the console included.
     imported: usize,
+    /// The games of the console that changed, when nothing else was imported.
+    updated: usize,
     already_on_console: usize,
     held: usize,
     /// The games of the import.
@@ -193,7 +209,12 @@ impl Outcome {
         Self {
             drive: copying.drive,
             end,
-            imported: report.imported.len(),
+            imported: report.imported.len() + copying.added,
+            updated: if report.imported.is_empty() {
+                report.updated.len()
+            } else {
+                0
+            },
             already_on_console: report.already_on_console,
             held: copying.held,
             games: copying.games.len(),
@@ -213,6 +234,10 @@ impl Outcome {
         self.imported
     }
 
+    pub fn updated(&self) -> usize {
+        self.updated
+    }
+
     pub fn already_on_console(&self) -> usize {
         self.already_on_console
     }
@@ -229,6 +254,21 @@ impl Outcome {
     /// Whether nothing is to be told but the games that wait for the player.
     fn is_only_held(&self) -> bool {
         self.held > 0 && self.imported == 0 && self.not_imported.is_empty()
+    }
+
+    /// What tells of an import that left `not_imported` games out.
+    fn finished(&self, not_imported: usize) -> NoticeKind {
+        if self.updated > 0 {
+            NoticeKind::GamesUpdated {
+                updated: self.updated,
+                not_imported,
+            }
+        } else {
+            NoticeKind::ImportFinished {
+                imported: self.imported,
+                not_imported,
+            }
+        }
     }
 
     /// The files that were not imported, and why.
@@ -271,6 +311,8 @@ pub enum ImportStep {
     /// files, over Choose.
     Recipe,
     RecipeFile,
+    /// The list of the games that a find may go into, over Choose.
+    Destination,
 }
 
 /// What A does on the Import screen.
@@ -288,6 +330,8 @@ pub(super) enum ImportAccept {
     /// An element of that page, or what can be supplied for its file.
     RecipeRow(RecipeRow),
     Supply(usize),
+    /// Has the find go into this element of the list of games.
+    Destination(usize),
     /// Asks whether to stop the copy.
     Stop,
     /// Closes the screen, whose import has ended.
@@ -334,6 +378,11 @@ impl Import {
             before,
         };
         (scan, effect)
+    }
+
+    /// Whether this game is leaving the console.
+    pub(super) fn removes(&self, id: &GameId) -> bool {
+        self.removing.contains(id)
     }
 
     /// Whether games are leaving the console.
@@ -397,6 +446,7 @@ impl Import {
             choice: Choice {
                 included,
                 focus: self.first_recipe(id),
+                ..Choice::default()
             },
         }
     }
@@ -447,6 +497,9 @@ impl Import {
                 Some(_) => ImportStep::RecipeFile,
                 None => ImportStep::Recipe,
             });
+        }
+        if self.destination().is_some() {
+            return Some(ImportStep::Destination);
         }
         Some(match self.step.as_ref()? {
             Step::NoDrive => ImportStep::NoDrive,
@@ -521,12 +574,19 @@ impl Import {
         }
     }
 
-    fn games(&self) -> &[Candidate] {
+    pub(super) fn games(&self) -> &[Candidate] {
         self.found().map_or(&[], |found| &found.contents.games)
     }
 
-    fn choice(&self) -> Option<&Choice> {
+    pub(super) fn choice(&self) -> Option<&Choice> {
         match &self.step {
+            Some(Step::Drive { choice, .. }) => Some(choice),
+            _ => None,
+        }
+    }
+
+    pub(super) fn choice_mut(&mut self) -> Option<&mut Choice> {
+        match &mut self.step {
             Some(Step::Drive { choice, .. }) => Some(choice),
             _ => None,
         }
@@ -599,6 +659,7 @@ impl Import {
             ImportStep::Reading | ImportStep::Help => return None,
             ImportStep::Recipe => ImportAccept::RecipeRow(self.recipe.as_ref()?.focus()?),
             ImportStep::RecipeFile => ImportAccept::Supply(self.recipe.as_ref()?.choosing()?.1),
+            ImportStep::Destination => ImportAccept::Destination(self.destination()?.focus()),
             ImportStep::SeveralDrives => match self.step {
                 Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
                 _ => return None,
@@ -731,6 +792,9 @@ impl Shell {
         if self.import.recipe.is_some() {
             return self.act_recipe(action, repeat);
         }
+        if self.import.destination().is_some() {
+            return self.act_destination(action, repeat);
+        }
         match action {
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
@@ -779,6 +843,8 @@ impl Shell {
             }
             // The page of a recipe acts on its own.
             ImportAccept::RecipeRow(_) | ImportAccept::Supply(_) => {}
+            // So does the list of games.
+            ImportAccept::Destination(_) => {}
         }
         Vec::new()
     }
@@ -794,11 +860,19 @@ impl Shell {
         else {
             return Vec::new();
         };
+        let included: Vec<_> = choice.included.iter().copied().collect();
+        let candidates: Vec<_> = included
+            .iter()
+            .filter_map(|&game| self.import.destined(game))
+            .collect();
+        let mut order: Vec<_> = (0..candidates.len()).collect();
+        arrange(&candidates, &mut order);
         self.import.copying = Some(Copying {
             drive: *id,
             label: self.import.drive().and_then(|drive| drive.label.clone()),
             found: Arc::clone(found),
-            games: choice.included.iter().copied().collect(),
+            games: order.iter().map(|&at| included[at]).collect(),
+            candidates: order.iter().map(|&at| candidates[at].clone()).collect(),
             index: 0,
             copied: 0,
             kept: 0,
@@ -806,6 +880,7 @@ impl Shell {
             started_ms: self.now_ms,
             stopping: false,
             held: 0,
+            added: 0,
             last_before_removal: None,
         });
         self.import.step = Some(Step::Copy);
@@ -1061,6 +1136,21 @@ impl Shell {
                 effects.extend(self.storage_game_added(id));
                 return effects;
             }
+            Report::Updating(game) => {
+                self.changing.insert(game);
+            }
+            Report::Left(game) => {
+                self.changing.remove(&game);
+            }
+            Report::Updated(game) => {
+                if let Some(copying) = &mut self.import.copying {
+                    copying.added += 1;
+                }
+                return self.game_changed(game);
+            }
+            Report::Additions { id, additions } => self.additions_read(id, additions),
+            Report::WentBack { id, game } => return self.went_back(id, game),
+            Report::PreviousDeleted { id, deleted } => return self.previous_deleted(id, deleted),
             Report::Held(transfer) => {
                 if let Some(copying) = &mut self.import.copying {
                     copying.held += 1;
@@ -1102,17 +1192,13 @@ impl Shell {
                     imported: outcome.imported,
                     games: outcome.games,
                 },
-                End::StorageFull => NoticeKind::ImportFinished {
-                    imported: outcome.imported,
-                    not_imported: refused
+                End::StorageFull => outcome.finished(
+                    refused
                         + outcome.games.saturating_sub(
                             outcome.imported + outcome.already_on_console + outcome.held,
                         ),
-                },
-                End::Done => NoticeKind::ImportFinished {
-                    imported: outcome.imported,
-                    not_imported: outcome.not_imported.len(),
-                },
+                ),
+                End::Done => outcome.finished(outcome.not_imported.len()),
             };
             self.notify(kind, Subject::Import);
         }
@@ -1147,7 +1233,7 @@ impl Shell {
         effects
     }
 
-    fn scan_drives_again(&mut self) -> Vec<Effect> {
+    pub(super) fn scan_drives_again(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
         for source in &mut drives {

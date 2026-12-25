@@ -21,6 +21,7 @@ use crate::library::{Game, Library, Result, SETUP_DIR, remove_tree};
 use crate::matching::{self, Name};
 use crate::overlay;
 use crate::scan::{Candidate, Reason, Source};
+use crate::title;
 use crate::windows;
 
 /// Where the engine lists the programs that installers registered, beside what they wrote.
@@ -55,7 +56,7 @@ impl Candidate {
         self.destination.game.as_ref()
     }
 
-    /// Has it go into a game of [`Library::games_it_may_go_into`], or be a new one.
+    /// Has it go into a game that it [may](Self::may_go_into) go into, or be a new one.
     pub fn send_to(&mut self, game: Option<GameId>) {
         self.destination = Destination {
             game,
@@ -71,9 +72,9 @@ impl Candidate {
         )
     }
 
-    /// Whether it is of the kind that the game is made of: an installer changes nothing in a
-    /// folder of files, whose place its saves know.
-    fn is_of_kind(&self, game: &Game) -> bool {
+    /// Whether the player may have it go into this game, which is of the same kind: an
+    /// installer changes nothing in a folder of files, whose place its saves know.
+    pub fn may_go_into(&self, game: &Game) -> bool {
         game.system == SystemId::Pc
             && match self.source {
                 Source::Installer { .. } => game.installed,
@@ -206,7 +207,18 @@ fn take_registered(staging: &Path) -> io::Result<Vec<Registered>> {
             .inspect_err(|error| warn!(%error, "cannot read what an installer registered"))
             .ok()
     });
-    Ok(list.map_or_else(Vec::new, |list| list.programs))
+    let programs = list.map_or_else(Vec::new, |list| list.programs).into_iter();
+    // Shown to the player.
+    let shown = |text: String| Some(title::sanitize(&text)).filter(|text| !text.is_empty());
+    Ok(programs
+        .filter_map(|program| {
+            Some(Registered {
+                name: shown(program.name)?,
+                version: program.version.and_then(shown),
+                folder: program.folder,
+            })
+        })
+        .collect())
 }
 
 /// The game's own folder, that of its `program` or one above it that was registered, without
@@ -226,15 +238,16 @@ fn own_folder(program: &str, registered: &[Registered]) -> String {
 }
 
 impl State {
-    /// Takes the name and the version that the game registers now, if it does.
-    fn follow(&mut self, registered: &[Registered]) {
-        let own_name = self.name.as_deref().map(Name::new);
+    /// Takes the name and the version that the game registers now, if it does. The game has
+    /// `title` until it registers a name.
+    fn follow(&mut self, title: &str, registered: &[Registered]) {
+        let own_name = Name::new(self.name.as_deref().unwrap_or(title));
         let of_game = registered.iter().filter(|program| {
             let folder = program.folder.as_deref().map(windows::above_programs);
             folder.is_some() && folder == self.folder.as_deref()
         });
         // What an extension registers is in the folder of the game too.
-        let program = of_game.min_by_key(|program| own_name != Some(Name::new(&program.name)));
+        let program = of_game.min_by_key(|program| own_name != Name::new(&program.name));
         if let Some(program) = program {
             self.name = Some(program.name.clone());
             self.version.clone_from(&program.version);
@@ -254,12 +267,10 @@ impl From<Unchanged> for Failure {
 }
 
 impl Library {
-    /// The games that the player may have the candidate go into, by title.
-    pub fn games_it_may_go_into(&self, candidate: &Candidate) -> Result<Vec<Game>> {
-        let mut games = self.games()?;
-        games.retain(|game| candidate.is_of_kind(game));
-        games.sort_by_cached_key(|game| game.title.to_lowercase());
-        Ok(games)
+    /// Whether the console has a game that the candidate may go into.
+    pub(crate) fn has_game_for(&self, candidate: &Candidate) -> Result<bool> {
+        let games = self.games()?;
+        Ok(games.iter().any(|game| candidate.may_go_into(game)))
     }
 
     /// The game that a candidate goes into: as the player chose, or else by its names, among
@@ -277,7 +288,7 @@ impl Library {
         };
         let games: Vec<_> = there
             .iter()
-            .filter(|game| candidate.is_of_kind(&game.game) && has_program(game))
+            .filter(|game| candidate.may_go_into(&game.game) && has_program(game))
             .collect();
         candidate.names().iter().find_map(|name| {
             let sureness = |game: &WindowsGame| {
@@ -295,9 +306,6 @@ impl Library {
 
     /// The game `id`, to add something to it.
     pub(crate) fn to_change(&self, id: &GameId) -> Result<WindowsGame, Failure> {
-        if self.is_open(id) {
-            return Err(Failure::Skip(Reason::GameOpen));
-        }
         self.windows_game(id)?
             .ok_or(Failure::Skip(Reason::DoesNotGoWith))
     }
@@ -305,6 +313,7 @@ impl Library {
     /// What the files of a new game in `staging` are, which an installer left if `is_setup`.
     pub(crate) fn state_of_import(
         staging: &Path,
+        title: &str,
         program: String,
         size: u64,
         is_setup: bool,
@@ -313,7 +322,7 @@ impl Library {
         if is_setup {
             let registered = take_registered(staging)?;
             state.folder = Some(own_folder(&state.program, &registered));
-            state.follow(&registered);
+            state.follow(title, &registered);
         }
         Ok(state)
     }
@@ -333,7 +342,9 @@ impl Library {
         if before.has(&digest) {
             return Ok(None);
         }
-        if !self.is_installed(&id)? {
+        // It may have gone, or gone back to its previous version, since the installer started.
+        let now = self.windows_game(&id)?;
+        if now.is_none_or(|now| now.state != before.state) {
             return Err(Failure::Skip(Reason::DoesNotGoWith));
         }
         let addition = candidate.added(&digest, added);
@@ -359,7 +370,6 @@ impl Library {
             Some(kept) => staged.staging.keep_cover(kept, staged.cover)?,
             None => staged.cover,
         };
-        self.remember_addition(&digest, &id)?;
         info!(game = %id, version = state.version, "a game changes");
         let goes_on = steps.goes_on(&id);
         Ok(Some(self.step(
@@ -403,6 +413,6 @@ fn put_together(before: &WindowsGame, staged: &Staged) -> Result<State, Failure>
     };
     remove_tree(&written)?;
     (state.program, state.size) = (program, size);
-    state.follow(&registered);
+    state.follow(&before.game.title, &registered);
     Ok(state)
 }

@@ -23,7 +23,7 @@
 //! rows of quick access, home's system row with the Settings screen it
 //! opens, the USB drives with the page "Add" and the Import screen, those
 //! that hold an update with the System update stage, home's profile button
-//! with the Profiles screen, the options of a game, the first boot, the
+//! with the Profiles screen, the options of a game, the versions of a Windows game, the first boot, the
 //! installer, a critical battery, the idle timers, over Profiles and "Who's
 //! playing?" too, and the controllers that go and come back each have walks of
 //! their own.
@@ -44,9 +44,9 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
-    Candidate, Carrier, DriveContents, Hold, ImportEnd, ImportReport, Interruption, KnownProgram,
-    MAX_PROFILES, Need, Prospect, STORAGE_RESERVE, Save, Transfer, TransferFailure,
-    TransferProgress, Usage,
+    Addition, Additions, Candidate, Carrier, DriveContents, Hold, ImportEnd, ImportReport,
+    Interruption, KnownProgram, MAX_PROFILES, Need, PreviousVersion, Prospect, STORAGE_RESERVE,
+    Save, Transfer, TransferFailure, TransferProgress, Usage,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -54,16 +54,20 @@ use hearth_wireless::network::{
     Wired, WiredLink,
 };
 
+use super::destination::DestinationPage;
+use super::options::{DetailsRow, PreviousRow};
 use super::settings::CLOCK_ROWS;
 use super::tests::{KEYBOARD, opening_for};
 use super::transfers::{Order, Phase};
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
-use crate::importer::tests::{Finding, found};
-use crate::importer::{Found, Report};
+use crate::importer::tests::{Finding, found, found_folders};
+use crate::importer::{Found, Report, VersionCommand};
 use crate::installers;
-use crate::library::tests::{library, library_of_apps, library_with_buttons};
+use crate::library::tests::{
+    game, library, library_for_windows, library_of_apps, library_with_buttons,
+};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::recipes::tests::with_recipes;
@@ -76,7 +80,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 600_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 93] = [
+const IMPLEMENTED: [&str; 97] = [
     CONTROLLER_PAGE,
     HEADPHONES_PAGE,
     CONTROLLER_TEST,
@@ -117,12 +121,16 @@ const IMPLEMENTED: [&str; 93] = [
     FIRST_BOOT_PROFILE,
     FIRST_BOOT_GAMES,
     GAME_BUTTONS,
+    GAME_ADDITIONS,
+    GO_BACK,
+    DELETE_PREVIOUS,
     GAME_DETAILS,
     GAME_OPTIONS,
     "Quick access",
     HOME_LIBRARY,
     HOME_RECENT,
     IMPORT_CHOOSE,
+    DESTINATION,
     IMPORT_COPY,
     IMPORT_DONE,
     IMPORT_DRIVE_REMOVED,
@@ -284,6 +292,9 @@ struct Plan {
     /// Whether the only USB drive holds a game that asks questions before it installs,
     /// which waits in the list of transfers.
     installers: bool,
+    /// Whether they are Windows games, the first with an update, and what the USB drives
+    /// hold may go into them.
+    additions: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -315,6 +326,7 @@ const INSTALLER: Plan = Plan {
     downloads: false,
     recipes: false,
     installers: false,
+    additions: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -323,7 +335,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 50] = [
+const PLANS: [Plan; 51] = [
     Plan {
         games: 1,
         installer: None,
@@ -350,6 +362,37 @@ const PLANS: [Plan; 50] = [
         system_row: true,
         drives: true,
         installers: true,
+        additions: false,
+        ..INSTALLER
+    },
+    // The updates of a game: its details, and the game that a find goes into.
+    Plan {
+        games: 2,
+        installer: None,
+        starts: &[
+            Start {
+                path: &DETAILS,
+                node: GAME_DETAILS,
+                game_open: false,
+            },
+            Start {
+                path: &DETAILS_SUSPENDED,
+                node: GAME_DETAILS,
+                game_open: true,
+            },
+            Start {
+                path: &IMPORT_CHOOSES,
+                node: IMPORT_CHOOSE,
+                game_open: false,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        power_key_held: false,
+        system_row: true,
+        drives: true,
+        options: true,
+        additions: true,
         ..INSTALLER
     },
     Plan {
@@ -438,6 +481,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -485,6 +529,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -522,6 +567,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // The power key opens the power menu instead.
@@ -560,6 +606,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // The power key held opens it where a press asks for sleep.
@@ -598,6 +645,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -639,6 +687,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -673,6 +722,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -716,6 +766,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -754,6 +805,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -795,6 +847,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -833,6 +886,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -889,6 +943,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Over an update online, beside those of the drives.
@@ -936,6 +991,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -984,6 +1040,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -1040,6 +1097,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // The console left alone, where it can sleep and where it cannot.
@@ -1071,6 +1129,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1101,6 +1160,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Asleep before its screen turns off.
@@ -1132,6 +1192,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1173,6 +1234,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1207,6 +1269,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // A name to type, and the pictures.
@@ -1242,6 +1305,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Resumed: the steps before were not shown in this boot.
@@ -1277,6 +1341,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // The only controller goes and comes back, where the console can sleep and
@@ -1309,6 +1374,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1339,6 +1405,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
@@ -1378,6 +1445,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1415,6 +1483,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1449,6 +1518,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1483,6 +1553,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1517,6 +1588,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // One too low for an update and for an installation.
@@ -1548,6 +1620,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1589,6 +1662,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // The discs of the game in front.
@@ -1624,6 +1698,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // An app that asks for the keyboard.
@@ -1657,6 +1732,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         network_time: false,
         saves: false,
         beyond: false,
@@ -1697,6 +1773,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Over the networks, one to join, one known and one the console cannot
@@ -1732,6 +1809,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         bluetooth: false,
         programs: false,
     },
@@ -1775,6 +1853,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         bluetooth: true,
         programs: false,
     },
@@ -1817,6 +1896,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         bluetooth: false,
         programs: false,
     },
@@ -1853,6 +1933,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Over the clock, which the network's time sets.
@@ -1888,6 +1969,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     Plan {
@@ -1922,6 +2004,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Over airplane mode, with both radios.
@@ -1957,6 +2040,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Over what fills the storage, with a game open and without one.
@@ -1999,6 +2083,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         programs: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
@@ -2045,6 +2130,7 @@ const PLANS: [Plan; 50] = [
         downloads: false,
         recipes: false,
         installers: false,
+        additions: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
         players: false,
@@ -2292,6 +2378,8 @@ const OTHER_FILES: [Symbol; PROGRAM_REPLACED.len() + 11] = then(
 /// Import, opened from the page "Add".
 const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
+const IMPORT_CHOOSES: [Symbol; IMPORT_OPEN.len() + 2] =
+    then(IMPORT_OPEN, [Symbol::Plug, Symbol::Scanned(Scanned::Games)]);
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
 const IMPORT_SUSPENDED: [Symbol; SUSPENDED.len() + IMPORT_COPIES.len()] =
     then(SUSPENDED, IMPORT_COPIES);
@@ -2348,6 +2436,8 @@ const PICTURES: usize = 2;
 
 /// The options of the first game of the row, then of the second.
 const OPTIONS: [Symbol; 1] = [Symbol::Options];
+const DETAILS: [Symbol; 3] = [Symbol::Options, Symbol::Move(Direction::Down), Symbol::A];
+const DETAILS_SUSPENDED: [Symbol; SUSPENDED.len() + DETAILS.len()] = then(SUSPENDED, DETAILS);
 const OPTIONS_SUSPENDED: [Symbol; SUSPENDED.len() + 1] = then(SUSPENDED, OPTIONS);
 const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
     then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
@@ -2436,6 +2526,9 @@ const NO_CONTROLLER: &str = "No-controller state";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
+const GAME_ADDITIONS: &str = "Updates and add-ons";
+const GO_BACK: &str = "Go back to the previous version";
+const DELETE_PREVIOUS: &str = "Delete the previous version";
 const REMOVE_GAME: &str = "Remove game";
 const STORAGE_GAMES: &str = "Storage games";
 const STORAGE_SAVES: &str = "Storage saves";
@@ -2501,6 +2594,7 @@ const REMOVE_TRANSFER: &str = "Remove transfer";
 const OPEN_INSTALLER: &str = "Open installer";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
+const DESTINATION: &str = "Game of a find";
 const IMPORT_COPY: &str = "Import: Copy";
 const IMPORT_DONE: &str = "Import: Done";
 const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
@@ -3067,6 +3161,8 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::RemoveGame { .. } => (REMOVE_GAME, "Remove"),
+            Confirm::GoBack { .. } => (GO_BACK, "Go back"),
+            Confirm::DeletePrevious { .. } => (DELETE_PREVIOUS, "Delete"),
             Confirm::DeleteSave => (DELETE_SAVE, "Delete"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::ReplaceProgram => (REPLACE_PROGRAM, "Install"),
@@ -3292,14 +3388,37 @@ fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
 /// The options panel, or a page over it.
 fn options_view(shell: &Shell, options: &Options) -> View {
     match options.page {
-        Some(GamePage::Details) => {
-            let remove = shell
-                .is_removable(options.game)
-                .then(|| Element::named("row", "Remove game"));
+        Some(GamePage::Details(focus)) => {
+            let row = |row| {
+                let name = match row {
+                    DetailsRow::Additions => "Updates",
+                    DetailsRow::Remove => "Remove game",
+                };
+                Element::named("row", name)
+            };
             return View {
                 node: GAME_DETAILS,
-                elements: remove.iter().cloned().collect(),
-                focus: remove,
+                elements: shell
+                    .details_rows(options.game)
+                    .into_iter()
+                    .map(row)
+                    .collect(),
+                focus: shell.details_focus(options.game, focus).map(row),
+            };
+        }
+        Some(GamePage::Additions(page)) => {
+            let row = |row: &PreviousRow| {
+                let name = match row {
+                    PreviousRow::GoBack => "Go back to it",
+                    PreviousRow::Delete => "Delete it",
+                };
+                Element::named("row", name)
+            };
+            let rows = shell.previous_rows(options.game);
+            return View {
+                node: GAME_ADDITIONS,
+                elements: rows.iter().map(row).collect(),
+                focus: rows.contains(&page.focus).then(|| row(&page.focus)),
             };
         }
         Some(GamePage::Buttons(ButtonsPage {
@@ -3838,6 +3957,7 @@ fn import_view(import: &Import) -> View {
             let rows = button.into_iter().chain(rows).chain(recipes);
             (IMPORT_CHOOSE, rows.collect())
         }
+        Some(ImportStep::Destination) => return destination_view(import),
         Some(ImportStep::Recipe | ImportStep::RecipeFile) => return recipe_view(import),
         Some(ImportStep::Copy) => (
             IMPORT_COPY,
@@ -3863,6 +3983,21 @@ fn import_view(import: &Import) -> View {
     View {
         node,
         focus: elements.get(focus).cloned(),
+        elements,
+    }
+}
+
+/// The list of the games that a find may go into.
+fn destination_view(import: &Import) -> View {
+    let page = import.destination();
+    let goes_into = page.and_then(|page| import.goes_into(page.find()));
+    let games = page.map_or(&[][..], DestinationPage::games).iter();
+    let elements: Vec<_> = games
+        .map(|&game| Element::listed("game", game, game == goes_into))
+        .collect();
+    View {
+        node: DESTINATION,
+        focus: page.and_then(|page| elements.get(page.focus()).cloned()),
         elements,
     }
 }
@@ -4043,6 +4178,8 @@ struct Expect<'a> {
     discs: bool,
     /// Whether it is an app that asks for the keyboard.
     programs: bool,
+    /// Whether it is a Windows game.
+    for_windows: bool,
     /// Whether the keyboard is open over it.
     program_keyboard: bool,
     /// Whether an external display is connected beside the console's panel.
@@ -4083,6 +4220,12 @@ struct Expect<'a> {
     update_stopped: bool,
     /// The games included, and whether they fit.
     selection: (usize, bool),
+    /// Whether something was added to `game`.
+    has_additions: bool,
+    /// Whether it can go back to its previous version.
+    can_go_back: bool,
+    /// Whether the focused game of the drive may go into one of the console.
+    may_go_into_a_game: bool,
     /// The profiles of the console.
     profiles: usize,
     /// Whether the focused profile is the current one and a game's unit is
@@ -4306,13 +4449,16 @@ impl Expect<'_> {
                 self.open.is_some() && self.open != self.game.map(Program::Game)
             }
             "game-closing" => self.closing,
+            "additions-listed" => self.has_additions,
+            "previous-version" => self.can_go_back,
+            "destinations-offered" => self.may_go_into_a_game,
             "buttons-placed" => self.buttons_placed,
             "game-runs" => self.runs,
             "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "several-discs" => self.discs,
-            "takes-keyboard" => self.programs || self.installer_open(),
+            "takes-keyboard" => self.programs || self.for_windows || self.installer_open(),
             "asks-for-keyboard" => self.programs,
             "program-keyboard-open" => self.program_keyboard,
             "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
@@ -5045,6 +5191,9 @@ struct World {
     looking: Option<Find>,
     /// The recipe whose program was asked for, until its transfer is added.
     asked: Option<Find>,
+    /// The Windows games that something was added to, with whether each still has its
+    /// previous version; none on a console without such games.
+    added: Option<BTreeMap<GameId, bool>>,
 }
 
 /// The Bluetooth of the walk.
@@ -5546,6 +5695,11 @@ impl State {
             chosen_language,
             add,
             transfers,
+            // The library answers at once.
+            changing: _,
+            additions,
+            // The lists fit on their page.
+            addition_lines: _,
             // No program is installed.
             refused_files: _,
             // They tell the time left, and which run an event comes from.
@@ -5797,8 +5951,10 @@ impl State {
         (import.step(), read).hash(&mut hasher);
         (import.focused_drive(), import.focused_game()).hash(&mut hasher);
         for game in 0..self.found.contents.games.len() {
-            import.is_included(game).hash(&mut hasher);
+            (import.is_included(game), import.goes_into(game)).hash(&mut hasher);
         }
+        import.destination().hash(&mut hasher);
+        additions.as_ref().map(|(game, _)| game).hash(&mut hasher);
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
         (self.world_key(), &stack, self.behind_home, &self.asleep).hash(&mut hasher);
@@ -5817,8 +5973,23 @@ impl State {
             (None, Place::StorageGames(game)) if self.shell.settings_open() => Some(game),
             _ => self.shell.focused_game(),
         };
+        let previous = game.and_then(|game| {
+            let added = self.world.added.as_ref()?;
+            added.get(&self.shell.library.get(game)?.id).copied()
+        });
+        let is_open = game.is_some_and(|game| {
+            let unit = self.world.unit.as_ref();
+            unit.is_some_and(|unit| unit.program == Program::Game(game))
+        });
         Expect {
             graph,
+            has_additions: previous.is_some(),
+            can_go_back: previous == Some(true) && !is_open,
+            may_go_into_a_game: self.world.added.is_some()
+                && import
+                    .focused_game()
+                    .and_then(|game| import.games().get(game))
+                    .is_some_and(|find| !find.already_on_console()),
             stack: &self.stack,
             behind_home: self.behind_home,
             focus: view.focus.as_ref(),
@@ -5836,6 +6007,7 @@ impl State {
             focusable_section: self.shell.settings_row().is_some(),
             discs: self.world.discs,
             programs: self.world.programs,
+            for_windows: self.world.added.is_some(),
             program_keyboard: self.shell.program_keyboard().is_some(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -6107,6 +6279,10 @@ impl State {
                     id: *game,
                     kept: None,
                 }));
+            } else if let Effect::Version(command) = effect {
+                if let Some(report) = self.version_answer(*command) {
+                    self.handle(Input::Import(report));
+                }
             } else if let Effect::Storage(command) = effect {
                 if let StorageCommand::DeleteSave { profile, game } = command {
                     self.world.saves.retain(|save| *save != (*profile, *game));
@@ -6438,6 +6614,49 @@ impl State {
         }
     }
 
+    /// What the library answers about the versions of a Windows game.
+    fn version_answer(&mut self, command: VersionCommand) -> Option<Report> {
+        let added = self.world.added.as_mut()?;
+        Some(match command {
+            VersionCommand::Read(id) => {
+                let additions = match added.get(&id) {
+                    None => Additions::default(),
+                    Some(&has_previous) => Additions {
+                        version: None,
+                        added: vec![Addition {
+                            name: "Update".into(),
+                            version: None,
+                            added: SystemTime::UNIX_EPOCH,
+                        }],
+                        previous: has_previous.then_some(PreviousVersion {
+                            version: None,
+                            size: 1,
+                        }),
+                    },
+                };
+                Report::Additions {
+                    id,
+                    additions: Some(additions),
+                }
+            }
+            VersionCommand::GoBack(id) => {
+                added.remove(&id);
+                let game = self.shell.library.position(&id);
+                let game = game.and_then(|game| self.shell.library.get(game));
+                Report::WentBack {
+                    id,
+                    game: game.cloned(),
+                }
+            }
+            VersionCommand::DeletePrevious(id) => {
+                if let Some(has_previous) = added.get_mut(&id) {
+                    *has_previous = false;
+                }
+                Report::PreviousDeleted { id, deleted: true }
+            }
+        })
+    }
+
     /// The external display connects or disconnects: the compositor says so,
     /// then which displays are enabled.
     fn external_display(&mut self, connected: bool) {
@@ -6500,6 +6719,7 @@ impl State {
         self.handle(Input::Import(Report::Finished(ImportReport {
             end,
             imported: Vec::new(),
+            updated: Vec::new(),
             already_on_console: 0,
             not_imported: Vec::new(),
         })));
@@ -7659,7 +7879,9 @@ fn walk(
         settings.preferences.screen_off,
         settings.preferences.sleep_after_on_tv,
     ) = plan.timers;
-    let library = if plan.options {
+    let library = if plan.additions {
+        library_for_windows(plan.games).map_err(|error| error.to_string())?
+    } else if plan.options {
         library_with_buttons(plan.games).map_err(|error| error.to_string())?
     } else if plan.programs {
         library_of_apps(plan.games).map_err(|error| error.to_string())?
@@ -7803,11 +8025,11 @@ fn walk(
             focus: Focused::of(&first),
             ..Entry::new(first.node)
         }],
-        shell,
-        zones: zones.clone(),
-        now,
-        sessions: 0,
         world: World {
+            added: plan
+                .additions
+                .then(|| shell.library.get(0).map(|game| (game.id, true)))
+                .map(|updated| updated.into_iter().collect()),
             discs: plan.discs,
             programs: plan.programs,
             external: plan.displays.then_some(false),
@@ -7835,6 +8057,10 @@ fn walk(
             saves,
             ..World::default()
         },
+        shell,
+        zones: zones.clone(),
+        now,
+        sessions: 0,
         behind_home: false,
         asleep: Vec::new(),
         found: Arc::clone(found),
@@ -8327,6 +8553,7 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     ];
     let recipes = with_recipes(&*found(&[Finding::new("New")])?)?;
     let found = found(&drive)?;
+    let folders = found_folders(&[("New", None), ("Update", Some(game(1)?.id))])?;
     let mut reached = BTreeSet::new();
     let mut failures = Vec::new();
     for (node, on) in GAPS {
@@ -8368,7 +8595,13 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
                     });
                     plans
                         .map(|(at, plan)| {
-                            let found = if plan.recipes { &recipes } else { &found };
+                            let found = if plan.recipes {
+                                &recipes
+                            } else if plan.additions {
+                                &folders
+                            } else {
+                                &found
+                            };
                             (at, walk(&graph, &zones, plan, found))
                         })
                         .collect::<Vec<_>>()

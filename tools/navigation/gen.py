@@ -325,6 +325,7 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                      effect="the launch is cancelled and Asleep replaces it: waking shows the screen that launched "
                             "the game, tile focused")
 
+ADDITIONS_SPEC = "content.md#updates-and-add-ons-of-a-game"
 OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layers it opened; stable focus under it")
 
 
@@ -368,7 +369,20 @@ HOME = [
                           effect="restore the default sort and filter; the row hides and stable focus applies"),
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
-           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
+           actions=[accept("row:Updates", "Choose", "Updates and add-ons", when="additions-listed"),
+                    accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
+    screen("Updates and add-ons", "T3", ADDITIONS_SPEC, ret="opener",
+           actions=[accept("row:Go back to it", "Choose", "Go back to the previous version",
+                           when="previous-version"),
+                    accept("row:Delete it", "Choose", "Delete the previous version",
+                           when="previous-version"),
+                    press("up-down", "", effect="past the rows, scroll the list of what was added by line"),
+                    OPENER_GONE]),
+    dialog("Go back to the previous version", ADDITIONS_SPEC,
+           accept("button:Go back", "Go back", "pop-to:Game details",
+                  effect="the game goes back; its saves stay")),
+    dialog("Delete the previous version", ADDITIONS_SPEC,
+           accept("button:Delete", "Delete", "pop", effect="delete the previous version")),
     screen("Game buttons", "T9", "content.md#buttons-of-a-game", ret="opener",
            actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
                     press("Y", "Reset", when="values-changed", effect="follow the layout of Settings again"),
@@ -786,8 +800,12 @@ IMPORT = [
                         effect="greyed: notice Include a game to import it"),
                  accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
+                 press("option", "Choose its game", "Game of a find", on="row:toggle", when="destinations-offered"),
                  accept("row:recipe", "Choose", "Recipe", when="recipes-found"),
                  DRIVE_REMOVED, step=1),
+    page("Game of a find", "content.md#which-game-it-is-for",
+         accept("row:game", "Choose", "pop", effect="the find goes into this game, or is a new one"),
+         OPENER_GONE, template="T4", fresh="current-value"),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
                  event("copy-done", "Import: Done",
                        effect="home's focus goes to the first game imported, for when the import closes; so do the other "

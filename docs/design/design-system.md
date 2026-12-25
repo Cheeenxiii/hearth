@@ -244,6 +244,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Options of a transfer: Pause, Resume and Continue, Try again, Remove | `pause`, `play`, `arrow-clockwise`, `trash` |
 | Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
+| Game details: Updates | `plus` |
 | Avatar of a profile without a known picture | `user` |
 | Add a profile | `plus` |
 | A profile's page: Name, Picture, Delete profile | `pencil-simple`, `user`, `trash` |

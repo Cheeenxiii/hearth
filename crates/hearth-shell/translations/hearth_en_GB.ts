@@ -77,6 +77,13 @@
             <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln games updated</source>
+        <translation>
+            <numerusform>%Ln game updated</numerusform>
+            <numerusform>%Ln games updated</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>ResetDialog</name>
@@ -198,6 +205,21 @@
         <translation>
             <numerusform>%Ln game imported · %L1 not imported</numerusform>
             <numerusform>%Ln games imported · %L1 not imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games updated</source>
+        <translation>
+            <numerusform>%Ln game updated</numerusform>
+            <numerusform>%Ln games updated</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games updated · %L1 not imported</source>
+        <extracomment>%Ln games of the console were updated; %L1 files were not imported.</extracomment>
+        <translation>
+            <numerusform>%Ln game updated · %L1 not imported</numerusform>
+            <numerusform>%Ln games updated · %L1 not imported</numerusform>
         </translation>
     </message>
 </context>

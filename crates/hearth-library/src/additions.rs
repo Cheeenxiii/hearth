@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use hearth_games::{GameId, SystemId, is_storable};
-use rusqlite::OptionalExtension as _;
+use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -298,8 +298,8 @@ impl Library {
         let _commit = lock(&self.commit_lock);
         let Some(WindowsGame {
             game,
+            state: undone,
             previous: Some(state),
-            ..
         }) = self.windows_game(id)?
         else {
             return Err(Unchanged::NoPrevious);
@@ -315,7 +315,18 @@ impl Library {
             None => None,
         };
         info!(game = %id, "a game goes back to its previous version");
-        self.change(&game, &state, cover, &staging)
+        let forget_undone = |db: &Connection| {
+            let undone = undone.additions.iter().map(|added| &added.digest);
+            let kept = |digest: &&String| state.additions.iter().any(|it| it.digest == **digest);
+            for digest in undone.filter(|digest| !kept(digest)) {
+                db.execute(
+                    "DELETE FROM additions WHERE digest = ?1 AND game = ?2",
+                    [digest, &id.to_string()],
+                )?;
+            }
+            Ok(())
+        };
+        self.change(&game, &state, cover, &staging, forget_undone)
     }
 
     /// Deletes the previous version of a game. False when it has none.
@@ -420,16 +431,28 @@ impl Library {
             overlay::link(&self.game_dir(&game.id).join(files), &previous.join(files))?;
             before.state.write(&previous)?;
         }
-        self.change(game, state, cover, staging)
+        // Alone, and once the game is gone, what changed it is the same game.
+        let remember = |db: &Connection| {
+            for added in &state.additions {
+                db.execute(
+                    "INSERT OR REPLACE INTO additions (digest, game) VALUES (?1, ?2)",
+                    [&added.digest, &game.id.to_string()],
+                )?;
+            }
+            Ok(())
+        };
+        self.change(game, state, cover, staging, remember)
     }
 
-    /// Puts the directory `staging` in the place of that of a game, in one move.
+    /// Puts the directory `staging` in the place of that of a game, in one move, and makes
+    /// `note` with its record.
     fn change(
         &self,
         game: &Game,
         state: &State,
         cover: Option<ArtFormat>,
         staging: &Staging,
+        note: impl FnOnce(&Connection) -> Result<()>,
     ) -> Result<Game, Unchanged> {
         state.write(staging.path())?;
         staging.sync_all()?;
@@ -437,7 +460,7 @@ impl Library {
             return Err(Unchanged::Open);
         }
         let place = self.game_dir(&game.id);
-        Ok(self.replace(&state.record(game, cover), None, || {
+        Ok(self.replace(&state.record(game, cover), note, || {
             staging.exchange(&place)
         })?)
     }
@@ -457,22 +480,14 @@ impl Library {
         Ok(())
     }
 
-    /// Notes that what `digest` is that of changed a game: alone, and once the game is gone,
-    /// it is the same game.
-    pub(crate) fn remember_addition(&self, digest: &GameId, game: &GameId) -> Result<()> {
-        self.db().execute(
-            "INSERT OR REPLACE INTO additions (digest, game) VALUES (?1, ?2)",
-            [digest.to_string(), game.to_string()],
-        )?;
-        Ok(())
-    }
-
-    /// The game, no longer on the console, that what `digest` is that of once changed.
+    /// The game, no longer on the console, that what `digest` is that of once changed, unless
+    /// that was a game of its own.
     pub(crate) fn once_added_to(&self, digest: &GameId) -> Result<Option<GameId>> {
         let game: Option<String> = self
             .db()
             .query_row(
-                "SELECT game FROM additions WHERE digest = ?1",
+                "SELECT game FROM additions
+                 WHERE digest = ?1 AND NOT EXISTS (SELECT 1 FROM games WHERE id = ?1)",
                 [digest.to_string()],
                 |row| decoded(row.get(0)),
             )

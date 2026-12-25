@@ -206,13 +206,14 @@ impl<'a> Copy<'a> {
         let mut kept = self.kept(&candidate.files)?;
         let space = import::space(self.library.root())?;
         let reserved = STORAGE_RESERVE.saturating_add(self.library.promised()?);
-        let needed = candidate
+        // What is still to be written, but for the files that may be links to others.
+        let mut to_write = candidate
             .files
             .iter()
             .filter(|file| !kept.contains_key(&file.path) && self.like(file).is_none())
             .map(|file| space.taken_by(file.found.size))
-            .fold(reserved, u64::saturating_add);
-        if space.free < needed {
+            .fold(0, u64::saturating_add);
+        if space.free < reserved.saturating_add(to_write) {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }
         fs::create_dir_all(&self.content)?;
@@ -239,8 +240,12 @@ impl<'a> Copy<'a> {
             let copied = match kept.remove(&file.path) {
                 Some(copied) => copied,
                 None => {
+                    if self.like(file).is_none() {
+                        to_write = to_write.saturating_sub(space.taken_by(file.found.size));
+                    }
+                    let left = reserved.saturating_add(to_write);
                     let (copied, taken) = self
-                        .copy_file(file, archive.as_mut(), reserved, interrupt, &mut |copied| {
+                        .copy_file(file, archive.as_mut(), left, interrupt, &mut |copied| {
                             progress(bytes + copied, there);
                         })
                         .map_err(fail)?;

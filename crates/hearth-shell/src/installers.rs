@@ -10,7 +10,8 @@ use std::time::Duration;
 use async_channel::Sender;
 use futures_util::future::{self, Either};
 use hearth_games::{
-    Engine, Engines, Error, Games, Installation, OpenInstaller, Preparation, SystemId, Unpacking,
+    Engine, Engines, Error, GameId, Games, Installation, OpenInstaller, Preparation, SystemId,
+    Unpacking,
 };
 use hearth_library::{
     Candidate, Carrier, Hold, InstallerFailed, InstallerRun, InstallerRunner, Library,
@@ -212,6 +213,9 @@ pub struct Subject {
     installer: String,
     /// Bytes of all its files.
     size: u64,
+    /// The id of the game of the console that it goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game: Option<String>,
 }
 
 impl Subject {
@@ -224,11 +228,17 @@ impl Subject {
         Self {
             installer: candidate.file_name().file,
             size: candidate.size(),
+            game: candidate.goes_into().map(GameId::to_string),
         }
     }
 
+    /// The game of the console that it goes into.
+    pub fn game(&self) -> Option<GameId> {
+        self.game.as_ref()?.parse().ok()
+    }
+
     pub fn is_of(&self, candidate: &Candidate) -> bool {
-        *self == Self::of_candidate(candidate)
+        self.installer == candidate.file_name().file && self.size == candidate.size()
     }
 }
 
@@ -240,21 +250,21 @@ pub fn hold(
     hold: Hold,
     drive: &str,
 ) -> Result<Option<Transfer>, hearth_library::Error> {
-    let subject = Subject::of_candidate(candidate);
-    let transfers = library.transfers()?;
-    let there = transfers
+    let subject = serde_json::to_string(&Subject::of_candidate(candidate))
+        .map_err(|error| hearth_library::Error::Io(error.into()))?;
+    let there = library
+        .transfers()?
         .into_iter()
-        .find(|transfer| Subject::of(transfer).as_ref() == Some(&subject));
+        .find(|transfer| Subject::of(transfer).is_some_and(|installer| installer.is_of(candidate)));
     if let Some(there) = there {
-        library.record_transfer(there.id, there.carrier, Some(hold))?;
+        library.hold_again(there.id, &subject, hold)?;
         return library.transfer(there.id);
     }
     let request = TransferRequest {
         title: candidate.title().to_owned(),
         cover: candidate.read_cover(),
         origin: drive.to_owned(),
-        subject: serde_json::to_string(&subject)
-            .map_err(|error| hearth_library::Error::Io(error.into()))?,
+        subject,
         carrier: Carrier::Drive,
         resumable: false,
         size: candidate.size(),

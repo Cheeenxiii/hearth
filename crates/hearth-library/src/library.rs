@@ -24,9 +24,10 @@
 //! installed; a removal moves the directory out to `incoming/` and deletes it before
 //! marking the row removed. [`Library::open`] completes either after a crash. A game
 //! completed by a set of discs, a program that a recipe updates, or a Windows game that
-//! something is added to, swaps its directory in one step, with its row in the same transaction. Rows are never deleted: a removed game
-//! keeps its title, which names its saves, and its favourites and play times, which come
-//! back if it is imported again, as its saves do.
+//! something is added to, swaps its directory in one step, with its row in the same
+//! transaction. Rows are never deleted: a removed game keeps its title, which names its
+//! saves, and its favourites and play times, which come back if it is imported again, as
+//! its saves do.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -599,21 +600,19 @@ impl Library {
         Ok(())
     }
 
-    /// Records the new content of an installed game and the file it came from, once
-    /// `exchange` has put it in the place of the old. When either fails, `exchange` runs
-    /// again to bring the old content back, and the record stays.
+    /// Records the new content of an installed game, and with `note` where it comes from,
+    /// once `exchange` has put it in the place of the old. When either fails, `exchange`
+    /// runs again to bring the old content back, and the record stays.
     pub(crate) fn replace(
         &self,
         game: &Installed<'_>,
-        source: Option<(&str, u64)>,
+        note: impl FnOnce(&Connection) -> Result<()>,
         exchange: impl Fn() -> io::Result<()>,
     ) -> Result<Game> {
         let mut db = self.db();
         let transaction = db.transaction()?;
         write_game(&transaction, game)?;
-        if let Some(source) = source {
-            write_source(&transaction, &game.id, source)?;
-        }
+        note(&transaction)?;
         exchange()?;
         if let Err(error) = sync_dir(&self.root.join("games"))
             .map_err(Error::from)
@@ -849,7 +848,7 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
 }
 
 /// Writes the name and size of a file that a game was imported from.
-fn write_source(db: &Connection, id: &GameId, (name, size): (&str, u64)) -> Result<()> {
+pub(crate) fn write_source(db: &Connection, id: &GameId, (name, size): (&str, u64)) -> Result<()> {
     db.execute(
         "INSERT OR REPLACE INTO sources (name, size, game) VALUES (?1, ?2, ?3)",
         params![name, sql_size(size), id.to_string()],

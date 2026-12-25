@@ -196,10 +196,10 @@ fn is_part(name: &str, stem: &str, kind: InstallerKind) -> bool {
 }
 
 impl Library {
-    /// Installs the game of an installer that the player answers, which `runner` runs, or adds
-    /// it to the game that it goes into: the game, or `None` when the console has it already.
-    /// An import may run meanwhile. Blocks
-    /// for as long as the player takes: call it off the UI thread.
+    /// Installs the game of an installer that the player answers, which `runner` runs, or
+    /// adds it to the game that it goes into: the game, or `None` when the console has it
+    /// already. An import may run meanwhile. Blocks for as long as the player takes: call
+    /// it off the UI thread.
     pub fn install_answered(
         &self,
         candidate: &Candidate,
@@ -322,7 +322,7 @@ impl Library {
             (Ok(_) | Err(CopyFailure::Interrupted(_)), Err(InstallerFailed::Failed)) => {
                 return Err(if over.is_some() {
                     Failure::Skip(Reason::DoesNotGoWith)
-                } else if candidate.adds() && !self.games_it_may_go_into(candidate)?.is_empty() {
+                } else if candidate.adds() && self.has_game_for(candidate)? {
                     Failure::Skip(Reason::ForWhichGame)
                 } else {
                     Failure::Hold(Hold::Failed(TransferFailure::NotInstalled))
@@ -339,10 +339,10 @@ impl Library {
             let Some(setup) = game_in(&staging.path().join(SETUP_DIR))? else {
                 warn!(path = %source.display(), "an installer left no game");
                 return Err(Failure::Skip(
-                    if self.games_it_may_go_into(candidate)?.is_empty() {
-                        Reason::NotInstalled
-                    } else {
+                    if candidate.adds() && self.has_game_for(candidate)? {
                         Reason::ForWhichGame
+                    } else {
+                        Reason::NotInstalled
                     },
                 ));
             };

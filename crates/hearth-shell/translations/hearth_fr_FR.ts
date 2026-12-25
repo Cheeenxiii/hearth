@@ -363,6 +363,23 @@
     </message>
 </context>
 <context>
+    <name>DeletePreviousDialog</name>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the previous version of a game.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete the previous version?</source>
+        <translation>Supprimer la version précédente&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The game stays as it is, but you can&apos;t go back any more. This frees %1.</source>
+        <extracomment>%1 is a size, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Le jeu reste tel quel, mais vous ne pourrez plus revenir en arrière. Cela libère %1.</translation>
+    </message>
+</context>
+<context>
     <name>DeleteSaveDialog</name>
     <message>
         <source>Delete</source>
@@ -381,6 +398,24 @@
     <message>
         <source>Delete the save of an unknown game?</source>
         <translation>Supprimer la sauvegarde d’un jeu inconnu&#xa0;?</translation>
+    </message>
+</context>
+<context>
+    <name>DestinationPage</name>
+    <message>
+        <source>Which game is it for?</source>
+        <extracomment>Of an update or an add-on found on a USB drive.</extracomment>
+        <translation>Pour quel jeu&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Choose the game that “%1” updates or adds to.</source>
+        <extracomment>%1 is the name of what was found on a USB drive.</extracomment>
+        <translation>Choisissez le jeu que «&#xa0;%1&#xa0;» met à jour ou complète.</translation>
+    </message>
+    <message>
+        <source>A new game</source>
+        <extracomment>What is on the USB drive is for none of the games of the console.</extracomment>
+        <translation>Un nouveau jeu</translation>
     </message>
 </context>
 <context>
@@ -601,6 +636,42 @@
     </message>
 </context>
 <context>
+    <name>GameAdditions</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <extracomment>Of what was added to a game: %1 is its version, and %2 the day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Previous version</source>
+        <extracomment>Over what can be done with the version that a game had before the last update or add-on.</extracomment>
+        <translation>Version précédente</translation>
+    </message>
+    <message>
+        <source>Go back to it</source>
+        <extracomment>Under &quot;Previous version&quot;: gives a game back the files of that version.</extracomment>
+        <translation>Y revenir</translation>
+    </message>
+    <message>
+        <source>Delete it</source>
+        <extracomment>Under &quot;Previous version&quot;, which it deletes: it frees the size beside it.</extracomment>
+        <translation>La supprimer</translation>
+    </message>
+    <message>
+        <source>Added to the game</source>
+        <extracomment>Over the list of the updates and add-ons of a game.</extracomment>
+        <translation>Ajouté au jeu</translation>
+    </message>
+</context>
+<context>
     <name>GameButtons</name>
     <message>
         <source>Back</source>
@@ -724,6 +795,16 @@
         <source>Remove game</source>
         <translation>Supprimer le jeu</translation>
     </message>
+    <message>
+        <source>Version</source>
+        <extracomment>Above the version of a game, as its makers write it.</extracomment>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Updates</source>
+        <extracomment>Opens the list of the updates and add-ons that a game got since it was imported.</extracomment>
+        <translation>Mises à jour</translation>
+    </message>
 </context>
 <context>
     <name>GameOptions</name>
@@ -804,6 +885,31 @@
     </message>
 </context>
 <context>
+    <name>GoBackDialog</name>
+    <message>
+        <source>Go back</source>
+        <extracomment>A button: gives a game back the files of its previous version.</extracomment>
+        <translation>Revenir</translation>
+    </message>
+    <message>
+        <source>Go back to the previous version?</source>
+        <translation>Revenir à la version précédente&#xa0;?</translation>
+    </message>
+    <message>
+        <source>%1 · version %2</source>
+        <extracomment>%1 is the title of a game, and %2 its version.</extracomment>
+        <translation>%1 · version %2</translation>
+    </message>
+    <message>
+        <source>What was added last is taken out of the game. Every player&apos;s save is kept, but one made since then may only open once it is added again.</source>
+        <translation>Le dernier ajout est retiré du jeu. La sauvegarde de chaque joueur est conservée, mais une sauvegarde faite depuis pourrait ne s’ouvrir qu’une fois cet ajout remis.</translation>
+    </message>
+    <message>
+        <source>What was added last is taken out of the game. Your save is kept, but if you played since then, it may only open once it is added again.</source>
+        <translation>Le dernier ajout est retiré du jeu. Votre sauvegarde est conservée, mais si vous avez joué depuis, elle pourrait ne s’ouvrir qu’une fois cet ajout remis.</translation>
+    </message>
+</context>
+<context>
     <name>HomeScreen</name>
     <message>
         <source>Resume</source>
@@ -851,6 +957,10 @@
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
     </message>
+    <message>
+        <source>Updates and add-ons</source>
+        <translation>Mises à jour et extensions</translation>
+    </message>
 </context>
 <context>
     <name>ImportChoice</name>
@@ -895,6 +1005,11 @@
     <message>
         <source>Can&apos;t run on this console</source>
         <translation>Ne fonctionne pas sur cette console</translation>
+    </message>
+    <message>
+        <source>For %1</source>
+        <extracomment>Of an update or an add-on on a USB drive: %1 is the title of the game that it goes into.</extracomment>
+        <translation>Pour %1</translation>
     </message>
 </context>
 <context>
@@ -1139,6 +1254,18 @@
         <source>Waiting for you in Transfers</source>
         <extracomment>Of games that couldn&apos;t be installed without the player: the list of transfers has them.</extracomment>
         <translation>En attente dans Transferts</translation>
+    </message>
+    <message>
+        <source>Choose its game</source>
+        <extracomment>What a button does: says which game of the console an update or an add-on is for.</extracomment>
+        <translation>Choisir son jeu</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games updated</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu mis à jour</numerusform>
+            <numerusform>%Ln&#xa0;jeux mis à jour</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -3380,7 +3507,9 @@ Leaves out a file that a program can do without.</extracomment>
     </message>
     <message>
         <source>Close %1 first</source>
-        <extracomment>Why the open game can&apos;t be removed: %1 is its title.</extracomment>
+        <extracomment>What keeps an update from being added: %1 is the title of the game, which is open.
+----------
+Why the open game can&apos;t be removed: %1 is its title.</extracomment>
         <translation>Fermez d’abord %1</translation>
     </message>
     <message>
@@ -3468,6 +3597,50 @@ Leaves out a file that a program can do without.</extracomment>
     <message>
         <source>The game won&apos;t be installed. Its questions can be answered again later.</source>
         <translation>Le jeu ne sera pas installé. Vous pourrez répondre à ses questions plus tard.</translation>
+    </message>
+    <message>
+        <source>Doesn&apos;t go with %1</source>
+        <extracomment>An update or an add-on that the installed game doesn&apos;t take: %1 is its title.</extracomment>
+        <translation>Ne va pas avec %1</translation>
+    </message>
+    <message>
+        <source>Its game isn&apos;t on the console</source>
+        <translation>Son jeu n’est pas sur la console</translation>
+    </message>
+    <message>
+        <source>Goes after one that wasn&apos;t added</source>
+        <extracomment>An update that goes over another one, which failed.</extracomment>
+        <translation>Suit un ajout qui a échoué</translation>
+    </message>
+    <message>
+        <source>Choose which game it&apos;s for</source>
+        <extracomment>What to do with an update or an add-on whose game isn&apos;t known.</extracomment>
+        <translation>Choisissez pour quel jeu il est</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games updated</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu mis à jour</numerusform>
+            <numerusform>%Ln&#xa0;jeux mis à jour</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games updated · %L1 not imported</source>
+        <extracomment>%Ln games of the console were updated; %L1 files were not imported.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu mis à jour · non importés&#xa0;: %L1</numerusform>
+            <numerusform>%Ln&#xa0;jeux mis à jour · non importés&#xa0;: %L1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t go back to its previous version</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 n’a pas pu revenir à sa version précédente</translation>
+    </message>
+    <message>
+        <source>The previous version of %1 couldn&apos;t be deleted</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>La version précédente de %1 n’a pas pu être supprimée</translation>
     </message>
 </context>
 <context>

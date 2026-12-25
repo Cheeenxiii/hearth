@@ -12,7 +12,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use cxx::UniquePtr;
 use cxx_qt::QObject;
@@ -25,9 +25,10 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
-    Carrier, DISC_READER, FromGame, Hold, ImportEnd, ImportReport, InstallSizes, Interruption,
-    KnownProgram, Library, MAX_PROFILES, Need, NotImported, Prospect, STORAGE_RESERVE, Save,
-    Transfer, TransferFailure, TransferProgress, TransferRequest,
+    Addition, Additions, Carrier, DISC_READER, FromGame, Hold, ImportEnd, ImportReport,
+    InstallSizes, Interruption, KnownProgram, Library, MAX_PROFILES, Need, NotImported,
+    PreviousVersion, Prospect, Reason, STORAGE_RESERVE, Save, Transfer, TransferFailure,
+    TransferProgress, TransferRequest,
 };
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
@@ -50,7 +51,7 @@ use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
     ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, FILE, GAME, HEADPHONES, NETWORK, OTHER_GAME,
-    PROFILE, found, network, wifi, with_recipe,
+    PROFILE, folders, found, network, wifi, windows_game, with_recipe,
 };
 
 const CHECK: &str = include_str!("check.qml");
@@ -132,10 +133,12 @@ fn fits_at(scale: UiScale) -> Result<()> {
     airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
+    additions(&mut check, scale)?;
     apps(&mut check, scale)?;
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
+    updates_of_games(&mut check, scale)?;
     recipes(&mut check, scale)?;
     downloads(&mut check, scale)?;
     questions(&mut check, scale)?;
@@ -1016,6 +1019,94 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
+/// What was added to a game: the row of its details, the page it opens, and its dialogs.
+fn additions(check: &mut Check, scale: UiScale) -> Result<()> {
+    const VERSION: &str = "2027.01.15.123456";
+    let id = windows_game(1)?.id;
+    let addition = |index: usize| Addition {
+        name: if index.is_multiple_of(2) {
+            GAME.to_owned()
+        } else {
+            "Island".to_owned()
+        },
+        version: index.is_multiple_of(3).then(|| VERSION.to_owned()),
+        added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    };
+    let open = |profiles, added, previous| -> Result<Console> {
+        let mut console = Console::for_windows(3, profiles, scale)?;
+        console.presses(&[Action::Right, Action::Option, Action::Down, Action::Accept]);
+        console.import(Report::Additions {
+            id,
+            additions: Some(Additions {
+                version: Some(VERSION.to_owned()),
+                added: (0..added).map(addition).collect(),
+                previous,
+            }),
+        });
+        Ok(console)
+    };
+    let previous = |version: Option<&str>| {
+        Some(PreviousVersion {
+            version: version.map(str::to_owned),
+            size: 123_456_789_000,
+        })
+    };
+    for profiles in [1, 2] {
+        let mut console = open(profiles, 30, previous(Some(VERSION)))?;
+        check.home(
+            &mut console,
+            "GameDetails",
+            "details of a game with additions",
+        );
+        console.press(Action::Accept);
+        check.home(&mut console, "GameAdditions", "what was added to a game");
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "GoBackDialog",
+            &format!("going back to the previous version, {profiles} profiles"),
+        );
+        console.presses(&[Action::Back, Action::Down]);
+        check.home(&mut console, "GameAdditions", "additions, the second row");
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "DeletePreviousDialog",
+            "deleting the previous version",
+        );
+        console.press(Action::Back);
+        console.presses(&[Action::Down; 30]);
+        check.home(&mut console, "GameAdditions", "additions, scrolled");
+    }
+    let mut console = open(1, 1, None)?;
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "GameAdditions",
+        "additions without a previous version",
+    );
+    let mut console = open(1, 0, previous(None))?;
+    console.presses(&[Action::Accept, Action::Accept]);
+    check.home(
+        &mut console,
+        "GoBackDialog",
+        "going back to a version without a number",
+    );
+    for (report, scene) in [
+        (Report::WentBack { id, game: None }, "going back"),
+        (
+            Report::PreviousDeleted { id, deleted: false },
+            "deleting the previous version",
+        ),
+    ] {
+        let mut console = Console::for_windows(3, 1, scale)?;
+        console.import(report);
+        let scene = format!("notice of {scene}, failed");
+        check.view(&mut console, "NoticeLayer", "NoticeLayer", &scene);
+    }
+    Ok(())
+}
+
 fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::with_apps(3, 1, 2, scale)?;
     check.home(&mut console, "RecentView", "home on an app");
@@ -1319,10 +1410,97 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         console.import(Report::Finished(ImportReport {
             end,
             imported: Vec::new(),
+            updated: Vec::new(),
             already_on_console: not_imported.len(),
             not_imported,
         }));
         check.home(&mut console, "ImportView", scene);
+    }
+    Ok(())
+}
+
+/// What a drive holds for games of the console: their rows, the list that corrects which
+/// game each is for, the copy and its end.
+fn updates_of_games(check: &mut Check, scale: UiScale) -> Result<()> {
+    let (drive, scan) = (DriveId(1), ScanId(1));
+    let found = folders(scan)?;
+    let open = || -> Result<Console> {
+        let mut console = Console::for_windows(30, 1, scale)?;
+        console.presses(&[Action::Down, Action::Accept, Action::Accept]);
+        console.plug(1);
+        console.import(Report::Scanned {
+            drive,
+            scan,
+            found: Some(Arc::clone(&found)),
+        });
+        Ok(console)
+    };
+    let mut console = open()?;
+    check.home(&mut console, "ImportChoice", "import with updates");
+    for find in 0..found.contents.games.len() {
+        console.press(Action::Down);
+        check.home(
+            &mut console,
+            "ImportChoice",
+            &format!("import on update {find}"),
+        );
+        console.press(Action::Option);
+        check.home(
+            &mut console,
+            "DestinationPage",
+            &format!("the games that update {find} may be for"),
+        );
+        console.press(Action::Back);
+    }
+    console.press(Action::Option);
+    console.presses(&[Action::Down; 40]);
+    check.home(
+        &mut console,
+        "DestinationPage",
+        "the games an update may be for, scrolled",
+    );
+    console.press(Action::Back);
+
+    let failure = |reason| NotImported {
+        file: found.contents.games[0].file_name(),
+        game: Some(GAME.to_owned()),
+        reason,
+    };
+    let failures = [
+        Reason::DoesNotGoWith,
+        Reason::AfterAnother,
+        Reason::GameOpen,
+        Reason::ForWhichGame,
+    ]
+    .map(failure);
+    let removed = NotImported {
+        game: None,
+        ..failure(Reason::DoesNotGoWith)
+    };
+    let failures = failures.into_iter().chain([removed]).collect::<Vec<_>>();
+    for (scene, not_imported) in [("", Vec::new()), (", some not", failures)] {
+        let mut console = open()?;
+        console.press(Action::Accept);
+        console.import(Report::Copying { index: 1 });
+        check.home(&mut console, "ImportView", "import copying an update");
+        let finish = |console: &mut Console| {
+            console.import(Report::Finished(ImportReport {
+                end: ImportEnd::Completed,
+                imported: Vec::new(),
+                updated: vec![GameId::from_digest([0; 32])],
+                already_on_console: 0,
+                not_imported: not_imported.clone(),
+            }));
+        };
+        finish(&mut console);
+        let scene = format!("import done with updates alone{scene}");
+        check.home(&mut console, "ImportView", &scene);
+
+        let mut console = open()?;
+        console.presses(&[Action::Accept, Action::Back, Action::Back]);
+        finish(&mut console);
+        let scene = format!("notice of an {scene}");
+        check.view(&mut console, "NoticeLayer", "NoticeLayer", &scene);
     }
     Ok(())
 }

@@ -29,7 +29,7 @@ const TWO_OF_THREE_IMPORTED: Event = Event {
     ..IMPORT_FINISHED
 };
 const ONE_GAME_WAITS: Event = Event {
-    fields: &[("IMPORTED", "1"), ("FAILED", "0")],
+    fields: &[("IMPORTED", "1"), ("UPDATED", "1"), ("FAILED", "0")],
     ..IMPORT_FINISHED
 };
 const INSTALLER_WAITS: Event = shell("an installer waits for an answer");
@@ -394,8 +394,9 @@ impl Driver {
         self.import(&[DAMAGED_GAME_REFUSED, TWO_OF_THREE_IMPORTED])
     }
 
-    /// As `import_games`, with two games on the drive, one of which asks a question before it
-    /// installs, and waits for the player in the transfers.
+    /// As `import_games`, with two games and a patch of the first on the drive. The patch goes
+    /// into its game, and the other game, which asks a question before it installs, waits for
+    /// the player in the transfers.
     pub fn import_beside_a_game_that_asks(&mut self) -> Result<()> {
         self.import(&[INSTALLER_WAITS, ONE_GAME_WAITS])
     }
