@@ -332,7 +332,7 @@ struct Vm(Child);
 /// stopped when dropped.
 struct BluetoothDevices {
     process: Child,
-    /// The socket that QEMU gives the guest as the adapter's serial port.
+    /// The socket that QEMU gives the guest as the adapter's USB serial converter.
     adapter: PathBuf,
 }
 

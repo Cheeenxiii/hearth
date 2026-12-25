@@ -146,7 +146,7 @@ pub struct Config<'a> {
     pub payload: Option<&'a Path>,
     /// Disk image plugged in as a removable USB drive.
     pub usb_drive: Option<&'a Path>,
-    /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
+    /// Socket of an emulated Bluetooth adapter, plugged in behind a USB serial converter.
     pub bluetooth: Option<&'a Path>,
     /// Whether a cable leads to a network, which goes no further than its own addresses.
     pub cable: bool,
@@ -308,7 +308,13 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
                 escape(&adapter.display().to_string())
             ),
         );
-        push("-serial", "chardev:bluetooth".to_owned());
+        // Not a serial port of the machine: it takes one byte at a time from the guest's
+        // processor, and the sound for headphones then holds up the kernel's other work there,
+        // frames included.
+        push(
+            "-device",
+            "usb-serial,bus=usb.0,chardev=bluetooth".to_owned(),
+        );
     }
     push(
         "-qmp",
@@ -570,7 +576,7 @@ mod tests {
             results: &results,
             payload: None,
             usb_drive: None,
-            bluetooth: None,
+            bluetooth: Some(Path::new("/r/bluetooth.sock")),
             cable: true,
             release: Some("serve '/a,b'"),
             keyboard: true,
@@ -603,6 +609,14 @@ mod tests {
                 "qemu-xhci,id=usb",
                 "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=3",
+                "usb-serial,bus=usb.0,chardev=bluetooth",
+            ]
+        );
+        assert_eq!(
+            option_values(&args, "-chardev"),
+            [
+                "file,id=serial0,path=/r/serial.log",
+                "socket,id=bluetooth,path=/r/bluetooth.sock",
             ]
         );
         assert_eq!(option_values(&args, "-virtfs").len(), 1);
