@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/composite_device_v1.json
+version: 1
+kind: CompositeDevice
+name: Anbernic H700
+
+# This file is in the image of these handhelds alone, which has no other machine to
+# tell them from.
+matches: []
+
+# The kernel reads the buttons and the sticks of these handhelds with two drivers.
+# Some have no sticks.
+source_devices:
+  - group: gamepad
+    evdev:
+      name: gpio-keys-gamepad
+      handler: event*
+    # The device tree names the buttons by position, not by the Xbox labels.
+    capability_map_id: swap_west_north
+  - group: gamepad
+    evdev:
+      name: adc-joystick
+      handler: event*
+
+target_devices:
+  - xb360
+  - mouse
+  - keyboard

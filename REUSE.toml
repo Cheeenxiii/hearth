@@ -99,7 +99,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 # Changes to Linux, from the authors that each one names, by way of ROCKNIX
 # (https://github.com/ROCKNIX/distribution, 39580f6) but for 1000 and 1001.
 [[annotations]]
-path = "image/arm64/h700/linux/patches/*"
+path = "image/arm64/h700/packages/linux/patches/*"
 precedence = "override"
 SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-only"

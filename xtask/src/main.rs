@@ -5,6 +5,7 @@ mod boot_key;
 mod cores;
 mod cover;
 mod disk;
+mod family;
 mod image;
 mod installer;
 mod licenses;
@@ -41,6 +42,8 @@ enum Task {
     Update(update::Args),
     /// Make the installation medium from the disk image.
     Installer(installer::Args),
+    /// Make the image to write to a card for a machine of a family (ADR 0069).
+    Card(family::CardArgs),
     /// Check the licences of the crates in the image, and install their notices.
     Licenses(licenses::Args),
     /// List the ARM machines that the image has the drivers for, and the modules they start with.
@@ -68,6 +71,7 @@ fn main() -> ExitCode {
         Task::Image(args) => image::run(&args),
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),
+        Task::Card(args) => family::card(&args),
         Task::Licenses(args) => licenses::run(&args),
         Task::Machines(args) => machines::run(&args),
         Task::TestRom => test_rom::run(),

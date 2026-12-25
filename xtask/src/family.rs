@@ -1,0 +1,167 @@
+//! Families of machines whose image has packages of its own (ADR 0069), and the cards that
+//! start them.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+
+use crate::{recreate_dir, repo_root, run_command, spawn_error};
+
+#[derive(clap::Args)]
+pub struct CardArgs {
+    /// Family of the machine, a directory of `image/arm64`.
+    family: String,
+    /// The machine, as the family names it.
+    machine: String,
+    /// Disk image to start [default: out/image/<family>/prod/hearth.raw]
+    #[arg(long, value_name = "PATH")]
+    image: Option<PathBuf>,
+}
+
+/// `cargo xtask card`: makes the image to write to a card for one machine.
+pub fn card(args: &CardArgs) -> Result<()> {
+    let root = repo_root();
+    let family = Family::open(&root, &args.family)?;
+    let image = args.image.clone().unwrap_or_else(|| {
+        root.join("out/image")
+            .join(&args.family)
+            .join("prod/hearth.raw")
+    });
+    let dir = root.join("out/card");
+    fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    let card = dir.join(format!("hearth-{}.raw", args.machine));
+    fs::copy(&image, &card)
+        .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
+    run_command(
+        Command::new(family.sources.join("loaders/write.sh"))
+            .arg(family.output.join("loaders"))
+            .arg(&args.machine)
+            .arg(&card),
+    )?;
+    println!("card: {}", card.display());
+    Ok(())
+}
+
+pub struct Family {
+    /// Its recipes, `image/arm64/<name>`.
+    sources: PathBuf,
+    /// What they build, where its mkosi profile looks for the packages.
+    output: PathBuf,
+}
+
+impl Family {
+    pub fn open(root: &Path, name: &str) -> Result<Self> {
+        let family = Self {
+            sources: root.join("image/arm64").join(name),
+            output: root.join("out/families").join(name),
+        };
+        if !family.sources.join("packages/build.sh").is_file() {
+            bail!("no family of machines is named {name}");
+        }
+        Ok(family)
+    }
+
+    /// Builds the packages that its image takes in place of others, and the boot loader of each
+    /// machine. `distribution` says which packages they are built from and with.
+    pub fn build(&self, distribution: &str) -> Result<()> {
+        for part in ["packages", "loaders"] {
+            self.build_part(part, distribution)?;
+        }
+        Ok(())
+    }
+
+    /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since.
+    fn build_part(&self, part: &str, distribution: &str) -> Result<()> {
+        let output = self.output.join(part);
+        let marker = self.output.join(format!("{part}.inputs"));
+        let inputs = format!("{distribution}\n{}", hashes(&self.sources.join(part))?);
+        if fs::read_to_string(&marker).is_ok_and(|built| built == inputs) {
+            return Ok(());
+        }
+        recreate_dir(&output)?;
+        let work = self.output.join("work");
+        recreate_dir(&work)?;
+        run_command(
+            Command::new(self.sources.join(part).join("build.sh"))
+                .arg(&work)
+                .arg(&output),
+        )?;
+        fs::remove_dir_all(&work)
+            .with_context(|| format!("failed to remove {}", work.display()))?;
+        fs::write(&marker, inputs).with_context(|| format!("failed to write {}", marker.display()))
+    }
+}
+
+/// The hash and the name of each file under `dir`.
+fn hashes(dir: &Path) -> Result<String> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let entries =
+            fs::read_dir(&dir).with_context(|| format!("failed to list {}", dir.display()))?;
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                pending.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    let output = Command::new("sha256sum")
+        .args(&files)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| spawn_error("sha256sum", err))?;
+    if !output.status.success() {
+        bail!("`sha256sum` failed with {}", output.status);
+    }
+    String::from_utf8(output.stdout).context("the name of a file is not text")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A family whose recipes add a line to `<root>/runs` each time they run.
+    fn family(root: &Path) -> Result<Family> {
+        for part in ["packages", "loaders"] {
+            let dir = root.join("image/arm64/f").join(part);
+            fs::create_dir_all(&dir)?;
+            let script = dir.join("build.sh");
+            let text = format!("#!/bin/sh\necho {part} >> '{}/runs'\n", root.display());
+            fs::write(&script, text)?;
+            run_command(Command::new("chmod").arg("+x").arg(&script))?;
+        }
+        Family::open(root, "f")
+    }
+
+    #[test]
+    fn a_part_is_built_again_only_when_its_recipe_or_the_packages_change() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let family = family(root.path())?;
+        let runs = || fs::read_to_string(root.path().join("runs"));
+
+        family.build("date 1")?;
+        family.build("date 1")?;
+        assert_eq!(runs()?, "packages\nloaders\n");
+
+        fs::write(family.sources.join("loaders/machines"), "one")?;
+        family.build("date 1")?;
+        assert_eq!(runs()?, "packages\nloaders\nloaders\n");
+
+        family.build("date 2")?;
+        assert_eq!(runs()?, "packages\nloaders\nloaders\npackages\nloaders\n");
+        Ok(())
+    }
+
+    #[test]
+    fn an_unknown_family_is_refused() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        assert!(Family::open(root.path(), "f").is_err());
+        Ok(())
+    }
+}

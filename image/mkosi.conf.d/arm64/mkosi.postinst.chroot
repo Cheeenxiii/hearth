@@ -6,7 +6,7 @@ set -eu
 
 modules=$(echo /usr/lib/modules/*)
 mv /boot/Image "$modules/vmlinuz"
-rm -r /boot/*
+rm -rf /boot/*
 
 # Of the 593 MB of firmware for Qualcomm's chips, that of the GPUs: the files at the
 # top, and the one that each maker signs. And that of a Snapdragon 7c's video decoder.

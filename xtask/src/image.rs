@@ -9,6 +9,7 @@ use clap::ValueEnum;
 
 use crate::arch::Arch;
 use crate::boot_key::BootKey;
+use crate::family::Family;
 use crate::{recreate_dir, repo_root, run_command, update};
 
 #[derive(clap::Args)]
@@ -16,6 +17,10 @@ pub struct Args {
     /// Image variant to build.
     #[arg(long, value_enum, default_value_t = Variant::Prod)]
     variant: Variant,
+    /// Family of machines whose own packages the image has, a directory of `image/arm64`
+    /// (ADR 0069).
+    #[arg(long, value_name = "NAME")]
+    family: Option<String>,
     /// Directory for mkosi's temporary files [default: mkosi's, /var/tmp].
     /// It must allow overlay mounts, which an overlay file system such as a
     /// container's root does not, and lie outside the repository.
@@ -57,23 +62,29 @@ const DATABASES_DIR: &str = "out/mkosi/databases";
 
 pub fn run(args: &Args) -> Result<()> {
     let root = repo_root();
-    let output_dir = root.join("out/image").join(args.variant.name());
+    let family = args.family.as_deref();
+    let output_dir = root
+        .join("out/image")
+        .join(family.unwrap_or_default())
+        .join(args.variant.name());
     build(
         &root,
         &output_dir,
         args.workspace_dir.as_deref(),
         args.variant,
+        family,
         None,
     )
 }
 
-/// Builds the image into `output_dir`, as `version` instead of the one in
+/// Builds the image, that of `family` if there is one, into `output_dir`, as `version` instead of the one in
 /// `image/mkosi.version` if there is one.
 pub fn build(
     root: &Path,
     output_dir: &Path,
     workspace_dir: Option<&Path>,
     variant: Variant,
+    family: Option<&str>,
     version: Option<&str>,
 ) -> Result<()> {
     let image_dir = root.join("image");
@@ -87,6 +98,9 @@ pub fn build(
 
     let databases = Databases::open(root, &image_dir)?;
     databases.check_keyring()?;
+    if let Some(family) = family {
+        Family::open(root, family)?.build(&databases.distribution)?;
+    }
     let generated = root.join(GENERATED_TREE);
     update::export_key(root, &generated)?;
     let boot_key = BootKey::open(root)?;
@@ -102,6 +116,7 @@ pub fn build(
         output_dir,
         workspace_dir,
         variant,
+        family,
         version,
     )))?;
     databases.mark_complete()?;
@@ -208,6 +223,7 @@ fn mkosi_args(
     output_dir: &Path,
     workspace_dir: Option<&Path>,
     variant: Variant,
+    family: Option<&str>,
     version: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
@@ -233,7 +249,8 @@ fn mkosi_args(
             dir.display().to_string(),
         ]);
     }
-    if let Some(profile) = variant.profile() {
+    // The profile of a family has its name.
+    for profile in variant.profile().into_iter().chain(family) {
         args.extend(["--profile".to_owned(), profile.to_owned()]);
     }
     if let Some(version) = version {
@@ -254,7 +271,12 @@ mod tests {
         }
     }
 
-    fn args(workspace_dir: Option<&str>, variant: Variant, version: Option<&str>) -> Vec<String> {
+    fn args(
+        workspace_dir: Option<&str>,
+        variant: Variant,
+        family: Option<&str>,
+        version: Option<&str>,
+    ) -> Vec<String> {
         let databases = Databases {
             dir: PathBuf::from("/r/databases"),
             distribution: String::new(),
@@ -270,6 +292,7 @@ mod tests {
             Path::new("/r/o"),
             workspace_dir.map(Path::new),
             variant,
+            family,
             version,
         )
     }
@@ -277,7 +300,7 @@ mod tests {
     #[test]
     fn prod_build_has_no_profile() {
         assert_eq!(
-            args(None, Variant::Prod, None),
+            args(None, Variant::Prod, None, None),
             [
                 "--directory",
                 "/r/image",
@@ -373,13 +396,22 @@ mod tests {
 
     #[test]
     fn dev_build_enables_dev_profile() {
-        let args = args(None, Variant::Dev, None);
+        let args = args(None, Variant::Dev, None, None);
         assert_eq!(args[12..], ["--profile", "dev", "--force", "build"]);
     }
 
     #[test]
+    fn a_family_enables_its_profile_beside_that_of_the_variant() {
+        let args = args(None, Variant::Dev, Some("h700"), None);
+        assert_eq!(
+            args[12..],
+            ["--profile", "dev", "--profile", "h700", "--force", "build"]
+        );
+    }
+
+    #[test]
     fn workspace_directory_and_version_are_passed_through() {
-        let args = args(Some("/tmp/w"), Variant::Prod, Some("1.2"));
+        let args = args(Some("/tmp/w"), Variant::Prod, None, Some("1.2"));
         assert_eq!(
             args[12..16],
             ["--workspace-directory", "/tmp/w", "--image-version", "1.2"]
@@ -403,6 +435,7 @@ mod tests {
             Path::new("/r/o"),
             None,
             Variant::Prod,
+            None,
             None,
         );
         assert_eq!(args[12..], ["--cache-only", "metadata", "--force", "build"]);

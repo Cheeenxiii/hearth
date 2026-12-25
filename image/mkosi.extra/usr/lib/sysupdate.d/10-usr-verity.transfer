@@ -5,11 +5,11 @@ ProtectVersion=%A
 [Source]
 Type=url-file
 Path=file:///run/hearth/update
-MatchPattern=hearth_@v.usr-%a-verity.@u.raw
+MatchPattern=%M_@v.usr-%a-verity.@u.raw
 
 [Target]
 Type=partition
 Path=auto
-MatchPattern=hearth_@v_verity
+MatchPattern=%M_@v_verity
 MatchPartitionType=usr-verity
 ReadOnly=yes

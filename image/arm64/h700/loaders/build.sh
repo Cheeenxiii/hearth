@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds what each machine of image/arm64/h700/machines starts from its card, into
+# Builds what each machine of the file `machines` starts from its card, into
 # <output>/<machine>.bin: Trusted Firmware-A (BSD-3-Clause) and U-Boot (GPL-2.0),
-# to be written 128 KiB into the card (ADR 0069). build.sh <work> <output>
+# which write.sh puts on the card (ADR 0069). Called by `cargo xtask image` with a new
+# directory to work in: build.sh <work> <output>
 #
 # The files differ only in the machine that U-Boot tells systemd-stub about.
 #
@@ -10,10 +11,9 @@
 set -eu
 
 here=$(dirname "$(realpath "$0")")
-image=$(realpath "$here/../../..")
+arm64=$(realpath "$here/../..")
 work=$(realpath "$1")
 output=$(realpath "$2")
-rm -rf "$work/trusted-firmware" "$work/u-boot"
 
 # v2.12.0
 commit=4ec2948fe3f65dba2f19e691e702f7de2949179c
@@ -25,7 +25,7 @@ test "$(git -C "$work/trusted-firmware" rev-parse HEAD)" = "$commit"
 make --directory "$work/trusted-firmware" --jobs "$(nproc)" PLAT=sun50i_h616 bl31
 export BL31="$work/trusted-firmware/build/sun50i_h616/release/bl31.bin"
 
-"$image/arm64/fetch-u-boot.sh" "$work/u-boot"
+"$arm64/fetch-u-boot.sh" "$work/u-boot"
 cd "$work/u-boot"
 cp "$here/u-boot.config" board/sunxi/hearth.config
 cp "$here/u-boot.env" board/sunxi/hearth.env
@@ -36,7 +36,7 @@ limit=$((1024 * 1024 - 128 * 1024))
 tree=allwinner/hearth
 sed -i "s|^CONFIG_DEFAULT_DEVICE_TREE=.*|CONFIG_DEFAULT_DEVICE_TREE=\"$tree\"|
     s|^CONFIG_OF_LIST=.*|CONFIG_OF_LIST=\"$tree\"|" .config
-grep -v '^#' "$here/../machines" | while read -r machine compatible; do
+grep -v '^#' "$here/machines" | while read -r machine compatible; do
     cat > "dts/upstream/src/arm64/$tree.dts" <<DTS
 #include "sun50i-h700-anbernic-rg35xx-2024.dts"
 

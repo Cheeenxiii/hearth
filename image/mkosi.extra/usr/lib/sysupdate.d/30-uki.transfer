@@ -7,13 +7,13 @@ ProtectVersion=%A
 [Source]
 Type=url-file
 Path=file:///run/hearth/update
-MatchPattern=hearth_@v.efi
+MatchPattern=%M_@v.efi
 
 [Target]
 Type=regular-file
 Path=/EFI/Linux
 PathRelativeTo=boot
-MatchPattern=hearth_@v+@l-@d.efi hearth_@v+@l.efi hearth_@v.efi
+MatchPattern=%M_@v+@l-@d.efi %M_@v+@l.efi %M_@v.efi
 Mode=0600
 TriesLeft=3
 TriesDone=0

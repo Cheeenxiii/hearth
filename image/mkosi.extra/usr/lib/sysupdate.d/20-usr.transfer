@@ -7,11 +7,11 @@ ProtectVersion=%A
 [Source]
 Type=url-file
 Path=file:///run/hearth/update
-MatchPattern=hearth_@v.usr-%a.@u.raw
+MatchPattern=%M_@v.usr-%a.@u.raw
 
 [Target]
 Type=partition
 Path=auto
-MatchPattern=hearth_@v
+MatchPattern=%M_@v
 MatchPartitionType=usr
 ReadOnly=yes

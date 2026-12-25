@@ -41,6 +41,7 @@ pub fn run(args: &Args) -> Result<()> {
         &output_dir,
         args.workspace_dir.as_deref(),
         Variant::Prod,
+        None,
         Some(&args.version),
     )?;
 

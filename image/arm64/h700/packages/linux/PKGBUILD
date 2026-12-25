@@ -1,0 +1,54 @@
+# Linux for the Anbernic handhelds with an H700, which takes the place of Arch Linux
+# ARM's in their image (ADR 0069). build.sh puts Image.arch beside this file: the
+# kernel that it replaces, for its configuration.
+
+pkgname=linux-aarch64
+pkgver=7.4
+pkgrel=1
+pkgdesc='Linux for the Anbernic handhelds with an H700'
+arch=(aarch64)
+url=https://www.kernel.org/
+license=(GPL-2.0-only)
+depends=(coreutils kmod)
+makedepends=(bc cpio)
+provides=("linux=$pkgver")
+# The kernel's own build strips the modules, in the way that they allow.
+options=(!strip !debug)
+source=("https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz")
+sha256sums=(59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6)
+
+prepare() {
+    cd "linux-$pkgver"
+    local patch
+    for patch in "$startdir"/patches/*.patch; do
+        patch --strip 1 --forward --input "$patch"
+    done
+    scripts/extract-ikconfig "$startdir/Image.arch" > config.arch
+    scripts/kconfig/merge_config.sh -m config.arch "$startdir/config"
+    make olddefconfig
+    # A choice whose conditions are not met is dropped without an error.
+    if grep '^CONFIG_' "$startdir/config" | grep --invert-match --line-regexp --fixed-strings --file .config; then
+        echo 'Linux dropped these choices' >&2
+        return 1
+    fi
+}
+
+build() {
+    cd "linux-$pkgver"
+    export KBUILD_BUILD_USER=hearth KBUILD_BUILD_HOST=hearth
+    KBUILD_BUILD_TIMESTAMP=$(date --utc --date "@$SOURCE_DATE_EPOCH")
+    export KBUILD_BUILD_TIMESTAMP
+    make Image modules dtbs
+}
+
+package() {
+    cd "linux-$pkgver"
+    local modules
+    modules=$pkgdir/usr/lib/modules/$(make --silent kernelrelease)
+    make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
+    rm --force "$modules/build"
+    # Where Arch Linux ARM puts its own, and where mkosi looks for the device trees.
+    install -D --mode 0644 arch/arm64/boot/Image "$pkgdir/boot/Image"
+    install -D --mode 0644 --target-directory "$modules/dtb/allwinner" \
+        arch/arm64/boot/dts/allwinner/sun50i-h700-*.dtb
+}

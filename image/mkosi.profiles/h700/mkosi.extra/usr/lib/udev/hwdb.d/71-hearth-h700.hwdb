@@ -1,0 +1,4 @@
+# The buttons of the console itself, in the image of the Anbernic handhelds with an
+# H700, all of which have Nintendo's labels (70-hearth-button-labels.hwdb).
+evdev:name:gpio-keys-gamepad:*
+ HEARTH_BUTTON_LABELS=nintendo
