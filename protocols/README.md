@@ -13,6 +13,7 @@ tests on both sides keep provider and consumers in agreement.
 | [`dbus/org.hearth.Game1.xml`](dbus/org.hearth.Game1.xml) | engine (`hearth-emu`) | `hearth-shell` | peer-to-peer D-Bus on a per-unit socket | One game |
 | [`engine-manifest.md`](engine-manifest.md) | image (`/usr/share/hearth/engines/`) | `hearth-shell` | files, systemd units | One game |
 | [`recipe.md`](recipe.md) | authors of recipes | `hearth-library` | `.hearth-recipe` files | Developer mode and polish |
+| [`recipe-index.md`](recipe-index.md) | publishers of recipes | `hearth-recipe` | `index.toml` files | Developer mode and polish |
 | [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image; `hearth-compositor` for touch | engines | evdev, Wayland (`wl_touch`) | One game |
 
 Standard interfaces used instead of private ones:

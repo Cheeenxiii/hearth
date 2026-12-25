@@ -12,6 +12,7 @@ mod focus;
 mod foreground;
 mod game_windows;
 mod harness;
+mod offered_displays;
 mod output_levels;
 mod primary;
 mod protocol_errors;

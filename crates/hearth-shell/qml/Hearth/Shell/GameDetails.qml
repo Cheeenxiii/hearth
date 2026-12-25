@@ -16,6 +16,9 @@ Item {
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
     readonly property var title: shell.optionTitle
     readonly property bool played: title.lastPlayed !== undefined
+    // The height that the rows, and what is under the name, leave to it.
+    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space4 - rows.height - (remove.visible ? remove.height + metrics.space4 : 0) - (slow.visible ? slow.height + metrics.space1 : 0)
+    readonly property int nameLines: Math.max(1, Math.min(3, Math.floor(nameRoom / metrics.titleLine)))
     // Its row is the only one that takes focus.
     readonly property bool removable: shell.optionEntries.includes(Shell.RemoveOption)
     readonly property var hints: {
@@ -43,15 +46,31 @@ Item {
         width: root.width / 2 - x
         spacing: root.metrics.space4
 
-        UiText {
+        Column {
             x: root.metrics.rowPadding
             width: parent.width - 2 * x
-            metrics: root.metrics
-            textStyle: UiText.Title
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
-            text: root.gameName
+            spacing: root.metrics.space1
+
+            UiText {
+                width: parent.width
+                metrics: root.metrics
+                textStyle: UiText.Title
+                wrapMode: Text.Wrap
+                maximumLineCount: root.nameLines
+                elide: Text.ElideRight
+                text: root.gameName
+            }
+
+            UiText {
+                id: slow
+
+                width: parent.width
+                visible: root.title.slow === true
+                metrics: root.metrics
+                color: Tokens.textSecondary
+                wrapMode: Text.Wrap
+                text: qsTr("Runs slower than it should on this console")
+            }
         }
 
         Column {
@@ -98,6 +117,8 @@ Item {
         }
 
         MenuRow {
+            id: remove
+
             visible: root.removable
             width: parent.width
             metrics: root.metrics

@@ -18,11 +18,12 @@ use hearth_engine::control::{Command, Request};
 use hearth_engine::unit::{cache_directory, notify_stopping, runtime_directory};
 use hearth_program::child::signal_all;
 use hearth_program::layers::{Mounts, Saves};
-use hearth_program::{Compositor, Exit, Failure, Session, StatusContext as _, namespace};
+use hearth_program::{Exit, Failure, Session, StatusContext as _, namespace};
 use hearth_recipe::{Kind, Recipe};
 use rustix::io::Errno;
 use rustix::process::{self, WaitOptions, waitpid};
 
+use crate::compositor::Compositor;
 use crate::layers::{Installed, PLAYER_LAYERS, SETUP};
 use crate::link::{self, Link, Said};
 use crate::{Run, program};

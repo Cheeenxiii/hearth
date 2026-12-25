@@ -17,7 +17,7 @@ const PROTOCOLS: [&str; 2] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 93] = [
+const QML_FILES: [&str; 97] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -53,6 +53,8 @@ const QML_FILES: [&str; 93] = [
     "qml/Hearth/Shell/AvatarGrid.qml",
     "qml/Hearth/Shell/WhoPlaysDialog.qml",
     "qml/Hearth/Shell/RemoveGameDialog.qml",
+    "qml/Hearth/Shell/DeleteSaveDialog.qml",
+    "qml/Hearth/Shell/StorageUsage.qml",
     "qml/Hearth/Shell/RemoveProfileDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
@@ -106,6 +108,8 @@ const QML_FILES: [&str; 93] = [
     "qml/Hearth/Shell/LevelRow.qml",
     "qml/Hearth/Shell/LevelIndicator.qml",
     "qml/Hearth/Shell/LevelValue.qml",
+    "qml/Hearth/Shell/LostControllers.qml",
+    "qml/Hearth/Shell/SystemDialog.qml",
     "qml/Hearth/Shell/ChoiceRow.qml",
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",

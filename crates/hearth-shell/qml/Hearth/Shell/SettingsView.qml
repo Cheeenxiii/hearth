@@ -23,6 +23,8 @@ Item {
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
+    readonly property bool inStorageGames: shell.settingsPlace === Shell.AtStorageGames
+    readonly property bool inKeptSaves: shell.settingsPlace === Shell.AtKeptSaves
     readonly property bool inController: shell.settingsPlace === Shell.AtController
     readonly property bool inControllerTest: shell.settingsPlace === Shell.AtControllerTest
     readonly property int firstController: shell.settingsRows.indexOf(Shell.ControllerRow)
@@ -32,8 +34,9 @@ Item {
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
     readonly property int firstDevice: shell.settingsRows.indexOf(Shell.DeviceRow)
-    // The controller or keyboard of the focused row, or of the page open from
-    // it.
+    // The place of the first headphones in the rows; -1 for none.
+    readonly property int firstHeadphones: shell.settingsRows.indexOf(Shell.HeadphonesRow)
+    // The paired device of the focused row, or of the page open from it.
     readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
@@ -54,7 +57,9 @@ Item {
             ];
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || inController || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
+        if (inSections && shell.settingsFocus < 0)
+            return [back];
+        if (inSections || inZones || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -86,7 +91,14 @@ Item {
 
     // The device of the row at `index`; null for another row.
     function deviceAt(index) {
-        return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+        switch (shell.settingsRows[index]) {
+        case Shell.DeviceRow:
+            return shell.devices[index - firstDevice] ?? null;
+        case Shell.HeadphonesRow:
+            return shell.headphones[index - firstHeadphones] ?? null;
+        default:
+            return null;
+        }
     }
 
     // The controller of the row at `index`; null for another row.
@@ -124,7 +136,7 @@ Item {
     function isGreyed(row, network) {
         if (row === Shell.WifiRow)
             return shell.wifiBlocked;
-        if (row === Shell.PairControllerRow)
+        if (row === Shell.PairControllerRow || row === Shell.PairHeadphonesRow)
             return !shell.bluetoothOn;
         if (row === Shell.BluetoothRow)
             return shell.bluetoothNeeded;
@@ -141,6 +153,8 @@ Item {
             return "game-controller";
         case Shell.NetworkSection:
             return "network";
+        case Shell.StorageSection:
+            return "hard-drive";
         case Shell.RegionSection:
             return "globe";
         default:
@@ -159,6 +173,9 @@ Item {
             return qsTr("Controllers");
         case Shell.NetworkSection:
             return qsTr("Network");
+        case Shell.StorageSection:
+            //: The section of the settings about the room left on the console.
+            return qsTr("Storage");
         case Shell.RegionSection:
             return qsTr("Language and region");
         default:
@@ -173,8 +190,11 @@ Item {
         case Shell.PlayerOrderRow:
             return Strings.changePlayerOrder;
         case Shell.PairControllerRow:
-            return qsTr("Pair a controller");
+            return Strings.pairController;
+        case Shell.PairHeadphonesRow:
+            return Strings.pairHeadphones;
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             return device?.name ?? "";
         case Shell.AirplaneModeRow:
             return Strings.airplaneMode;
@@ -188,6 +208,18 @@ Item {
             return network?.name ?? "";
         case Shell.OtherNetworkRow:
             return qsTr("Other network");
+        case Shell.StorageGamesRow:
+            return qsTr("Games on the console");
+        case Shell.SavesRow:
+            //: The saves of the games, in a list of what fills the storage.
+            return qsTr("Saves");
+        case Shell.KeptSavesRow:
+            //: The saves of the games that were removed from the console.
+            return qsTr("Saves without a game");
+        case Shell.SystemDataRow:
+            return qsTr("System and other data");
+        case Shell.FreeSpaceRow:
+            return qsTr("Free space");
         case Shell.InterfaceSizeRow:
             return qsTr("Interface size");
         case Shell.ScreenOffRow:
@@ -232,6 +264,8 @@ Item {
             return qsTr("Reduced motion");
         case Shell.SystemUpdateRow:
             return qsTr("System update");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Look for updates");
         case Shell.AboutRow:
             return qsTr("About");
         case Shell.FactoryResetRow:
@@ -239,6 +273,16 @@ Item {
         default:
             return "";
         }
+    }
+
+    // What the focused row says of itself, at the bottom of the rows.
+    component Description: UiText {
+        x: root.metrics.rowPadding
+        width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+        metrics: root.metrics
+        color: Tokens.textSecondary
+        wrapMode: Text.Wrap
+        visible: root.showsFocus
     }
 
     function description(row) {
@@ -249,18 +293,22 @@ Item {
             return qsTr("Choose which controller is player 1, 2 and so on.");
         case Shell.PairControllerRow:
             return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
+        case Shell.PairHeadphonesRow:
+            return qsTr("Connects wireless headphones or a speaker by Bluetooth.");
         case Shell.AirplaneModeRow:
             if (shell.airplaneMode && shell.bluetoothOn)
                 return qsTr("Bluetooth stays on for your controller.");
             return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
         case Shell.BluetoothRow:
-            return qsTr("Wireless controllers use Bluetooth.");
+            return qsTr("Wireless controllers and headphones use Bluetooth.");
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:
             return qsTr("The console works without a network.");
         case Shell.OtherNetworkRow:
             return qsTr("Joins a network that doesn't show its name.");
+        case Shell.DateAndTimeRow:
+            return qsTr("Set here by hand, or by the network while the console is connected.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -291,12 +339,41 @@ Item {
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
         case Shell.SystemUpdateRow:
-            return qsTr("Update from a USB drive.");
+            return qsTr("Update online or from a USB drive.");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Tells you when an update is online. Nothing is downloaded until you choose to.");
         case Shell.FactoryResetRow:
             return qsTr("Erases games, profiles, saves and settings.");
         default:
             return "";
         }
+    }
+
+    // The row of a game in the list of those that fill the storage.
+    function storedGame(game) {
+        const blocked = game === shell.blocker;
+        const reason = shell.blockerCloses ? Strings.gameClosing : Strings.closeFirst;
+        return {
+            text: shell.titleName(game),
+            detail: blocked ? reason.arg(shell.titleName(game)) : "",
+            value: Strings.size(shell.titleSize(game)),
+            held: blocked
+        };
+    }
+
+    // The row of a save without a game: whose it is shows with several
+    // profiles.
+    function keptSave(save) {
+        const row = {
+            //: A save whose game is not on the console, and whose title is lost.
+            text: save.title || qsTr("Unknown game"),
+            value: Strings.size(save.size)
+        };
+        if (shell.profiles.length > 1) {
+            row.avatar = shell.avatarSource(save.profile.avatar);
+            row.detail = Strings.profileName(save.profile);
+        }
+        return row;
     }
 
     // The header over the first row of a group.
@@ -317,12 +394,14 @@ Item {
         case Shell.ControllerRow:
             return controller ? Strings.connectedController(controller) : "";
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             if (!device)
                 return "";
             if (device.player > 0)
                 return Strings.controllerNumber(device.player);
             return device.connected ? qsTr("Connected") : qsTr("Not connected");
         case Shell.PairControllerRow:
+        case Shell.PairHeadphonesRow:
             return shell.bluetoothOn ? "" : Strings.bluetoothOff;
         case Shell.BluetoothRow:
             return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
@@ -330,6 +409,20 @@ Item {
             return shell.wifiBlocked ? Strings.wifiBlocked : "";
         case Shell.NetworkRow:
             return network ? standing(network) : "";
+        case Shell.StorageGamesRow:
+            if (shell.storageGames.length === 0)
+                return Strings.gameCount(0);
+            //: %1 is the size of the games, such as "42 GB".
+            return qsTr("%1 · %Ln games", "", shell.storageGames.length).arg(Strings.size(shell.storageGamesSize));
+        case Shell.KeptSavesRow:
+            //: %1 is the size of the saves, such as "36 MB".
+            return qsTr("%Ln saves · %1", "", shell.keptSaves.length).arg(Strings.size(shell.keptSaves.reduce((sum, save) => sum + save.size, 0)));
+        case Shell.SavesRow:
+            return measured(shell.storageSaves);
+        case Shell.SystemDataRow:
+            return measured(shell.storageOther);
+        case Shell.FreeSpaceRow:
+            return measured(shell.storageFree);
         case Shell.InterfaceSizeRow:
             return Strings.interfaceSize(shell.interfaceSize);
         case Shell.ScreenOffRow:
@@ -363,9 +456,19 @@ Item {
         }
     }
 
+    // A size of the storage, negative until it is measured.
+    function measured(bytes) {
+        return bytes < 0 ? qsTr("Calculating…") : Strings.size(bytes);
+    }
+
+    // The rows that only tell something.
+    function isReadOnly(row) {
+        return [Shell.SavesRow, Shell.SystemDataRow, Shell.FreeSpaceRow].includes(row) || row === Shell.StorageGamesRow && shell.storageGames.length === 0;
+    }
+
     function toggles(row) {
         return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
-            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow].includes(row);
     }
 
     function isOn(row) {
@@ -386,14 +489,18 @@ Item {
             return shell.wifiOn;
         case Shell.ReducedMotionRow:
             return shell.reducedMotion;
+        case Shell.LookForUpdatesRow:
+            return shell.lookForUpdates;
         default:
             return false;
         }
     }
 
     function opensPage(row) {
-        return [Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
-            Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+        if (row === Shell.StorageGamesRow)
+            return shell.storageGames.length > 0;
+        return [Shell.PairHeadphonesRow, Shell.HeadphonesRow, Shell.KeptSavesRow, Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow,
+            Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -472,7 +579,10 @@ Item {
                     // The first row is level with the first section, its header
                     // above.
                     y: root.metrics.contentTop - headerRoom
-                    height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
+                    height: {
+                        const end = description.text !== "" ? description.y : usage.visible ? root.contentBottom - usage.height : -1;
+                        return (end < 0 ? root.contentBottom : end - root.metrics.space4) - y;
+                    }
                     metrics: root.metrics
                     focusIndex: root.shell.settingsFocus
 
@@ -496,6 +606,9 @@ Item {
                                 if (index === root.firstDevice)
                                     //: The header of the controllers and keyboards paired.
                                     return qsTr("Paired devices");
+                                if (index === root.firstHeadphones)
+                                    //: The header of the headphones and speakers paired.
+                                    return qsTr("Headphones");
                                 return root.header(modelData);
                             }
                             readonly property bool headed: header !== ""
@@ -518,7 +631,7 @@ Item {
                             text: root.label(modelData, network, device, controller)
                             textElide: Text.ElideRight
                             value: root.value(modelData, network, device, controller)
-                            cycles: value !== "" && !toggles && !opensPage && !network
+                            cycles: value !== "" && !toggles && !opensPage && !network && !root.isReadOnly(modelData)
                             aligned: network !== null
                             mark: network?.secured ? "lock-simple" : ""
                             held: root.isGreyed(modelData, network)
@@ -562,16 +675,21 @@ Item {
                     }
                 }
 
-                UiText {
-                    id: description
+                StorageUsage {
+                    id: usage
 
                     x: root.metrics.rowPadding
-                    y: root.contentBottom - height
-                    width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                    y: rows.y + Math.min(rows.height, rows.contentHeight) + root.metrics.space4
+                    width: parent.width - 2 * x
+                    shell: root.shell
                     metrics: root.metrics
-                    color: Tokens.textSecondary
-                    wrapMode: Text.Wrap
-                    visible: root.showsFocus
+                    visible: root.shell.settingsSection === Shell.StorageSection && root.shell.storageTotal > 0
+                }
+
+                Description {
+                    id: description
+
+                    y: root.contentBottom - height
                     text: root.description(root.focusedRow)
                 }
             }
@@ -608,10 +726,10 @@ Item {
                 rows: root.shell.controllerPageRows
                 focusedRow: root.inController && root.showsFocus ? root.shell.settingsPageFocus : -1
                 testBlocker: {
-                    if (root.shell.testBlocker < 0)
+                    if (root.shell.blocker < 0)
                         return "";
-                    const reason = root.shell.testBlockerCloses ? Strings.gameClosing : Strings.closeToTest;
-                    return reason.arg(root.shell.titleName(root.shell.testBlocker));
+                    const reason = root.shell.blockerCloses ? Strings.gameClosing : Strings.closeToTest;
+                    return reason.arg(root.shell.titleName(root.shell.blocker));
                 }
                 visible: root.inController
             }
@@ -639,6 +757,31 @@ Item {
                 focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
                 showsFocus: root.showsFocus
                 visible: root.inLanguages
+            }
+
+            ChoicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                metrics: root.metrics
+                title: qsTr("Games on the console")
+                description: qsTr("Games, largest first. Choose one to remove it.")
+                rows: root.inStorageGames ? root.shell.storageGames.map(game => root.storedGame(game)) : []
+                focusIndex: root.inStorageGames ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inStorageGames
+            }
+
+            ChoicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                metrics: root.metrics
+                title: qsTr("Saves without a game")
+                rows: root.inKeptSaves ? root.shell.keptSaves.map(save => root.keptSave(save)) : []
+                focusIndex: root.inKeptSaves ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inKeptSaves
             }
 
             Item {
@@ -670,6 +813,11 @@ Item {
                         metrics: root.metrics
                         focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
                     }
+                }
+
+                Description {
+                    y: root.contentBottom - parent.y - height
+                    text: root.shell.networkSetsClock ? Strings.networkSetsClock : ""
                 }
             }
 

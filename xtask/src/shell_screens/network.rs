@@ -1,6 +1,6 @@
 //! Settings > Network with networks in range: one that fails at first, then is
 //! joined, its page, and the password that another one asks for. In French
-//! once it is joined, whose strings are longer.
+//! once it is joined, whose strings are longer. Then an update found online.
 
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 use hearth_test_inputplumber::FakeInputPlumber;
 use hearth_test_networkmanager::{EAP, FakeNetworkManager, Outcome, PSK};
 
-use super::layout::{Frame, Home, NETWORK_SECTION};
+use super::layout::{Frame, Home, NETWORK_SECTION, SETTINGS_SECTIONS};
 use super::{
     Captures, Console, ENGLISH, FRENCH, MOVING, STILL, Session, first_boot, press, qml_warnings,
     read_log,
@@ -25,9 +25,11 @@ const OTHERS: [(&str, u8, u32); 3] = [
 ];
 /// `NM_DEVICE_STATE_REASON_IP_CONFIG_UNAVAILABLE`.
 const NO_ADDRESS: u32 = 5;
+/// The status of a download that systemd-sysupdate gave up.
+const FAILED: i32 = 1;
 
-/// Captures the section, a join and a network's page; returns what the checks
-/// found.
+/// Captures the section, a join, a network's page, the clock that follows the
+/// network and an update found online; returns what the checks found.
 pub fn capture_all(
     session: &Session,
     plumber: &FakeInputPlumber,
@@ -97,9 +99,40 @@ pub fn capture_all(
     take("password", STILL, &|layout, frame| {
         !layout.shows_settings(frame)
     })?;
+    session.timedated.follow_network(true)?;
+    session.timedated.time_server_answers()?;
+    // Language and region comes right after, and the clock on its fourth row.
+    presses(&["ui_back", "ui_back", "ui_down", "ui_right"])?;
+    presses(&["ui_down", "ui_down", "ui_down", "ui_accept"])?;
+    take("clock", STILL, &|layout, frame| {
+        layout.shows_settings_list(frame, 0)
+    })?;
+    session.timedated.follow_network(false)?;
     presses(&["ui_back"; 4])?;
+    take("update-notice", STILL, &|layout, frame| {
+        layout.shows_home(frame) && layout.shows_a_notice(frame)
+    })?;
     take("home-connected", STILL, &|layout, frame| {
         layout.shows_home(frame)
+    })?;
+
+    // The row under the games keeps its focus on Settings.
+    presses(&["ui_down", "ui_accept"])?;
+    // Network comes before System.
+    for _ in 0..SETTINGS_SECTIONS {
+        press(plumber, "ui_down")?;
+    }
+    presses(&["ui_right", "ui_accept"])?;
+    take("update-online", STILL, &|layout, frame| {
+        layout.check_stage(frame, 0).is_empty()
+    })?;
+    press(plumber, "ui_accept")?;
+    take("update-downloading", STILL, &|layout, frame| {
+        layout.shows_stage(frame)
+    })?;
+    session.sysupdate.end(FAILED)?;
+    take("update-not-downloaded", STILL, &|layout, frame| {
+        layout.shows_stage(frame)
     })?;
 
     if let Some(status) = shell.0.try_wait()? {

@@ -10,6 +10,7 @@ use hearth_engine::{ControllerHints, DiscStatus, Picture, PictureSettings};
 use crate::audio::Audio;
 use crate::discs::{self, Changer};
 use crate::input::{Gamepads, Motor};
+use crate::levels::{Adjustment, Measured};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
@@ -269,6 +270,7 @@ pub struct App {
     wayland: Wayland,
     loop_signal: LoopSignal,
     pacing: Pacing,
+    adjustment: Adjustment,
     state: State,
     /// Time the game ran before the current run.
     played: Duration,
@@ -303,14 +305,15 @@ enum Placement {
 
 impl App {
     pub fn new(
-        console: Console,
+        mut console: Console,
         host: Host,
         saves: Saves,
         wayland: Wayland,
         loop_signal: LoopSignal,
-        timing: Timing,
+        adjustment: Adjustment,
         publisher: Publisher,
     ) -> App {
+        let (_, timing) = console.core.av_info();
         App {
             console,
             host,
@@ -318,6 +321,7 @@ impl App {
             wayland,
             loop_signal,
             pacing: Pacing::new(timing.fps),
+            adjustment,
             state: State::Running,
             played: Duration::ZERO,
             running_since: None,
@@ -357,6 +361,8 @@ impl App {
             vibration: self.host.gamepads.vibration(),
             controller: self.controller,
             discs: self.console.discs(),
+            speed: self.adjustment.speed(),
+            console_busy: self.adjustment.console_busy(),
         }
     }
 
@@ -537,6 +543,7 @@ impl App {
             mut saves,
             exit,
             mut host,
+            mut adjustment,
             ..
         } = self;
         // The controllers are told to stop first; the saves never wait on
@@ -546,6 +553,12 @@ impl App {
             tracing::error!("cannot write the save before the core unloads: {error:#}");
         }
         drop(console);
+        if exit == Some(Exit::Stopped) {
+            adjustment.end();
+        } else {
+            // The level may be why: the compositor draws with the same GPU.
+            adjustment.keep();
+        }
         // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
@@ -584,6 +597,7 @@ impl App {
             Command::ButtonLabels(labels) => self.controller.button_labels = labels,
             Command::ConfirmButton(button) => self.controller.confirm_button = button,
             Command::Disc(disc) => self.console.changer.choose(disc),
+            Command::ConsoleBusy(busy) => self.adjustment.set_console_busy(busy),
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -609,6 +623,7 @@ impl App {
             tracing::error!("cannot pause the audio: {error:#}");
         }
         self.write_save_at_pause();
+        self.adjustment.paused();
         tracing::info!("paused");
     }
 
@@ -625,6 +640,9 @@ impl App {
         self.state = State::Running;
         self.running_since = Some(Instant::now());
         self.pacing.restart();
+        if let Some(option) = self.adjustment.resumed() {
+            self.console.core.change_option(option);
+        }
         self.host.gamepads.set_rumble_held(false);
         if let Err(error) = self.host.audio.resume() {
             tracing::error!("cannot resume the audio: {error:#}");
@@ -651,7 +669,18 @@ impl App {
     fn emulate(&mut self) {
         self.pacing
             .set_refresh_rate(self.wayland.events.refresh_rate());
-        for _ in 0..self.pacing.frames_due(Instant::now()) {
+        let now = Instant::now();
+        let due = self.pacing.frames_due(now);
+        while let Some(time) = self.console.core.drawing_time() {
+            self.adjustment.drew(time);
+        }
+        let rate = self.pacing.shown_rate();
+        match self.adjustment.frames(due, rate, now) {
+            Some(Measured::Lower(option)) => self.console.core.change_option(option),
+            Some(Measured::Stretch) => self.publisher.publish_speed(self.adjustment.speed()),
+            None => {}
+        }
+        for _ in 0..due {
             self.host.move_stylus(self.pacing.frame_period());
             if self
                 .console
@@ -682,6 +711,7 @@ impl App {
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
                 self.saves.set_frame_rate(timing.fps);
+                self.adjustment.set_period(self.pacing.frame_period());
                 self.host.audio.set_source_rate(timing.sample_rate);
             }
         }

@@ -19,6 +19,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.gba]
 media = ["battery-ram", "command-chip"]
 resume_points = false

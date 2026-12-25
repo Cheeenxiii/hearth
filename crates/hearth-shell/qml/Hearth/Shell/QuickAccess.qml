@@ -18,11 +18,11 @@ Item {
     // Whether the panel shows. It stays until the window goes, whatever then
     // comes to the front.
     property bool panelOpen: false
-    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !criticalBattery.visible && !powerMenu.visible
+    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !lostControllers.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && shell.powerFocus < 0 && shell.criticalFocus < 0
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && !shell.systemLayerOpen
     readonly property bool takesFocus: shell.screen === Shell.QuickAccess && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
@@ -331,7 +331,7 @@ Item {
         panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
-        active: root.shell.screen === Shell.QuickAccess && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.QuickAccess && !root.shell.systemLayerOpen
     }
 
     DiscMenu {
@@ -340,6 +340,14 @@ Item {
         shell: root.shell
         metrics: metrics
         panelWidth: metrics.overlayPanelWidth
+    }
+
+    LostControllers {
+        id: lostControllers
+
+        shell: root.shell
+        metrics: metrics
+        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
     }
 
     CriticalBattery {

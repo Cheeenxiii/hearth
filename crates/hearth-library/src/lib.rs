@@ -51,6 +51,6 @@ pub use preparation::{PreparationFailed, Preparer};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
 pub use programs::{FoundRecipe, InstallProgress, KnownProgram, NotInstalled, Parts, find_parts};
 pub use recipe::{RECIPE_EXTENSION, RecipeFileError, read_recipe};
-pub use saves::Save;
+pub use saves::{Save, Usage};
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};
 pub use unpack::{UnpackFailed, Unpacker};

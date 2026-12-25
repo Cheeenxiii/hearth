@@ -42,6 +42,7 @@ mod installer;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
+mod lost_controllers;
 mod network;
 mod no_controller;
 mod recovery;
@@ -61,7 +62,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower, SystemBus};
 use hearth_test_localed::FakeLocaled;
-use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
+use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Network, Updates, Writing};
 use hearth_test_timedated::FakeTimedated;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
@@ -69,7 +70,7 @@ use crate::cover;
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, FILL_ROW, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SCREEN_OFF_ROW,
-    SETTINGS_SECTIONS, SUCCESS, WARNING,
+    SETTINGS_SECTIONS, STORAGE_SECTION, SUCCESS, WARNING,
 };
 use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
@@ -223,7 +224,9 @@ pub fn run(args: &Args) -> Result<()> {
     let sysupdate = FakeSysupdate::start(
         bus.address(),
         Updates {
+            current: running_version()?,
             newer: Some(NEXT_VERSION),
+            online: Network::Holds(NEXT_VERSION),
             writing: Writing::Waits(42),
             ..Updates::default()
         },
@@ -278,6 +281,13 @@ pub fn run(args: &Args) -> Result<()> {
         PLAYED_LIBRARY,
         &|session, data, catalog| {
             no_controller::capture_all(session, &upower, data, catalog, engine.manifests())
+        },
+    )?;
+    at_each_size(
+        "lost-controllers",
+        PLAYED_LIBRARY,
+        &|session, data, catalog| {
+            lost_controllers::capture_all(session, data, catalog, engine.manifests())
         },
     )?;
     let mut plumber = FakeInputPlumber::start(&bus)?;
@@ -677,7 +687,40 @@ impl Session<'_> {
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
         self.timedated.set_time_zone(TIME_ZONE)?;
-        for _ in 0..REGION_SECTION {
+        for _ in 0..STORAGE_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-storage",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, STORAGE_SECTION, true)
+                    .is_empty()
+            },
+            "the Storage section",
+        )?;
+        if games > 0 {
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-games",
+                STILL,
+                &|frame| layout.shows_settings_list(frame, 0),
+                "the games that fill the storage",
+            )?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-remove",
+                STILL,
+                &|frame| layout.check_dialog(frame, 0).is_empty(),
+                "the dialog that removes a game",
+            )?;
+            for _ in ["the games", "the row", "the section"] {
+                press(plumber, "ui_back")?;
+            }
+        }
+        for _ in STORAGE_SECTION..REGION_SECTION {
             press(plumber, "ui_down")?;
         }
         capture(
@@ -1745,6 +1788,16 @@ impl Drop for Guard {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// The version that the shell takes for the one that runs: that of this
+/// machine's system, empty if it has none.
+fn running_version() -> Result<String> {
+    let release = fs::read_to_string("/etc/os-release").context("cannot read /etc/os-release")?;
+    let version = release
+        .lines()
+        .find_map(|line| line.strip_prefix("IMAGE_VERSION="));
+    Ok(version.unwrap_or_default().trim_matches('"').to_owned())
 }
 
 /// Captures `output` into `path` until `ready` holds and the frame stays

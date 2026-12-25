@@ -62,7 +62,7 @@ impl ControllersView {
             unpaired: shell.unpaired_controllers().map(connected).collect(),
             focused: shell.focused_controller().map(connected),
             page_rows: shell.controller_rows(),
-            blocker: shell.test_blocked_by(),
+            blocker: shell.blocked_by(),
             order_len: shell.order_len(),
             order: shell
                 .new_order()
@@ -115,12 +115,12 @@ impl ShellController {
         focused.map_or_else(QMap::default, |controller| map(controller.entries()))
     }
 
-    pub(crate) fn test_blocker(&self) -> i32 {
+    pub(crate) fn blocker(&self) -> i32 {
         let blocker = self.controllers_view().blocker;
         blocker.map_or(-1, |(game, _)| index(game))
     }
 
-    pub(crate) fn test_blocker_closes(&self) -> bool {
+    pub(crate) fn blocker_closes(&self) -> bool {
         let blocker = self.controllers_view().blocker;
         blocker.is_some_and(|(_, closes)| closes)
     }

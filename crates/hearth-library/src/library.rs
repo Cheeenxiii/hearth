@@ -64,6 +64,7 @@ pub(crate) const SETUP_DIR: &str = "setup";
 
 const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added,
     EXISTS (SELECT 1 FROM setups WHERE game = id) AS is_setup,
+    EXISTS (SELECT 1 FROM slow_games WHERE game = id) AS is_slow,
     (SELECT kind FROM programs WHERE game = id) AS program";
 
 const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
@@ -103,6 +104,8 @@ pub struct Game {
     /// Size of the game's files, in bytes.
     pub size: u64,
     pub added: SystemTime,
+    /// Whether the console did not keep up with it the last times it was played.
+    pub slow: bool,
 }
 
 impl Game {
@@ -167,7 +170,7 @@ pub struct Library {
     /// An import runs.
     pub(crate) importing: AtomicBool,
     /// Held while a game directory moves into or out of `games/` with its row, so that an
-    /// import and a removal of the same game never interleave.
+    /// import and a removal of the same game, or of a save of it, never interleave.
     pub(crate) commit_lock: Mutex<()>,
     /// Held while save directories are created, measured or deleted, so that none is
     /// created for a profile being removed.
@@ -337,6 +340,18 @@ impl Library {
                 unix_seconds(ended)
             ],
         )
+    }
+
+    /// Records whether the console does not keep up with a game.
+    pub fn set_slow(&self, id: &GameId, slow: bool) -> Result<()> {
+        let change = if slow {
+            "INSERT INTO slow_games (game) SELECT id FROM games WHERE id = ?1
+             ON CONFLICT DO NOTHING"
+        } else {
+            "DELETE FROM slow_games WHERE game = ?1"
+        };
+        self.db().execute(change, [id.to_string()])?;
+        Ok(())
     }
 
     /// Runs `upsert`, which writes at most one row of `plays`, and returns that row.
@@ -735,6 +750,7 @@ impl Library {
                 .map(|art| dir.join(art.file_name())),
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
+            slow: row.get("is_slow")?,
         }))
     }
 }

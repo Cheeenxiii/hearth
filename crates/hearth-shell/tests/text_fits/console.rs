@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use cxx::UniquePtr;
 use hearth_design::avatars;
-use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName};
+use hearth_games::{ButtonMarks, Engines, SystemId};
+use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName, Save, Usage};
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -26,6 +26,7 @@ use hearth_shell::state::{
     Action, Configuration, Connection, ControllerBattery, ControllerEvent, Display, DisplayEvent,
     Identity, Input, ScanId, Shell, Volume,
 };
+use hearth_shell::storage;
 use hearth_wireless::bluetooth::{self, Device};
 use hearth_wireless::network::{
     Event, InvalidSsid, Network, NetworkId, Security, Signal, Ssid, State, Wifi, Wired, WiredLink,
@@ -36,6 +37,7 @@ pub const GAME: &str = "The Extraordinary Voyage of the Lantern Bearers: Return 
 pub const OTHER_GAME: &str =
     "Rowan Court and the Seventeen Clockmakers of the Old Harbour District";
 pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wireless Controller";
+pub const HEADPHONES: &str = "Bang & Olufsen Beoplay H100 Wireless Noise Cancelling Headphones";
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
@@ -43,9 +45,9 @@ pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hea
 pub const PROFILE: &str = "WWWWWWWWWWWWWWWW";
 
 /// The `index`th profile: every other one has a name of its own.
-fn profile(index: usize) -> Result<Profile, Box<dyn Error>> {
+pub fn profile(index: usize) -> Result<Profile, Box<dyn Error>> {
     Ok(Profile {
-        id: ProfileId::generate(),
+        id: format!("0000000000004000{:016x}", (8 << 60) | index).parse()?,
         name: if index.is_multiple_of(2) {
             ProfileName::Default(u32::try_from(index + 1)?)
         } else {
@@ -115,8 +117,9 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         installed: false,
         program: None,
         cover: None,
-        size: 734_003_200,
+        size: 734_003_200 - index as u64,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        slow: index == 0,
     })
 }
 
@@ -279,6 +282,7 @@ impl Console {
             language: async_channel::unbounded().0,
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
+            storage: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
             installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
@@ -384,13 +388,33 @@ impl Console {
         self.input(Input::Foreground(None));
     }
 
+    /// Opens the section of what fills the storage, which holds `saves`.
+    pub fn open_storage(&mut self, saves: Vec<Save>, free: u64) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.presses(&[Action::Down; 3]);
+        self.input(Input::Storage(storage::Report::Measured(Some(Usage {
+            saves,
+            free,
+            total: 512_000_000_000,
+        }))));
+    }
+
     /// Gives it a network port and an adapter for these networks.
     pub fn networks(&mut self, wifi: Wifi) {
+        self.cable(Some(wifi));
+    }
+
+    /// Connects it by cable to a network whose time its clock follows.
+    pub fn follow_network_time(&mut self) {
+        self.cable(None);
+        self.input(Input::NetworkTime(true));
+    }
+
+    fn cable(&mut self, wifi: Option<Wifi>) {
         let wired = Some(Wired {
             enabled: true,
             link: WiredLink::Connected,
         });
-        let wifi = Some(wifi);
         self.input(Input::Network(Event::State(Some(State { wifi, wired }))));
     }
 
@@ -432,6 +456,15 @@ impl Console {
     pub fn open_pairing_row(&mut self) {
         self.open_order_row();
         self.press(Action::Down);
+    }
+
+    /// Opens the rows of Settings > Sound, on Pair headphones.
+    pub fn open_headphones_row(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.press(Action::Down);
+        self.press(Action::Right);
+        // Past Volume and Interface sounds.
+        self.presses(&[Action::Down; 2]);
     }
 
     pub fn plug(&mut self, drives: u32) {

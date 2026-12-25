@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use calloop::channel::Sender;
-use hearth_engine::control::{Command, Control, Publisher, Request, State, Status};
+use hearth_engine::control::{Command, Control, Publisher, Request, Speed, State, Status};
 use hearth_engine::unit::{control_socket_path, notify_ready};
 use hearth_engine::{ControllerHints, DiscStatus, PictureSettings, SaveError};
 
@@ -46,6 +46,8 @@ impl Session {
                 vibration,
                 controller,
                 discs: DiscStatus::default(),
+                speed: None,
+                console_busy: false,
             },
             running_since: None,
             control: None,
@@ -75,6 +77,22 @@ impl Session {
                 .map_or(Duration::ZERO, |since| since.elapsed())
     }
 
+    /// Whether the program has started, and is not paused.
+    pub fn is_running(&self) -> bool {
+        self.running_since.is_some()
+    }
+
+    /// Tells the shell whether the console keeps up with the program.
+    pub fn set_speed(&mut self, speed: Speed) {
+        if self.status.speed == Some(speed) {
+            return;
+        }
+        self.status.speed = Some(speed);
+        if let Some((_, publisher)) = &self.control {
+            publisher.publish_speed(self.status.speed);
+        }
+    }
+
     /// Obeys a control request and answers it.
     pub fn answer(&mut self, request: Request, saves: &Saves) {
         match request.command() {
@@ -97,6 +115,7 @@ impl Session {
             Command::Vibration(vibration) => self.status.vibration = vibration,
             Command::ButtonLabels(labels) => self.status.controller.button_labels = labels,
             Command::ConfirmButton(button) => self.status.controller.confirm_button = button,
+            Command::ConsoleBusy(busy) => self.status.console_busy = busy,
             // Refused before it gets here: there is no disc to change.
             Command::Disc(_) => {}
         }
