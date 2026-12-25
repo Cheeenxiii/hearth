@@ -116,6 +116,10 @@ enum Mode {
     /// Starts the first game, kills InputPlumber during play, plays on once it is
     /// back, unplugs the gamepad and plugs it in several times, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
+    /// Starts the first game and plays it, has a guest join and takes the game along: the
+    /// controllers of these other devices play and leave the game, but use nothing else. Then
+    /// both go.
+    OtherDevices { recording: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -315,6 +319,14 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
                 driver.unplug_during_play()?;
             }
             driver.round_trip()?;
+            driver
+        }
+        Mode::OtherDevices { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+            driver.play_from_other_devices()?;
             driver
         }
     };

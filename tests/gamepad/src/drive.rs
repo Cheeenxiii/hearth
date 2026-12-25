@@ -8,7 +8,9 @@ use std::{fs, io, thread};
 
 use anyhow::{Context, Result, bail};
 
-use crate::controller::{Controller, Press};
+use hearth_remote_pad::{Button, Buttons, Kind, Labels, State};
+
+use crate::controller::{Controller, PRESS_TIME, Press, check_out_of_reach};
 use crate::journal::{Event, Journal};
 use crate::recording::Recording;
 
@@ -60,6 +62,18 @@ const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_GONE: Event = compositor("controller disconnected", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
+
+/// The controllers of the player of another console and of the device that the game was taken
+/// to, by the names that hearth-remote-pad gives their gamepads.
+const GUEST_REGISTERED: Event = compositor(
+    "controller registered",
+    &[("F_NAME", "Hearth guest controller")],
+);
+const REMOTE_REGISTERED: Event = compositor(
+    "controller registered",
+    &[("F_NAME", "Hearth remote controller")],
+);
+const CONTROLLER_REMOVED: Event = compositor("controller removed", &[]);
 
 const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
 const DISPLAY_DISCONNECTED: Event = compositor("display disconnected", &[]);
@@ -885,6 +899,87 @@ impl Driver {
         self.wait(&[GAMEPAD_GONE, self.engine.paused()])?;
         self.controller.plug_in()?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME, self.engine.resumed()])
+    }
+
+    /// In the game, the controller of a guest joins and one of the device to which the player
+    /// takes the game: HOME of the latter leads home, where neither does anything. Back in the
+    /// game, the guest leaves without a word, and the game waits for the other one.
+    pub fn play_from_other_devices(&mut self) -> Result<()> {
+        let guest = OtherDevice::connect(Kind::Guest)?;
+        self.wait(&[GUEST_REGISTERED])?;
+        let remote = OtherDevice::connect(Kind::Remote)?;
+        self.wait(&[REMOTE_REGISTERED, CONTROLLERS_REORDERED])?;
+        guest.check_out_of_reach()?;
+        remote.check_out_of_reach()?;
+
+        guest.press(Button::Home)?;
+        thread::sleep(REST_TIME);
+        self.journal
+            .refuse(&[self.engine.paused()])
+            .context("the HOME of a guest left the game")?;
+        remote.press(Button::Home)?;
+        self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])?;
+        // A on the tile that has the focus, that of the game.
+        guest.press(Button::South)?;
+        remote.press(Button::South)?;
+        thread::sleep(REST_TIME);
+        self.journal
+            .refuse(&[GAME_RESUMED])
+            .context("a controller of another device used the shell")?;
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()?;
+
+        drop(guest);
+        self.wait(&[CONTROLLER_REMOVED])?;
+        thread::sleep(REST_TIME);
+        self.journal
+            .refuse(&[self.engine.paused()])
+            .context("the game waits for a guest")?;
+        drop(remote);
+        self.wait(&[CONTROLLER_REMOVED, self.engine.paused()])?;
+        thread::sleep(REST_TIME);
+        // "Continue without it".
+        self.controller.press(Press::A)?;
+        self.wait(&[self.engine.resumed()])?;
+        println!("played from other devices");
+        Ok(())
+    }
+}
+
+/// A controller of another device, as the program that receives it from the network has it.
+struct OtherDevice(hearth_remote_pad::Controller);
+
+impl OtherDevice {
+    fn connect(kind: Kind) -> Result<Self> {
+        hearth_remote_pad::Controller::connect(kind, Labels::Xbox)
+            .map(Self)
+            .with_context(|| format!("connecting a controller of another device: {kind:?}"))
+    }
+
+    fn check_out_of_reach(&self) -> Result<()> {
+        let device = self.0.device();
+        let mut nodes = Vec::new();
+        for entry in device
+            .read_dir()
+            .with_context(|| format!("reading {}", device.display()))?
+        {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if name.starts_with("event") || name.starts_with("js") {
+                nodes.push(format!("/dev/input/{name}"));
+            }
+        }
+        check_out_of_reach(&nodes)
+    }
+
+    fn press(&self, button: Button) -> Result<()> {
+        for buttons in [Buttons::from_iter([button]), Buttons::default()] {
+            self.0.set_state(State {
+                buttons,
+                ..State::default()
+            })?;
+            thread::sleep(PRESS_TIME);
+        }
+        Ok(())
     }
 }
 

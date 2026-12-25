@@ -1769,6 +1769,7 @@ dependencies = [
  "anyhow",
  "clap",
  "evdev",
+ "hearth-remote-pad",
  "rustix 1.1.6",
  "serde_json",
 ]

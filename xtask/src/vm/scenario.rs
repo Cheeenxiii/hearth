@@ -333,6 +333,10 @@ pub enum Scenario {
     /// comes back with the gamepad, and the player plays on. The game then waits each time the
     /// gamepad is unplugged, and goes on once it is back; last, a trip to home and back.
     InputPlumberKilled,
+    /// As `play`, but a player of another console joins the game, and the player takes it to
+    /// another device: their controllers play and leave the game, and use nothing else. The
+    /// game goes on without the first and waits for the second.
+    OtherDevices,
 }
 
 impl fmt::Display for Scenario {
@@ -357,6 +361,7 @@ impl Scenario {
                 | Self::TwoDiscs
                 | Self::Profiles
                 | Self::InputPlumberKilled
+                | Self::OtherDevices
         )
     }
 
@@ -1204,7 +1209,8 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::WindowsGame
         | Scenario::TwoDiscs
         | Scenario::Profiles
-        | Scenario::InputPlumberKilled => {
+        | Scenario::InputPlumberKilled
+        | Scenario::OtherDevices => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -1240,7 +1246,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
+                        Scenario::ShellKilled
+                        | Scenario::InputPlumberKilled
+                        | Scenario::OtherDevices => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
