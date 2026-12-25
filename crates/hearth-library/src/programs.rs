@@ -117,7 +117,10 @@ impl From<Failure> for NotInstalled {
 
 impl From<Error> for NotInstalled {
     fn from(error: Error) -> Self {
-        Self::Library(error)
+        match error {
+            Error::DriveAway => Self::Interrupted(Interruption::DriveRemoved),
+            error => Self::Library(error),
+        }
     }
 }
 
@@ -468,7 +471,6 @@ impl Library {
             .root_for(&found.recipe, place)
             .map_err(NotInstalled::from)
             .and_then(|root| {
-                let root = root.ok_or(NotInstalled::Interrupted(Interruption::DriveRemoved))?;
                 let installed = self.assemble(found, supplied, &root, interrupt, &mut progress);
                 match installed {
                     // A write that fails does not tell a damaged drive from one that went.
@@ -522,11 +524,13 @@ impl Library {
     }
 
     /// The directories where the program of `recipe` goes: those of the version that is
-    /// there, or those of `place`. `None` while the drive of `place` is away.
-    fn root_for(&self, recipe: &Recipe, place: Place) -> Result<Option<Root>, Error> {
+    /// there, or those of `place`, whose drive must be connected.
+    fn root_for(&self, recipe: &Recipe, place: Place) -> Result<Root, Error> {
         let known = self.game(&GameId::of_recipe(&recipe.id))?;
-        let there = known.and_then(|known| self.root_of(known.place));
-        Ok(there.or_else(|| self.root_of(place)))
+        known
+            .and_then(|known| self.root_of(known.place))
+            .or_else(|| self.root_of(place))
+            .ok_or(Error::DriveAway)
     }
 
     /// What the console has of the program that `recipe` installs. A recipe from a drive
