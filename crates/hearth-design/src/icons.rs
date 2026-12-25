@@ -9,7 +9,7 @@ use crate::svg::attribute;
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines. An icon in both styles names its other one.
-const ICONS: [(&str, &str); 54] = [
+const ICONS: [(&str, &str); 58] = [
     (
         "airplane",
         include_str!("../assets/phosphor/airplane-fill.svg"),
@@ -58,6 +58,7 @@ const ICONS: [(&str, &str); 54] = [
         "battery-medium",
         include_str!("../assets/phosphor/battery-medium-fill.svg"),
     ),
+    ("camera", include_str!("../assets/phosphor/camera-fill.svg")),
     (
         "caret-left",
         include_str!("../assets/phosphor/caret-left-bold.svg"),
@@ -102,6 +103,10 @@ const ICONS: [(&str, &str); 54] = [
         include_str!("../assets/phosphor/eye-slash-fill.svg"),
     ),
     (
+        "film-strip",
+        include_str!("../assets/phosphor/film-strip-fill.svg"),
+    ),
+    (
         "game-controller",
         include_str!("../assets/phosphor/game-controller-fill.svg"),
     ),
@@ -119,6 +124,7 @@ const ICONS: [(&str, &str); 54] = [
         include_str!("../assets/phosphor/headphones-fill.svg"),
     ),
     ("info", include_str!("../assets/phosphor/info-fill.svg")),
+    ("images", include_str!("../assets/phosphor/images-fill.svg")),
     (
         "keyboard",
         include_str!("../assets/phosphor/keyboard-fill.svg"),
@@ -137,6 +143,7 @@ const ICONS: [(&str, &str); 54] = [
         include_str!("../assets/phosphor/network-fill.svg"),
     ),
     ("play", include_str!("../assets/phosphor/play-fill.svg")),
+    ("pause", include_str!("../assets/phosphor/pause-fill.svg")),
     (
         "pencil-simple",
         include_str!("../assets/phosphor/pencil-simple-fill.svg"),

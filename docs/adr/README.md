@@ -70,3 +70,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0065](0065-gog-and-itch-io.md) | GOG and itch.io, two more stores of the same kind | proposed |
 | [0070](0070-one-home-of-paired-devices.md) | One home of paired devices, and one keeper for each thing they share | accepted, not built |
 | [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |
+| [0086](0086-pictures-and-clips-of-games.md) | Pictures of a game, clips of its last 30 seconds, and the album that keeps them | accepted, in progress |
