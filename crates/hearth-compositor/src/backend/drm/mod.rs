@@ -143,7 +143,7 @@ struct SurfaceFeedback {
 /// The GPU that drives the displays of `seat`: the one the firmware started with, else the
 /// first, among those that have connectors. On many ARM chips the display engine and the
 /// part that draws are two devices, and the second has none.
-fn display_gpu(seat: &str) -> anyhow::Result<Option<PathBuf>> {
+fn display_gpu(seat: &str) -> anyhow::Result<PathBuf> {
     for gpu in udev::primary_gpu(seat)?
         .into_iter()
         .chain(udev::all_gpus(seat)?)
@@ -151,10 +151,10 @@ fn display_gpu(seat: &str) -> anyhow::Result<Option<PathBuf>> {
         if has_connectors(&gpu)
             .with_context(|| format!("cannot look for the connectors of {}", gpu.display()))?
         {
-            return Ok(Some(gpu));
+            return Ok(gpu);
         }
     }
-    Ok(None)
+    anyhow::bail!("no GPU of {seat} has connectors")
 }
 
 fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
@@ -173,12 +173,7 @@ impl Drm {
             LibSeatSession::new().context("cannot take the seat through libseat")?;
         let seat = session.seat();
 
-        // Watched before the choice, so that no card arrives unseen in between.
-        let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
-        let path = match display_gpu(&seat)? {
-            Some(path) => path,
-            None => udev::primary_gpu(&seat)?.with_context(|| format!("no GPU on {seat}"))?,
-        };
+        let path = display_gpu(&seat)?;
         let node = DrmNode::from_path(&path)
             .with_context(|| format!("{} is not a DRM node", path.display()))?;
 
@@ -194,6 +189,7 @@ impl Drm {
             gpu: None,
         };
 
+        let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
         for (device_id, path) in udev.device_list() {
             if device_id == node.dev_id() {
                 drm.gpu_added(hearth, path)?;
@@ -350,13 +346,11 @@ impl Drm {
                 {
                     tracing::error!("cannot open {}: {error:#}", path.display());
                 }
-                self.find_display_gpu(hearth);
             }
             UdevEvent::Changed { device_id } => {
                 if device_id == self.node.dev_id() {
                     self.scan_connectors(hearth);
                 }
-                self.find_display_gpu(hearth);
             }
             UdevEvent::Removed { device_id } => {
                 if device_id == self.node.dev_id() {
@@ -395,7 +389,6 @@ impl Drm {
                 gpu.retired.clear();
                 gpu.keep_dark_outputs_off();
                 self.scan_connectors(hearth);
-                self.find_display_gpu(hearth);
                 hearth.queue_redraw_all();
             }
         }
@@ -472,30 +465,6 @@ impl Drm {
         tracing::info!(device = %path.display(), "GPU opened");
         self.scan_connectors(hearth);
         Ok(())
-    }
-
-    /// Leaves a GPU without connectors for one that has some: the driver of the display
-    /// engine may start after that of the part that draws. A card is announced before its
-    /// connectors, and changes at each of them.
-    fn find_display_gpu(&mut self, hearth: &mut Hearth) {
-        if !self.is_active() || self.gpu.as_ref().is_none_or(|gpu| gpu.has_connectors()) {
-            return;
-        }
-        let found = display_gpu(&self.session.seat()).and_then(|path| {
-            path.map(|path| Ok((DrmNode::from_path(&path)?, path)))
-                .transpose()
-        });
-        match found {
-            Ok(Some((node, path))) if node != self.node => {
-                self.gpu_removed(hearth);
-                self.node = node;
-                if let Err(error) = self.gpu_added(hearth, &path) {
-                    tracing::error!("cannot open {}: {error:#}", path.display());
-                }
-            }
-            Ok(_) => {}
-            Err(error) => tracing::error!("cannot find the GPU of the displays: {error:#}"),
-        }
     }
 
     fn gpu_removed(&mut self, hearth: &mut Hearth) {
@@ -625,14 +594,6 @@ impl DisplayDriver for Drm {
 }
 
 impl Gpu {
-    /// Whether it can drive displays. True if that cannot be read, so that it is kept.
-    fn has_connectors(&self) -> bool {
-        self.outputs
-            .device()
-            .resource_handles()
-            .map_or(true, |resources| !resources.connectors().is_empty())
-    }
-
     /// Feedback for the surfaces shown through `drm_output`: the scan-out
     /// tranche lists the formats both its planes and the renderer accept.
     fn surface_feedback(&self, drm_output: &GpuOutput) -> anyhow::Result<SurfaceFeedback> {
