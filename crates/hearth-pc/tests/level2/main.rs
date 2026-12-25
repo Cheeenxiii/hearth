@@ -138,6 +138,9 @@ fn an_interrupted_preparation_is_started_again() -> TestResult {
         game.signal(signal)?;
         assert_eq!(game.wait()?.code(), status);
         assert!(!console.path("cache/environments").exists());
+        // The unit's PID namespace would end it with the engine.
+        let preparation = fs::read_to_string(console.path("log.preparing"))?;
+        kill("KILL", preparation.trim())?;
 
         console.hold_preparation(false)?;
         assert_eq!(console.play("ann", "")?.status()?, 0);
