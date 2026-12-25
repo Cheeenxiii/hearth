@@ -58,6 +58,7 @@ const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
 
 const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
+const GAMEPAD_GONE: Event = compositor("controller disconnected", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
@@ -875,6 +876,15 @@ impl Driver {
         println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
+
+    /// Unplugs the gamepad, the only one, during play, which pauses the game, and plugs it in
+    /// again, which resumes it.
+    pub fn unplug_during_play(&mut self) -> Result<()> {
+        self.controller.unplug()?;
+        self.wait(&[GAMEPAD_GONE, self.engine.paused()])?;
+        self.controller.plug_in()?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME, self.engine.resumed()])
     }
 }
 

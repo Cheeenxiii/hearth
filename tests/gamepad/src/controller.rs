@@ -91,6 +91,16 @@ impl Controller {
         })
     }
 
+    pub fn unplug(&mut self) -> Result<()> {
+        self.gadget.unplug().context("unplugging the USB gamepad")
+    }
+
+    pub fn plug_in(&mut self) -> Result<()> {
+        self.gadget
+            .plug_in()
+            .context("plugging the USB gamepad in again")
+    }
+
     /// Fails if udev gives the player's session the gamepad itself, whose input games must get
     /// from InputPlumber alone.
     pub fn check_out_of_reach(&self) -> Result<()> {
