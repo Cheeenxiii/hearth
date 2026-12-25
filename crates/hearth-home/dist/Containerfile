@@ -1,0 +1,17 @@
+# The home service in a container: the static program, its licences, and nothing else. The
+# context is a directory with usr/bin/hearth-home and an empty data/ (docs/home-service.md).
+FROM scratch
+
+COPY usr /usr
+# A new volume takes the owner of the directory that it covers. No account of a machine
+# should have this number.
+COPY --chown=65532:65532 --chmod=0700 data /data
+# Empty unless a directory of games is mounted there.
+WORKDIR /games
+
+USER 65532:65532
+ENV HEARTH_HOME_DATA=/data HEARTH_HOME_GAMES=/games
+VOLUME /data
+
+ENTRYPOINT ["/usr/bin/hearth-home"]
+CMD ["serve"]

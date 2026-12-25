@@ -1,0 +1,48 @@
+[Unit]
+Description=Home service of Hearth
+Documentation=https://github.com/hearth-console/hearth/blob/main/docs/home-service.md
+# For the addresses of the machine. It looks at them again later.
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/hearth-home serve
+Restart=on-failure
+RestartSec=10
+# An account that exists while the service runs, and /var/lib/hearth-home, which it keeps.
+DynamicUser=yes
+StateDirectory=hearth-home
+StateDirectoryMode=0700
+UMask=0077
+
+# After everything else on the machine.
+CPUWeight=10
+IOWeight=10
+Nice=10
+IOSchedulingPriority=7
+
+# DynamicUser= makes the whole system read-only but for the directory above. A directory of
+# games in a home has to be mounted elsewhere: docs/home-service.md tells how.
+ProtectHome=tmpfs
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

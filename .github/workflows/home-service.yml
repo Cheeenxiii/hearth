@@ -1,0 +1,80 @@
+# The home service on one kind of machine, the same on each: its static build, in the
+# container and under the unit that docs/home-service.md installs.
+name: Home service
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: The label of the hosted runner
+        type: string
+        required: true
+      target:
+        description: The Rust target of its processor
+        type: string
+        required: true
+      save-cache:
+        description: Whether the scheduled runs of main and those by hand save the compiled dependencies
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    name: Home service, static and in its container
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/packages
+        with:
+          packages: musl-tools
+      - uses: ./.github/actions/toolchain
+      - run: rustup target add "$TARGET"
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: home-service
+          save: ${{ inputs.save-cache }}
+      - name: Build
+        env:
+          # For SQLite. Rust brings its own copy of musl to link with.
+          TARGET_CC: musl-gcc
+        run: cargo build --release --locked --package hearth-home --target "$TARGET"
+      - name: The program needs no library
+        # Named, it has `pipefail`: without it, a readelf that fails would pass.
+        shell: bash
+        run: |
+          install -D --target-directory="$RUNNER_TEMP/tree/usr/bin" "target/$TARGET/release/hearth-home"
+          mkdir "$RUNNER_TEMP/tree/data"
+          readelf --wide --program-headers --dynamic "$RUNNER_TEMP/tree/usr/bin/hearth-home" | tee headers
+          ! grep --extended-regexp 'INTERP|NEEDED' headers
+      - name: The container starts, answers and stops
+        run: |
+          docker build --tag hearth-home --file crates/hearth-home/dist/Containerfile "$RUNNER_TEMP/tree"
+          docker run --detach --name hearth-home --network host --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --volume hearth-home:/data hearth-home
+          timeout 30 sh -c 'until docker exec hearth-home hearth-home status; do sleep 1; done'
+          docker stop hearth-home
+          # 137 if it had to be killed.
+          test "$(docker inspect --format '{{.State.ExitCode}}' hearth-home)" = 0
+      - name: The unit starts, answers and stops
+        run: |
+          sudo install --target-directory=/usr/local/bin "$RUNNER_TEMP/tree/usr/bin/hearth-home"
+          sudo install --mode=0644 --target-directory=/etc/systemd/system crates/hearth-home/dist/hearth-home.service
+          systemd-analyze verify /etc/systemd/system/hearth-home.service
+          sudo systemctl start hearth-home
+          sudo timeout 30 sh -c 'until hearth-home status; do sleep 1; done'
+          sudo systemctl stop hearth-home
+          test "$(systemctl show --property=Result --value hearth-home)" = success
+      - name: Show the logs
+        if: failure()
+        run: |
+          docker logs hearth-home || true
+          sudo journalctl --no-pager --unit=hearth-home

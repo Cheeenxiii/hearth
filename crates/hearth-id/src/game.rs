@@ -6,9 +6,11 @@ use std::io;
 use std::path::Path;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub struct GameId([u8; 32]);
 
 impl GameId {
@@ -96,6 +98,20 @@ impl FromStr for GameId {
                 .ok_or_else(invalid)?;
         }
         Ok(Self(bytes))
+    }
+}
+
+impl TryFrom<String> for GameId {
+    type Error = InvalidGameId;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<GameId> for String {
+    fn from(id: GameId) -> Self {
+        id.to_string()
     }
 }
 

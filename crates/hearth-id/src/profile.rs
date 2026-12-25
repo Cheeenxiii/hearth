@@ -3,10 +3,12 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use uuid::{Uuid, Variant, Version};
 
 /// The id of a player profile ([ADR 0029](../../../docs/adr/0029-player-profiles.md)).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub struct ProfileId(Uuid);
 
 impl ProfileId {
@@ -46,6 +48,20 @@ impl FromStr for ProfileId {
             .map(Self)
             .filter(|id| id.to_string() == s)
             .ok_or_else(|| InvalidProfileId(s.to_owned()))
+    }
+}
+
+impl TryFrom<String> for ProfileId {
+    type Error = InvalidProfileId;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<ProfileId> for String {
+    fn from(id: ProfileId) -> Self {
+        id.to_string()
     }
 }
 

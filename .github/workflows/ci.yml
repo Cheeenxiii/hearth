@@ -114,6 +114,16 @@ jobs:
       runner: ubuntu-24.04
       save-cache: true
 
+  home-service:
+    name: x86-64
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
+    uses: ./.github/workflows/home-service.yml
+    with:
+      runner: ubuntu-24.04
+      target: x86_64-unknown-linux-musl
+      save-cache: true
+
   games-systemd:
     name: Game units under a systemd user manager
     needs: scope
@@ -187,7 +197,7 @@ jobs:
     name: Checks
     # A cancelled run fails the check too, without waiting for a runner to say so.
     if: ${{ !cancelled() }}
-    needs: [scope, reuse, navigation, lint, tests, games-systemd, dependencies]
+    needs: [scope, reuse, navigation, lint, tests, home-service, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

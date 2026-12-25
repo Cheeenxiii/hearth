@@ -1,5 +1,5 @@
 //! `cargo xtask licenses`: the notices of the crates linked into the image's
-//! programs ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
+//! programs and the home service ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
 
 mod crates;
 pub mod files;
@@ -43,6 +43,9 @@ const PACKAGES: [&str; 9] = [
     "hearth-shell",
 ];
 
+/// The home service, which is published apart from the image.
+const HOME: &str = "hearth-home";
+
 /// Where the image installs licence texts and notices.
 const LICENSES_DIR: &str = "usr/share/licenses";
 
@@ -55,11 +58,17 @@ pub struct Args {
 #[derive(Subcommand)]
 enum Command {
     /// The crates of Hearth's programs, the code from other projects in its own
-    /// sources, and Rust's standard library.
+    /// sources, and Rust's standard library. Checks those of the home service too.
     Hearth {
         /// The image's tree, with the programs already in `usr/bin` [default: only check].
         #[arg(long, value_name = "DIR")]
         destdir: Option<PathBuf>,
+    },
+    /// The same for the static builds of the home service, with the C library.
+    Home {
+        /// The tree of the container.
+        #[arg(long, value_name = "DIR")]
+        destdir: PathBuf,
     },
     /// The crates of InputPlumber.
     Inputplumber {
@@ -75,9 +84,11 @@ enum Command {
 pub fn run(args: &Args) -> Result<()> {
     match &args.command {
         Command::Hearth { destdir } => hearth(destdir.as_deref()),
+        Command::Home { destdir } => home(&destdir.join(LICENSES_DIR)),
         Command::Inputplumber { source, destdir } => {
             let texts = repo_root().join("image/inputplumber/licenses");
             let graph = Graph::load(source, &["inputplumber"], &texts)?;
+            check_used(&graph.unused)?;
             println!("{} crates checked", graph.crates.len());
             if let Some(destdir) = destdir {
                 graph.install(&destdir.join(LICENSES_DIR))?;
@@ -88,41 +99,79 @@ pub fn run(args: &Args) -> Result<()> {
 }
 
 fn hearth(destdir: Option<&Path>) -> Result<()> {
-    let root = repo_root();
-    let graph = Graph::load(&root, &PACKAGES, &root.join("image/licenses"))?;
-    println!("{} crates checked", graph.crates.len());
-    let sources = tagged_sources(&root, &graph.own)?;
-    let notices = notice::collect(&root, &sources)?;
-    for source in &sources {
-        ensure!(
-            notices.lines().any(|line| Path::new(line) == source),
-            "no notice was found in {}",
-            source.display()
-        );
-    }
+    let image = Notices::collect(&PACKAGES)?;
+    let home = Notices::collect(&[HOME])?;
+    check_used(&(&image.graph.unused & &home.graph.unused))?;
     let Some(destdir) = destdir else {
         return Ok(());
     };
     check_programs(&destdir.join("usr/bin"))?;
-    let licenses = destdir.join(LICENSES_DIR);
-    graph.install(&licenses)?;
+    image.install(&destdir.join(LICENSES_DIR))
+}
 
-    let hearth = licenses.join("hearth");
-    for file in files_under(&root.join("LICENSES"))? {
-        copy(
-            &root.join("LICENSES").join(&file),
-            &hearth.join(&file),
-            0o644,
-        )?;
-    }
-    let path = hearth.join("NOTICES");
-    fs::write(&path, notices).with_context(|| format!("failed to write {}", path.display()))?;
-
+fn home(licenses: &Path) -> Result<()> {
+    Notices::collect(&[HOME])?.install(licenses)?;
     copy(
-        &crates::sysroot()?.join("share/doc/rust/COPYRIGHT-library.html"),
-        &licenses.join("rust/COPYRIGHT-library.html"),
+        &repo_root().join("crates/hearth-home/dist/licenses/musl.txt"),
+        &licenses.join("musl/COPYRIGHT"),
         0o644,
     )
+}
+
+/// Fails if a text is kept for a crate that nothing is built from.
+fn check_used(unused: &BTreeSet<String>) -> Result<()> {
+    ensure!(
+        unused.is_empty(),
+        "crates.toml names crates that are not used: {unused:?}"
+    );
+    Ok(())
+}
+
+/// What comes with programs of Hearth.
+struct Notices {
+    graph: Graph,
+    /// The notices of the code from other projects in Hearth's own sources.
+    sources: String,
+}
+
+impl Notices {
+    /// Checks and collects those of the programs that `packages` build.
+    fn collect(packages: &[&str]) -> Result<Self> {
+        let root = repo_root();
+        let graph = Graph::load(&root, packages, &root.join("image/licenses"))?;
+        println!("{} crates checked", graph.crates.len());
+        let tagged = tagged_sources(&root, &graph.own)?;
+        let sources = notice::collect(&root, &tagged)?;
+        for source in &tagged {
+            ensure!(
+                sources.lines().any(|line| Path::new(line) == source),
+                "no notice was found in {}",
+                source.display()
+            );
+        }
+        Ok(Self { graph, sources })
+    }
+
+    fn install(&self, licenses: &Path) -> Result<()> {
+        let root = repo_root();
+        self.graph.install(licenses)?;
+        let hearth = licenses.join("hearth");
+        for file in files_under(&root.join("LICENSES"))? {
+            copy(
+                &root.join("LICENSES").join(&file),
+                &hearth.join(&file),
+                0o644,
+            )?;
+        }
+        let path = hearth.join("NOTICES");
+        fs::write(&path, &self.sources)
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        copy(
+            &crates::sysroot()?.join("share/doc/rust/COPYRIGHT-library.html"),
+            &licenses.join("rust/COPYRIGHT-library.html"),
+            0o644,
+        )
+    }
 }
 
 /// Fails unless [`PROGRAMS`] are the programs of Hearth in `bin`.

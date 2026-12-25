@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use hearth_games::{InstallerKind, SystemId};
@@ -168,6 +169,20 @@ impl Candidate {
         }
     }
 
+    /// Where the one file of a game without `files` is, and its size.
+    pub(crate) fn content(&self) -> (At, u64) {
+        match &self.source {
+            Source::ZipEntry { entry: game, .. }
+            | Source::Package {
+                package: Package { game, .. },
+                ..
+            } => (At::Entry(game.index), game.size),
+            Source::File { path } | Source::Folder { path } | Source::Installer { path, .. } => {
+                (At::File(path.clone()), self.size)
+            }
+        }
+    }
+
     /// The archive the game is in, if it is in one.
     pub(crate) fn open_archive(&self) -> Result<Option<Archive>, PackageError> {
         match &self.source {
@@ -249,23 +264,34 @@ impl DriveContents {
     }
 }
 
-impl Library {
-    /// Lists the games on the drive whose file systems are mounted at `mounts` that
-    /// `systems` run, calling `checked` with the number of game files, packages and ZIP
-    /// archives examined so far. `None` when `interrupt` was set. Fails only when none of
-    /// the mounts can be read; unreadable folders below them are logged and skipped.
-    /// Blocks on the drive: call it off the UI thread.
-    pub fn scan(
+/// Finds the games of a drive. It needs no library, and so does not know which of them are
+/// on the console.
+#[derive(Clone, Copy, Debug)]
+pub struct Finder<'a> {
+    /// The systems whose games are looked for.
+    pub systems: &'a [SystemId],
+    /// Whether the installers of Windows games count as games.
+    pub installers: bool,
+    /// The program that runs [`read_disc`](crate::read_disc).
+    pub disc_reader: &'a Path,
+    pub interrupt: &'a Interrupt,
+}
+
+impl Finder<'_> {
+    /// The games on the drive whose file systems are mounted at `mounts`, in no particular
+    /// order, those that look the same included. The rest is as for [`Library::scan`].
+    pub fn find(
         &self,
         mounts: &[PathBuf],
-        systems: &[SystemId],
-        interrupt: &Interrupt,
         mut checked: impl FnMut(u64),
-    ) -> Result<Option<DriveContents>> {
+    ) -> io::Result<Option<DriveContents>> {
+        let Self {
+            systems, interrupt, ..
+        } = *self;
         let mut examined: Vec<Examined> = Vec::new();
         let mut windows_games = Vec::new();
         let mut programs = Vec::new();
-        let installs = self.installers.is_some() && systems.contains(&SystemId::Pc);
+        let installs = self.installers && systems.contains(&SystemId::Pc);
         let mut files = 0;
         let mut pending: Vec<_> = mounts
             .iter()
@@ -274,7 +300,7 @@ impl Library {
         let mut unread_mounts = 0;
         let mut unread = false;
         let disc_reader = DiscReader {
-            program: &self.disc_reader,
+            program: self.disc_reader,
             interrupt,
         };
         // The discs that a list names, which may be in folders not yet read.
@@ -290,7 +316,7 @@ impl Library {
                         if unread_mounts == mounts.len() {
                             return match interrupt.wait(REMOVAL_REPORTED_WITHIN) {
                                 Some(_) => Ok(None),
-                                None => Err(error.into()),
+                                None => Err(error),
                             };
                         }
                     }
@@ -453,6 +479,32 @@ impl Library {
             contents.games.append(&mut found.contents.games);
             contents.refused.append(&mut found.contents.refused);
         }
+        Ok(Some(contents))
+    }
+}
+
+impl Library {
+    /// Lists the games on the drive whose file systems are mounted at `mounts` that
+    /// `systems` run, calling `checked` with the number of game files, packages and ZIP
+    /// archives examined so far. `None` when `interrupt` was set. Fails only when none of
+    /// the mounts can be read; unreadable folders below them are logged and skipped.
+    /// Blocks on the drive: call it off the UI thread.
+    pub fn scan(
+        &self,
+        mounts: &[PathBuf],
+        systems: &[SystemId],
+        interrupt: &Interrupt,
+        checked: impl FnMut(u64),
+    ) -> Result<Option<DriveContents>> {
+        let finder = Finder {
+            systems,
+            installers: self.installers.is_some(),
+            disc_reader: &self.disc_reader,
+            interrupt,
+        };
+        let Some(mut contents) = finder.find(mounts, checked)? else {
+            return Ok(None);
+        };
 
         // Of files with the same name and size, listed once, one with an image beside it
         // is kept.
