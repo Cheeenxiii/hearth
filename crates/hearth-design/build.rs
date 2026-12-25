@@ -6,9 +6,19 @@
 
 use std::error::Error;
 
+#[cfg(feature = "qt")]
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(feature = "qt")]
+    build_module()?;
+    println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=assets");
+    Ok(())
+}
+
+#[cfg(feature = "qt")]
+fn build_module() -> Result<(), Box<dyn Error>> {
     hearth_qt_build::forget_types_of_last_build("Hearth.Design")?;
     let module = QmlModule::new("Hearth.Design")
         .depend("QtQuick")
@@ -51,7 +61,5 @@ fn main() -> Result<(), Box<dyn Error>> {
         .file("src/text_entry_bridge.rs")
         .build()
         .export();
-    println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-changed=assets");
     Ok(())
 }

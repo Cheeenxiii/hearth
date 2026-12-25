@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use super::Kind;
 
 /// The grid of the keyboard, which the keys cover without a hole.
-pub(crate) const COLUMNS: u8 = 12;
-pub(crate) const ROWS: u8 = 5;
+pub const COLUMNS: u8 = 12;
+pub const ROWS: u8 = 5;
 
 const DIGITS: &str = "1234567890";
 const SYMBOLS: [&str; 3] = ["!\"#$%&()=?+*", ":;<>[]{}\\|~^", "-_'@/,.`€£¥°"];
@@ -101,14 +101,14 @@ impl Placed {
 
 /// What the keys read: a page, the letters in either case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Face {
+pub enum Face {
     Letters,
     Capitals,
     Symbols,
 }
 
 impl Face {
-    pub(crate) const ALL: [Self; 3] = [Self::Letters, Self::Capitals, Self::Symbols];
+    pub const ALL: [Self; 3] = [Self::Letters, Self::Capitals, Self::Symbols];
 
     pub(super) fn page(self) -> Page {
         match self {
@@ -118,7 +118,7 @@ impl Face {
     }
 
     /// What the key of a character reads.
-    pub(crate) fn label(self, c: char) -> char {
+    pub fn label(self, c: char) -> char {
         match self {
             Self::Capitals => capital(c),
             Self::Letters | Self::Symbols => c,
