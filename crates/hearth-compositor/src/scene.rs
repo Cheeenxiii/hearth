@@ -19,9 +19,9 @@ use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
-use smithay::utils::{Logical, Size};
+use smithay::utils::{Logical, Rectangle, Size};
 
-use crate::layout::Layer;
+use crate::layout::{self, Layer};
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
 use crate::windows::ClientKind;
@@ -114,43 +114,7 @@ where
                 window,
                 rect,
                 alpha,
-            } => {
-                let Some(toplevel) = hearth.toplevels.get(*window) else {
-                    continue;
-                };
-                let geometry = toplevel.window.geometry();
-                let fit = hearth.fit(*window, *rect);
-                let origin = fit.origin.to_physical(1);
-                for (tree, at) in toplevel.trees() {
-                    elements.extend(
-                        render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
-                            renderer,
-                            &tree,
-                            origin + (at - geometry.loc).to_physical(1),
-                            1.0,
-                            *alpha,
-                            Kind::Unspecified,
-                        )
-                        .into_iter()
-                        .map(|element| {
-                            RescaleRenderElement::from_element(element, origin, fit.scale)
-                        })
-                        .map(OutputRenderElements::Window),
-                    );
-                }
-                if matches!(toplevel.kind, ClientKind::Game(_))
-                    && hearth.dialog_of(*window).is_none()
-                    && !(geometry.size == rect.size && toplevel.is_opaque())
-                {
-                    elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
-                        toplevel.backdrop.clone(),
-                        rect.to_physical(1),
-                        CommitCounter::default(),
-                        Color32F::BLACK * *alpha,
-                        Kind::Unspecified,
-                    )));
-                }
-            }
+            } => push_window(&mut elements, renderer, hearth, *window, *rect, *alpha),
             Layer::Retained {
                 toplevel,
                 rect,
@@ -165,6 +129,80 @@ where
     }
     elements.push(OutputRenderElements::Solid(image.fill()));
     Ok(elements)
+}
+
+/// Elements for the picture of the game `instance_id` alone, topmost first,
+/// laid out as on a display of `size`. None while it shows no window.
+pub fn game_elements<R>(
+    renderer: &mut R,
+    hearth: &Hearth,
+    instance_id: &str,
+    size: Size<i32, Logical>,
+) -> Vec<OutputRenderElements<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
+    let mut elements = Vec::new();
+    let layers = layout::game_alone(size, &hearth.entries(Instant::now()), instance_id);
+    for layer in layers.iter().rev() {
+        if let Layer::Window {
+            window,
+            rect,
+            alpha,
+        } = layer
+        {
+            push_window(&mut elements, renderer, hearth, *window, *rect, *alpha);
+        }
+    }
+    elements
+}
+
+/// Adds the elements of toplevel `index` drawn in `place`, topmost first.
+fn push_window<R>(
+    elements: &mut Vec<OutputRenderElements<R>>,
+    renderer: &mut R,
+    hearth: &Hearth,
+    index: usize,
+    place: Rectangle<i32, Logical>,
+    alpha: f32,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
+    let Some(toplevel) = hearth.toplevels.get(index) else {
+        return;
+    };
+    let geometry = toplevel.window.geometry();
+    let fit = hearth.fit(index, place);
+    let origin = fit.origin.to_physical(1);
+    for (tree, at) in toplevel.trees() {
+        elements.extend(
+            render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+                renderer,
+                &tree,
+                origin + (at - geometry.loc).to_physical(1),
+                1.0,
+                alpha,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
+            .map(OutputRenderElements::Window),
+        );
+    }
+    if matches!(toplevel.kind, ClientKind::Game(_))
+        && hearth.dialog_of(index).is_none()
+        && !(geometry.size == place.size && toplevel.is_opaque())
+    {
+        elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
+            toplevel.backdrop.clone(),
+            place.to_physical(1),
+            CommitCounter::default(),
+            Color32F::BLACK * alpha,
+            Kind::Unspecified,
+        )));
+    }
 }
 
 #[cfg(test)]

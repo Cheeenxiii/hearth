@@ -110,3 +110,26 @@ fn render_node(devices: &Path, device: u64) -> io::Result<PathBuf> {
         .map(|name| Path::new("/dev/dri").join(name))
         .ok_or_else(|| io::ErrorKind::NotFound.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_render_node_is_that_of_the_same_device() -> io::Result<()> {
+        let devices = tempfile::tempdir()?;
+        for (number, nodes) in [
+            ("226:1", ["card1", "renderD129"]),
+            ("226:0", ["card0", "x"]),
+        ] {
+            for node in nodes {
+                fs::create_dir_all(devices.path().join(number).join("device/drm").join(node))?;
+            }
+        }
+        let of = |minor| render_node(devices.path(), rustix::fs::makedev(226, minor));
+        assert_eq!(of(1)?, Path::new("/dev/dri/renderD129"));
+        assert!(of(0).is_err(), "it has no render node");
+        assert!(of(2).is_err(), "there is no such device");
+        Ok(())
+    }
+}

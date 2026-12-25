@@ -15,7 +15,8 @@ mod gles;
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
@@ -25,7 +26,9 @@ use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
-use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::drm::{
+    DrmDevice, DrmDeviceFd, DrmEvent, DrmEventTime as Time, DrmNode, NodeType,
+};
 use smithay::backend::input::{
     AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, TouchSlot,
 };
@@ -51,11 +54,13 @@ use smithay::reexports::input::{DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::udev::{Device, DeviceType, Enumerator};
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{DeviceFd, Logical, Point, Raw};
-use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal, get_dmabuf};
 
-use crate::backend::{Backend, RenderOutcome};
+use crate::backend::{Backend, RenderOutcome, shared_memory};
+use crate::capture::{Drawn, GpuBuffers, Request};
 use crate::displays::{Description, DisplayDriver};
 use crate::input::keyboards::driver_of_keyboard;
 use crate::layout::Layer;
@@ -67,6 +72,9 @@ use crate::state::{FrameId, Hearth, State};
 /// Scan-out formats, in order of preference.
 const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Xrgb8888, Fourcc::Argb8888];
 
+/// Formats of the pictures that are captured, which have no transparency.
+const CAPTURE_FORMATS: [Fourcc; 2] = [Fourcc::Xrgb8888, Fourcc::Xbgr8888];
+
 type OutputManager = DrmOutputManager<
     GbmAllocator<DrmDeviceFd>,
     GbmFramebufferExporter<DrmDeviceFd>,
@@ -75,6 +83,8 @@ type OutputManager = DrmOutputManager<
 >;
 type GpuOutput =
     DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, FrameId, DrmDeviceFd>;
+
+pub use gles::Readback;
 
 pub struct Drm {
     session: LibSeatSession,
@@ -100,6 +110,10 @@ struct Gpu {
     /// can only be turned off once it is back.
     retired: Vec<Surface>,
     dmabuf_global: DmabufGlobal,
+    /// The same for the capture clients.
+    capture_global: DmabufGlobal,
+    /// The buffers that captures are drawn to.
+    capture_buffers: Arc<GpuBuffers>,
     notifier: RegistrationToken,
     /// Snapshots of the shell's home toplevels, whose textures belong to
     /// this renderer and go with it.
@@ -208,7 +222,9 @@ impl Drm {
         let loop_handle = hearth.loop_handle.clone();
         loop_handle
             .insert_source(udev, |event, _, state| {
-                let State { hearth, backend } = state;
+                let State {
+                    hearth, backend, ..
+                } = state;
                 if let Backend::Drm(drm) = backend {
                     drm.udev_event(hearth, event);
                 }
@@ -219,7 +235,9 @@ impl Drm {
                 if matches!(event, SessionEvent::PauseSession) {
                     state.cancel_touches();
                 }
-                let State { hearth, backend } = state;
+                let State {
+                    hearth, backend, ..
+                } = state;
                 if let Backend::Drm(drm) = backend {
                     drm.session_event(hearth, event);
                 }
@@ -337,6 +355,30 @@ impl Drm {
             .is_some_and(|gpu| gpu.renderer.import_dmabuf(dmabuf, None).is_ok())
     }
 
+    pub fn capture_buffers(&self) -> Option<Arc<GpuBuffers>> {
+        self.gpu
+            .as_ref()
+            .map(|gpu| Arc::clone(&gpu.capture_buffers))
+    }
+
+    /// Has the GPU draw a picture of the game to `buffer`.
+    pub fn capture(
+        &mut self,
+        hearth: &Hearth,
+        mut request: Request<'_>,
+        buffer: &WlBuffer,
+    ) -> anyhow::Result<Drawn> {
+        let gpu = self.gpu.as_mut().context("no GPU")?;
+        let elements = scene::game_elements(&mut gpu.renderer, hearth, request.game, request.size);
+        let target = get_dmabuf(buffer).ok().cloned();
+        gles::capture(&mut gpu.renderer, &mut request, &elements, target)
+    }
+
+    pub fn read_back(&mut self, readback: &Readback, buffer: &WlBuffer) -> anyhow::Result<()> {
+        let gpu = self.gpu.as_mut().context("no GPU")?;
+        shared_memory::write(buffer, gles::pixels(&mut gpu.renderer, readback)?)
+    }
+
     fn udev_event(&mut self, hearth: &mut Hearth, event: UdevEvent) {
         match event {
             UdevEvent::Added { device_id, path } => {
@@ -420,6 +462,18 @@ impl Drm {
             .dmabuf_state
             .create_global_with_default_feedback::<State>(&hearth.display_handle, &feedback);
 
+        let capture_global = hearth
+            .dmabuf_state
+            .create_global_with_default_feedback::<State>(&hearth.capture_display, &feedback);
+        let capture_buffers = Arc::new(GpuBuffers {
+            device: render_node.dev_id(),
+            formats: render_formats
+                .iter()
+                .filter(|format| CAPTURE_FORMATS.contains(&format.code))
+                .copied()
+                .collect(),
+        });
+
         let card = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -427,13 +481,21 @@ impl Drm {
         let node = self.node;
         let notifier = hearth
             .loop_handle
-            .insert_source(notifier, move |event, _, state| {
-                let State { hearth, backend } = state;
+            .insert_source(notifier, move |event, metadata, state| {
+                let State {
+                    hearth, backend, ..
+                } = state;
                 let Backend::Drm(drm) = backend else {
                     return;
                 };
                 match event {
-                    DrmEvent::VBlank(crtc) => drm.vblank(hearth, crtc),
+                    DrmEvent::VBlank(crtc) => {
+                        let time = match metadata.as_ref().map(|metadata| metadata.time) {
+                            Some(Time::Monotonic(time)) => time,
+                            Some(Time::Realtime(_)) | None => hearth.clock.now().into(),
+                        };
+                        drm.vblank(hearth, crtc, time);
+                    }
                     DrmEvent::Error(error) => tracing::error!(%error, "KMS error"),
                 }
             })
@@ -459,6 +521,8 @@ impl Drm {
             surfaces: HashMap::new(),
             retired: Vec::new(),
             dmabuf_global,
+            capture_global,
+            capture_buffers,
             notifier,
             snapshots: Snapshots::default(),
         }));
@@ -480,6 +544,9 @@ impl Drm {
         hearth
             .dmabuf_state
             .destroy_global::<State>(&hearth.display_handle, gpu.dmabuf_global);
+        hearth
+            .dmabuf_state
+            .destroy_global::<State>(&hearth.capture_display, gpu.capture_global);
         hearth.loop_handle.remove(gpu.notifier);
         tracing::info!("GPU removed");
     }
@@ -543,7 +610,8 @@ impl Drm {
         hearth.displays_changed(self, &gone, new);
     }
 
-    fn vblank(&mut self, hearth: &mut Hearth, crtc: crtc::Handle) {
+    /// Follows a vertical blank of `crtc` at `time` of `CLOCK_MONOTONIC`.
+    fn vblank(&mut self, hearth: &mut Hearth, crtc: crtc::Handle, time: Duration) {
         let Some(surface) = self
             .gpu
             .as_mut()
@@ -552,7 +620,7 @@ impl Drm {
             return;
         };
         match surface.drm_output.frame_submitted() {
-            Ok(Some(frame)) => hearth.frame_done(&surface.output, frame, true),
+            Ok(Some(frame)) => hearth.frame_done(&surface.output, frame, Some(time)),
             Ok(None) => tracing::debug!(
                 output = surface.output.name(),
                 "vertical blank of a frame queued by smithay"

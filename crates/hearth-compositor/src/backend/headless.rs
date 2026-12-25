@@ -20,14 +20,16 @@ use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::{Bind, ExportMem};
+use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::pixman::{FormatCode, Image};
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
-use crate::backend::RenderOutcome;
+use crate::backend::{RenderOutcome, shared_memory};
+use crate::capture::{Drawn, Request};
 use crate::displays::{Description, DisplayDriver, Identity, is_panel_connector};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
@@ -306,11 +308,37 @@ impl Headless {
         hearth
             .loop_handle
             .insert_source(Timer::from_deadline(refresh), move |_, _, state| {
-                state.hearth.frame_done(&output, frame, true);
+                let now = state.hearth.clock.now().into();
+                state.hearth.frame_done(&output, frame, Some(now));
                 TimeoutAction::Drop
             })
             .map_err(|e| e.error)?;
         Ok(RenderOutcome::Submitted)
+    }
+
+    /// Draws a picture of the game to `buffer`, which is shared memory.
+    pub fn capture_game(
+        &mut self,
+        hearth: &Hearth,
+        mut request: Request<'_>,
+        buffer: &WlBuffer,
+    ) -> anyhow::Result<Drawn> {
+        let size = request.size;
+        let elements = scene::game_elements(&mut self.renderer, hearth, request.game, size);
+        let Some(damage) = request.damage(&elements)? else {
+            return Ok(Drawn::Nothing);
+        };
+        let size = size.to_buffer(1, Transform::Normal);
+        let mut picture: Image<'_, '_> = self.renderer.create_buffer(Fourcc::Xrgb8888, size)?;
+        let mut framebuffer = self.renderer.bind(&mut picture)?;
+        // Pixman has drawn when it returns: there is no fence.
+        let _ = request.draw(&mut self.renderer, &mut framebuffer, &elements)?;
+        let region = Rectangle::from_size(size);
+        let mapping = self
+            .renderer
+            .copy_framebuffer(&framebuffer, region, Fourcc::Xrgb8888)?;
+        shared_memory::write(buffer, self.renderer.map_texture(&mapping)?)?;
+        Ok(Drawn::Finished { damage })
     }
 
     pub fn snapshot(&mut self, id: ToplevelId, root: &WlSurface, origin: Point<i32, Logical>) {

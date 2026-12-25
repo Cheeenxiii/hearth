@@ -252,6 +252,16 @@ pub fn arrange(
         .collect()
 }
 
+/// The layers of the game `instance_id` alone on a display of `size`, bottom
+/// to top.
+pub fn game_alone(size: Size<i32, Logical>, entries: &[Entry], instance_id: &str) -> Vec<Layer> {
+    windows_with(
+        entries,
+        |r| matches!(r, Role::Game { instance_id: id, .. } if id == instance_id),
+        &[size],
+    )
+}
+
 /// The toplevel that takes the touches at a position of `output`. While an
 /// overlay is mapped it is the topmost one, on the primary output, and
 /// nothing on the others, which are under it too. Otherwise it is the

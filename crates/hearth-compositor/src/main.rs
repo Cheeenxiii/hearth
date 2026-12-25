@@ -6,6 +6,8 @@
 
 mod accept;
 mod backend;
+mod capture;
+mod capture_protocol;
 mod controller_protocol;
 mod decoration_protocol;
 mod display_source;
@@ -38,6 +40,7 @@ use tracing_subscriber::prelude::*;
 
 use crate::backend::headless::{Headless, VirtualOutputSpec};
 use crate::backend::{Backend, control, drm::Drm};
+use crate::capture::Captures;
 use crate::service::Service;
 use crate::state::{Hearth, State};
 
@@ -96,13 +99,17 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         .map_err(|e| e.error)?;
 
     let display: Display<State> = Display::new()?;
-    display
-        .handle()
-        .backend_handle()
-        .set_default_max_buffer_size(CLIENT_BUFFER_SIZE);
+    let capture_display: Display<State> = Display::new()?;
+    for display in [&display, &capture_display] {
+        display
+            .handle()
+            .backend_handle()
+            .set_default_max_buffer_size(CLIENT_BUFFER_SIZE);
+    }
     let service = Service::start(&loop_handle)?;
     let mut hearth = Hearth::new(
         &display,
+        &capture_display,
         loop_handle.clone(),
         event_loop.get_signal(),
         service,
@@ -117,14 +124,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     } else {
         Backend::Drm(Drm::new(&mut hearth)?)
     };
-    hearth.listen(display)?;
+    hearth.listen(display, capture_display)?;
     // Last: a test that finds it finds the Wayland socket too.
     let control_socket = cli
         .control
         .map(|path| control::listen(&loop_handle, path))
         .transpose()?;
 
-    let mut state = State { hearth, backend };
+    let mut state = State {
+        hearth,
+        backend,
+        captures: Captures::default(),
+    };
     event_loop.run(None, &mut state, State::after_dispatch)?;
     drop(control_socket);
     Ok(())

@@ -19,6 +19,19 @@ pub mod hearth_shell {
     wayland_scanner::generate_server_code!("../../protocols/wayland/hearth-shell-v1.xml");
 }
 
+pub mod hearth_capture {
+    use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::*;
+    use wayland_server;
+
+    pub mod __interfaces {
+        use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::__interfaces::*;
+        wayland_scanner::generate_interfaces!("../../protocols/wayland/hearth-capture-v1.xml");
+    }
+    use self::__interfaces::*;
+
+    wayland_scanner::generate_server_code!("../../protocols/wayland/hearth-capture-v1.xml");
+}
+
 pub mod hearth_game {
     use smithay::reexports::wayland_protocols::xdg::shell::server::*;
     use wayland_server;

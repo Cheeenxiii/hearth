@@ -8,18 +8,24 @@
 pub mod control;
 pub mod drm;
 pub mod headless;
+mod shared_memory;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::output::Output;
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
+use crate::capture::{Drawn, GpuBuffers, Request};
 use crate::displays::{Description, DisplayDriver};
 use crate::layout::Layer;
 use crate::retained::ToplevelId;
 use crate::state::{FrameId, Hearth};
+
+pub use drm::Readback;
 
 pub enum Backend {
     Drm(drm::Drm),
@@ -124,6 +130,36 @@ impl Backend {
         match self {
             Backend::Drm(drm) => drm.import_dmabuf(dmabuf),
             Backend::Headless(_) => false,
+        }
+    }
+
+    /// The buffers of a GPU that `capture` draws to, besides shared memory.
+    pub fn capture_buffers(&self) -> Option<Arc<GpuBuffers>> {
+        match self {
+            Backend::Drm(drm) => drm.capture_buffers(),
+            Backend::Headless(_) => None,
+        }
+    }
+
+    /// Draws the picture `request` describes to `buffer`, which is one of
+    /// `capture_buffers` or shared memory of its size.
+    pub fn capture(
+        &mut self,
+        hearth: &Hearth,
+        request: Request<'_>,
+        buffer: &WlBuffer,
+    ) -> anyhow::Result<Drawn> {
+        match self {
+            Backend::Drm(drm) => drm.capture(hearth, request, buffer),
+            Backend::Headless(headless) => headless.capture_game(hearth, request, buffer),
+        }
+    }
+
+    /// Copies what the GPU has read back of a picture to `buffer`.
+    pub fn read_back(&mut self, readback: &Readback, buffer: &WlBuffer) -> anyhow::Result<()> {
+        match self {
+            Backend::Drm(drm) => drm.read_back(readback, buffer),
+            Backend::Headless(_) => anyhow::bail!("nothing is drawn by a GPU"),
         }
     }
 }
