@@ -2,3 +2,9 @@
 # H700, all of which have Nintendo's labels (70-hearth-button-labels.hwdb).
 evdev:name:gpio-keys-gamepad:*
  HEARTH_BUTTON_LABELS=nintendo
+
+# HEARTH_CONTROLLER_SHEET: the drawing of the machine. The product is the name that
+# the machine has in image/arm64/h700/loaders/machines.
+evdev:name:gpio-keys-gamepad:dmi:*:pnrg35xx-2024*
+evdev:name:gpio-keys-gamepad:dmi:*:pnrg35xx-plus*
+ HEARTH_CONTROLLER_SHEET=rg35xx

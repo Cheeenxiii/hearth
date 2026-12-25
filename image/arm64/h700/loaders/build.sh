@@ -4,7 +4,9 @@
 # which write.sh puts on the card (ADR 0069). Called by `cargo xtask image` with a new
 # directory to work in: build.sh <work> <output>
 #
-# The files differ only in the machine that U-Boot tells systemd-stub about.
+# The files differ only in the machine that U-Boot names: to systemd-stub by the
+# `compatible` of its device tree, and to the system by the `model`, which U-Boot
+# writes to the SMBIOS table as the name of the product.
 #
 # The sources come from their repositories at build time, checked by their commit
 # hashes.
@@ -41,6 +43,7 @@ grep -v '^#' "$here/machines" | while read -r machine compatible; do
 #include "sun50i-h700-anbernic-rg35xx-2024.dts"
 
 / {
+	model = "$machine";
 	compatible = "$compatible", "allwinner,sun50i-h700";
 };
 DTS
