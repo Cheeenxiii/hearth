@@ -49,7 +49,14 @@ fn play(home: &Path) -> Result<()> {
     ensure!(prepared == ORIGINAL, "{prepared:?} was prepared");
 
     let presses = home.join("presses");
-    beside_the_window(move || controller::count_presses(|| add_a_byte(&presses)));
+    beside_the_window(move || {
+        controller::follow(|controller| {
+            let presses = presses.clone();
+            beside_the_window(move || {
+                controller::count_presses(controller, || add_a_byte(&presses))
+            });
+        })
+    });
     beside_the_window(sound::play);
     let played = home.join("played");
     beside_the_window(move || {
