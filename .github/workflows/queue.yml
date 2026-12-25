@@ -1,0 +1,28 @@
+# The merge queue tests an entry on a branch of its own. When an entry ahead leaves,
+# it deletes the branches of those behind and tests them again on new ones, but GitHub
+# lets the runs of the deleted branches go on. Nothing waits for their result, so they
+# stop here and leave their runners to the new ones.
+name: Queue
+
+on: delete
+
+permissions:
+  actions: write
+
+jobs:
+  stop:
+    name: Stop the runs of a deleted branch
+    if: ${{ startsWith(github.event.ref, 'gh-readonly-queue/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          BRANCH: ${{ github.event.ref }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --branch "$BRANCH" --json databaseId,status \
+            --jq '.[] | select(.status != "completed") | .databaseId' |
+            while read -r run; do
+              gh run cancel "$run"
+            done
