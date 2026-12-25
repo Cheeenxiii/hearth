@@ -17,6 +17,7 @@ Item {
     property alias marked: disc.marked
     property alias surface: disc.surface
     property bool spinner: false
+    property bool touched: false
 
     implicitHeight: disc.height + metrics.space3 + label.implicitHeight
 
@@ -29,6 +30,7 @@ Item {
         transform: Lift {
             target: disc
             focused: disc.focused
+            touched: root.touched
             focusScale: Tokens.tileFocusScale
         }
 

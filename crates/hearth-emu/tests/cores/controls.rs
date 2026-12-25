@@ -14,6 +14,7 @@ use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{Controller, Memory};
 use crate::machine::Machine;
 use crate::multitap::Multitaps;
+use crate::touch::Stylus;
 use crate::{
     BLASTEM, Core, MELONDS_DS, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL,
     core_directory, manifest, manifest_values,
@@ -474,17 +475,17 @@ impl Running {
 }
 
 /// A controller with the layout of the core's engine manifest, in which the
-/// button of the stylus presses nothing.
+/// buttons of the stylus press nothing.
 pub fn controller(name: &str) -> anyhow::Result<Mapper> {
     let mut buttons = manifest_values(name, "--button")?
         .iter()
         .map(|button| button.parse::<Button>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
+    let shares_stick = manifest_values(name, "--stylus-shares-stick")? == ["true"];
     for position in manifest_values(name, "--stylus")? {
-        buttons.push(Button::unused(
-            position.parse().map_err(anyhow::Error::msg)?,
-        ));
+        let position = position.parse().map_err(anyhow::Error::msg)?;
+        buttons.extend(Stylus::buttons(position, shares_stick));
     }
     let stick = manifest_values(name, "--dpad-stick")?
         .first()

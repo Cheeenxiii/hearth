@@ -45,6 +45,9 @@ pub struct Disk {
     pub model: Option<String>,
     /// In bytes.
     pub size: u64,
+    /// The name that udisks2 gives its drive, by model and serial number: another disk may
+    /// take the kernel's.
+    pub drive: String,
 }
 
 /// Whether the console started from the installation medium, which offers

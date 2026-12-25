@@ -25,6 +25,7 @@ Item {
     // The position of the tile that shows the spinner; -1 for none.
     property int spinnerIndex: -1
     property color surface: Tokens.bgBase
+    property bool takesTouch: false
 
     readonly property int tiles: shell.profiles.length + (addTile ? 1 : 0)
     readonly property real tileWidth: metrics.profileTileWidth(available)
@@ -38,6 +39,8 @@ Item {
     readonly property real fullHeight: tileWidth - 2 * ringRoom + metrics.space3 + 2 * metrics.labelLine
     property int first: 0
     property real scroll: first * step
+
+    signal tapped(int index, int finger)
 
     function widthOf(columns) {
         return columns * step - metrics.profileTileGap;
@@ -75,6 +78,8 @@ Item {
             model: root.shell.profiles
 
             delegate: ProfileTile {
+                id: tile
+
                 required property int index
                 required property var modelData
 
@@ -87,6 +92,15 @@ Item {
                 focused: root.showsFocus && index === root.focusIndex
                 spinner: index === root.spinnerIndex
                 surface: root.surface
+                touched: tap.pressed
+
+                Tap {
+                    id: tap
+
+                    metrics: root.metrics
+                    enabled: root.takesTouch
+                    onTapped: point => root.tapped(tile.index, point.id)
+                }
             }
         }
 

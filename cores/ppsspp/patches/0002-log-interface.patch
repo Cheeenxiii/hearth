@@ -3,17 +3,25 @@ Run in a frontend without a log interface
 GET_LOG_INTERFACE is optional, and the core called the function it did not get.
 
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 3b2f10317..4fb6aa8c5 100644
+index 2bc99210..3a470581 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
-@@ -107,3 +107,4 @@
+@@ -128,7 +128,8 @@ namespace Libretro
+    static retro_audio_sample_batch_t audio_batch_cb;
+    static retro_input_poll_t input_poll_cb;
     static retro_input_state_t input_state_cb;
 -   static retro_log_printf_t log_cb;
 +   static void no_log(enum retro_log_level, const char *, ...) {}
 +   static retro_log_printf_t log_cb = no_log;
  
-@@ -1306,3 +1307,3 @@
+    bool g_pendingBoot = false;
+    std::string g_bootErrorString;
+@@ -1362,7 +1363,7 @@ void retro_deinit(void)
+    g_logManager.RemoveExternalLogCallback(log_callback_handle);
+    log_callback_handle = -1;
     g_logManager.Shutdown();
 -   log_cb = NULL;
 +   log_cb = no_log;
+ 
+    libretro_supports_bitmasks = false;
  

@@ -71,10 +71,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>They are at the front of home. You can unplug the drive.</source>
+        <source>They are at the front of home. You can unplug the USB drive.</source>
         <translation>
-            <numerusform>It is at the front of home. You can unplug the drive.</numerusform>
-            <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
+            <numerusform>It is at the front of home. You can unplug the USB drive.</numerusform>
+            <numerusform>They are at the front of home. You can unplug the USB drive.</numerusform>
         </translation>
     </message>
 </context>
