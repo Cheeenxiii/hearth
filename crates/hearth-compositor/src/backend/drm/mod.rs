@@ -1,4 +1,4 @@
-//! DRM/KMS backend: the seat's primary GPU, its connectors and its input
+//! DRM/KMS backend: the GPU that drives the seat's displays, its connectors and its input
 //! devices.
 //!
 //! The seat is taken through libseat (logind), so the compositor runs
@@ -13,7 +13,8 @@ mod connector;
 mod gles;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Context;
@@ -48,6 +49,7 @@ use smithay::reexports::drm::control::{connector as kms, crtc};
 use smithay::reexports::input::event::touch::TouchEventSlot;
 use smithay::reexports::input::{DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::udev::{Device, DeviceType, Enumerator};
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{DeviceFd, Logical, Point, Raw};
@@ -138,6 +140,35 @@ struct SurfaceFeedback {
     scanout: DmabufFeedback,
 }
 
+/// The GPU of `seat` to open: the one the firmware started with, else the first, among
+/// those that have connectors. On many ARM chips the display engine and the part that
+/// draws are two devices, and the second has none.
+fn display_gpu(seat: &str) -> anyhow::Result<PathBuf> {
+    let gpus: Vec<PathBuf> = udev::primary_gpu(seat)?
+        .into_iter()
+        .chain(udev::all_gpus(seat)?)
+        .collect();
+    for gpu in &gpus {
+        if has_connectors(gpu)
+            .with_context(|| format!("cannot look for the connectors of {}", gpu.display()))?
+        {
+            return Ok(gpu.clone());
+        }
+    }
+    gpus.into_iter()
+        .next()
+        .with_context(|| format!("no GPU on {seat}"))
+}
+
+fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
+    let device = Device::from_devnum(DeviceType::Character, std::fs::metadata(gpu)?.rdev())?;
+    let mut connectors = Enumerator::new()?;
+    connectors.match_parent(&device)?;
+    connectors.match_subsystem("drm")?;
+    connectors.match_property("DEVTYPE", "drm_connector")?;
+    Ok(connectors.scan_devices()?.next().is_some())
+}
+
 impl Drm {
     /// Takes the seat, opens its primary GPU and lights its displays.
     pub fn new(hearth: &mut Hearth) -> anyhow::Result<Drm> {
@@ -145,13 +176,7 @@ impl Drm {
             LibSeatSession::new().context("cannot take the seat through libseat")?;
         let seat = session.seat();
 
-        let primary_path = match udev::primary_gpu(&seat)? {
-            Some(path) => path,
-            None => udev::all_gpus(&seat)?
-                .into_iter()
-                .next()
-                .with_context(|| format!("no GPU on {seat}"))?,
-        };
+        let primary_path = display_gpu(&seat)?;
         let primary_node = DrmNode::from_path(&primary_path)
             .with_context(|| format!("{} is not a DRM node", primary_path.display()))?;
 
