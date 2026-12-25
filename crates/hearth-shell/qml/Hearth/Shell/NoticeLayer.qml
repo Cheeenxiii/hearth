@@ -212,6 +212,7 @@ Item {
                 case Shell.SoundOnTv:
                 case Shell.SoundOnDevice:
                     return "speaker-high";
+                case Shell.GameBeyondConsole:
                 case Shell.ControllerDisconnected:
                     return "game-controller";
                 case Shell.NetworkNeedsAccount:

@@ -24,6 +24,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.ps1]
 media = ["memory-card"]
 resume_points = false

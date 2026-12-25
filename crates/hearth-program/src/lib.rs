@@ -4,12 +4,10 @@
 //! plays its own sound and reads the controllers itself.
 
 pub mod child;
-mod compositor;
 mod exit;
 pub mod layers;
 pub mod namespace;
 mod session;
 
-pub use compositor::Compositor;
 pub use exit::{Exit, Failure, StatusContext, exit_code};
 pub use session::Session;

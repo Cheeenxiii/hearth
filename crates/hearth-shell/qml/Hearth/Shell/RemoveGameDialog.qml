@@ -2,7 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Removing a game from the console, over its options or its details.
+// Removing a game from the console, over its options, its details or the
+// list of those that fill the storage.
 QuestionDialog {
     id: root
 

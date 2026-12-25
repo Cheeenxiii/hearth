@@ -7,9 +7,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
 use crate::buttons::{ButtonMarks, ButtonsError, ConsoleButtons};
+use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
@@ -102,7 +104,9 @@ pub(crate) enum Arg {
     FillScreen,
     Vibration,
     Installed,
+    Gpu,
     GpuPower,
+    Vulkan,
     Language,
     InterfaceSize,
     ReducedMotion,
@@ -168,7 +172,9 @@ impl Arg {
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
             "{installed}" => Self::Installed,
+            "{gpu}" => Self::Gpu,
             "{gpu_power}" => Self::GpuPower,
+            "{vulkan}" => Self::Vulkan,
             "{language}" => Self::Language,
             "{interface_size}" => Self::InterfaceSize,
             "{reduced_motion}" => Self::ReducedMotion,
@@ -194,6 +200,10 @@ pub(crate) struct Placeholders<'a> {
     pub vibration: bool,
     /// In billions of operations a second, if it is known.
     pub gpu_power: Option<u32>,
+    /// What the GPU and its driver call themselves, if it is known.
+    pub gpu: Option<&'a str>,
+    /// Whether a driver offers Vulkan, if it is known.
+    pub vulkan: Option<bool>,
     pub program: &'a ProgramSettings,
 }
 
@@ -296,6 +306,7 @@ pub struct Engine {
     systems: Vec<SystemId>,
     saves: HashMap<SystemId, SystemSaves>,
     buttons: HashMap<SystemId, ConsoleButtons>,
+    requirements: Requirements,
     /// Absolute path of the program, `exec[0]`.
     program: String,
     /// `exec[1..]`.
@@ -317,6 +328,8 @@ impl Engine {
             saves: HashMap<String, SystemSaves>,
             #[serde(default)]
             buttons: HashMap<String, ConsoleButtons>,
+            #[serde(default)]
+            requires: Requirements,
         }
 
         if !is_engine_id(id) {
@@ -367,6 +380,7 @@ impl Engine {
             systems,
             saves,
             buttons,
+            requirements: raw.requires,
             program,
             args,
             install,
@@ -456,9 +470,9 @@ impl Engine {
             Arg::FillScreen => values.picture.fill_screen.to_string(),
             Arg::Vibration => values.vibration.to_string(),
             Arg::Installed => values.installed.to_string(),
-            Arg::GpuPower => values
-                .gpu_power
-                .map_or_else(|| "unknown".to_owned(), |power| power.to_string()),
+            Arg::Gpu => known(values.gpu),
+            Arg::GpuPower => known(values.gpu_power),
+            Arg::Vulkan => known(values.vulkan),
             Arg::Language => values.program.language.to_owned(),
             Arg::InterfaceSize => values.program.interface_size.to_owned(),
             Arg::ReducedMotion => values.program.reduced_motion.to_string(),
@@ -475,6 +489,11 @@ impl Engine {
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
+}
+
+/// The value of a placeholder that the drivers may not tell.
+fn known(value: Option<impl ToString>) -> String {
+    value.map_or_else(|| "unknown".to_owned(), |value| value.to_string())
 }
 
 /// The program of a command line and its arguments, parsed by `parse`.
@@ -610,6 +629,18 @@ impl Engines {
         Self { by_system, refused }
     }
 
+    /// The systems whose engine needs something that `machine` lacks.
+    pub fn beyond(&self, machine: &Machine) -> Vec<SystemId> {
+        SystemId::ALL
+            .into_iter()
+            .filter(|&system| {
+                self.for_system(system).is_some_and(|engine| {
+                    !engine.requirements.are_met(machine, std::env::consts::ARCH)
+                })
+            })
+            .collect()
+    }
+
     /// The engine that runs `system`, if one was accepted.
     pub fn for_system(&self, system: SystemId) -> Option<&Engine> {
         self.by_system.get(&system)
@@ -678,7 +709,9 @@ resume_points = false
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -745,7 +778,9 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -763,6 +798,14 @@ exec = [
                 "true",
                 "--vibration",
                 "true",
+                "--gpu",
+                "unknown",
+                "--gpu-power",
+                "unknown",
+                "--pixel-power",
+                "225",
+                "--vulkan",
+                "unknown",
                 "/games/a/bin/a.exe",
             ]
         );
@@ -818,7 +861,9 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -856,7 +901,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -1069,7 +1116,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
@@ -1090,7 +1139,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/saves/x",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -1114,7 +1165,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
@@ -1131,7 +1184,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: chosen,
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
@@ -1139,12 +1194,20 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     }
 
     #[test]
-    fn command_substitutes_the_power_of_the_gpu() -> TestResult {
+    fn command_substitutes_what_the_drivers_tell() -> TestResult {
         let engine = Engine::parse(
             "e",
-            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\"]\n",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu}\", \"{gpu_power}\", \"{vulkan}\"]\n",
         )?;
-        for (gpu_power, argument) in [(Some(1638), "1638"), (None, "unknown")] {
+        for (gpu, gpu_power, vulkan, arguments) in [
+            (
+                Some("A GPU, 1.0"),
+                Some(1638),
+                Some(false),
+                ["A GPU, 1.0", "1638", "false"],
+            ),
+            (None, None, None, ["unknown"; 3]),
+        ] {
             let command = engine.command(&Placeholders {
                 system: SystemId::Psp,
                 content: "/g",
@@ -1153,10 +1216,12 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 save_dir: "/s",
                 picture: PictureSettings::default(),
                 vibration: true,
+                gpu,
                 gpu_power,
+                vulkan,
                 program: &program(),
             });
-            assert_eq!(command, ["/bin/e", argument]);
+            assert_eq!(command[1..], arguments);
         }
         Ok(())
     }
@@ -1175,7 +1240,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
@@ -1187,7 +1254,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: false,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
