@@ -127,6 +127,21 @@ fn a_second_service_is_refused_and_a_killed_one_is_replaced() -> Outcome {
 }
 
 #[test]
+fn an_empty_variable_is_not_a_setting() -> Outcome {
+    let root = tempfile::tempdir()?;
+    let mut serve = program(root.path(), "serve");
+    for name in ["GAMES", "NAME", "ALLOW", "HISTORY_LIMIT"] {
+        serve.env(format!("HEARTH_HOME_{name}"), "");
+    }
+    let _service = Running::start(&mut serve)?;
+    let answer = status(root.path())?;
+    let shown = text(&answer.stdout);
+    assert!(answer.status.success(), "{}", text(&answer.stderr));
+    assert!(!shown.contains("Games:"), "{shown}");
+    Ok(())
+}
+
+#[test]
 fn a_wrong_setting_is_explained() -> Outcome {
     let root = tempfile::tempdir()?;
     for (variable, value, expected) in [
@@ -136,7 +151,7 @@ fn a_wrong_setting_is_explained() -> Outcome {
             "10.9.0.0/24",
         ),
         ("HEARTH_HOME_HISTORY_LIMIT", "lots", "such as 20G"),
-        ("HEARTH_HOME_NAME", "", "a name has"),
+        ("HEARTH_HOME_NAME", " ", "a name has"),
         ("HEARTH_HOME_GAMES", "/missing", "cannot open /missing"),
     ] {
         let refused = program(root.path(), "serve")

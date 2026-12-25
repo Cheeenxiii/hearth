@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Arg, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use hearth_home::control::{Answer, Connection, Control, Request, Status};
 use hearth_home::reach::Network;
 use hearth_home::service::Service;
@@ -95,7 +95,9 @@ fn main() -> ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(READ_DISC.as_ref()) {
         return hearth_library::read_disc();
     }
-    let done = match Cli::parse().command {
+    let command = Cli::command().mut_subcommands(|command| command.mut_args(unless_empty));
+    let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|error| error.exit());
+    let done = match cli.command {
         Command::Serve(args) => serve(args),
         Command::Status(args) => status(&args),
     };
@@ -105,6 +107,17 @@ fn main() -> ExitCode {
             eprintln!("hearth-home: {error:#}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Leaves out the environment variable of an argument when it is empty, as a file of settings
+/// writes one that is not set.
+fn unless_empty(arg: Arg) -> Arg {
+    let value = arg.get_env().and_then(std::env::var_os);
+    if value.is_some_and(|value| value.is_empty()) {
+        arg.env(None::<&str>)
+    } else {
+        arg
     }
 }
 

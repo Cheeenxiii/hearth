@@ -81,6 +81,8 @@ Environment="HEARTH_HOME_NAME=Living room"
 | `--allow` | `HEARTH_HOME_ALLOW` | More addresses to answer, such as `10.8.0.0/24`: none. Several are separated by commas |
 | `--history-limit` | `HEARTH_HOME_HISTORY_LIMIT` | What the earlier saves of all games may take, in K, M, G or T: `20G` |
 
+An empty variable counts as one that is not set.
+
 `RUST_LOG=debug` makes the log longer.
 
 ## Which addresses it answers
