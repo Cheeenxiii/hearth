@@ -2212,11 +2212,11 @@ Leaves out a file that a program can do without.</extracomment>
     <message>
         <source>Sleep after on this screen</source>
         <extracomment>&quot;This screen&quot; is the console&apos;s own.</extracomment>
-        <translation>Mise en veille sur cet écran après</translation>
+        <translation>Veille sur cet écran après</translation>
     </message>
     <message>
         <source>Sleep after on a TV</source>
-        <translation>Mise en veille sur un téléviseur après</translation>
+        <translation>Veille sur téléviseur après</translation>
     </message>
     <message>
         <source>Volume</source>
@@ -2301,7 +2301,7 @@ Leaves out a file that a program can do without.</extracomment>
     </message>
     <message>
         <source>System and other data</source>
-        <translation>Système et autres données</translation>
+        <translation>Système et divers</translation>
     </message>
     <message>
         <source>Free space</source>

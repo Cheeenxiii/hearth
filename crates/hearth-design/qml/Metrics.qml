@@ -119,7 +119,12 @@ QtObject {
     readonly property real panelPaddingX: 32 * unit
     readonly property real panelPaddingY: (narrow ? 24 : 40) * unit
     readonly property real panelFade: 48 * unit
-    readonly property real settingsNavWidth: 470 * unit
+    // Of the width of the screen, for the rows of a list beside what they show.
+    readonly property real listShare: 0.46
+    // The first header of a list, under its tabs.
+    readonly property real settingsTop: contentTop + space4
+    readonly property real previewIcon: 150 * unit
+    readonly property real previewHeight: Math.min(460 * unit, contentBottom - settingsTop - 260 * unit)
     readonly property real descriptionBottom: (narrow ? 84 : 100) * unit
     readonly property real contentTop: (narrow ? 92 : 132) * unit
     readonly property real contentBottom: viewHeight - (narrow ? 84 : 100) * unit

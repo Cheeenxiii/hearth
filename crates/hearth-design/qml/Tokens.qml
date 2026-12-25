@@ -7,6 +7,7 @@ import QtQuick
 // Specification: docs/design/design-system.md.
 QtObject {
     // Colour
+    readonly property color screenBlack: "#000000"
     readonly property color bgBase: "#101113"
     readonly property color bgRaised: "#18191c"
     readonly property color bgElevated: "#222428"

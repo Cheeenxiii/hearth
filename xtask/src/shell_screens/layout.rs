@@ -22,10 +22,11 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 pub const SUCCESS: [u8; 3] = [0x5f, 0xd3, 0x8d];
 /// `warning`.
 pub const WARNING: [u8; 3] = [0xf2, 0xc1, 0x4e];
-/// `bgElevated`: a system button, the selected section of Settings, the
-/// active tab, a dialog, and a focused row inside its frame.
+/// `bgElevated`: a system button, the active tab, a dialog, and a focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
+/// `textPrimary`, also the colour of a button's glyph.
+const TEXT_PRIMARY: [u8; 3] = [0xf2, 0xf3, 0xf5];
 /// `accent`, the fill of a track.
 const ACCENT: [u8; 3] = [0xf2, 0xf3, 0xf5];
 /// `focusFill`: a focused system button, the part of a date being edited.
@@ -110,7 +111,7 @@ const COMPANION_ART: f64 = 420.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of quick
-/// access, a section or a row of Settings.
+/// access or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
@@ -128,12 +129,15 @@ const STEP_DOT_ACTIVE: f64 = 36.0;
 /// The steps of an import.
 const IMPORT_STEPS: usize = 3;
 
-/// `settingsNavWidth`, `contentTop`, `descriptionBottom`: the columns of
-/// Settings.
-const SETTINGS_NAV_WIDTH: f64 = 470.0;
+/// `contentTop`, `settingsTop`, `listShare`, `descriptionBottom`: Settings, its
+/// rows and the preview beside them.
 const CONTENT_TOP: f64 = 132.0;
+const SETTINGS_TOP: f64 = CONTENT_TOP + SPACE4;
+const LIST_SHARE: f64 = 0.46;
+/// The first row, under the room of a header.
+const FIRST_ROW_TOP: f64 = SETTINGS_TOP + CAPTION_LINE + SPACE2;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
-/// The line of body type, that of a description.
+/// The line of body type.
 const BODY_LINE: f64 = 42.0;
 /// `contentBottom`, `stageControlOffset`: the columns of a stage.
 const CONTENT_BOTTOM: f64 = 980.0;
@@ -930,22 +934,23 @@ impl Home {
         })
     }
 
-    /// The left edge of the Settings sections, and that of the rows.
-    fn settings_lefts(&self) -> (f64, f64) {
-        let sections = MARGIN_X - ROW_PADDING;
-        let rows = sections + SETTINGS_NAV_WIDTH + ROW_PADDING + SPACE5;
-        (self.px(sections), self.px(rows))
+    /// The edges of the rows of Settings.
+    fn settings_rows(&self) -> (f64, f64) {
+        (
+            self.px(MARGIN_X - ROW_PADDING),
+            (self.width * LIST_SHARE).round(),
+        )
     }
 
     /// The top of each row of Display on a console without a second display:
-    /// Interface size level with the first section, Reduced motion, Screen off
-    /// after, then the header of "Game picture" and its rows.
+    /// Interface size, Reduced motion, Screen off after, then the header of
+    /// "Game picture" and its rows.
     fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
-        let picture = CONTENT_TOP + 3.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        let picture = FIRST_ROW_TOP + 3.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
         [
-            CONTENT_TOP,
-            CONTENT_TOP + ROW_HEIGHT,
-            CONTENT_TOP + 2.0 * ROW_HEIGHT,
+            FIRST_ROW_TOP,
+            FIRST_ROW_TOP + ROW_HEIGHT,
+            FIRST_ROW_TOP + 2.0 * ROW_HEIGHT,
             picture,
             picture + ROW_HEIGHT,
             picture + 2.0 * ROW_HEIGHT,
@@ -953,17 +958,20 @@ impl Home {
         .map(|top| self.px(top))
     }
 
-    /// Whether the Settings screen shows, with no layer over it: one of its
-    /// sections is filled.
-    pub fn shows_settings(&self, frame: &Frame) -> bool {
-        (0..SETTINGS_SECTIONS).any(|section| self.section_fill(frame, section) == Some(true))
+    /// The top of the sections of Settings, which are tabs level with the title.
+    fn sections_top(&self) -> f64 {
+        self.px(MARGIN_TOP + STATUS_BAR_HEIGHT / 2.0 - ICON_ROW / 2.0 - TAB_PADDING_Y)
     }
 
-    /// Whether a section is filled, as the selected one is.
-    fn section_fill(&self, frame: &Frame, section: usize) -> Option<bool> {
-        let (left, _) = self.settings_lefts();
-        let middle = self.px(CONTENT_TOP + (section as f64 + 0.5) * ROW_HEIGHT);
-        frame.is(left + self.px(RADIUS_MEDIUM), middle, BG_ELEVATED)
+    /// Whether the Settings screen shows, with no layer over it: one of its
+    /// sections is open.
+    pub fn shows_settings(&self, frame: &Frame) -> bool {
+        self.open_section(frame).is_some()
+    }
+
+    /// Where the pill of the open section starts, on a line above its icon.
+    fn open_section(&self, frame: &Frame) -> Option<f64> {
+        self.active_tab(frame, self.sections_top() + self.px(TAB_PADDING_Y / 2.0))
     }
 
     /// Whether a row that starts at `(left, top)` has the frame of focus,
@@ -973,55 +981,51 @@ impl Home {
         frame.is(left + self.px(ROW_PADDING), edge, FOCUS_RING)
     }
 
-    /// The sections, `selected` alone filled, and framed only when `focused`.
-    pub fn check_sections(&self, frame: &Frame, selected: usize, focused: bool) -> Vec<String> {
-        let (left, _) = self.settings_lefts();
-        let mut failures = Vec::new();
-        for section in 0..SETTINGS_SECTIONS {
-            let is_selected = section == selected;
-            if self.section_fill(frame, section) != Some(is_selected) {
-                failures.push(format!(
-                    "section {section} is not as {selected} is selected"
-                ));
-            }
-            let top = self.px(CONTENT_TOP + section as f64 * ROW_HEIGHT);
-            if self.framed(frame, left, top) != Some(is_selected && focused) {
-                failures.push(format!(
-                    "the frame of section {section} is not as focused: {focused}"
-                ));
-            }
+    /// The `open`th section has the pill: as many tabs, each an icon, are
+    /// between the glyph of L and it.
+    pub fn check_section(&self, frame: &Frame, open: usize) -> Vec<String> {
+        let Some(pill) = self.open_section(frame) else {
+            return vec!["not one section is open".to_owned()];
+        };
+        let top = self.sections_top() + self.px(TAB_PADDING_Y);
+        let glyph = (0..pill as u32).rev().map(f64::from).find(|&x| {
+            any_pixel(x, top, x + 1.0, top + self.px(ICON_ROW), |x, y| {
+                frame.is(x, y, TEXT_PRIMARY) == Some(true)
+            })
+        });
+        let Some(glyph) = glyph else {
+            return vec!["no glyph is before the sections".to_owned()];
+        };
+        let tab = self.px(ICON_ROW + 2.0 * SPACE3 + SPACE2);
+        let before = ((pill - glyph - self.px(SPACE3)) / tab).round() as usize;
+        if before != open {
+            return vec![format!("section {before} is open, not {open}")];
         }
-        failures
+        Vec::new()
     }
 
-    /// The rows of Display, in their places, `focused` alone framed, with
-    /// its description at the bottom of the column.
-    pub fn check_display_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+    /// The rows of Display, in their places, `focused` alone framed, and
+    /// what it is about beside them.
+    pub fn check_display_rows(&self, frame: &Frame, focused: usize) -> Vec<String> {
         self.check_settings_rows(frame, &self.display_tops(), focused)
     }
 
     /// The rows of Language and region, as those of Display.
-    pub fn check_region_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+    pub fn check_region_rows(&self, frame: &Frame, focused: usize) -> Vec<String> {
         let tops: Vec<f64> = (0..REGION_ROWS)
-            .map(|row| self.px(CONTENT_TOP + row as f64 * ROW_HEIGHT))
+            .map(|row| self.px(FIRST_ROW_TOP + row as f64 * ROW_HEIGHT))
             .collect();
         self.check_settings_rows(frame, &tops, focused)
     }
 
-    fn check_settings_rows(
-        &self,
-        frame: &Frame,
-        tops: &[f64],
-        focused: Option<usize>,
-    ) -> Vec<String> {
-        let (_, left) = self.settings_lefts();
-        let right = self.width - self.px(MARGIN_X);
+    fn check_settings_rows(&self, frame: &Frame, tops: &[f64], focused: usize) -> Vec<String> {
+        let (left, right) = self.settings_rows();
         let mut failures = Vec::new();
         for (row, &top) in tops.iter().enumerate() {
-            let is_focused = focused == Some(row);
+            let is_focused = focused == row;
             if self.framed(frame, left, top) != Some(is_focused) {
                 failures.push(format!(
-                    "the frame of row {row} is not as focus on {focused:?}"
+                    "the frame of row {row} is not as focus on {focused}"
                 ));
             }
             let fill = if is_focused { BG_ELEVATED } else { BG_BASE };
@@ -1037,19 +1041,20 @@ impl Home {
             }
         }
         let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
-        let described = frame.draws_in(left, bottom - self.px(BODY_LINE), right, bottom);
-        if described != focused.is_some() {
-            failures.push(format!("the description is not as focus on {focused:?}"));
+        let beside = right + self.px(SPACE6);
+        let edge = self.width - self.px(MARGIN_X);
+        if !frame.draws_in(beside, self.px(SETTINGS_TOP), edge, bottom) {
+            failures.push(format!("nothing is beside row {focused}"));
         }
         failures
     }
 
-    /// Whether the last row of a column that may scroll has the focus: its
-    /// frame, whole, clear of its description.
+    /// Whether the last row of a list that may scroll has the focus: its
+    /// frame, whole, over the hints.
     pub fn check_last_row(&self, frame: &Frame) -> Vec<String> {
-        let (_, left) = self.settings_lefts();
+        let (left, _) = self.settings_rows();
         let x = left + self.px(ROW_PADDING);
-        let end = self.height - self.px(DESCRIPTION_BOTTOM + BODY_LINE + SPACE4);
+        let end = self.height - self.px(DESCRIPTION_BOTTOM);
         let edges: Vec<usize> = (0..self.height as usize)
             .filter(|&y| frame.is(x, y as f64, FOCUS_RING) == Some(true))
             .collect();
@@ -1063,14 +1068,13 @@ impl Home {
         Vec::new()
     }
 
-    /// Whether About shows: its name at the top of the column, its first row
+    /// Whether About shows: its name at the top of the list, its first row
     /// under it, and no focus.
     pub fn shows_about(&self, frame: &Frame) -> bool {
-        let (_, left) = self.settings_lefts();
+        let (left, right) = self.settings_rows();
         let label = left + self.px(ROW_PADDING);
-        let name = self.px(CONTENT_TOP);
+        let name = self.px(SETTINGS_TOP);
         let row = name + self.px(HEADING_LINE + SPACE4);
-        let right = self.width - self.px(MARGIN_X);
         frame.draws_in(label, name, right, name + self.px(HEADING_LINE))
             && frame.draws_in(label, row, right, row + self.px(ROW_HEIGHT))
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
@@ -1180,18 +1184,17 @@ impl Home {
     /// Whether a page of Settings with a list under its name shows, its `row`th
     /// row focused.
     pub fn shows_settings_list(&self, frame: &Frame, row: usize) -> bool {
-        let (_, left) = self.settings_lefts();
-        let top = self.px(CONTENT_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT);
+        let (left, _) = self.settings_rows();
+        let top = self.px(SETTINGS_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT);
         self.shows_settings(frame) && self.framed(frame, left, top) == Some(true)
     }
 
     /// Whether the first row of such a page is being edited: the part that
     /// changes is filled, higher than its text.
     pub fn edits_settings_list(&self, frame: &Frame) -> bool {
-        let (_, left) = self.settings_lefts();
-        let middle = CONTENT_TOP + HEADING_LINE + SPACE4 + ROW_HEIGHT / 2.0;
+        let (left, right) = self.settings_rows();
+        let middle = SETTINGS_TOP + HEADING_LINE + SPACE4 + ROW_HEIGHT / 2.0;
         let over_the_text = self.px(middle - BODY_LINE / 2.0);
-        let right = self.width - self.px(MARGIN_X);
         self.shows_settings_list(frame, 0)
             && (left as usize + INSET as usize..(right - INSET) as usize)
                 .any(|x| frame.is(x as f64, over_the_text, FOCUS_FILL) == Some(true))
@@ -1462,10 +1465,9 @@ impl Home {
         failures
     }
 
-    /// Where the pill of the active tab starts, on the line just above the
-    /// labels; nothing when none is active, or several are.
-    fn active_tab(&self, frame: &Frame) -> Option<f64> {
-        let y = self.px(TAB_BAR_TOP + TAB_PADDING_Y);
+    /// Where the pill of the active tab starts, on the line at `y`, over what
+    /// the tabs hold; nothing when none is active, or several are.
+    fn active_tab(&self, frame: &Frame, y: f64) -> Option<f64> {
         let edge = self.px(MARGIN_X + ICON_SIZE);
         let is_pill = |&x: &u32| frame.is(f64::from(x), y, BG_ELEVATED) == Some(true);
         let mut pixels = edge as u32..(self.width - edge) as u32;
@@ -1486,7 +1488,7 @@ impl Home {
         let mut failures = Vec::new();
         // The pill's corners cut its line short, by less than their radius.
         let first_end = self.px(MARGIN_X + ICON_SIZE + SPACE3 + LABEL_LINE);
-        match self.active_tab(frame) {
+        match self.active_tab(frame, self.px(TAB_BAR_TOP + TAB_PADDING_Y)) {
             None => failures.push("not one tab is active".to_owned()),
             Some(start) if (start < first_end) != first_tab => {
                 failures.push(format!("the active tab starts at x = {start:.0}"));

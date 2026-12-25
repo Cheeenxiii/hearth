@@ -74,9 +74,8 @@ pub fn capture_all(
     take("home", STILL, &|layout, frame| layout.shows_home(frame))?;
     presses(&["ui_down", "ui_right", "ui_accept"])?;
     for _ in 0..CONTROLLERS_SECTION {
-        press(plumber, "ui_down")?;
+        press(plumber, "ui_r1")?;
     }
-    press(plumber, "ui_right")?;
     take("controllers", STILL, &shows_settings)?;
     presses(&["ui_down", "ui_accept"])?;
     take("controller", STILL, &|layout, frame| {
@@ -84,9 +83,8 @@ pub fn capture_all(
     })?;
     plumber.set_debug_capabilities(capabilities());
     press(plumber, "ui_accept")?;
-    let shows_test = |layout: &Home, frame: &Frame| {
-        layout.shows_settings(frame) && !layout.shows_settings_list(frame, 0)
-    };
+    // L and R are buttons to test, so that the sections go.
+    let shows_test = |layout: &Home, frame: &Frame| !layout.shows_settings(frame);
     plumber.wait_debug_target(TESTED)?;
     take("controller-test", STILL, &shows_test)?;
     let held = [
@@ -158,7 +156,7 @@ pub fn capture_all(
     accept_again()?;
     take("paired", STILL, &shows_settings)?;
     // Past Volume, where there is a sound output, and Interface sounds.
-    presses(&["ui_back", "ui_up", "ui_right", "ui_down", "ui_down"])?;
+    presses(&["ui_l1", "ui_down", "ui_down"])?;
     take("sound", STILL, &shows_settings)?;
     press(plumber, "ui_accept")?;
     bluez.bring(
@@ -176,11 +174,11 @@ pub fn capture_all(
     take("headphones", STILL, &|layout, frame| {
         layout.shows_settings_list(frame, 0)
     })?;
-    presses(&["ui_back", "ui_back", "ui_down", "ui_down", "ui_right"])?;
+    presses(&["ui_back", "ui_r1", "ui_r1"])?;
     take("network", STILL, &shows_settings)?;
     press(plumber, "ui_accept")?;
     take("airplane-mode", STILL, &shows_settings)?;
-    presses(&["ui_back", "ui_up"])?;
+    press(plumber, "ui_l1")?;
     take("list-airplane-mode", STILL, &shows_settings)?;
     presses(&["ui_quick", "ui_down"])?;
     take("quick-access", STILL, &|layout, frame| {

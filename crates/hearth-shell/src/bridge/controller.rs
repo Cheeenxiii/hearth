@@ -203,7 +203,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum SettingsPlace {
-        AtSections,
+        AtNoRow,
         AtRows,
         AtNetwork,
         AtController,
@@ -1125,6 +1125,7 @@ pub mod ffi {
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
+        #[qproperty(QStringList, keyboard_letters, READ = keyboard_letters, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(bool, look_for_updates, READ = look_for_updates, NOTIFY = look_for_updates_changed)]
@@ -1615,6 +1616,8 @@ pub mod ffi {
         fn interface_sounds(self: &ShellController) -> bool;
         /// What players call the arrangement of the on-screen keyboard.
         fn keyboard_layout(self: &ShellController) -> QString;
+        /// The letters of the on-screen keyboard, a string for each row.
+        fn keyboard_letters(self: &ShellController) -> QStringList;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.

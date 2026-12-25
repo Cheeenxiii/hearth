@@ -329,7 +329,6 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
             "SettingsView",
             &format!("settings, {section}"),
         );
-        console.enter_section();
         for row in 0..rows {
             check.home(
                 &mut console,
@@ -340,7 +339,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
             console.press(Action::Down);
         }
         if index + 1 < sections.len() {
-            console.next_section();
+            console.press(Action::R1);
         }
     }
     console.press(Action::Accept);
@@ -383,14 +382,14 @@ fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(
         &mut console,
         // None of its rows takes the focus.
-        if is_narrow() { "Tabs" } else { "SettingsView" },
+        "Tabs",
         "settings, a storage without a game",
     );
 
     let mut console = Console::new(3, scale)?;
     console.suspend();
     console.open_storage(Vec::new(), 300_000_000_000);
-    console.presses(&[Action::Right, Action::Accept]);
+    console.press(Action::Accept);
     check.home(
         &mut console,
         "ChoicePage",
@@ -405,7 +404,7 @@ fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
     );
     let mut many = Console::new(500, scale)?;
     many.open_storage(Vec::new(), 300_000_000_000);
-    many.presses(&[Action::Right, Action::Accept]);
+    many.press(Action::Accept);
     many.presses(&[Action::Down; 40]);
     check.home(&mut many, "ChoicePage", "hundreds of games, scrolled");
     console.input(Input::Storage(storage::Report::SaveNotDeleted));
@@ -426,8 +425,7 @@ fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::with_profiles(3, profiles, scale)?;
         let saves = vec![save(0, Some(GAME))?, save(profiles - 1, None)?];
         console.open_storage(saves, 300_000_000_000);
-        console.presses(&[Action::Right, Action::Down]);
-        console.press(Action::Accept);
+        console.presses(&[Action::Down, Action::Accept]);
         check.home(
             &mut console,
             "ChoicePage",
@@ -1897,7 +1895,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Accept]);
     notice(&mut console, "notice of a controller that needs Bluetooth");
     let mut console = in_airplane_mode(false)?;
-    console.previous_section();
+    console.press(Action::L1);
     console.presses(&[Action::Down; 6]);
     console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");

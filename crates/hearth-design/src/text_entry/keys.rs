@@ -50,6 +50,12 @@ impl Arrangement {
         }
     }
 
+    /// The letters of each row, without the signs beside them.
+    pub fn letters(self) -> [String; 3] {
+        self.rows()
+            .map(|row| row.chars().filter(char::is_ascii_alphabetic).collect())
+    }
+
     /// The rows of letters. They hold the same characters in every
     /// arrangement, printable ASCII that any text may hold.
     fn rows(self) -> [&'static str; 3] {

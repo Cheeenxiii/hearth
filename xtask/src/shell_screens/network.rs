@@ -72,10 +72,10 @@ pub fn capture_all(
     take("home", STILL, &|layout, frame| layout.shows_home(frame))?;
     presses(&["ui_down", "ui_right", "ui_accept"])?;
     for _ in 0..NETWORK_SECTION {
-        press(plumber, "ui_down")?;
+        press(plumber, "ui_r1")?;
     }
     // Past airplane mode, the wired connection and Wi-Fi.
-    presses(&["ui_right", "ui_down", "ui_down", "ui_down"])?;
+    presses(&["ui_down", "ui_down", "ui_down"])?;
     take("list", STILL, &|layout, frame| layout.shows_settings(frame))?;
     press(plumber, "ui_accept")?;
     take("join-failed", STILL, &shows_dialog)?;
@@ -102,13 +102,13 @@ pub fn capture_all(
     session.timedated.follow_network(true)?;
     session.timedated.time_server_answers()?;
     // Language and region comes right after, and the clock on its fourth row.
-    presses(&["ui_back", "ui_back", "ui_down", "ui_right"])?;
+    presses(&["ui_back", "ui_r1"])?;
     presses(&["ui_down", "ui_down", "ui_down", "ui_accept"])?;
     take("clock", STILL, &|layout, frame| {
         layout.shows_settings_list(frame, 0)
     })?;
     session.timedated.follow_network(false)?;
-    presses(&["ui_back"; 4])?;
+    presses(&["ui_back", "ui_back"])?;
     take("update-notice", STILL, &|layout, frame| {
         layout.shows_home(frame) && layout.shows_a_notice(frame)
     })?;
@@ -120,9 +120,9 @@ pub fn capture_all(
     presses(&["ui_down", "ui_accept"])?;
     // Network comes before System.
     for _ in 0..SETTINGS_SECTIONS {
-        press(plumber, "ui_down")?;
+        press(plumber, "ui_r1")?;
     }
-    presses(&["ui_right", "ui_accept"])?;
+    press(plumber, "ui_accept")?;
     take("update-online", STILL, &|layout, frame| {
         layout.check_stage(frame, 0).is_empty()
     })?;

@@ -594,23 +594,15 @@ impl Session<'_> {
             "the Settings button",
         )?;
         press(plumber, "ui_accept")?;
-        let sections = capture(
+        let settings_shown = capture(
             "settings",
             STILL,
             &|frame| layout.shows_settings(frame),
             "Settings",
         )?;
-        failures.extend(layout.check_sections(&sections, 0, true));
-        failures.extend(layout.check_display_rows(&sections, None));
-        failures.extend(layout.check_time(&sections, false));
-        press(plumber, "ui_accept")?;
-        let rows = capture(
-            "settings-rows",
-            STILL,
-            &|frame| layout.check_sections(frame, 0, false).is_empty(),
-            "the rows of Display",
-        )?;
-        failures.extend(layout.check_display_rows(&rows, Some(0)));
+        failures.extend(layout.check_section(&settings_shown, 0));
+        failures.extend(layout.check_display_rows(&settings_shown, 0));
+        failures.extend(layout.check_time(&settings_shown, false));
         if (games, self.name) == LEFT_ALONE {
             for _ in 0..SCREEN_OFF_ROW {
                 press(plumber, "ui_down")?;
@@ -621,11 +613,7 @@ impl Session<'_> {
             let lit = capture(
                 "idle-lit",
                 STILL,
-                &|frame| {
-                    layout
-                        .check_display_rows(frame, Some(SCREEN_OFF_ROW))
-                        .is_empty()
-                },
+                &|frame| layout.check_display_rows(frame, SCREEN_OFF_ROW).is_empty(),
                 "the Screen off after row",
             )?;
             capture(
@@ -690,23 +678,17 @@ impl Session<'_> {
             press(plumber, "ui_up")?;
         }
         press(plumber, "ui_right")?;
-        press(plumber, "ui_back")?;
         self.timedated.set_time_zone(TIME_ZONE)?;
         for _ in 0..STORAGE_SECTION {
-            press(plumber, "ui_down")?;
+            press(plumber, "ui_r1")?;
         }
         capture(
             "settings-storage",
             STILL,
-            &|frame| {
-                layout
-                    .check_sections(frame, STORAGE_SECTION, true)
-                    .is_empty()
-            },
+            &|frame| layout.check_section(frame, STORAGE_SECTION).is_empty(),
             "the Storage section",
         )?;
         if games > 0 {
-            press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(
                 "settings-storage-games",
@@ -721,24 +703,19 @@ impl Session<'_> {
                 &|frame| layout.check_dialog(frame, 0).is_empty(),
                 "the dialog that removes a game",
             )?;
-            for _ in ["the games", "the row", "the section"] {
+            for _ in ["the games", "the row"] {
                 press(plumber, "ui_back")?;
             }
         }
         for _ in STORAGE_SECTION..REGION_SECTION {
-            press(plumber, "ui_down")?;
+            press(plumber, "ui_r1")?;
         }
         capture(
             "settings-region",
             STILL,
-            &|frame| {
-                layout
-                    .check_sections(frame, REGION_SECTION, true)
-                    .is_empty()
-            },
+            &|frame| layout.check_section(frame, REGION_SECTION).is_empty(),
             "the Language and region section",
         )?;
-        press(plumber, "ui_right")?;
         press(plumber, "ui_accept")?;
         let shows_list = |frame: &Frame| layout.shows_settings_list(frame, 0);
         capture("settings-language", STILL, &shows_list, "the languages")?;
@@ -747,7 +724,7 @@ impl Session<'_> {
         capture(
             "settings-keyboard",
             STILL,
-            &|frame| layout.check_region_rows(frame, Some(1)).is_empty(),
+            &|frame| layout.check_region_rows(frame, 1).is_empty(),
             "the row of the keyboard layout",
         )?;
         press(plumber, "ui_down")?;
@@ -779,23 +756,22 @@ impl Session<'_> {
             &|frame| layout.edits_settings_list(frame),
             "the date being edited",
         )?;
-        for _ in ["the date", "the row", "the section"] {
+        for _ in ["the date", "the row"] {
             press(plumber, "ui_back")?;
         }
         for _ in REGION_SECTION + 1..SETTINGS_SECTIONS {
-            press(plumber, "ui_down")?;
+            press(plumber, "ui_r1")?;
         }
         capture(
             "settings-system",
             STILL,
             &|frame| {
                 layout
-                    .check_sections(frame, SETTINGS_SECTIONS - 1, true)
+                    .check_section(frame, SETTINGS_SECTIONS - 1)
                     .is_empty()
             },
             "the System section",
         )?;
-        press(plumber, "ui_right")?;
         press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;
         let about = capture(
@@ -804,7 +780,7 @@ impl Session<'_> {
             &|frame| layout.shows_about(frame),
             "About",
         )?;
-        failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        failures.extend(layout.check_section(&about, SETTINGS_SECTIONS - 1));
         press(plumber, "ui_back")?;
         press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;
@@ -823,7 +799,7 @@ impl Session<'_> {
             "the dialog that confirms the factory reset",
         )?;
         press(plumber, "ui_back")?;
-        for _ in ["the row", "the section", "home"] {
+        for _ in ["the row", "home"] {
             press(plumber, "ui_back")?;
         }
         press(plumber, "ui_up")?;
@@ -1266,12 +1242,11 @@ impl Session<'_> {
             }
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
-            press(plumber, "ui_accept")?;
             for _ in 0..FILL_ROW {
                 press(plumber, "ui_down")?;
             }
             press(plumber, "ui_accept")?;
-            for _ in ["the section", "the system row", "the game"] {
+            for _ in ["the system row", "the game"] {
                 press(plumber, "ui_back")?;
             }
             // The game has the controller again before the button is released.
@@ -1483,9 +1458,8 @@ impl Session<'_> {
                 press(plumber, button)?;
             }
             for _ in 1..SETTINGS_SECTIONS {
-                press(plumber, "ui_down")?;
+                press(plumber, "ui_r1")?;
             }
-            press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             let step = |frame: &Frame| layout.shows_stage(frame);
             capture("update", STILL, &step, "System update without a drive")?;

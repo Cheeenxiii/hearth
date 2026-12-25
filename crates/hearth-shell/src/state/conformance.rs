@@ -2148,26 +2148,19 @@ const SETTINGS_OPEN: [Symbol; 3] = [
     Symbol::A,
 ];
 /// Its rows of Language and region.
-const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 5] = then(
+const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
-    [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
-    ],
+    [Symbol::R1, Symbol::R1, Symbol::R1, Symbol::R1],
 );
 /// The page of the clock, on a console with a network.
-const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 10] = then(
+const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 9] = then(
     SETTINGS_OPEN,
     [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -2175,45 +2168,19 @@ const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 10] = then(
     ],
 );
 /// Its rows of Controllers.
-const SETTINGS_CONTROLLERS: [Symbol; SETTINGS_OPEN.len() + 3] = then(
-    SETTINGS_OPEN,
-    [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
-    ],
-);
+const SETTINGS_CONTROLLERS: [Symbol; SETTINGS_OPEN.len() + 2] =
+    then(SETTINGS_OPEN, [Symbol::R1, Symbol::R1]);
 /// Its rows of Sound, on the one that pairs headphones.
-const SETTINGS_SOUND: [Symbol; SETTINGS_OPEN.len() + 3] = then(
-    SETTINGS_OPEN,
-    [
-        Symbol::Move(Direction::Down),
-        Symbol::A,
-        Symbol::Move(Direction::Down),
-    ],
-);
+const SETTINGS_SOUND: [Symbol; SETTINGS_OPEN.len() + 2] =
+    then(SETTINGS_OPEN, [Symbol::R1, Symbol::Move(Direction::Down)]);
 const SETTINGS_CONTROLLERS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_CONTROLLERS.len()] =
     then(SUSPENDED, SETTINGS_CONTROLLERS);
 /// Its rows of Network.
-const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
-    SETTINGS_OPEN,
-    [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
-    ],
-);
+const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 3] =
+    then(SETTINGS_OPEN, [Symbol::R1, Symbol::R1, Symbol::R1]);
 /// Its rows of Storage, on a console without a network.
-const SETTINGS_STORAGE: [Symbol; SETTINGS_OPEN.len() + 4] = then(
-    SETTINGS_OPEN,
-    [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
-    ],
-);
+const SETTINGS_STORAGE: [Symbol; SETTINGS_OPEN.len() + 3] =
+    then(SETTINGS_OPEN, [Symbol::R1, Symbol::R1, Symbol::R1]);
 const SETTINGS_STORAGE_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_STORAGE.len()] =
     then(SUSPENDED, SETTINGS_STORAGE);
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
@@ -2286,15 +2253,14 @@ const COPY: [Symbol; 6] = [
     Symbol::A,
 ];
 /// The stage of the update, which waits for a drive.
-const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 7] = then(
+const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
     SETTINGS_OPEN,
     [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
         Symbol::A,
     ],
 );
@@ -2304,16 +2270,15 @@ const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 /// The stage of the update on a console with a port for a cable, which has one
 /// more section.
-const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 8] = then(
+const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 7] = then(
     SETTINGS_OPEN,
     [
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::Move(Direction::Down),
-        Symbol::A,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
+        Symbol::R1,
         Symbol::A,
     ],
 );
@@ -2881,31 +2846,10 @@ impl Element {
         Self::listed("choice", id, current)
     }
 
-    fn section(section: Section) -> Self {
-        Self {
-            class: Some("section"),
-            ..Self::named(
-                "row",
-                match section {
-                    Section::Display => "Display",
-                    Section::Sound => "Sound",
-                    Section::Controllers => "Controllers",
-                    Section::Network => "Network",
-                    Section::Storage => "Storage",
-                    Section::Region => "Language and region",
-                    Section::System => "System",
-                },
-            )
-        }
-    }
-
     /// The row of a network, which keeps its name wherever it is listed.
     fn network(shell: &Shell, index: usize) -> Self {
         let network = shell.networks().nth(index).map(|(network, _)| &network.id);
-        Self {
-            inner: true,
-            ..Self::listed("network", network, false)
-        }
+        Self::listed("network", network, false)
     }
 
     /// The row of a device paired, which keeps its name wherever it is listed.
@@ -2914,10 +2858,7 @@ impl Element {
             Some(Kind::Audio) => "audio-device",
             _ => "controller",
         };
-        Self {
-            inner: true,
-            ..Self::listed(class, device.map(|device| &device.id), false)
-        }
+        Self::listed(class, device.map(|device| &device.id), false)
     }
 
     fn found(device: &bluetooth::Device) -> Self {
@@ -2935,10 +2876,7 @@ impl Element {
             SettingsRow::Network(index) => return Self::network(shell, index),
             SettingsRow::Controller(index) => {
                 let controller = shell.unpaired_controllers().nth(index);
-                return Self {
-                    inner: true,
-                    ..Self::listed("controller", controller.map(|it| it.id), false)
-                };
+                return Self::listed("controller", controller.map(|it| it.id), false);
             }
             SettingsRow::Device(index) => return Self::paired(shell.paired_devices().nth(index)),
             SettingsRow::Headphones(index) => {
@@ -2962,7 +2900,6 @@ impl Element {
                 | RowKind::KeptSaves
                 | RowKind::ReadOnly => None,
             },
-            inner: true,
             ..Self::named(
                 "row",
                 match row {
@@ -3371,6 +3308,18 @@ fn sorting_element(shell: &Shell, row: SortingRow) -> Element {
 
 /// The Settings screen, with the rows of every section: the screen shows
 /// those of one at a time.
+/// The section of Settings on the side `direction` of the one that shows.
+fn section_after_move(shell: &Shell, direction: Direction) -> Option<Section> {
+    let sections = Section::shown(shell.conditions());
+    let shown = shell.settings_screen().section();
+    let at = sections.iter().position(|&section| section == shown)?;
+    let beside = match direction {
+        Direction::Left => at.checked_sub(1)?,
+        _ => at + 1,
+    };
+    sections.get(beside).copied()
+}
+
 fn settings_view(shell: &Shell) -> View {
     if let Some(view) = clock_view(shell) {
         return view;
@@ -3518,21 +3467,15 @@ fn settings_view(shell: &Shell) -> View {
                 focus: buttons.contains(&focus).then(|| button(&focus)),
             };
         }
-        Place::Sections => Some(Element::section(screen.section())),
+        Place::NoRow => None,
         Place::Rows => shell.settings_row().map(|row| Element::setting(shell, row)),
     };
-    let sections = Section::shown(shell.conditions());
-    let rows = sections
-        .iter()
+    let rows = Section::shown(shell.conditions())
+        .into_iter()
         .flat_map(|section| section.focusable_rows(shell.conditions()));
     View {
         node: SETTINGS,
-        elements: sections
-            .iter()
-            .copied()
-            .map(Element::section)
-            .chain(rows.map(|row| Element::setting(shell, row)))
-            .collect(),
+        elements: rows.map(|row| Element::setting(shell, row)).collect(),
         focus,
     }
 }
@@ -3999,6 +3942,9 @@ enum Entered {
     Moved,
     /// The node on top did not change, but for the tab it shows.
     Tab,
+    /// Settings, on the section before or after: its row focused last has the
+    /// focus.
+    Section,
     /// The node on top did not change: the row of the controller that pressed
     /// A has the focus and shows that it responds.
     Checked,
@@ -4039,8 +3985,9 @@ struct Expect<'a> {
     games: usize,
     /// Whether there are saves of games that are not on the console.
     orphan_saves: bool,
-    /// Whether the section of Settings shown has a row that takes the focus.
-    focusable_section: bool,
+    /// Whether Settings shows a section before the one in front, and after it.
+    section_before: bool,
+    section_after: bool,
     /// Whether the open game has several discs.
     discs: bool,
     /// Whether it is an app that asks for the keyboard.
@@ -4324,7 +4271,8 @@ impl Expect<'_> {
             "network-secured" => self.networks.secured,
             "network-connected" => self.networks.connected,
             "network-name-missing" => self.networks.name_missing,
-            "section-has-focusable-row" => self.focusable_section,
+            "section-before" => self.section_before,
+            "section-after" => self.section_after,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -4332,11 +4280,10 @@ impl Expect<'_> {
     /// Whether `view`, the node on top, shows the elements the graph names:
     /// each named element of its actions while one of them holds, and no
     /// other, unless A acts on the whole node. A pending request holds the
-    /// choices, and a section may have nothing to choose: they still show.
+    /// choices: they still show.
     fn check_elements(&self, view: &View) -> Result<(), String> {
         let shown = Expect {
             pending: false,
-            focusable_section: true,
             ..*self
         };
         let node = self.graph.node(view.node)?;
@@ -4438,7 +4385,7 @@ impl Expect<'_> {
     }
 
     /// A button that acts on the focused element, or on the whole node: its
-    /// action leads to its target, or into the section; with none, nothing
+    /// action leads to its target; with none, nothing
     /// changes.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
@@ -4453,10 +4400,17 @@ impl Expect<'_> {
             return Ok(self.same());
         };
         Ok(match edge.target.as_deref() {
+            Some(target) if ["L1", "R1"].contains(&button) => Outcome {
+                entered: Entered::Section,
+                ..self.open(edge, target)
+            },
             Some(target) => self.open(edge, target),
-            None if edge.on.as_deref() == Some("row:section") => self.moved(),
             None if ["L1", "R1"].contains(&button) => Outcome {
-                entered: Entered::Tab,
+                entered: if self.top() == SETTINGS {
+                    Entered::Section
+                } else {
+                    Entered::Tab
+                },
                 ..self.same()
             },
             None if edge.on.as_deref() == Some("row:controller") => Outcome {
@@ -5815,7 +5769,8 @@ impl State {
             tab_sorted: self.shell.sorting_offered(),
             games: self.shell.library.len(),
             orphan_saves: !self.shell.kept_saves().is_empty(),
-            focusable_section: self.shell.settings_row().is_some(),
+            section_before: self.section_beside(Direction::Left),
+            section_after: self.section_beside(Direction::Right),
             discs: self.world.discs,
             programs: self.world.programs,
             program_keyboard: self.shell.program_keyboard().is_some(),
@@ -5980,6 +5935,12 @@ impl State {
             connected: standing == Some(Standing::Connected),
             name_missing: self.shell.join_error() == Some(JoinError::NameNotFound),
         }
+    }
+
+    /// Whether Settings has a section on the side `direction` of the one it
+    /// shows.
+    fn section_beside(&self, direction: Direction) -> bool {
+        self.shell.settings_open() && section_after_move(&self.shell, direction).is_some()
     }
 
     fn confirmed(&self) -> bool {
@@ -8166,6 +8127,30 @@ fn step(
         ),
         Entered::Moved => check_moved(before, &after),
         Entered::Tab => check_tab(before, &after),
+        // On the row focused last there, which the stack does not keep.
+        Entered::Section => {
+            let direction = if symbol == Symbol::L1 {
+                Direction::Left
+            } else {
+                Direction::Right
+            };
+            let section = next.shell.settings_screen().section();
+            let expected = section_after_move(&state.shell, direction)
+                .unwrap_or_else(|| state.shell.settings_screen().section());
+            if section != expected {
+                Err(format!("{section:?} shows, not {expected:?}"))
+            } else {
+                let rows = section.focusable_rows(next.shell.conditions());
+                let mut rows = rows.iter().map(|&row| Element::setting(&next.shell, row));
+                let holds = match &after.focus {
+                    Some(focus) => rows.any(|row| row == *focus),
+                    None => rows.next().is_none(),
+                };
+                holds
+                    .then_some(())
+                    .ok_or_else(|| format!("focus on {:?} in {section:?}", after.focus))
+            }
+        }
         Entered::Checked => {
             let row = Element::controller(expect.presser);
             if after.focus.as_ref() == Some(&row) && next.confirmed() {

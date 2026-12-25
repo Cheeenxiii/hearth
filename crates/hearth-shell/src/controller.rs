@@ -25,7 +25,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
-use hearth_design::text_entry::{self, HardwareKey, TextEntryView, Typed};
+use hearth_design::text_entry::{self, Arrangement, HardwareKey, TextEntryView, Typed};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, GameId, Picture,
     Position, SaveError, SeenButtons, Surround, SystemId,
@@ -2398,7 +2398,12 @@ impl ShellController {
     }
 
     pub(crate) fn keyboard_layout(&self) -> QString {
-        self.view.keyboard_layout.into()
+        self.view.keyboard_layout.name().into()
+    }
+
+    pub(crate) fn keyboard_letters(&self) -> QStringList {
+        let letters = self.view.keyboard_layout.letters();
+        string_list(letters.iter().map(String::as_str))
     }
 
     pub(crate) fn vibration(&self) -> bool {
@@ -2617,7 +2622,7 @@ struct View {
     text_subject: Option<ffi::TextSubject>,
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
-    keyboard_layout: &'static str,
+    keyboard_layout: Arrangement,
     program_keyboard_at_top: bool,
     vibration: bool,
     reduced_motion: bool,
@@ -3884,7 +3889,7 @@ impl View {
             text_subject: shell.text_entry().map(|(subject, _)| text_subject(subject)),
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
-            keyboard_layout: shell.arrangement().name(),
+            keyboard_layout: shell.arrangement(),
             program_keyboard_at_top: shell.program_keyboard_at_top(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
@@ -4147,7 +4152,7 @@ fn add_row(row: AddRow) -> ffi::AddRow {
 
 fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
-        Place::Sections => ffi::SettingsPlace::AtSections,
+        Place::NoRow => ffi::SettingsPlace::AtNoRow,
         Place::Rows => ffi::SettingsPlace::AtRows,
         Place::Network(_) => ffi::SettingsPlace::AtNetwork,
         Place::Controller(_) => ffi::SettingsPlace::AtController,
@@ -4688,7 +4693,7 @@ mod tests {
         let sections = View::of(&shell);
         assert!(sections.screen == ffi::Screen::SettingsScreen);
         assert!(sections.settings_open);
-        assert!(sections.settings_place == ffi::SettingsPlace::AtSections);
+        assert!(sections.settings_place == ffi::SettingsPlace::AtRows);
         assert!(
             sections.settings_rows
                 == [
@@ -4700,7 +4705,6 @@ mod tests {
                     ffi::SettingsRow::SurroundRow,
                 ]
         );
-        press(&mut shell, Action::Accept);
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Down);

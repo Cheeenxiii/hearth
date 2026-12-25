@@ -50,7 +50,7 @@ pub(super) struct Conditions {
     pub(super) kept_saves: bool,
 }
 
-/// A section of the navigation column, in its order.
+/// A section, in the order of the tabs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Section {
     #[default]
@@ -130,7 +130,7 @@ impl Section {
     }
 }
 
-/// A row of the content column, in the order of its section.
+/// A row, in the order of its section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SettingsRow {
     InterfaceSize,
@@ -228,7 +228,7 @@ pub enum RowKind {
     ReadOnly,
 }
 
-/// A page opened from a row, in place of the content column.
+/// A page opened from a row, in place of the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     /// The languages, one of which is chosen.
@@ -445,8 +445,10 @@ pub(super) fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: b
 /// Where the focus is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Place {
+    /// On no row: the section has none that takes the focus, or was not shown
+    /// yet.
     #[default]
-    Sections,
+    NoRow,
     Rows,
     /// On the page of the focused network, on one of its rows.
     Network(NetworkRow),
@@ -478,6 +480,29 @@ pub enum Place {
     About,
     /// On the stage, in place of the whole screen, which explains the reset.
     FactoryReset(ResetButton),
+}
+
+impl Place {
+    /// Whether the tabs of the sections show over it: a stage hides them, and
+    /// L1 and R1 are buttons to try in the test of a controller.
+    pub(super) fn has_tabs(self) -> bool {
+        match self {
+            Self::NoRow
+            | Self::Rows
+            | Self::Network(_)
+            | Self::Controller(_)
+            | Self::StorageGames(_)
+            | Self::KeptSaves(_)
+            | Self::Language(_)
+            | Self::DateAndTime(_)
+            | Self::About => true,
+            Self::ControllerTest
+            | Self::PlayerOrder
+            | Self::Pairing
+            | Self::UpdateStage { .. }
+            | Self::FactoryReset(_) => false,
+        }
+    }
 }
 
 /// The rows of a network's page, in their order.
@@ -563,7 +588,7 @@ impl SettingsScreen {
             Place::FactoryReset(button) => {
                 step_in(&ResetButton::ALL, Some(button), direction).map(Place::FactoryReset)
             }
-            Place::Sections
+            Place::NoRow
             | Place::Rows
             | Place::Controller(_)
             | Place::ControllerTest
@@ -595,17 +620,18 @@ impl SettingsScreen {
     }
 
     /// Keeps the row that has the focus: neither a row that shows again nor a
-    /// new first row takes it back. Without any row to focus, it goes back to the
-    /// sections.
+    /// new first row takes it back. A section that gets its first row to focus
+    /// gives it the focus.
     pub(super) fn settle_row(&mut self, conditions: Conditions) {
         match self.row(conditions) {
-            Some(row)
-                if self.place != Place::Sections || self.focused.contains_key(&self.section) =>
-            {
+            Some(row) => {
                 self.focus(row);
+                if self.place == Place::NoRow {
+                    self.place = Place::Rows;
+                }
             }
-            None if self.place == Place::Rows => self.place = Place::Sections,
-            _ => {}
+            None if self.place == Place::Rows => self.place = Place::NoRow,
+            None => {}
         }
     }
 
@@ -614,13 +640,6 @@ impl SettingsScreen {
         step_in(&Section::shown(conditions), Some(self.section), direction)
             .inspect(|&section| self.section = section)
             .is_some()
-    }
-
-    /// The sections are tabs over their rows, which have the focus.
-    pub(super) fn enter_rows(&mut self, conditions: Conditions) {
-        if self.place == Place::Sections && self.row(conditions).is_some() {
-            self.place = Place::Rows;
-        }
     }
 
     /// Moves up or down the section's rows; false at an end.
@@ -647,7 +666,7 @@ impl SettingsScreen {
                 .or(shown.last())
         {
             self.section = section;
-            self.place = Place::Sections;
+            self.place = Place::NoRow;
         }
     }
 

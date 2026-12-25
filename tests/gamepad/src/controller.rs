@@ -36,6 +36,7 @@ pub enum Press {
     Down,
     Left,
     Right,
+    R1,
 }
 
 impl Press {
@@ -46,6 +47,7 @@ impl Press {
             Self::B => InputEvent::new(EventType::KEY.0, KeyCode::BTN_EAST.0, value),
             Self::X => InputEvent::new(EventType::KEY.0, KeyCode::BTN_NORTH.0, value),
             Self::Y => InputEvent::new(EventType::KEY.0, KeyCode::BTN_WEST.0, value),
+            Self::R1 => InputEvent::new(EventType::KEY.0, KeyCode::BTN_TR.0, value),
             Self::Menu => InputEvent::new(EventType::KEY.0, KeyCode::BTN_START.0, value),
             Self::Home => InputEvent::new(EventType::KEY.0, KeyCode::BTN_MODE.0, value),
             Self::Up => {

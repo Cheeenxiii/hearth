@@ -44,6 +44,7 @@ Flickable {
         const last = places.length - 1;
         if (focusIndex < 0 || focusIndex > last)
             return;
+        // The first stop from which the list shows down to `end`.
         const stopFor = end => (places.find(place => place.stop >= end - height) ?? places[last]).stop;
         const below = focusIndex < last ? places[focusIndex + 1].bottom : listEnd();
         const above = places[Math.max(0, focusIndex - 1)].stop;
@@ -61,6 +62,9 @@ Flickable {
     clip: true
     interactive: false
     contentHeight: listEnd()
+    // The stops alone bound the scroll: the last one may leave some room under
+    // the last row, which the Flickable would take back.
+    bottomMargin: listEnd()
     contentY: scroll
 
     Behavior on scroll {

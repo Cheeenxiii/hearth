@@ -4782,7 +4782,7 @@ impl Console {
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
         assert_eq!(*self.screen(), Screen::SETTINGS);
-        assert_eq!(self.place(), (Section::Display, Place::Sections));
+        assert_eq!(self.place(), (Section::Display, Place::Rows));
     }
 
     fn place(&self) -> (Section, Place) {
@@ -4790,17 +4790,16 @@ impl Console {
         (screen.section(), screen.place())
     }
 
-    /// Moves down the sections to `section`, then to its rows.
+    /// Goes through the tabs to `section`.
     fn open_section(&mut self, section: Section) {
         while self.place().0 != section {
-            let effects = self.press(Action::Down);
+            let effects = self.press(Action::R1);
             if self.place().0 == Section::Storage {
                 assert_eq!(effects, [Effect::Storage(storage::Command::Measure)]);
             } else {
                 assert_eq!(effects, []);
             }
         }
-        self.press(Action::Right);
         assert_eq!(self.place(), (section, Place::Rows));
     }
 
@@ -4837,7 +4836,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.place(), (Section::System, Place::Rows));
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::About));
     console.press(Action::Left);
-    assert_eq!(console.place(), (Section::System, Place::Sections));
+    assert_eq!(console.place(), (Section::System, Place::Rows));
     console.press(Action::Back);
     assert_eq!(*console.screen(), home());
     assert_eq!(
@@ -4851,7 +4850,6 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
 fn a_setting_changes_once_a_press_and_is_stored() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_settings();
-    console.press(Action::Accept);
     let mut effects = console.input(Input::Pressed(Action::Right));
     effects.extend(console.wait(5_000));
     effects.extend(console.input(Input::Released(Action::Right)));
@@ -4879,7 +4877,6 @@ fn quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(1, UNIT);
     console.open_settings();
-    console.press(Action::Accept);
     console.press(Action::Down);
     let place = console.place();
     console.press(Action::Quick);
@@ -4904,7 +4901,6 @@ fn settings_stay_when_the_game_closes_over_them_and_through_sleep() -> TestResul
     let mut console = Console::new(20)?;
     console.suspend(1, UNIT);
     console.open_settings();
-    console.press(Action::Accept);
     console.exit(Exit::Normal, UNIT);
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     console.input(Input::GoingToSleep);
@@ -4919,7 +4915,6 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
     let mut console = handheld(3)?;
     console.dock();
     console.open_settings();
-    console.press(Action::Accept);
     console.focus_setting(SettingsRow::Screen);
     assert_eq!(console.press(Action::Right), []);
     assert_eq!(console.shell.screen_choice(), Some(Mode::ThisScreen));
@@ -5029,53 +5024,59 @@ fn the_details_give_way_to_the_page_of_a_screen_that_becomes_narrow() -> TestRes
 }
 
 #[test]
-fn a_narrow_screen_has_the_sections_of_settings_as_tabs() -> TestResult {
+fn the_sections_of_settings_are_tabs_that_keep_their_row() -> TestResult {
     let mut console = Console::new(1)?;
-    console.input(Input::Narrow(true));
-    console.presses(Action::Down, 1);
-    console.press(Action::Right);
-    console.press(Action::Accept);
-    let place = |console: &Console| {
-        let settings = &console.shell.settings_screen;
-        (
-            settings.section(),
-            settings.place(),
-            console.shell.settings_row(),
-        )
-    };
-    let display = (
-        Section::Display,
-        Place::Rows,
+    console.open_settings();
+    let focus = |console: &Console| (console.place(), console.shell.settings_row());
+    let size = (
+        (Section::Display, Place::Rows),
         Some(SettingsRow::InterfaceSize),
     );
-    assert_eq!(place(&console), display, "it opens on a row");
-    console.press(Action::L1);
-    assert_eq!(place(&console), display);
+    assert_eq!(focus(&console), size, "it opens on a row");
+    assert_eq!(
+        console.press(Action::L1),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
     console.press(Action::Down);
-    console.press(Action::Left);
+    assert_eq!(
+        console.press(Action::Left),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
     let motion = (
-        Section::Display,
-        Place::Rows,
+        (Section::Display, Place::Rows),
         Some(SettingsRow::ReducedMotion),
     );
-    assert_eq!(
-        place(&console),
-        motion,
-        "left leaves no row for the sections"
-    );
+    assert_eq!(focus(&console), motion);
     console.press(Action::R1);
-    assert_eq!(
-        place(&console),
-        (
-            Section::Sound,
-            Place::Rows,
-            Some(SettingsRow::InterfaceSounds)
-        )
+    let sounds = (
+        (Section::Sound, Place::Rows),
+        Some(SettingsRow::InterfaceSounds),
     );
+    assert_eq!(focus(&console), sounds);
     console.press(Action::L1);
-    assert_eq!(place(&console), motion);
-    console.press(Action::Back);
-    assert!(matches!(console.screen(), Screen::Home { .. }));
+    assert_eq!(focus(&console), motion);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_section_closes_the_page_open_from_a_row() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    console.press(Action::Accept);
+    assert!(matches!(console.place().1, Place::Language(_)));
+    console.press(Action::R1);
+    assert_eq!(console.place(), (Section::System, Place::Rows));
+    console.press(Action::L1);
+    assert_eq!(console.place(), (Section::Region, Place::Rows));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Language));
+
+    console.focus_setting(SettingsRow::DateAndTime);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.input(NOON);
+    let editing = console.place();
+    assert!(console.shell.editor.is_some());
+    console.press(Action::R1);
+    assert_eq!(console.place(), editing, "the clock is edited first");
     Ok(())
 }
 
@@ -5083,9 +5084,7 @@ fn a_narrow_screen_has_the_sections_of_settings_as_tabs() -> TestResult {
 fn a_new_first_row_does_not_take_the_focus_under_the_tabs() -> TestResult {
     let mut console = Console::new(1)?;
     console.open_settings();
-    while console.place().0 != Section::Controllers {
-        console.press(Action::Down);
-    }
+    console.open_section(Section::Controllers);
     console.input(Input::Narrow(true));
     assert_eq!(
         console.shell.settings_row(),
@@ -6532,7 +6531,7 @@ impl Console {
     fn open_storage(&mut self, saves: &[Save]) {
         self.open_settings();
         while self.place().0 != Section::Storage {
-            self.press(Action::Down);
+            self.press(Action::R1);
         }
         self.measured(saves, STORAGE_RESERVE);
     }
@@ -6602,7 +6601,7 @@ fn the_games_that_fill_the_storage_are_removed_from_their_list() -> TestResult {
     assert_eq!(console.shell.storage_other(), other, "it still goes");
     assert_eq!(console.place().1, Place::StorageGames(1), "the one before");
     remove(&mut console);
-    assert_eq!(console.place().1, Place::Sections, "nothing is left");
+    assert_eq!(console.place().1, Place::NoRow, "nothing is left");
     assert_eq!(console.press(Action::Accept), [Effect::Boundary(None)]);
     Ok(())
 }
@@ -6739,19 +6738,15 @@ fn a_save_whose_game_comes_back_leaves_the_list_with_its_dialog() -> TestResult 
 fn the_storage_keeps_its_focused_row_and_its_sizes_within_a_visit() -> TestResult {
     let mut console = Console::new(1)?;
     console.open_storage(&[save(0, 8, Some("Kept"))?]);
-    console.press(Action::Right);
     console.press(Action::Down);
-    console.press(Action::Back);
-    console.press(Action::Down);
+    console.press(Action::R1);
     assert_eq!(
-        console.press(Action::Up),
+        console.press(Action::L1),
         [Effect::Storage(storage::Command::Measure)]
     );
     assert!(console.shell.storage_usage().is_some());
-    console.press(Action::Right);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::KeptSaves));
 
-    console.press(Action::Back);
     console.press(Action::Back);
     assert_eq!(*console.screen(), home());
     console.settle();
@@ -10521,7 +10516,7 @@ fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
     console.open_settings();
     console.ask_name();
     console.press(Action::Down);
-    assert_eq!(console.place(), (Section::Display, Place::Sections));
+    assert_eq!(console.place(), (Section::Display, Place::Rows));
     console.press(Action::Back);
     assert_eq!(answers(), [None]);
     assert_eq!(*console.screen(), Screen::SETTINGS);
@@ -11980,15 +11975,13 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
         (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
-        (Action::Left, Some(Sound::Boundary)),
-        (Action::Accept, Some(Sound::Accept)),
+        (Action::L1, Some(Sound::Boundary)),
         (Action::Right, Some(Sound::Move)),
         (Action::Accept, None),
         (Action::Left, Some(Sound::Move)),
-        (Action::Back, Some(Sound::Back)),
         (Action::Down, Some(Sound::Move)),
-        (Action::Right, Some(Sound::Move)),
-        (Action::Down, Some(Sound::Move)),
+        (Action::Left, Some(Sound::Boundary)),
+        (Action::R1, Some(Sound::Move)),
         (Action::Left, Some(Sound::Move)),
         (Action::Back, Some(Sound::Back)),
     ]);
@@ -12190,8 +12183,8 @@ fn interface_sounds_can_be_turned_off() -> TestResult {
     console.hears(&[
         (Action::Accept, None),
         (Action::Down, None),
-        (Action::Back, None),
-        (Action::Accept, None),
+        (Action::L1, None),
+        (Action::R1, None),
         (Action::Accept, Some(Sound::Toggle)),
     ]);
     Ok(())
@@ -14162,7 +14155,7 @@ impl Console {
         console.wifi(wifi);
         console.open_settings();
         while console.place().0 != Section::Network {
-            console.press(Action::Down);
+            console.press(Action::R1);
         }
         console.press(Action::Right);
         Ok(console)
@@ -14475,9 +14468,8 @@ fn the_networks_keep_their_place_until_the_section_opens_again() -> NetworkResul
     console.press(Action::Up);
     assert_eq!(names(&console), ["Near", "Far", "Late", "New"]);
 
-    console.press(Action::Back);
-    console.press(Action::Down);
-    console.press(Action::Up);
+    console.press(Action::R1);
+    console.press(Action::L1);
     assert_eq!(names(&console), ["New", "Far", "Near"]);
     Ok(())
 }
@@ -15073,9 +15065,7 @@ fn each_section_follows_its_own_device() -> TestResult {
     };
     paired(&mut console, vec![trusted("pad"), headphones("b")]);
     console.focus_setting(SettingsRow::Device(0));
-    console.press(Action::Back);
-    console.press(Action::Up);
-    console.press(Action::Right);
+    console.press(Action::L1);
     console.focus_setting(SettingsRow::Headphones(0));
     console.press(Action::Accept);
     // The controller that went is not the page's.
@@ -15092,16 +15082,12 @@ fn each_section_follows_its_own_device() -> TestResult {
         console.shell.settings_row(),
         Some(SettingsRow::Headphones(0))
     );
-    console.press(Action::Back);
-    console.press(Action::Down);
-    console.press(Action::Right);
+    console.press(Action::R1);
     paired(
         &mut console,
         vec![trusted("pad"), headphones("a"), headphones("b")],
     );
-    console.press(Action::Back);
-    console.press(Action::Up);
-    console.press(Action::Right);
+    console.press(Action::L1);
     assert_eq!(
         console.shell.settings_row(),
         Some(SettingsRow::Headphones(1))
@@ -15602,9 +15588,7 @@ fn no_controller_is_paired_with_bluetooth_off() -> TestResult {
     let mut console = Console::with_bluetooth(Section::Network)?;
     console.bluetooth(bluetooth::Event::Paired(vec![trusted(GAMEPAD)]));
     console.press(Action::Accept);
-    console.press(Action::Back);
-    console.press(Action::Up);
-    console.press(Action::Right);
+    console.press(Action::L1);
     console.focus_setting(SettingsRow::PairController);
     console.press(Action::Accept);
     assert_eq!(console.place().1, Place::Rows);

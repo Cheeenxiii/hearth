@@ -518,17 +518,23 @@ impl Console {
                 }),
             },
         ];
+        self.input(Input::Display(DisplayEvent::LidClosed(false)));
         for display in displays {
-            let id = display.id;
             self.input(Input::Display(DisplayEvent::Connected(display)));
-            self.input(Input::Display(DisplayEvent::Configured {
-                serial: id,
-                configuration: Configuration {
-                    enabled: vec![id],
-                    primary: Some(id),
-                },
-            }));
+            self.configured(0, 1);
         }
+        self.configured(1, 2);
+    }
+
+    /// The compositor turned on the display `id` alone.
+    fn configured(&mut self, serial: u32, id: u32) {
+        self.input(Input::Display(DisplayEvent::Configured {
+            serial,
+            configuration: Configuration {
+                enabled: vec![id],
+                primary: Some(id),
+            },
+        }));
     }
 
     /// Plays the first game of the recent row.
@@ -550,46 +556,10 @@ impl Console {
     }
 
     /// Opens Settings on the section after `sections` others.
-    fn show_section(&mut self, sections: usize) {
+    pub fn open_section(&mut self, sections: usize) {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         for _ in 0..sections {
-            self.press(if is_narrow() {
-                Action::R1
-            } else {
-                Action::Down
-            });
-        }
-    }
-
-    /// From a section of Settings to its rows, which have the focus already on a
-    /// narrow screen.
-    pub fn enter_section(&mut self) {
-        if !is_narrow() {
-            self.press(Action::Right);
-        }
-    }
-
-    /// Opens the rows of the section of Settings after `sections` others.
-    pub fn open_section(&mut self, sections: usize) {
-        self.show_section(sections);
-        self.enter_section();
-    }
-
-    /// Leaves the rows of a section of Settings for the next one.
-    pub fn next_section(&mut self) {
-        if is_narrow() {
             self.press(Action::R1);
-        } else {
-            self.presses(&[Action::Back, Action::Down]);
-        }
-    }
-
-    /// Leaves the rows of a section of Settings for those of the one before.
-    pub fn previous_section(&mut self) {
-        if is_narrow() {
-            self.press(Action::L1);
-        } else {
-            self.presses(&[Action::Back, Action::Up, Action::Right]);
         }
     }
 
@@ -631,7 +601,7 @@ impl Console {
 
     /// Opens the section of what fills the storage, which holds `saves`.
     pub fn open_storage(&mut self, saves: Vec<Save>, free: u64) {
-        self.show_section(3);
+        self.open_section(3);
         self.input(Input::Storage(storage::Report::Measured(Some(Usage {
             saves,
             free,

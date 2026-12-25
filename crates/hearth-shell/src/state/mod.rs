@@ -1265,7 +1265,6 @@ enum Accepts {
     },
     DeleteSave(ProfileId, GameId),
     System(SystemButton),
-    Section(Section),
     Row(SettingsRow),
     NetworkPage {
         row: NetworkRow,
@@ -2727,9 +2726,6 @@ impl Shell {
         let settings_in_front = self.screen == Screen::SETTINGS && !self.system_layer_open();
         if settings_in_front && self.sleep != Sleep::Asleep {
             let conditions = self.conditions();
-            if self.narrow {
-                self.settings_screen.enter_rows(conditions);
-            }
             self.settings_screen.settle_row(conditions);
         }
         if self.can_idle() {
@@ -3825,7 +3821,7 @@ impl Shell {
                 }
             }
             Screen::Settings { dialog: None } => match self.settings_screen.place() {
-                Place::Sections => Accepts::Section(self.settings_screen.section()),
+                Place::NoRow => Accepts::Nothing,
                 Place::Rows => self
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
@@ -3956,23 +3952,25 @@ impl Shell {
         }
     }
 
-    /// Whether L1 and R1 change the section of Settings.
+    /// Whether L1 and R1 change the section of Settings: on its rows and on the
+    /// pages they open, but not on a stage, nor while the clock is edited.
     fn section_tabs_in_front(&self) -> bool {
-        self.narrow
-            && self.screen == Screen::SETTINGS
-            && matches!(self.settings_screen.place(), Place::Sections | Place::Rows)
-            && self.zone_lists.is_none()
+        self.screen == Screen::SETTINGS
+            && self.settings_screen.place().has_tabs()
+            && self.editor.is_none()
             && !self.system_layer_open()
     }
 
-    /// Shows the section on the side `direction`, with its row in focus.
+    /// Shows the section on the side `direction`, with its row in focus. The
+    /// page open from a row closes.
     fn change_section(&mut self, direction: Direction) -> Vec<Effect> {
         let conditions = self.conditions();
         if !self.settings_screen.move_section(direction, conditions) {
             self.sound = Some(Sound::Boundary);
             return self.boundary(Some(direction), false);
         }
-        self.settings_screen.place = Place::Sections;
+        self.settings_screen.place = Place::NoRow;
+        self.zone_lists = None;
         self.stop_repeat();
         self.sound = self.move_sound(false);
         Vec::new()
@@ -5187,9 +5185,8 @@ impl Shell {
         Vec::new()
     }
 
-    /// B goes up one place: from a page to the row that opened it, from the
-    /// rows to the sections, and from there to home. On a narrow screen, where
-    /// the sections are tabs, it goes from the rows to home.
+    /// B goes up one place: from a page to the row that opened it, and from the
+    /// rows to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         if self.editor.is_some() {
             return self.act_editor(action, repeat);
@@ -5198,28 +5195,11 @@ impl Shell {
             return self.act_zone_lists(action, repeat);
         }
         match (self.settings_screen.place(), action) {
-            (Place::Sections, Act::Back) => {
+            (Place::NoRow, Act::Back) => {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
-            (Place::Sections, Act::Move(direction @ (Direction::Up | Direction::Down)))
-                if !self.narrow =>
-            {
-                let conditions = self.conditions();
-                if self.settings_screen.move_section(direction, conditions) {
-                    Vec::new()
-                } else {
-                    self.boundary(Some(direction), repeat)
-                }
-            }
-            (Place::Sections, Act::Accept | Act::Move(Direction::Right))
-                if !self.narrow && self.settings_row().is_some() =>
-            {
-                self.settings_screen.place = Place::Rows;
-                self.stop_repeat();
-                Vec::new()
-            }
-            (Place::Sections, Act::Accept) => self.boundary(None, repeat),
+            (Place::NoRow, Act::Accept) => self.boundary(None, repeat),
             (Place::Rows, _) => self.act_settings_row(action, repeat),
             (Place::Controller(row), Act::Move(direction @ (Direction::Up | Direction::Down))) => {
                 match step_in(&self.controller_rows(), Some(row), direction) {
@@ -5278,7 +5258,7 @@ impl Shell {
             (Place::UpdateStage { step, focus }, _) => {
                 self.act_update_stage(step, focus, action, repeat)
             }
-            (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
+            (Place::NoRow, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (
                 Place::Network(_)
                 | Place::Controller(_)
@@ -5381,17 +5361,12 @@ impl Shell {
                 self.stop_repeat();
                 Vec::new()
             }
-            (Act::Back, _) if self.narrow => {
+            (Act::Back, _) => {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
-            (Act::Back | Act::Move(Direction::Left), _) if !self.narrow => {
-                self.settings_screen.place = Place::Sections;
-                self.stop_repeat();
-                Vec::new()
-            }
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Accept | Act::Back, _) => Vec::new(),
+            (Act::Accept, _) => Vec::new(),
         }
     }
 
@@ -5498,7 +5473,7 @@ impl Shell {
                     .map(|_| ClockRow::TimeZone),
                 Place::DateAndTime(Edited::Date) => Some(ClockRow::Date),
                 Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
-                Place::Sections
+                Place::NoRow
                 | Place::Network(_)
                 | Place::Controller(_)
                 | Place::ControllerTest

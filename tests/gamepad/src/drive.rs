@@ -218,7 +218,8 @@ const O: Key = (1, 8);
 const Z: Key = (3, 2);
 const DONE: Key = (4, 10);
 
-/// More than a list of the settings holds, so that Down as many times ends on its last item.
+/// More than a list or the tabs of the settings hold, so that Down or R1 as many times ends on
+/// the last one.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -646,8 +647,7 @@ impl Driver {
     fn open_system_settings(&mut self) -> Result<()> {
         // Settings is under the recent row, right of Add.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
-        self.press_all(&[Press::Down; LIST_END])?;
-        self.controller.press(Press::Right)
+        self.press_all(&[Press::R1; LIST_END])
     }
 
     /// From home: the last row of Settings, Factory reset, the button that erases, then the
