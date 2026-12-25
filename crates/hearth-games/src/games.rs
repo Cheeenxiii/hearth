@@ -9,7 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_lock::OnceCell;
 use futures_util::future::{self, Either};
@@ -18,14 +18,15 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath, Variant};
 
-use crate::control::{DiscDrive, Game1Proxy, SaveError, Speed};
+use crate::control::{AchievementProgress, DiscDrive, Game1Proxy, SaveError, Speed, Unlocked};
 use crate::manifest::Placeholders;
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{
-    ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths, UnitName,
-    UnitPlan, is_apart,
+    ACHIEVEMENTS, ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths,
+    UnitName, UnitPlan, is_apart,
 };
+use crate::unit_file::UnitFile;
 use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId};
 
 /// Time a cooperative engine has to answer the shell.
@@ -118,6 +119,9 @@ pub struct Launch<'a> {
     pub vulkan: Option<bool>,
     /// What a native program can be told besides.
     pub program: &'a ProgramSettings,
+    /// The file of the achievements to watch (`protocols/achievements.md`), if there are any.
+    /// An engine that watches none does without.
+    pub achievements: Option<&'a str>,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -209,6 +213,7 @@ impl Games {
             gpu_power,
             vulkan,
             program,
+            achievements,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -244,6 +249,21 @@ impl Games {
             })
             .await?
         };
+        let achievements_file = paths.achievements_file(&unit);
+        let achievements = achievements
+            .filter(|_| engine.watches_achievements())
+            .and_then(|text| {
+                UnitFile::write(achievements_file.clone().into(), text)
+                    .inspect_err(|error| {
+                        tracing::error!(%unit, "the game starts without achievements: {error}");
+                    })
+                    .ok()
+            });
+        let watched = achievements.is_some();
+        let files_of_unit = UnitFiles {
+            _security_context: security_context,
+            _achievements: achievements,
+        };
         let properties = UnitPlan {
             unit: &unit,
             system,
@@ -260,12 +280,14 @@ impl Games {
                 gpu_power,
                 vulkan,
                 program,
+                achievements: watched.then_some(ACHIEVEMENTS),
             }),
             game,
             profile,
             engine: engine.id(),
             files,
             save_dir,
+            achievements: watched.then_some(achievements_file.as_str()),
             paths,
         }
         .properties();
@@ -273,7 +295,7 @@ impl Games {
         let mut abandoned = AbandonedUnit::new(self, &unit);
         let start = async {
             let handle = self
-                .start_unit(&unit, &properties, Some(security_context))
+                .start_unit(&unit, &properties, Some(files_of_unit))
                 .await?;
             match handle.settle().await? {
                 Settled::Active => {
@@ -312,7 +334,7 @@ impl Games {
         &self,
         unit: &UnitName,
         properties: &[(&str, Variant<'_>)],
-        security_context: Option<SecurityContext>,
+        files: Option<UnitFiles>,
     ) -> Result<UnitHandle> {
         let manager = &self.0.manager;
         let mut jobs = manager.receive_job_removed().await?;
@@ -326,7 +348,7 @@ impl Games {
             }
         }
         let path = manager.load_unit(unit.as_str()).await?;
-        UnitHandle::open(manager, unit.clone(), path, security_context).await
+        UnitHandle::open(manager, unit.clone(), path, files).await
     }
 
     /// Gives the units started from now on the locale `locale`: the service manager read the
@@ -358,9 +380,8 @@ impl Games {
         let mut recovered = Vec::new();
         let mut live = HashSet::new();
         for (unit, path) in self.loaded_units().await? {
-            let socket = paths.wayland_socket(&unit);
-            live.insert(PathBuf::from(&socket));
-            match self.recover_one(unit.clone(), path, socket).await {
+            live.insert(unit.clone());
+            match self.recover_one(unit.clone(), path).await {
                 Ok(Some(game)) => recovered.push(game),
                 Ok(None) => {}
                 Err(error) => {
@@ -371,8 +392,8 @@ impl Games {
                 }
             }
         }
-        if let Err(error) = remove_stale_sockets(Path::new(&paths.wayland_dir()), &live) {
-            tracing::warn!("cannot remove stale game sockets: {error}");
+        if let Err(error) = remove_stale_files(Path::new(&paths.wayland_dir()), &live) {
+            tracing::warn!("cannot remove the files of ended games: {error}");
         }
         Ok(recovered)
     }
@@ -394,18 +415,17 @@ impl Games {
         &self,
         unit: UnitName,
         path: OwnedObjectPath,
-        socket: String,
     ) -> Result<Option<Recovered>> {
         let manager = &self.0.manager;
-        let context = SecurityContext::adopt(socket.into());
-        let handle = UnitHandle::open(manager, unit, path, Some(context)).await?;
+        let paths = &self.0.paths;
+        let files = UnitFiles::adopt(paths, &unit);
+        let handle = UnitHandle::open(manager, unit, path, Some(files)).await?;
         handle.unit.add_ref().await?;
         if handle.unit.load_state().await? == "not-found" {
             handle.release().await?;
             return Ok(None);
         }
         let identity = handle.identity().await?;
-        let paths = &self.0.paths;
         Ok(Some(match handle.settle().await? {
             Settled::Exited(exit) => identity.exited(exit),
             Settled::Active => {
@@ -547,8 +567,28 @@ pub(crate) fn absolute_utf8(path: &Path) -> Result<&str> {
         .ok_or_else(|| Error::InvalidPath(path.to_owned()))
 }
 
-/// Removes security context sockets left by games that ended while no shell ran.
-fn remove_stale_sockets(dir: &Path, live: &HashSet<PathBuf>) -> io::Result<()> {
+/// What the shell keeps beside a game unit until it has ended.
+#[derive(Debug)]
+pub(crate) struct UnitFiles {
+    _security_context: SecurityContext,
+    _achievements: Option<UnitFile>,
+}
+
+impl UnitFiles {
+    /// Takes over those of a unit that a previous shell started.
+    fn adopt(paths: &RuntimePaths, unit: &UnitName) -> Self {
+        let socket = UnitFile::adopt(paths.wayland_socket(unit).into());
+        let achievements = UnitFile::adopt(paths.achievements_file(unit).into());
+        Self {
+            _security_context: SecurityContext::adopt(socket),
+            _achievements: Some(achievements),
+        }
+    }
+}
+
+/// Removes the files left by games that ended while no shell ran: their security context
+/// sockets and achievements.
+fn remove_stale_files(dir: &Path, live: &HashSet<UnitName>) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -556,12 +596,15 @@ fn remove_stale_sockets(dir: &Path, live: &HashSet<PathBuf>) -> io::Result<()> {
     };
     for entry in entries {
         let path = entry?.path();
-        let is_context_socket = path
+        let unit = path
             .file_name()
-            .and_then(|name| name.to_str()?.strip_suffix(".wayland"))
-            .and_then(UnitName::parse)
-            .is_some();
-        if is_context_socket && !live.contains(&path) {
+            .and_then(|name| {
+                let name = name.to_str()?;
+                name.strip_suffix(".wayland")
+                    .or_else(|| name.strip_suffix(".achievements"))
+            })
+            .and_then(UnitName::parse);
+        if unit.is_some_and(|unit| !live.contains(&unit)) {
             match fs::remove_file(&path) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -607,7 +650,7 @@ pub(crate) struct UnitHandle {
     /// `PropertiesChanged` signal may not have updated yet.
     unit: UnitProxy<'static>,
     service: ServiceProxy<'static>,
-    security_context: Mutex<Option<SecurityContext>>,
+    files: Mutex<Option<UnitFiles>>,
     exit: OnceCell<Exit>,
     released: OnceCell<()>,
 }
@@ -617,7 +660,7 @@ impl UnitHandle {
         manager: &ManagerProxy<'static>,
         name: UnitName,
         path: OwnedObjectPath,
-        security_context: Option<SecurityContext>,
+        files: Option<UnitFiles>,
     ) -> Result<Self> {
         let bus = manager.inner().connection();
         let watch = UnitProxy::builder(bus)
@@ -641,7 +684,7 @@ impl UnitHandle {
             watch,
             unit,
             service,
-            security_context: Mutex::new(security_context),
+            files: Mutex::new(files),
             exit: OnceCell::new(),
             released: OnceCell::new(),
         })
@@ -738,7 +781,7 @@ impl UnitHandle {
     }
 
     /// Drops this client's reference on the ended unit, resets it if it failed, and removes
-    /// its security context. Idempotent.
+    /// its files. Idempotent.
     async fn release(&self) -> Result<()> {
         self.released
             .get_or_try_init(|| async {
@@ -750,7 +793,7 @@ impl UnitHandle {
                         if name.as_str() == NOT_REFERENCED => {}
                     result => ignore_unloaded(result)?,
                 }
-                self.security_context
+                self.files
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .take();
@@ -896,8 +939,8 @@ struct GameInner {
     unit: UnitHandle,
     identity: Identity,
     /// Cached from the moment it connects: its property streams feed [`Game::events`],
-    /// [`Game::save_errors`], [`Game::speed`] and [`Game::disc_drive`], also while the engine
-    /// is frozen and cannot be asked.
+    /// [`Game::save_errors`], [`Game::speed`], [`Game::disc_drive`], [`Game::unlocked`] and
+    /// [`Game::progress`], also while the engine is frozen and cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
@@ -1123,6 +1166,31 @@ impl Game {
         changes.then(|change| async move { Ok(Speed::from_property(&change.get().await?)) })
     }
 
+    /// The achievements unlocked since the game started, oldest first: all of them when the
+    /// stream starts, then at each change; nothing from an engine that has none.
+    pub async fn unlocked(&self) -> impl Stream<Item = zbus::Result<Vec<Unlocked>>> + Send + use<> {
+        let changes = self.0.watch.receive_unlocked_changed().await;
+        changes.then(|change| async move {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            Ok(Unlocked::from_property(&change.get().await?, now))
+        })
+    }
+
+    /// How far the player was at the last pause in the achievements that count something: as
+    /// it stands when the stream starts, then at each change; nothing from an engine that has
+    /// none.
+    pub async fn progress(
+        &self,
+    ) -> impl Stream<Item = zbus::Result<Vec<AchievementProgress>>> + Send + use<> {
+        let changes = self.0.watch.receive_progress_changed().await;
+        changes.then(|change| async move {
+            Ok(AchievementProgress::from_property(&change.get().await?))
+        })
+    }
+
     /// The disc drive of the game's console, as it stands when the stream starts, then at each
     /// change; nothing from an engine that has none.
     pub async fn disc_drive(&self) -> impl Stream<Item = zbus::Result<DiscDrive>> + Send + use<> {
@@ -1241,6 +1309,26 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_files_of_ended_games_are_removed() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let live = UnitName::generate();
+        let ended = UnitName::generate();
+        let names = |unit: &UnitName| [format!("{unit}.wayland"), format!("{unit}.achievements")];
+        let other = "other.achievements".to_owned();
+        for name in names(&live).iter().chain(&names(&ended)).chain([&other]) {
+            fs::write(dir.path().join(name), b"")?;
+        }
+        remove_stale_files(dir.path(), &HashSet::from([live.clone()]))?;
+        for kept in names(&live).iter().chain([&other]) {
+            assert!(dir.path().join(kept).exists(), "{kept}");
+        }
+        for removed in names(&ended) {
+            assert!(!dir.path().join(&removed).exists(), "{removed}");
+        }
+        remove_stale_files(&dir.path().join("absent"), &HashSet::new())
+    }
 
     #[test]
     fn only_normalized_absolute_paths_are_accepted() {

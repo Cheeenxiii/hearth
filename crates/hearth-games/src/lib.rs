@@ -19,12 +19,13 @@ mod requirements;
 mod security_context;
 mod systemd;
 mod unit;
+mod unit_file;
 
 pub use buttons::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ButtonsError, ConsoleButtons, GameButton, Position,
     SeenButtons,
 };
-pub use control::{DiscDrive, SaveError, Speed};
+pub use control::{AchievementProgress, DiscDrive, SaveError, Speed, Unlocked};
 pub use games::{
     Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,
 };

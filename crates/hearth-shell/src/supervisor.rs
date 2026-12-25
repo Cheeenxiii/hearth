@@ -812,6 +812,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     gpu_power: machine.gpu_power,
                     vulkan: machine.vulkan,
                     program,
+                    achievements: None,
                 },
                 cancelled,
             )

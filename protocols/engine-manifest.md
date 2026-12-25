@@ -450,7 +450,10 @@ The shell drives game units through the `hearth-games` library.
    with sandbox engine `org.hearth`, app id the engine id, and instance id
    the unit name, listening on `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
    It keeps the context's `close_fd` open until the unit has ended, or until
-   it stops tracking the game, then deletes the socket.
+   it stops tracking the game, then deletes the socket. When there are
+   achievements to watch and the manifest has `{achievements}`, their file is
+   beside the socket for as long, `<unit name>.achievements`, readable by the
+   user alone. One that cannot be written keeps no game from starting.
 2. It calls `Manager.Subscribe`, then starts a transient user unit with
    `org.freedesktop.systemd1.Manager.StartTransientUnit`, named
    `hearth-game-<uuid>.service`, mode `fail`, and waits for `JobRemoved` of
@@ -535,6 +538,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | `/media` | empty (`TemporaryFileSystem=`): the drives for games are mounted there, with the files of other games ([ADR 0057](../docs/adr/0057-games-on-a-second-drive.md)) |
 | Content file | read-only (`BindReadOnlyPaths=`) |
+| `{achievements}` | read-only, `/run/hearth-achievements.toml` (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
@@ -558,5 +562,6 @@ takes to reconnect and call `Pause`, then frozen again. A running unit whose
 engine reports `State` `paused`, left by a shell that ended between `Pause`
 and the freeze, is paused again and frozen; so is one whose engine does not
 answer `State` within 2 s. A unit that cannot be
-recovered is stopped. Security context sockets of units that are gone are
-deleted. The compositor resends `game_mapped` and `foreground` on bind.
+recovered is stopped. Security context sockets and files of achievements of
+units that are gone are deleted. The compositor resends `game_mapped` and
+`foreground` on bind.

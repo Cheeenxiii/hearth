@@ -126,7 +126,7 @@ impl RuntimePaths {
         format!("{}/{engine}", self.engines_cache_dir())
     }
 
-    /// Directory of the security context sockets.
+    /// Directory of the security context sockets and of the files of the achievements.
     pub(crate) fn wayland_dir(&self) -> String {
         format!("{}/hearth-games", self.runtime_dir)
     }
@@ -134,6 +134,11 @@ impl RuntimePaths {
     /// Listening socket of the unit's Wayland security context.
     pub(crate) fn wayland_socket(&self, unit: &UnitName) -> String {
         format!("{}/{unit}.wayland", self.wayland_dir())
+    }
+
+    /// The achievements that the unit's engine watches, which it sees at [`ACHIEVEMENTS`].
+    pub(crate) fn achievements_file(&self, unit: &UnitName) -> String {
+        format!("{}/{unit}.achievements", self.wayland_dir())
     }
 
     /// The unit's `RuntimeDirectory=`.
@@ -224,6 +229,9 @@ fn address_families(system: SystemId) -> &'static [&'static str] {
     }
 }
 
+/// Where a game unit sees the file of the achievements to watch.
+pub(crate) const ACHIEVEMENTS: &str = "/run/hearth-achievements.toml";
+
 /// Everything a game unit is started from.
 pub(crate) struct UnitPlan<'a> {
     pub unit: &'a UnitName,
@@ -237,6 +245,8 @@ pub(crate) struct UnitPlan<'a> {
     /// The game's file, or the directory of its files.
     pub files: &'a str,
     pub save_dir: &'a str,
+    /// The file of the achievements to watch, if there is one.
+    pub achievements: Option<&'a str>,
     pub paths: &'a RuntimePaths,
 }
 
@@ -281,7 +291,15 @@ impl UnitPlan<'_> {
                     format!("{ENV_ENGINE}={}", self.engine),
                 ]),
             ),
-            ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
+            (
+                "BindReadOnlyPaths",
+                Variant::from(
+                    [bind(self.files)]
+                        .into_iter()
+                        .chain(self.achievements.map(|file| bind_at(file, ACHIEVEMENTS)))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
             (
                 "BindPaths",
                 Variant::from(
@@ -320,7 +338,11 @@ impl UnitPlan<'_> {
 type Bind = (String, String, bool, u64);
 
 fn bind(path: &str) -> Bind {
-    (path.to_owned(), path.to_owned(), false, MS_REC)
+    bind_at(path, path)
+}
+
+fn bind_at(path: &str, place: &str) -> Bind {
+    (path.to_owned(), place.to_owned(), false, MS_REC)
 }
 
 /// Absent on a machine without a GPU, controllers, sound server or journal: the engine
@@ -418,7 +440,7 @@ impl InstallationPlan<'_> {
         let files: Vec<Bind> = self
             .files
             .iter()
-            .map(|file| ((*file).to_owned(), installer_path(file), false, MS_REC))
+            .map(|file| bind_at(file, &installer_path(file)))
             .collect();
         let mut properties = vec![
             ("Description", Variant::from("Hearth installation")),
@@ -596,6 +618,7 @@ mod tests {
         paths: RuntimePaths,
         content: String,
         save_dir: String,
+        achievements: Option<String>,
     }
 
     impl Fixture {
@@ -610,6 +633,7 @@ mod tests {
                 ),
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
+                achievements: None,
             }
         }
 
@@ -626,6 +650,7 @@ mod tests {
                 engine: "hearth-emu",
                 files: &self.content,
                 save_dir: &self.save_dir,
+                achievements: self.achievements.as_deref(),
                 paths: &self.paths,
             };
             Ok(plan.properties())
@@ -798,6 +823,29 @@ mod tests {
             [bind("/games/a.gba")]
         );
         assert!(!elements(&properties, "BindPaths")?.contains(&bind("/games/a.gba")));
+        Ok(())
+    }
+
+    #[test]
+    fn the_achievements_are_bound_read_only_at_one_place() -> TestResult {
+        let mut fixture = Fixture::new();
+        let file = fixture.paths.achievements_file(&fixture.unit);
+        assert_eq!(
+            file,
+            format!("/run/user/1000/hearth-games/{}.achievements", fixture.unit)
+        );
+        fixture.achievements = Some(file.clone());
+        let properties = fixture.properties()?;
+        let bound = Variant::from((
+            file,
+            "/run/hearth-achievements.toml".to_owned(),
+            false,
+            MS_REC,
+        ));
+        assert_eq!(
+            elements(&properties, "BindReadOnlyPaths")?,
+            [bind("/games/a.gba"), bound]
+        );
         Ok(())
     }
 
