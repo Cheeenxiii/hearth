@@ -4,6 +4,7 @@ mod budget;
 mod film;
 mod games_drive;
 mod guest;
+mod host;
 mod journal;
 mod output;
 mod picture;
@@ -422,6 +423,9 @@ struct Summary<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     sound: Option<&'a Sound>,
     usage: &'a Usage,
+    /// The model of the host's processor, if its kernel names it.
+    host_processor: Option<&'a str>,
+    host_load: host::Load,
     passed: bool,
     failure: Option<String>,
 }
@@ -692,13 +696,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .collect::<Vec<_>>()
             .join(" "),
     };
+    let processor = host::processor()?;
     println!(
-        "booting {} as {description} with {} ({}s timeout), results in {}",
+        "booting {} as {description} with {} on {} ({}s timeout), results in {}",
         image.display(),
         accel.name(),
+        processor.as_deref().unwrap_or("an unnamed processor"),
         timeout.as_secs(),
         results.0.display()
     );
+    let started = host::Time::now()?;
 
     let film = args
         .scenario
@@ -798,6 +805,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }))
     };
     vm.kill();
+    let host_load = host::Time::now()?.since(started);
     let filmed = film.map_or(Ok(()), Film::check);
     for record in journal.finish() {
         journal_files.append(&record)?;
@@ -895,6 +903,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         play: args.scenario.plays().then_some(&observations.play),
         sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
         usage: &observations.usage,
+        host_processor: processor.as_deref(),
+        host_load,
         passed: failure.is_none(),
         failure,
     };
@@ -1169,6 +1179,7 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
         println!("compositor {}: dumped core", core_dump.pid);
     }
     println!("{}", summary.usage);
+    println!("{}", summary.host_load);
     println!("journal: {}", results.join(summary.journal_text).display());
     for screenshot in &summary.screenshots {
         println!("screenshot: {}", results.join(screenshot).display());
