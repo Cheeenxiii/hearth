@@ -124,7 +124,7 @@ T6 Dialog over the profile's page: its avatar, "Delete <name>?", "Its saves and 
 
 T9 Controller. Status bar title: "Buttons". Opened from game options. Milestone: Library and import. What the buttons of the player's controller do in one game ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
 
-The page starts from the controller in the player's hands, as the Switch, the PlayStation 5 and the Xbox do: the player presses a button they can see, and chooses what it does. The controller last used is [drawn](assets.md#drawings-of-controllers) in the middle, Xbox's for an unknown one, without the signs on its face buttons. The page has the buttons that this controller or machine has, and no other ([ADR 0071](../adr/0071-the-controls-a-machine-has.md)): back buttons on a Steam Deck, no L3 nor R3 without sticks. When the player takes another controller that lacks the focused button, focus goes to the layout.
+The page starts from the controller in the player's hands, as the Switch, the PlayStation 5 and the Xbox do: the player presses a button they can see, and chooses what it does. The controller last used is [drawn](assets.md#drawings-of-controllers) in the middle, Xbox's for an unknown one, without the signs on its face buttons. The page has the buttons that this controller or machine has, and no other ([ADR 0071](../adr/0071-the-controls-a-machine-has.md)): back buttons on a Steam Deck, no L3 nor R3 without sticks. When the player takes another controller that lacks the focused button, focus goes to the layout. The press that shows the other controller acts from there.
 
 | Element | Text | Control | Description |
 |---|---|---|---|
@@ -133,7 +133,7 @@ The page starts from the controller in the player's hands, as the Switch, the Pl
 
 The D-pad has a callout too, "Directions", which never takes focus: the directions of the game stay on the D-pad and the left stick. The four face buttons share one line and the ring around them. The focused button is lit on the drawing, and its line is white.
 
-Up and down move along a side, left and right cross to the callout of the same rank on the other, or its last one; the directions do not count. Up from the first callout goes to the layout, and down from there to the first at the left.
+Up and down move along a side, left and right cross to the callout of the same rank on the other, or its last one; the directions do not count. Up from the first callout goes to the layout, and down from there to the first at the left. When a side is too long for its text, as on a Steam Deck with a larger interface size, both sides scroll with the focus, and a ScrollIndicator shows beside each one that does.
 
 **The list**, a T6 dialog as wide as `choiceWidth`: the glyph of the button, then "acts in this game as", and the buttons of the game's own console, each with the glyph of the one that does it now. It opens on what the button does now, marked "Current", or on the first. The focused row says what choosing it does: "Trades with", as the two buttons trade places so that every button of the console stays within reach, or "Taken from" when the button did nothing. A chooses, B changes nothing. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any.
 
