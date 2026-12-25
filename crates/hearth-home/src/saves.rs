@@ -222,7 +222,9 @@ impl Saves {
         for first in 0..=u8::MAX {
             fs::create_dir_all(files.join(format!("{first:02x}")))?;
         }
-        for directory in [&files, &data.join("incoming"), data] {
+        let above = data.canonicalize()?;
+        let above = above.parent().unwrap_or(&above);
+        for directory in [&files, &data.join("incoming"), data, above] {
             disk::sync_dir(directory)?;
         }
         let store = Store {
@@ -743,7 +745,12 @@ impl Store {
                 let is_awaited = claims
                     .get(&digest)
                     .is_some_and(|claim| claim.incoming.is_some());
-                let written = entry.metadata()?.modified()?;
+                let written = match entry.metadata() {
+                    Ok(metadata) => metadata.modified()?,
+                    // An arrival has just put it in place.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error.into()),
+                };
                 // A date to come is of a clock set back since, and tells no age.
                 let is_recent = written.elapsed().map_or(true, |elapsed| elapsed < age);
                 if is_awaited || (is_recent && age > Duration::ZERO) {

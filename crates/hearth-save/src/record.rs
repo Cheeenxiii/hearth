@@ -69,7 +69,8 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
     pub made: Made,
-    /// The revisions that the player put aside for this one, by a choice or a return.
+    /// The revisions that the player put aside for this one or one it comes from, by a choice
+    /// or a return. They stay named: the choice itself may never reach another device.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub replaced: BTreeSet<RevisionId>,
     /// The saves of other games that were put in place in the same step: without them, this
@@ -90,6 +91,7 @@ impl Record {
     /// does not know of the save stays said of it.
     pub fn next(&self, content: Digest, format: Option<String>, made: Made) -> io::Result<Self> {
         Ok(Self {
+            replaced: self.replaced.clone(),
             unknown: self.unknown.clone(),
             ..Self::new([self], Some(content), format, made)?
         })
@@ -158,15 +160,34 @@ impl Record {
     #[must_use]
     pub fn joined(&self, other: &Self) -> Self {
         let revision = self.revision.joined(&other.revision);
-        let kept = if revision.id == self.revision.id {
-            self
+        let (kept, left) = if self.revision.leads(&other.revision, &revision) {
+            (self, other)
         } else {
-            other
+            (other, self)
         };
-        Self {
+        let mut joined = Self {
             revision,
-            ..kept.clone()
-        }
+            replaced: &kept.replaced | &left.replaced,
+            ..left.clone()
+        };
+        joined.format.clone_from(&kept.format);
+        joined.made.clone_from(&kept.made);
+        joined.together.extend(kept.together.clone());
+        joined.unknown.extend(kept.unknown.clone());
+        joined
+    }
+
+    /// This save once it has outlived `deletion`, which deleted another one: it comes from it,
+    /// so that nothing the player deleted comes back beside it. `None` when it has nothing to
+    /// learn from it.
+    pub fn outliving(&self, deletion: &Self) -> Option<Self> {
+        let is_beside = self.content.is_some()
+            && deletion.content.is_none()
+            && self.revision.relation(&deletion.revision) == Relation::Apart;
+        is_beside.then(|| Self {
+            revision: self.revision.past(&deletion.revision),
+            ..self.clone()
+        })
     }
 
     /// The record as it is sent.
@@ -326,6 +347,21 @@ mod tests {
     }
 
     #[test]
+    fn joining_keeps_what_each_says() -> TestResult {
+        let mut one = Record::first(content(1), None, made()?)?;
+        let mut other = Record::first(content(1), None, made()?)?;
+        let aside = Record::first(content(2), None, made()?)?;
+        one.replaced.insert(aside.revision.id);
+        other.unknown.insert("lent".to_owned(), Value::Bool(true));
+        let joined = one.joined(&other);
+        assert_eq!(joined, other.joined(&one));
+        assert!(joined.puts_aside(&aside) && joined.unknown.contains_key("lent"));
+        let next = joined.next(content(3), None, made()?)?;
+        assert!(next.puts_aside(&aside));
+        Ok(())
+    }
+
+    #[test]
     fn a_record_beside_another_save_settles_nothing() -> TestResult {
         let one = Record::first(content(1), None, made()?)?;
         let other = Record {
@@ -366,6 +402,12 @@ mod tests {
             assert_eq!(deleted.relation(&save), Relation::Older);
         }
         assert_eq!(first.relation(&deleted), Relation::Older);
+
+        let beside = Record::first(content(3), None, made()?)?;
+        let outlived = beside.outliving(&deleted).ok_or("it is beside")?;
+        assert_eq!(first.relation(&outlived), Relation::Older);
+        assert_eq!(outlived.outliving(&deleted), None);
+        assert_eq!(beside.joined(&outlived), outlived);
         Ok(())
     }
 

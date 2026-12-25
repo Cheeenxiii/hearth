@@ -16,12 +16,16 @@ const SPREAD: Spread = Spread {
 /// than by playing on from it on the same console.
 const HELD_SESSIONS: u32 = 5;
 
+/// [`Save::held`] of a save that has just been replaced.
+const NEWLY_HELD: u32 = HELD_SESSIONS + 1;
+
 pub(super) struct Save {
     /// In the order in which the service got them.
     pub id: i64,
     pub record: Record,
     pub is_current: bool,
-    /// The sessions still to come during which it is held; `None` once it is not.
+    /// The sessions during which it is held, this one included: 0 once that is over, `None` if
+    /// it never was.
     pub held: Option<u32>,
     /// Whether one of its files was found damaged.
     pub is_damaged: bool,
@@ -50,6 +54,12 @@ pub(super) enum Verdict {
     New,
 }
 
+impl Save {
+    pub fn is_held(&self) -> bool {
+        self.held.is_some_and(|sessions| sessions > 0)
+    }
+}
+
 impl History {
     pub fn judge(&self, offered: &Record) -> Verdict {
         let is_reused = self.saves.iter().any(|save| {
@@ -62,7 +72,9 @@ impl History {
         let current = || self.saves.iter().enumerate().filter(|(_, s)| s.is_current);
         if let Some((index, _)) = current().find(|(_, save)| relation(save) == Relation::Same) {
             Verdict::Same(index)
-        } else if current().any(|(_, save)| relation(save) == Relation::Older) {
+        } else if current().any(|(_, save)| {
+            relation(save) == Relation::Older && save.record.outliving(offered).is_none()
+        }) {
             Verdict::Older
         } else {
             Verdict::New
@@ -94,8 +106,8 @@ impl History {
     /// `is_new_session` tells whether no save of its session came before.
     pub fn add(&mut self, offered: &Record, is_new_session: bool) -> io::Result<()> {
         if is_new_session {
-            for save in self.saves.iter_mut().filter(|save| save.held.is_some()) {
-                save.held = save.held.and_then(|left| left.checked_sub(1));
+            for save in self.saves.iter_mut().filter(|save| save.is_held()) {
+                save.held = save.held.map(|left| left - 1);
                 save.is_changed = true;
             }
         }
@@ -127,8 +139,29 @@ impl History {
             }
             self.remove(left);
         }
+        self.outlive_deletions()?;
         while let Some((older, newer)) = self.current_pair(Relation::Older) {
             self.retire(older, newer);
+        }
+        Ok(())
+    }
+
+    /// Makes the current saves come from the deletions beside them.
+    fn outlive_deletions(&mut self) -> io::Result<()> {
+        let deletions: Vec<Record> = self
+            .saves
+            .iter()
+            .filter(|save| save.is_current && save.record.content.is_none())
+            .map(|save| save.record.clone())
+            .collect();
+        for save in self.saves.iter_mut().filter(|save| save.is_current) {
+            for deletion in &deletions {
+                if let Some(outlived) = save.record.outliving(deletion) {
+                    save.new_record = Some(outlived.to_bytes()?);
+                    save.record = outlived;
+                    save.is_changed = true;
+                }
+            }
         }
         Ok(())
     }
@@ -159,19 +192,18 @@ impl History {
         let is_held = new.made.console != old.made.console || new.puts_aside(old);
         let save = &mut self.saves[older];
         save.is_current = false;
-        save.held = is_held.then_some(HELD_SESSIONS);
+        save.held = is_held.then_some(NEWLY_HELD);
         save.is_changed = true;
     }
 
     /// Holds the earlier saves that the player put aside for `offered`, those included that
     /// another save had already replaced here.
     fn hold_named(&mut self, offered: &Record) {
-        let named = self
-            .saves
-            .iter_mut()
-            .filter(|save| !save.is_current && offered.puts_aside(&save.record));
+        let named = self.saves.iter_mut().filter(|save| {
+            !save.is_current && save.held.is_none() && offered.puts_aside(&save.record)
+        });
         for save in named {
-            save.held = Some(HELD_SESSIONS);
+            save.held = Some(NEWLY_HELD);
             save.is_changed = true;
         }
     }
@@ -220,7 +252,7 @@ impl History {
             .map(|(index, save)| {
                 let earlier = Earlier {
                     record: &save.record,
-                    is_held: save.held.is_some(),
+                    is_held: save.is_held(),
                 };
                 (index, earlier)
             })

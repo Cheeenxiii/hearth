@@ -337,7 +337,7 @@ pub(super) fn apply_limit(db: &Connection, limit: u64) -> Result<()> {
                 "SELECT id FROM saves AS earlier WHERE NOT is_current AND EXISTS (
                      SELECT 1 FROM save_files JOIN files ON files.id = file
                      WHERE save = earlier.id AND NOT {IS_OF_CURRENT})
-                 ORDER BY held IS NOT NULL, id LIMIT 1"
+                 ORDER BY COALESCE(held, 0) > 0, id LIMIT 1"
             ))?
             .query_row([], |row| row.get(0))
             .optional()?;

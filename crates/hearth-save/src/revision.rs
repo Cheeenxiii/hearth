@@ -58,13 +58,15 @@ impl Revision {
     /// What this revision is to `other`.
     pub fn relation(&self, other: &Self) -> Relation {
         if self.names().any(|name| other.is_named(name)) {
-            Relation::Same
-        } else if other.names().any(|name| self.ancestors.contains(name)) {
-            Relation::Newer
-        } else if self.names().any(|name| other.ancestors.contains(name)) {
-            Relation::Older
-        } else {
-            Relation::Apart
+            return Relation::Same;
+        }
+        let comes_from =
+            |later: &Self, former: &Self| former.names().any(|name| later.ancestors.contains(name));
+        match (comes_from(self, other), comes_from(other, self)) {
+            (true, false) => Relation::Newer,
+            (false, true) => Relation::Older,
+            // Each from the other: a state came back under a name that it had before.
+            (true, true) | (false, false) => Relation::Apart,
         }
     }
 
@@ -72,27 +74,48 @@ impl Revision {
     /// joins them: the later one, or else one with the names of both.
     #[must_use]
     pub fn joined(&self, other: &Self) -> Self {
-        let ancestors = &self.ancestors | &other.ancestors;
-        match self.relation(other) {
-            Relation::Newer => Self {
-                ancestors,
-                ..self.clone()
-            },
-            Relation::Older => Self {
-                ancestors,
-                ..other.clone()
-            },
-            Relation::Same | Relation::Apart => {
-                let id = self.id.min(other.id);
-                let mut same: BTreeSet<_> = self.names().chain(other.names()).copied().collect();
-                same.remove(&id);
-                Self {
-                    id,
-                    ancestors,
-                    same,
-                }
-            }
+        let relation = self.relation(other);
+        let mut names: BTreeSet<RevisionId> = BTreeSet::new();
+        if relation != Relation::Older {
+            names.extend(self.names());
         }
+        if relation != Relation::Newer {
+            names.extend(other.names());
+        }
+        let mut ancestors = &self.ancestors | &other.ancestors;
+        ancestors.extend(
+            self.names()
+                .chain(other.names())
+                .filter(|name| !names.contains(name)),
+        );
+        // The save went on from some of its names and came back to them: they are past.
+        let latest = &names - &ancestors;
+        let mut same = if latest.is_empty() { names } else { latest };
+        let id = same.pop_first().unwrap_or(self.id);
+        same.retain(|name| !ancestors.contains(name));
+        ancestors.remove(&id);
+        Self {
+            id,
+            ancestors,
+            same,
+        }
+    }
+
+    /// This revision, which now comes from `other` too.
+    #[must_use]
+    pub(crate) fn past(&self, other: &Self) -> Self {
+        let mut past = self.clone();
+        past.ancestors.extend(&other.ancestors);
+        past.ancestors.extend(other.names());
+        past.ancestors.retain(|name| !self.is_named(name));
+        past
+    }
+
+    /// Whether what is said of `self` rather than of `other` stays said of `joined`, the
+    /// revision that both end with.
+    pub(crate) fn leads(&self, other: &Self, joined: &Self) -> bool {
+        let rank = |revision: &Self| (!revision.is_named(&joined.id), revision.id);
+        rank(self) <= rank(other)
     }
 
     /// Whether this is the state that some device calls `name`.
@@ -185,6 +208,39 @@ mod tests {
         let next = Revision::from_all([&joined])?;
         assert_eq!(next.relation(&one), Relation::Newer);
         assert_eq!(next.relation(&other), Relation::Newer);
+        Ok(())
+    }
+
+    #[test]
+    fn no_state_is_its_own_ancestor() -> io::Result<()> {
+        let (one, two, nine) = (
+            Revision::from_all([])?,
+            Revision::from_all([])?,
+            Revision::from_all([])?,
+        );
+        let choice = Revision::from_all([&one, &nine])?;
+        let joined = choice.joined(&two).joined(&one.joined(&two));
+        assert!(!joined.is_named(&one.id) && joined.ancestors.contains(&one.id));
+        assert!(joined.names().all(|name| !joined.ancestors.contains(name)));
+        Ok(())
+    }
+
+    #[test]
+    fn two_states_are_never_each_newer_than_the_other() -> io::Result<()> {
+        let (one, two) = (Revision::from_all([])?, Revision::from_all([])?);
+        let played = Revision::from_all([&one])?;
+        let returned = Revision::from_all([&one, &played])?.joined(&two);
+        let played = played.joined(&Revision::from_all([&two])?);
+        assert_eq!(played.relation(&returned), Relation::Apart);
+        assert_eq!(returned.relation(&played), Relation::Apart);
+        Ok(())
+    }
+
+    #[test]
+    fn a_later_save_comes_from_every_name_of_the_one_before() -> io::Result<()> {
+        let (one, two) = (Revision::from_all([])?, Revision::from_all([])?);
+        let later = Revision::from_all([&one])?.joined(&one.joined(&two));
+        assert_eq!(later.relation(&two), Relation::Newer);
         Ok(())
     }
 }

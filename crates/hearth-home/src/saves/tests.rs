@@ -457,6 +457,51 @@ fn a_deletion_leaves_the_earlier_saves() -> TestResult {
 }
 
 #[test]
+fn a_deletion_ends_the_same_whatever_came_first() -> TestResult {
+    let deleted = first("a", "deleted")?;
+    let beside = first("b", "beside")?;
+    let deletion = Sent {
+        record: Record::deleted(&[&deleted.record], made("a", 0)?)?,
+        files: BTreeMap::new(),
+    };
+    for order in [
+        [&deleted, &beside, &deletion],
+        [&deleted, &deletion, &beside],
+        [&beside, &deleted, &deletion],
+        [&beside, &deletion, &deleted],
+        [&deletion, &deleted, &beside],
+        [&deletion, &beside, &deleted],
+    ] {
+        let home = Home::new()?;
+        for save in order.into_iter().chain([&deleted, &deletion]) {
+            home.send(save)?;
+        }
+        assert_eq!(home.current_texts()?, set(&["beside"]));
+        let home = home.reopened()?;
+        assert_eq!(home.current_texts()?, set(&["beside"]));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_save_put_aside_is_held_though_the_choice_itself_never_came() -> TestResult {
+    let home = Home::new()?;
+    let (one, other) = (first("a", "one")?, first("a", "other")?);
+    home.send(&one)?;
+    home.send(&other)?;
+    let mut last = next(&chosen(&one, &[&other], "a")?, "a", 0, "played on")?;
+    home.send(&last)?;
+    for session in 0..5 {
+        last = next(&last, "a", 0, &format!("session {session}"))?;
+        home.send(&last)?;
+    }
+    assert!(home.earlier_texts()?.contains(&"other".to_owned()));
+    home.send(&next(&last, "a", 0, "session 5")?)?;
+    assert!(!home.earlier_texts()?.contains(&"other".to_owned()));
+    Ok(())
+}
+
+#[test]
 fn what_makes_no_sense_is_refused() -> TestResult {
     let home = Home::new()?;
     let one = first("a", "one")?;

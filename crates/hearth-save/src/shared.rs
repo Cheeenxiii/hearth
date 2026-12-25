@@ -18,20 +18,18 @@ impl<T: Clone + PartialEq> Shared<T> {
     /// smaller id: arbitrary, and the same everywhere.
     #[must_use]
     pub fn merged(&self, other: &Self, both_moved: impl FnOnce(&T, &T) -> Option<T>) -> Self {
-        let relation = self.revision.relation(&other.revision);
         let revision = self.revision.joined(&other.revision);
-        let latest = match relation {
-            Relation::Same | Relation::Newer => self.value.clone(),
+        let latest = match self.revision.relation(&other.revision) {
+            Relation::Newer => self.value.clone(),
             Relation::Older => other.value.clone(),
-            Relation::Apart if self.value == other.value => self.value.clone(),
-            Relation::Apart => both_moved(&self.value, &other.value).unwrap_or_else(|| {
-                let kept = if revision.id == self.revision.id {
-                    self
-                } else {
-                    other
-                };
-                kept.value.clone()
-            }),
+            Relation::Same | Relation::Apart if self.value == other.value => self.value.clone(),
+            // One may know only some of the names of a value, and hold the one that lost.
+            Relation::Same | Relation::Apart => both_moved(&self.value, &other.value)
+                .unwrap_or_else(|| {
+                    let leads = self.revision.leads(&other.revision, &revision);
+                    let kept = if leads { self } else { other };
+                    kept.value.clone()
+                }),
         };
         Self {
             value: latest,
@@ -72,6 +70,18 @@ mod tests {
         let stays = |one: &bool, other: &bool| Some(*one || *other);
         assert!(yes.merged(&no, stays).value);
         assert_eq!(yes.merged(&no, stays), no.merged(&yes, stays));
+        Ok(())
+    }
+
+    #[test]
+    fn three_devices_end_with_one_value() -> io::Result<()> {
+        let first = Revision::from_all([])?;
+        let (yes, no) = (after(&first, true)?, after(&first, false)?);
+        let merged = yes.merged(&no, |_, _| None);
+        for value in [&yes, &no] {
+            assert_eq!(merged.merged(value, |_, _| None), merged);
+            assert_eq!(value.merged(&merged, |_, _| None), merged);
+        }
         Ok(())
     }
 }
