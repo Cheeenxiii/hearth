@@ -28,6 +28,13 @@ const TWO_OF_THREE_IMPORTED: Event = Event {
     fields: &[("IMPORTED", "2"), ("FAILED", "1")],
     ..IMPORT_FINISHED
 };
+const ONE_GAME_WAITS: Event = Event {
+    fields: &[("IMPORTED", "1"), ("FAILED", "0")],
+    ..IMPORT_FINISHED
+};
+const INSTALLER_WAITS: Event = shell("an installer waits for an answer");
+const INSTALLER_SHOWN: Event = shell("installer shown");
+const GAME_INSTALLED: Event = shell("game installed");
 const PROGRAM_INSTALLED: Event = shell("a program is installed");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_ONLINE: Event = shell("an update is online");
@@ -218,6 +225,11 @@ const O: Key = (1, 8);
 const Z: Key = (3, 2);
 const DONE: Key = (4, 10);
 
+/// Takes the pointer from the middle of the screen onto the button of `tests/windows/question.c`,
+/// which starts at a fifteenth of the height of the screen from there and is ten times as wide:
+/// the pointer crosses a little more than that height in a second.
+const PUSH_TO_BUTTON: Duration = Duration::from_millis(250);
+
 /// More than a list of the settings holds, so that Down as many times ends on its last item.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -382,6 +394,43 @@ impl Driver {
         self.import(&[DAMAGED_GAME_REFUSED, TWO_OF_THREE_IMPORTED])
     }
 
+    /// As `import_games`, with two games on the drive, one of which asks a question before it
+    /// installs, and waits for the player in the transfers.
+    pub fn import_beside_a_game_that_asks(&mut self) -> Result<()> {
+        self.import(&[INSTALLER_WAITS, ONE_GAME_WAITS])
+    }
+
+    /// From home, opens what the game that waits in the transfers asks, types the word it wants
+    /// with the on-screen keyboard and clicks its button with the pointer, which installs it.
+    /// The first game imported keeps the focus, behind it.
+    pub fn answer_the_game_that_asks(&mut self) -> Result<()> {
+        // Add is under the recent row, and Transfers over the drive, its first row.
+        self.press_all(&[Press::Down, Press::A, Press::Up, Press::A])?;
+        self.capture("transfers")?;
+        // Answer is the first option of the one transfer; its dialog has the focus on Cancel.
+        self.press_all(&[Press::A, Press::A])?;
+        self.capture("question-offered")?;
+        self.press_all(&[Press::Right, Press::A])?;
+        println!("waiting for: {}", INSTALLER_SHOWN.message);
+        self.journal
+            .wait(&[INSTALLER_SHOWN, INPUT_TO_GAME], WINDOWS_START_TIMEOUT)?;
+        self.capture("question")?;
+        self.open_keyboard()?;
+        self.capture("question-keyboard")?;
+        // From G, on the row of A and S: G, A, S.
+        self.controller.press(Press::A)?;
+        self.press_all(&[Press::Left; 4])?;
+        self.press_all(&[Press::A, Press::Right, Press::A, Press::B])?;
+        self.wait(&[INPUT_TO_GAME])?;
+        self.capture("question-answered")?;
+        self.controller.push_right(PUSH_TO_BUTTON)?;
+        self.controller.press(Press::A)?;
+        println!("waiting for: {}", GAME_INSTALLED.message);
+        self.journal
+            .wait(&[GAME_INSTALLED, INPUT_TO_SHELL], IMPORT_TIMEOUT)?;
+        self.capture("home-answered")
+    }
+
     fn import(&mut self, finished: &[Event]) -> Result<()> {
         self.capture("import")?;
         // Every new game is chosen, and the button that imports them has the focus.
@@ -469,14 +518,19 @@ impl Driver {
     /// From the program, types the letter that has the focus, G, and Enter with the on-screen
     /// keyboard of quick access, and closes the keyboard.
     pub fn type_into_the_program(&mut self) -> Result<()> {
-        self.controller.hold(Press::Home)?;
-        self.wait(&[INPUT_TO_SHELL])?;
-        // Over Close game, Sleep and Power, the last three entries.
-        self.press_all(&[Press::Down; LIST_END])?;
-        self.press_all(&[Press::Up, Press::Up, Press::Up, Press::A])?;
+        self.open_keyboard()?;
         self.capture("program-keyboard")?;
         self.press_all(&[Press::A, Press::Menu, Press::B])?;
         self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// From the program in front, opens the on-screen keyboard of quick access over it.
+    fn open_keyboard(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // Over the entry that ends the program, Sleep and Power, the last three.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::Up, Press::Up, Press::Up, Press::A])
     }
 
     /// From a game on the television, chooses Both in the menu's Screen row, which is under

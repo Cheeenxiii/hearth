@@ -6,6 +6,11 @@ makes its installer from `game.wxs`, with the `wixl` of msitools: an MSI package
 that puts the program and a file in a folder of its own, and a shortcut in the
 Start menu.
 
+`asking.wxs` makes a second one, which installs the same program under another
+name, but only for someone who answers: it opens the window of `question.c`, which
+wants a word typed, then a click on a button at the right of its middle, even when
+the installation is silent.
+
 It draws a white picture with Direct3D 11, through shaders of its own, and plays
 until it is stopped. Without a Vulkan driver, it ends at once. The `games` and
 `windows-game` scenarios read what it writes, as a game writes its saves:

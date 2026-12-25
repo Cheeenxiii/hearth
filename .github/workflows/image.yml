@@ -282,7 +282,7 @@ jobs:
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
           cargo --locked xtask test-windows-game
           install -D --mode=0644 out/windows/hearth-test.exe "out/payload/windows/Hearth Test/hearth-test.exe"
-          install -D --mode=0644 "out/windows/Hearth Test Setup.msi" "out/payload/windows-installer/Hearth Test Setup.msi"
+          install -D --mode=0644 --target-directory=out/payload/windows-installer "out/windows/Hearth Test Setup.msi" "out/windows/Hearth Asking Setup.msi"
           cargo --locked xtask test-program
           install -D --mode=0644 --target-directory=out/payload/native-game out/program/drive/*
           # Direct3D needs Vulkan, for which the image has drivers for graphics processors only.
@@ -493,7 +493,7 @@ jobs:
 
       - name: A Windows game is installed from a USB drive with a gamepad, played, and finds its save after a restart
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario windows-game --label windows-game --payload out/payload --timeout 600
+        run: target/debug/xtask vm --twin tv-1080p --scenario windows-game --label windows-game --payload out/payload --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

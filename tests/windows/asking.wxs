@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="b1d8a1f3-0c52-4b6c-9a35-7f3f2f0e6d18" Name="Hearth Asking" Manufacturer="Hearth" Version="1.0.0" Language="1033">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine"/>
+    <Media Id="1" Cabinet="game.cab" EmbedCab="yes"/>
+    <Binary Id="Question" SourceFile="$(var.question)"/>
+    <CustomAction Id="Ask" BinaryKey="Question" DllEntry="Ask" Execute="immediate" Return="check"/>
+    <InstallExecuteSequence>
+      <Custom Action="Ask" After="InstallValidate"/>
+    </InstallExecuteSequence>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Hearth Asking">
+          <Component Id="Program" Guid="5c9f7a52-2e0b-4d0e-8a41-3b5a0e6c7d29" Win64="yes">
+            <File Id="Program" Name="hearth-asking.exe" Source="$(var.program)" KeyPath="yes">
+              <Shortcut Id="Shortcut" Directory="ProgramMenuFolder" Name="Hearth Asking" WorkingDirectory="INSTALLDIR"/>
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Game" Level="1">
+      <ComponentRef Id="Program"/>
+    </Feature>
+  </Product>
+</Wix>

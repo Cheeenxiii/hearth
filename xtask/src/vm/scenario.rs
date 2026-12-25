@@ -146,6 +146,16 @@ pub const ROUND_TRIPS: u32 = 50;
 /// first, then quick access over it, then home.
 pub const GAME_PICTURE: &str = "game";
 const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
+/// The same in the Windows game scenario, after the transfers, where a game waits for an answer,
+/// and what it asks. The picture of the word typed there differs by that word only.
+const WINDOWS_GAME_PICTURES: [&str; 6] = [
+    "transfers",
+    "question-offered",
+    "question",
+    GAME_PICTURE,
+    "quick-access",
+    "home",
+];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 pub const HOME_IMPORTED_PICTURE: &str = "home-imported";
@@ -401,7 +411,8 @@ impl Scenario {
     /// Names of the pictures taken during the scenario that show each another screen.
     pub fn pictures(self) -> &'static [&'static str] {
         match self {
-            Self::RoundTrips | Self::WindowsGame => &ROUND_TRIP_PICTURES,
+            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            Self::WindowsGame => &WINDOWS_GAME_PICTURES,
             Self::Import => &IMPORT_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
             Self::TwoDiscs => &TWO_DISCS_PICTURES,
