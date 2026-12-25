@@ -47,6 +47,8 @@ pub struct Made {
     pub written: i64,
     /// How long the player had played the game, in seconds.
     pub play_time: u64,
+    #[serde(flatten)]
+    pub unknown: Map<String, Value>,
 }
 
 impl Made {
@@ -138,8 +140,18 @@ impl Record {
         match self.revision.relation(&other.revision) {
             // One id for two contents: a record was put beside a save it does not describe.
             Relation::Same => Relation::Apart,
+            // Playing on tells more than deleting: the player is not asked to choose nothing.
+            Relation::Apart if other.content.is_none() => Relation::Newer,
+            Relation::Apart if self.content.is_none() => Relation::Older,
             relation => relation,
         }
+    }
+
+    /// Whether the player put `other` aside for this save.
+    pub fn puts_aside(&self, other: &Self) -> bool {
+        self.replaced
+            .iter()
+            .any(|name| other.revision.is_named(name))
     }
 
     /// The record that two saves with the same content both end with.
@@ -270,6 +282,7 @@ mod tests {
             console_name: "Salon".to_owned(),
             written: 1_800_000_000,
             play_time: 3_600,
+            unknown: Map::new(),
         })
     }
 
@@ -330,7 +343,7 @@ mod tests {
         let there = first.next(content(3), None, made()?)?;
         let choice = there.chosen_over(&[&here], made()?)?;
         assert_eq!(choice.content, there.content);
-        assert_eq!(choice.replaced, BTreeSet::from([here.revision.id]));
+        assert!(choice.puts_aside(&here) && !choice.puts_aside(&there));
         assert_eq!(choice.revision.relation(&here.revision), Relation::Newer);
         assert_eq!(choice.revision.relation(&there.revision), Relation::Newer);
 
@@ -339,6 +352,20 @@ mod tests {
         let deleted = Record::deleted(&[&back], made()?)?;
         assert_eq!(deleted.relation(&back), Relation::Newer);
         assert_eq!(deleted.content, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_deletion_gives_way_to_a_save_beside_it() -> TestResult {
+        let first = Record::first(content(1), None, made()?)?;
+        let deleted = Record::deleted(&[&first], made()?)?;
+        let played_on = first.next(content(2), None, made()?)?;
+        let started_again = Record::first(content(3), None, made()?)?;
+        for save in [played_on, started_again] {
+            assert_eq!(save.relation(&deleted), Relation::Newer);
+            assert_eq!(deleted.relation(&save), Relation::Older);
+        }
+        assert_eq!(first.relation(&deleted), Relation::Older);
         Ok(())
     }
 

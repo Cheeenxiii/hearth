@@ -156,8 +156,7 @@ impl History {
         }
         let new = &self.saves[newer].record;
         let old = &self.saves[older].record;
-        let is_held =
-            new.made.console != old.made.console || new.replaced.contains(&old.revision.id);
+        let is_held = new.made.console != old.made.console || new.puts_aside(old);
         let save = &mut self.saves[older];
         save.is_current = false;
         save.held = is_held.then_some(HELD_SESSIONS);
@@ -170,7 +169,7 @@ impl History {
         let named = self
             .saves
             .iter_mut()
-            .filter(|save| !save.is_current && offered.replaced.contains(&save.record.revision.id));
+            .filter(|save| !save.is_current && offered.puts_aside(&save.record));
         for save in named {
             save.held = Some(HELD_SESSIONS);
             save.is_changed = true;

@@ -96,6 +96,7 @@ mod tests {
             console_name: "Console".to_owned(),
             written: day * DAY,
             play_time: 0,
+            unknown: serde_json::Map::new(),
         };
         Record::first(Digest::from_bytes([0; 32]), None, made)
     }

@@ -22,6 +22,10 @@ pub struct Revision {
     /// is ever dropped.
     #[serde(serialize_with = "pack", deserialize_with = "unpack")]
     pub ancestors: BTreeSet<RevisionId>,
+    /// The other names of this state: devices that did not meet gave each its own to the
+    /// same content.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub same: BTreeSet<RevisionId>,
 }
 
 /// What one save is to another.
@@ -41,22 +45,23 @@ impl Revision {
     pub fn from_all<'a>(parents: impl IntoIterator<Item = &'a Self>) -> io::Result<Self> {
         let mut ancestors = BTreeSet::new();
         for parent in parents {
-            ancestors.insert(parent.id);
+            ancestors.extend(parent.names());
             ancestors.extend(&parent.ancestors);
         }
         Ok(Self {
             id: RevisionId::from_bytes(random()?),
             ancestors,
+            same: BTreeSet::new(),
         })
     }
 
     /// What this revision is to `other`.
     pub fn relation(&self, other: &Self) -> Relation {
-        if self.id == other.id {
+        if self.names().any(|name| other.is_named(name)) {
             Relation::Same
-        } else if self.ancestors.contains(&other.id) {
+        } else if other.names().any(|name| self.ancestors.contains(name)) {
             Relation::Newer
-        } else if other.ancestors.contains(&self.id) {
+        } else if self.names().any(|name| other.ancestors.contains(name)) {
             Relation::Older
         } else {
             Relation::Apart
@@ -64,19 +69,39 @@ impl Revision {
     }
 
     /// The one revision that two saves with the same content end with, whichever device
-    /// joins them: the later one, or else that of the smaller id.
+    /// joins them: the later one, or else one with the names of both.
     #[must_use]
     pub fn joined(&self, other: &Self) -> Self {
-        let is_self = match self.relation(other) {
-            Relation::Same | Relation::Newer => true,
-            Relation::Older => false,
-            Relation::Apart => self.id < other.id,
-        };
-        let id = if is_self { self.id } else { other.id };
-        let mut ancestors = &self.ancestors | &other.ancestors;
-        ancestors.extend([self.id, other.id]);
-        ancestors.remove(&id);
-        Self { id, ancestors }
+        let ancestors = &self.ancestors | &other.ancestors;
+        match self.relation(other) {
+            Relation::Newer => Self {
+                ancestors,
+                ..self.clone()
+            },
+            Relation::Older => Self {
+                ancestors,
+                ..other.clone()
+            },
+            Relation::Same | Relation::Apart => {
+                let id = self.id.min(other.id);
+                let mut same: BTreeSet<_> = self.names().chain(other.names()).copied().collect();
+                same.remove(&id);
+                Self {
+                    id,
+                    ancestors,
+                    same,
+                }
+            }
+        }
+    }
+
+    /// Whether this is the state that some device calls `name`.
+    pub fn is_named(&self, name: &RevisionId) -> bool {
+        self.id == *name || self.same.contains(name)
+    }
+
+    fn names(&self) -> impl Iterator<Item = &RevisionId> {
+        std::iter::once(&self.id).chain(&self.same)
     }
 }
 
@@ -138,11 +163,28 @@ mod tests {
         let joined = one.joined(&other);
         assert_eq!(joined, other.joined(&one));
         assert_eq!(joined.id, one.id.min(other.id));
-        assert_eq!(joined.ancestors.len(), 2);
+        assert!(joined.is_named(&one.id) && joined.is_named(&other.id));
+        assert_eq!(joined.ancestors, one.ancestors);
 
         let later = Revision::from_all([&one])?;
         assert_eq!(later.joined(&one), later);
         assert_eq!(one.joined(&later), later);
+        Ok(())
+    }
+
+    #[test]
+    fn a_state_with_two_names_goes_on_from_either() -> io::Result<()> {
+        let (one, other) = (Revision::from_all([])?, Revision::from_all([])?);
+        let joined = one.joined(&other);
+        for name in [&one, &other] {
+            assert_eq!(name.relation(&joined), Relation::Same);
+            let next = Revision::from_all([name])?;
+            assert_eq!(next.relation(&joined), Relation::Newer);
+            assert_eq!(joined.relation(&next), Relation::Older);
+        }
+        let next = Revision::from_all([&joined])?;
+        assert_eq!(next.relation(&one), Relation::Newer);
+        assert_eq!(next.relation(&other), Relation::Newer);
         Ok(())
     }
 }

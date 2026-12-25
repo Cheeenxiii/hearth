@@ -59,6 +59,7 @@ fn made(console: &str, day: i64) -> io::Result<Made> {
         console_name: console.to_owned(),
         written: (MONDAY + day) * DAY,
         play_time: 0,
+        unknown: serde_json::Map::new(),
     })
 }
 
