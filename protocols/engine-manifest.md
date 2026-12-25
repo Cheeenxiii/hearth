@@ -408,17 +408,22 @@ install = [
 
 It runs in a unit of its own, `hearth-install-<uuid>.service`, of
 `Type=exec`, with the [sandbox](#sandbox) of a game but for the display, the
-sound, the controllers and the GPU, none of which it reaches. The files of the
-installer are the only ones of their directory that it sees, read-only, in
-`/run/hearth-installer`; the staging directory is read-write.
+sound, the controllers and the GPU, none of which it reaches. It then runs the
+installer unattended. With `WAYLAND_DISPLAY`, it shows it to the player instead,
+who answers it ([ADR 0056](../docs/adr/0056-a-pointer-moved-by-the-controller.md)):
+the unit has the socket of a [security context](#starting-a-game) of sandbox
+engine `org.hearth.pointer`, is frozen when the player goes home, and says
+nothing of how far it is. The files of the installer are the only ones of their
+directory that it sees, read-only, in `/run/hearth-installer`; the staging
+directory is read-write.
 
 - It says how far it is with `STATUS=<thousandths>`, through `NOTIFY_SOCKET`.
 - It exits with status 0 once the game is installed and what it wrote is
-  durable, 2 if the installer cannot be read, 3 if the installer failed or
-  waits for an answer. Any other status, or a signal, is a crash. Unless the
-  status is 0, the staging directory is deleted.
-- It is ended with SIGKILL, when the player stops the import or the drive goes,
-  and by a shell that starts, for the installations of the one before.
+  durable, 2 if the installer cannot be read, 3 if the installer failed, 5 if
+  it waits for an answer that nobody can give. Any other status, or a signal,
+  is a crash. Unless the status is 0, the staging directory is deleted.
+- It is ended with SIGKILL, when the player stops or closes it or the drive
+  goes, and by a shell that starts, for the installations of the one before.
 - A game that runs meanwhile comes first: the unit is in the games' slice with
   `CPUWeight=idle`, in the idle I/O class, and the first the kernel ends when
   the memory is full.

@@ -67,10 +67,15 @@ impl Proton {
     }
 
     /// Runs a program in the environment `data`, which is prepared, without
-    /// what the script does for games. An installer that `run` starts without a
+    /// what the script does for games.
+    pub fn run_prepared(&self, data: &Path) -> Command {
+        self.script("runinprefix", data)
+    }
+
+    /// The same, for nobody to see. An installer that `run` starts without a
     /// display never ends.
     pub fn run_without_display(&self, data: &Path) -> Command {
-        let mut command = self.script("runinprefix", data);
+        let mut command = self.run_prepared(data);
         command.env_remove("WAYLAND_DISPLAY");
         command
     }

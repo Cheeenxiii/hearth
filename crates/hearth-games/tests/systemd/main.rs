@@ -111,17 +111,23 @@ fn level2(player_data: &std::path::Path) -> anyhow::Result<bool> {
     let malformed: Vec<_> = contexts
         .iter()
         .filter(|context| {
+            let instance = context.instance_id.as_deref().unwrap_or_default();
+            // An installer that the player answers has a pointer.
+            let sandbox_engine = if instance.starts_with("hearth-install-") {
+                "org.hearth.pointer"
+            } else {
+                "org.hearth"
+            };
             !context.committed
                 || !context.closed
-                || context.sandbox_engine.as_deref() != Some("org.hearth")
+                || context.sandbox_engine.as_deref() != Some(sandbox_engine)
                 || !context
                     .app_id
                     .as_deref()
                     .is_some_and(|id| runner::ENGINE_IDS.contains(&id))
-                || !context
-                    .instance_id
-                    .as_deref()
-                    .is_some_and(|id| id.starts_with("hearth-game-") && id.ends_with(".service"))
+                || !(instance.starts_with("hearth-game-")
+                    || instance.starts_with("hearth-install-"))
+                || !instance.ends_with(".service")
         })
         .collect();
     let contexts_valid = !contexts.is_empty() && malformed.is_empty();
