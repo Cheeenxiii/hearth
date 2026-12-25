@@ -580,6 +580,7 @@ pub mod ffi {
         ImportFinished,
         NotEnoughSpace,
         NothingSelected,
+        GameBeyondConsole,
         WaitForImport,
         ProfileNotAdded,
         ProfileNotChanged,
@@ -1786,6 +1787,9 @@ pub mod ffi {
         /// Whether a game found on the drive is on the console already.
         #[qinvokable]
         fn found_on_console(self: &ShellController, found: i32) -> bool;
+        /// Whether the console runs a game found on the drive, as far as is known.
+        #[qinvokable]
+        fn found_runs(self: &ShellController, found: i32) -> bool;
         /// Whether the drive holds a cover for a game found on it.
         #[qinvokable]
         fn found_has_cover(self: &ShellController, found: i32) -> bool;

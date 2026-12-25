@@ -23,6 +23,7 @@ mod io_priority;
 pub mod language;
 pub mod library;
 pub mod logind;
+pub mod machine;
 mod network_view;
 pub mod paths;
 pub mod profiles;

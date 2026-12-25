@@ -353,20 +353,26 @@ slots = true
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, not other-game-suspended, not several-profiles"
+when = "not game-suspended, not other-game-suspended, not several-profiles, game-runs"
 target = "Launching"
 hint = "Play"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, other-game-suspended, not several-profiles"
+when = "not game-suspended, other-game-suspended, not several-profiles, game-runs"
 target = "Confirm (switch)"
 hint = "Play"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, several-profiles"
+when = "not game-suspended, several-profiles, game-runs"
 target = "Who's playing"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, not game-runs"
+effect = "notice This console can't run this game"
 hint = "Play"
 [[node.action]]
 button = "A"
@@ -427,20 +433,26 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, not other-game-suspended, not several-profiles"
+when = "not game-suspended, not other-game-suspended, not several-profiles, game-runs"
 target = "Launching"
 hint = "Play"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, other-game-suspended, not several-profiles"
+when = "not game-suspended, other-game-suspended, not several-profiles, game-runs"
 target = "Confirm (switch)"
 hint = "Play"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, several-profiles"
+when = "not game-suspended, several-profiles, game-runs"
 target = "Who's playing"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, not game-runs"
+effect = "notice This console can't run this game"
 hint = "Play"
 [[node.action]]
 button = "A"
@@ -503,20 +515,20 @@ clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Play"
-when = "not game-suspended, not other-game-suspended, not several-profiles"
+when = "not game-suspended, not other-game-suspended, not several-profiles, game-runs"
 target = "Launching"
 hint = "Choose"
 closes_layers = true
 [[node.action]]
 button = "A"
 on = "entry:Play"
-when = "not game-suspended, other-game-suspended, not several-profiles"
+when = "not game-suspended, other-game-suspended, not several-profiles, game-runs"
 target = "Confirm (switch)"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "entry:Play"
-when = "not game-suspended, several-profiles"
+when = "not game-suspended, several-profiles, game-runs"
 target = "Who's playing"
 hint = "Choose"
 [[node.action]]

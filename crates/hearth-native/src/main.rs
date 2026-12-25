@@ -8,6 +8,7 @@
 //! the program's own.
 
 mod app;
+mod compositor;
 mod layers;
 mod program;
 

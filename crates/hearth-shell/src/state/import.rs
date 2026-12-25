@@ -16,6 +16,7 @@ use super::{
 };
 use crate::drives::{Drive, DriveId};
 use crate::importer::{Found, Report};
+use crate::library::Library;
 
 /// The time left shows once the copy has lasted this long.
 pub const REMAINING_AFTER_MS: u64 = 5000;
@@ -317,28 +318,28 @@ impl Import {
     }
 
     /// The step that the drives, or the copy under way, lead to.
-    fn opening(&self) -> Step {
+    fn opening(&self, library: &Library) -> Step {
         if self.copying.is_some() {
             return Step::Copy;
         }
         match self.drives.as_slice() {
             [] => Step::NoDrive,
-            [only] => self.reading(only.drive.id),
+            [only] => self.reading(only.drive.id, library),
             [first, ..] => Step::SeveralDrives {
                 focus: first.drive.id,
             },
         }
     }
 
-    /// The step of a drive; every new game on it is chosen at first.
-    fn reading(&self, id: DriveId) -> Step {
+    /// The step of a drive; every new game on it that the console runs is chosen at first.
+    fn reading(&self, id: DriveId, library: &Library) -> Step {
         let included = match self.source(id).map(|source| &source.scan) {
             Some(Scan::Ended(found)) => found
                 .contents
                 .games
                 .iter()
                 .enumerate()
-                .filter(|(_, game)| !game.already_on_console())
+                .filter(|(_, game)| !game.already_on_console() && library.runs(game.system()))
                 .map(|(index, _)| index)
                 .collect(),
             _ => BTreeSet::new(),
@@ -599,7 +600,7 @@ impl Shell {
     }
 
     pub(super) fn open_import(&mut self) -> Vec<Effect> {
-        self.import.step = Some(self.import.opening());
+        self.import.step = Some(self.import.opening(&self.library));
         self.screen = Screen::Import { dialog: None };
         vec![Effect::ReadFreeSpace]
     }
@@ -644,7 +645,9 @@ impl Shell {
     fn accept_import(&mut self, accept: ImportAccept) -> Vec<Effect> {
         match accept {
             ImportAccept::Help => self.import.help = true,
-            ImportAccept::Drive(id) => self.import.step = Some(self.import.reading(id)),
+            ImportAccept::Drive(id) => {
+                self.import.step = Some(self.import.reading(id, &self.library))
+            }
             ImportAccept::Start => return self.start_import(),
             ImportAccept::Toggle(game) => {
                 if let Some(Step::Drive { choice, .. }) = &mut self.import.step
@@ -778,11 +781,11 @@ impl Shell {
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;
-                self.import.step = Some(self.import.opening());
+                self.import.step = Some(self.import.opening(&self.library));
             }
             Some(Step::SeveralDrives { focus: id }) => {
                 if ids.len() < 2 {
-                    self.import.step = Some(self.import.opening());
+                    self.import.step = Some(self.import.opening(&self.library));
                 } else if !connected(*id) {
                     *id = ids[focus.min(ids.len() - 1)];
                 }
@@ -811,7 +814,7 @@ impl Shell {
             _ => false,
         };
         if waits {
-            self.import.step = Some(self.import.reading(id));
+            self.import.step = Some(self.import.reading(id, &self.library));
         }
         self.announce_scan(id);
     }

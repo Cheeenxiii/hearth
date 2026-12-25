@@ -656,6 +656,7 @@ impl ShellController {
             }
             Effect::ChangeDisc(place) => Command::ChangeDisc(place),
             Effect::ReadSession => Command::ReadSession,
+            Effect::ConsoleBusy(busy) => Command::ConsoleBusy(busy),
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {
@@ -1342,6 +1343,8 @@ impl ShellController {
             if let Some(played) = &shown.last_played {
                 title.insert(QString::from("lastPlayed"), QVariant::from(played));
             }
+            title.insert(QString::from("runs"), QVariant::from(&shown.runs));
+            title.insert(QString::from("slow"), QVariant::from(&shown.slow));
         }
         title
     }
@@ -1861,6 +1864,11 @@ impl ShellController {
     pub(crate) fn found_on_console(&self, found: i32) -> bool {
         self.found_game(found)
             .is_some_and(Candidate::already_on_console)
+    }
+
+    pub(crate) fn found_runs(&self, found: i32) -> bool {
+        self.found_game(found)
+            .is_none_or(|game| !self.view.import.beyond.contains(&game.system()))
     }
 
     pub(crate) fn found_has_cover(&self, found: i32) -> bool {
@@ -2406,6 +2414,8 @@ struct ImportView {
     drive: String,
     checked: i32,
     found: Option<Arc<Found>>,
+    /// The systems whose games the console cannot run.
+    beyond: Vec<SystemId>,
     /// Whether each game found is chosen.
     included: Vec<bool>,
     /// The focused drive or game found; -1 for the button.
@@ -2452,6 +2462,7 @@ impl ImportView {
                 .and_then(|drive| drive.label.clone())
                 .unwrap_or_default(),
             checked: i32::try_from(import.files_checked()).unwrap_or(i32::MAX),
+            beyond: shell.library().beyond().to_vec(),
             included: (0..games).map(|game| import.is_included(game)).collect(),
             found,
             focus: optional_index(import.focused_drive().or(import.focused_game())),
@@ -2619,21 +2630,27 @@ impl ProfilesView {
 /// What the options panel and the details page tell of a game.
 #[derive(Clone, PartialEq)]
 struct TitleView {
+    /// The console runs it.
+    runs: bool,
     system: ffi::System,
     size: u64,
     added: i64,
     play_seconds: u64,
     last_played: Option<i64>,
+    /// The console did not keep up with it the last times it was played.
+    slow: bool,
 }
 
 impl TitleView {
-    fn of(game: &Game, play: Play) -> Self {
+    fn of(game: &Game, play: Play, runs: bool) -> Self {
         Self {
+            runs,
             system: system(game.system),
             size: game.size,
             added: unix_ms(game.added),
             play_seconds: play.play_time.as_secs(),
             last_played: play.last_played.map(unix_ms),
+            slow: game.slow,
         }
     }
 }
@@ -2880,7 +2897,11 @@ impl View {
             option_entries: option_entries.into_iter().map(game_option).collect(),
             option_title: options.map(|options| options.game).and_then(|game| {
                 let library = shell.library();
-                Some(TitleView::of(library.get(game)?, library.play(game)))
+                Some(TitleView::of(
+                    library.get(game)?,
+                    library.play(game),
+                    shell.runs(game),
+                ))
             }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
@@ -3548,6 +3569,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
+        NoticeKind::GameBeyondConsole => ffi::NoticeKind::GameBeyondConsole,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
         NoticeKind::ProfileNotAdded => ffi::NoticeKind::ProfileNotAdded,
         NoticeKind::ProfileNotChanged => ffi::NoticeKind::ProfileNotChanged,

@@ -18,7 +18,7 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath, Variant};
 
-use crate::control::{DiscDrive, Game1Proxy, SaveError};
+use crate::control::{DiscDrive, Game1Proxy, SaveError, Speed};
 use crate::manifest::Placeholders;
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
@@ -109,6 +109,10 @@ pub struct Launch<'a> {
     pub vibration: bool,
     /// The raw power of the GPU in billions of operations a second, if known.
     pub gpu_power: Option<u32>,
+    /// What the GPU and its driver call themselves, if it is known.
+    pub gpu: Option<&'a str>,
+    /// Whether a driver offers Vulkan 1.1, if it is known.
+    pub vulkan: Option<bool>,
     /// What a native program can be told besides.
     pub program: &'a ProgramSettings,
 }
@@ -198,7 +202,9 @@ impl Games {
             save_dir,
             picture,
             vibration,
+            gpu,
             gpu_power,
+            vulkan,
             program,
         } = launch;
         if !engine.systems().contains(&system) {
@@ -247,7 +253,9 @@ impl Games {
                 save_dir,
                 picture,
                 vibration,
+                gpu,
                 gpu_power,
+                vulkan,
                 program,
             }),
             game,
@@ -863,6 +871,8 @@ pub struct GameSettings {
     pub picture: PictureSettings,
     /// Whether the game may make controllers vibrate.
     pub vibration: bool,
+    /// Whether the console does work of its own, during which nothing is measured of the game.
+    pub console_busy: bool,
 }
 
 /// A game unit and the engine's control connection. Clones share the unit.
@@ -874,8 +884,8 @@ struct GameInner {
     unit: UnitHandle,
     identity: Identity,
     /// Cached from the moment it connects: its property streams feed [`Game::events`],
-    /// [`Game::save_errors`] and [`Game::disc_drive`], also while the engine is frozen and
-    /// cannot be asked.
+    /// [`Game::save_errors`], [`Game::speed`] and [`Game::disc_drive`], also while the engine
+    /// is frozen and cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
@@ -1034,13 +1044,18 @@ impl Game {
 
     /// Writes the settings to the engine's properties; returns whether it took them all.
     async fn write(&self, settings: GameSettings) -> Result<bool> {
-        let GameSettings { picture, vibration } = settings;
+        let GameSettings {
+            picture,
+            vibration,
+            console_busy,
+        } = settings;
         let control = &self.0.control;
         let writes = async {
             control.set_picture(picture.picture.as_str()).await?;
             control.set_surround(picture.surround.as_str()).await?;
             control.set_fill_screen(picture.fill_screen).await?;
-            control.set_vibration(vibration).await
+            control.set_vibration(vibration).await?;
+            control.set_console_busy(console_busy).await
         };
         let taken = self.0.unit.obeyed("Setting the properties", writes).await?;
         Ok(taken.is_some())
@@ -1082,6 +1097,13 @@ impl Game {
     ) -> impl Stream<Item = zbus::Result<Option<SaveError>>> + Send + use<> {
         let changes = self.0.watch.receive_save_error_changed().await;
         changes.then(|change| async move { Ok(SaveError::from_property(&change.get().await?)) })
+    }
+
+    /// Whether the console keeps up with the game, or `None` while its engine cannot tell: as
+    /// it stands when the stream starts, then at each change.
+    pub async fn speed(&self) -> impl Stream<Item = zbus::Result<Option<Speed>>> + Send + use<> {
+        let changes = self.0.watch.receive_speed_changed().await;
+        changes.then(|change| async move { Ok(Speed::from_property(&change.get().await?)) })
     }
 
     /// The disc drive of the game's console, as it stands when the stream starts, then at each

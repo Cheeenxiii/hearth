@@ -43,6 +43,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.psp]
 media = ["system-storage"]
 resume_points = false

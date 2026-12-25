@@ -72,6 +72,17 @@ fn ready(mut shell: Shell, library: Library, profiles: Vec<Profile>) -> Shell {
     shell
 }
 
+/// The options panel of a game that the console runs, as it opens.
+fn panel(game: usize) -> Options {
+    let conditions = GameConditions {
+        suspended: false,
+        runs: true,
+        removable: true,
+        has_buttons: false,
+    };
+    Options::new(game, conditions)
+}
+
 /// The library opens, with one profile.
 fn opening(library: Library) -> Input {
     opening_for(players(1), library)
@@ -964,6 +975,63 @@ fn the_focus_of_the_row_follows_its_game_when_its_play_is_recorded() -> TestResu
     });
     assert_eq!(console.recent()[0], game);
     assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+/// What the shell is told of a console that lacks what its games need.
+fn beyond() -> Input {
+    Input::Beyond(vec![SystemId::Gba])
+}
+
+#[test]
+fn a_game_that_the_console_lacks_something_for_does_not_start() -> TestResult {
+    let mut console = Console::new(20)?;
+    assert_eq!(console.input(beyond()), []);
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.notices(), [(NoticeKind::GameBeyondConsole, 0)]);
+
+    console.input(Input::Beyond(Vec::new()));
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }],
+        "the console has it now"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_the_console_lacks_something_for_has_no_play() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    console.input(beyond());
+    assert_eq!(
+        console.shell.option_entries(),
+        [GameOption::Details, GameOption::Remove]
+    );
+    let focus = |console: &Console| console.shell.options().map(|options| options.focus);
+    assert_eq!(focus(&console), Some(GameOption::Details));
+    console.press(Action::Option);
+    console.press(Action::Option);
+    assert_eq!(focus(&console), Some(GameOption::Details), "opened again");
+    Ok(())
+}
+
+#[test]
+fn a_suspended_game_resumes_whatever_the_console_is_found_to_lack() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(5, UNIT);
+    console.input(beyond());
+    console.press(Action::Option);
+    assert!(console.shell.option_entries().contains(&GameOption::Play));
+    console.press(Action::Option);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ShowGame {
+            instance: UNIT.into()
+        }]
+    );
     Ok(())
 }
 
@@ -4299,7 +4367,7 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
 fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     let mut console = Console::new(20)?;
     assert_eq!(console.press(Action::Option), []);
-    assert_eq!(console.shell.options(), Some(Options::new(0)));
+    assert_eq!(console.shell.options(), Some(panel(0)));
     assert_eq!(
         console.shell.option_entries(),
         [GameOption::Play, GameOption::Details, GameOption::Remove]
@@ -4317,7 +4385,7 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Right);
     console.press(Action::Option);
-    assert_eq!(console.shell.options(), Some(Options::new(1)));
+    assert_eq!(console.shell.options(), Some(panel(1)));
 
     let mut empty = Console::new(0)?;
     empty.press(Action::Option);
@@ -4373,12 +4441,12 @@ fn the_options_play_a_game_as_its_tile_does() -> TestResult {
     console.press(Action::Option);
     assert_eq!(console.press(Action::Accept), []);
     let asks = Screen::Home {
-        options: Some(Options::new(4)),
+        options: Some(panel(4)),
         dialog: Some(Dialog::new(Confirm::Switch { to: 4 })),
     };
     assert_eq!(console.screen(), &asks);
     console.press(Action::Back);
-    assert_eq!(console.screen(), &Screen::home(Some(Options::new(4))));
+    assert_eq!(console.screen(), &Screen::home(Some(panel(4))));
     console.press(Action::Accept);
     console.press(Action::Right);
     assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
@@ -4399,7 +4467,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
     console.press(Action::Accept);
     let on_close = Options {
         focus: GameOption::Close,
-        ..Options::new(0)
+        ..panel(0)
     };
     assert_eq!(
         console.screen(),
@@ -4581,7 +4649,7 @@ fn a_held_direction_stops_when_a_layer_opens_or_closes() -> TestResult {
     console.input(Input::Pressed(Action::Down));
     console.press(Action::Option);
     assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
-    assert_eq!(console.shell.options(), Some(Options::new(COLUMNS)));
+    assert_eq!(console.shell.options(), Some(panel(COLUMNS)));
 
     console.input(Input::Pressed(Action::Down));
     console.press(Action::Back);
@@ -4664,7 +4732,8 @@ impl Console {
         self.open_import();
         self.drives(&[1]);
         self.scanned(1, Some(found));
-        assert_eq!(self.press(Action::Accept), [Effect::StartImport]);
+        let effects = self.press(Action::Accept);
+        assert_eq!(effects.first(), Some(&Effect::StartImport));
         assert_eq!(self.step(), Some(ImportStep::Copy));
     }
 
@@ -6894,7 +6963,7 @@ fn the_options_ask_who_plays_and_back_leads_to_them() -> TestResult {
     let mut console = Console::with_profiles(20, 2)?;
     console.press(Action::Option);
     assert_eq!(console.press(Action::Accept), []);
-    let panel = Screen::home(Some(Options::new(0)));
+    let panel = Screen::home(Some(panel(0)));
     assert_eq!(console.shell.who_plays(), Some((0, 0)));
     assert_eq!(*console.screen(), panel, "the panel stays under it");
     console.press(Action::Option);
@@ -6930,7 +6999,7 @@ fn a_failed_stop_closes_who_plays_about_that_game() -> TestResult {
 
     console.input(Input::GameStopFailed);
     assert_eq!(console.shell.who_plays(), None);
-    assert_eq!(*console.screen(), Screen::home(Some(Options::new(1))));
+    assert_eq!(*console.screen(), Screen::home(Some(panel(1))));
     assert_eq!(console.shell.suspended_game(), Some(1));
     Ok(())
 }
@@ -6947,7 +7016,7 @@ fn the_options_ask_who_plays_before_the_switch_of_games() -> TestResult {
     assert_eq!(
         *console.screen(),
         Screen::Home {
-            options: Some(Options::new(0)),
+            options: Some(panel(0)),
             dialog: Some(Dialog::new(Confirm::Switch { to: 0 })),
         }
     );
@@ -6955,7 +7024,7 @@ fn the_options_ask_who_plays_before_the_switch_of_games() -> TestResult {
     assert_eq!(console.shell.who_plays(), Some((0, 1)));
     console.press(Action::Back);
     assert_eq!(console.shell.who_plays(), None);
-    assert_eq!(*console.screen(), Screen::home(Some(Options::new(0))));
+    assert_eq!(*console.screen(), Screen::home(Some(panel(0))));
 
     console.press(Action::Back);
     console.press(Action::Left);
@@ -6982,7 +7051,7 @@ fn a_change_of_profile_under_the_options_leaves_the_focus_on_their_game() -> Tes
         console.made_current(1, &[7, game])?,
         [Effect::HistoryChanged]
     );
-    assert_eq!(*console.screen(), Screen::home(Some(Options::new(game))));
+    assert_eq!(*console.screen(), Screen::home(Some(panel(game))));
     assert_eq!(console.recent()[..2], [7, game]);
     console.press(Action::Back);
     assert_eq!(console.shell.home().recent_focus, 1);
@@ -10136,6 +10205,57 @@ fn the_installer_has_its_sounds() -> TestResult {
         (Action::Down, Some(Sound::Move)),
         (Action::Back, Some(Sound::Back)),
     ]);
+    Ok(())
+}
+
+#[test]
+fn games_that_the_console_lacks_something_for_are_left_out_at_first() -> ImportResult {
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let mut console = Console::new(3)?;
+    console.input(beyond());
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    console.open_import();
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    assert!(!(0..2).any(|game| console.shell.import().is_included(game)));
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert!(console.shell.import().is_included(0), "the player may");
+    Ok(())
+}
+
+#[test]
+fn an_open_game_learns_when_the_console_works() -> ImportResult {
+    let mut console = Console::new(20)?;
+    let games = three_games()?;
+    console.suspend(0, UNIT);
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartImport, Effect::ConsoleBusy(true)]
+    );
+    let ended = Report::Finished(report_of(ImportEnd::Completed, 0)?);
+    assert!(console.import(ended).contains(&Effect::ConsoleBusy(false)));
+    Ok(())
+}
+
+#[test]
+fn a_game_started_while_the_console_works_learns_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.leave_import();
+    console.press(Action::Up);
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    let started = console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    assert!(started.contains(&Effect::ConsoleBusy(true)), "{started:?}");
     Ok(())
 }
 

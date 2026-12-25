@@ -116,6 +116,16 @@ impl Pacing {
             .map_or(1.0, |(rate, hold)| rate / (hold as f64 * self.fps))
     }
 
+    /// The frames of the game that the display shows in a second when none is late: one
+    /// slower than the game passes over some.
+    pub fn shown_rate(&self) -> f64 {
+        match (self.lock(), self.refresh_rate) {
+            (Some((rate, hold)), _) => rate / hold as f64,
+            (None, Some(rate)) => rate.min(self.fps),
+            (None, None) => self.fps,
+        }
+    }
+
     /// Frames to emulate for the display frame starting at `now`.
     pub fn frames_due(&mut self, now: Instant) -> u64 {
         if !(self.fps.is_finite() && self.fps > 0.0) {
@@ -389,6 +399,31 @@ mod tests {
                 "{fps} fps at {hz} Hz: {shown:?}"
             );
             assert_eq!(play.pacing.speed(), 1.0, "{fps} fps at {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn a_game_that_keeps_up_is_shown_at_the_rate_told() {
+        for (fps, hz) in [
+            (60.0, 60.0),
+            (59.94, 60.0),
+            (60.0, 144.0),
+            (60.0, 240.0),
+            (60.0, 50.0),
+            (60.0, 30.0),
+            (50.0, 60.0),
+        ] {
+            let mut play = Play::new(fps, 1e-3);
+            let shown = play.on(&mut Display::new(hz, 0.0), hz, 60.0).len() as f64;
+            let told = 60.0 * play.pacing.shown_rate();
+            assert!(
+                (shown - told).abs() <= 2.0,
+                "{fps} fps at {hz} Hz: {shown} frames, {told} told"
+            );
+            // One that takes a frame and a half for each does not.
+            let mut play = Play::new(fps, 1.5 / fps);
+            let shown = play.on(&mut Display::new(hz, 0.0), hz, 60.0).len() as f64;
+            assert!(shown < told * 0.95, "{fps} fps at {hz} Hz: {shown} frames");
         }
     }
 
