@@ -1557,6 +1557,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-rcheevos"
+version = "0.0.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "hearth-recipe"
 version = "0.0.0"
 dependencies = [

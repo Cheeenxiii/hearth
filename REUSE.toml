@@ -276,3 +276,15 @@ path = "crates/hearth-controller/assets/sdl/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Valve Corporation"
 SPDX-License-Identifier = "Zlib"
+
+[[annotations]]
+path = "crates/hearth-rcheevos/rcheevos/**"
+precedence = "override"
+SPDX-FileCopyrightText = "RetroAchievements.org"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/hearth-rcheevos/rcheevos/include/libretro.h"
+precedence = "override"
+SPDX-FileCopyrightText = "The RetroArch team"
+SPDX-License-Identifier = "MIT"
