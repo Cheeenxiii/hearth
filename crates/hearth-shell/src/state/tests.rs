@@ -13719,6 +13719,24 @@ fn no_touch_leaves_a_game() -> TestResult {
 }
 
 #[test]
+fn no_touch_answers_for_a_lost_controller() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.takes_part(1);
+    console.takes_part(2);
+    console.play(0, UNIT);
+    console.wait(GRACE_MS);
+    console.disconnect(2);
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.tap_no_controller(), []);
+    assert_eq!(console.tap(List::RecentRow, 0), []);
+    assert_eq!(console.tap(List::PowerRows, 0), []);
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
 fn the_first_tap_on_what_closes_a_game_only_focuses_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.input(Input::TouchScreen(true));
