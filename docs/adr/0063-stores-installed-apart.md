@@ -44,7 +44,7 @@ Read in its source, and unverified until an account is used:
 - **What the exception accepts.** Epic can contest the program: Legendary presents itself as Epic's launcher, and the [terms](#what-the-terms-say) neither allow nor name that. The project answers for it, and a claim can reach the whole of Hearth, as 0052 warns. Epic could also close an account. The dialog of the installation says that the store is made by Hearth, neither by Epic nor with it.
 - **Withdrawing it needs no new system.** A new signed list, with a higher number, leaves it out. A console that has that list stops offering the store, and refuses it from a drive or an older list too, with words that say it is no longer offered. An installed store stays, with its games, and gets no more updates. Hearth deletes nothing on a console.
 - **The limits of that.** A console offers the store until it has read the newer list, which one without a network never does, nor one whose search for updates is off and whose page is never opened. Erasing the player's data brings back the list of the image until the next look. So the next image has to hold the new list too.
-- **The type comes before the first list.** A console refuses a whole list with a type it does not know. So `store` has to be known to the first version of Hearth that ships a list, well before the store itself.
+- **An older Hearth keeps the rest of the list.** A console leaves out of it an entry of a type that it does not know, so a list can hold a store before every console knows what one is.
 - **A repository of its own**, so that a claim against the program does not stop the system's.
 
 ### Who does what
