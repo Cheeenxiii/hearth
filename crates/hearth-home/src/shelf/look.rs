@@ -213,7 +213,7 @@ impl Reading<'_> {
                 if Stamp::of(&after) != *stamp {
                     return Err(Unread::Changed);
                 }
-                self.digests.put(path, index, stamp, known)?;
+                self.digests.put(path, index, stamp, known);
                 known
             }
         };

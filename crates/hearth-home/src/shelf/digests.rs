@@ -1,10 +1,11 @@
 //! The digests of files read before, so that they are not read again.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hearth_save::Digest;
 use rusqlite::{Connection, OptionalExtension as _, params};
@@ -26,7 +27,11 @@ pub(super) enum Known {
 /// The digests of the files of the directory and of entries of its archives, by path. Those of
 /// files that are gone stay: a share that is not mounted looks like an empty directory, and
 /// reading it all again takes hours.
-pub(super) struct Digests(Connection);
+pub(super) struct Digests {
+    db: Connection,
+    /// Those that the file did not take, as when the disk is full, until the program ends.
+    unsaved: HashMap<(PathBuf, Option<usize>), (Stamp, Known)>,
+}
 
 impl Digests {
     /// Opens the file at `path`, or makes a new one if it is missing or damaged.
@@ -71,7 +76,10 @@ impl Digests {
              ) WITHOUT ROWID",
         )?;
         db.pragma_update(None, "user_version", VERSION)?;
-        Ok(Self(db))
+        Ok(Self {
+            db,
+            unsaved: HashMap::new(),
+        })
     }
 
     /// What is known of the file at `path`, or of an `entry` of it, as long as the file is as
@@ -82,7 +90,12 @@ impl Digests {
         entry: Option<usize>,
         stamp: &Stamp,
     ) -> rusqlite::Result<Option<Known>> {
-        let mut statement = self.0.prepare_cached(
+        if let Some((of, known)) = self.unsaved.get(&(path.to_owned(), entry))
+            && of == stamp
+        {
+            return Ok(Some(*known));
+        }
+        let mut statement = self.db.prepare_cached(
             "SELECT sha256 FROM digests
              WHERE path = ?1 AND entry = ?2 AND size = ?3 AND modified = ?4 AND changed = ?5",
         )?;
@@ -103,7 +116,23 @@ impl Digests {
             .optional()
     }
 
-    pub(super) fn put(
+    /// Remembers what a file holds, over a restart too unless the disk is full.
+    pub(super) fn put(&mut self, path: &Path, entry: Option<usize>, stamp: &Stamp, known: Known) {
+        let place = (path.to_owned(), entry);
+        match self.save(path, entry, stamp, known) {
+            Ok(()) => {
+                self.unsaved.remove(&place);
+            }
+            Err(error) => {
+                if self.unsaved.is_empty() {
+                    warn!(%error, "digests of games cannot be saved: a restart reads them again");
+                }
+                self.unsaved.insert(place, (*stamp, known));
+            }
+        }
+    }
+
+    fn save(
         &self,
         path: &Path,
         entry: Option<usize>,
@@ -115,7 +144,7 @@ impl Digests {
             Known::Damaged => None,
         };
         let mut statement = self
-            .0
+            .db
             .prepare_cached("INSERT OR REPLACE INTO digests VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
         statement.execute(params![
             path.as_os_str().as_bytes(),

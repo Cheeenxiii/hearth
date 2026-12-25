@@ -164,6 +164,30 @@ fn zip(name: &str) -> Vec<u8> {
 }
 
 #[test]
+fn games_are_offered_when_their_digests_cannot_be_saved() -> TestResult {
+    let mut home = Home::with(&[("a.gba", b"a"), ("b.gba", b"b")])?;
+    let db = rusqlite::Connection::open(home.dir.path().join("data/shelf.db"))?;
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON digests BEGIN SELECT RAISE(FAIL, 'full'); END",
+    )?;
+    assert_eq!(titles(&*home.settle()?), ["a", "b"]);
+
+    // They are not read again: this look has no time to.
+    let look = home
+        .shelf
+        .look_at(home.now, Duration::ZERO, &Interrupt::new())?
+        .ok_or("interrupted")?;
+    assert_eq!(titles(&look.list), ["a", "b"]);
+
+    db.execute_batch("DROP TRIGGER full")?;
+    home.put("a.gba", b"another")?;
+    home.settle()?;
+    let saved: u32 = db.query_row("SELECT count(*) FROM digests", [], |row| row.get(0))?;
+    assert_eq!(saved, 1);
+    Ok(())
+}
+
+#[test]
 fn every_kind_of_game_is_offered_with_its_files() -> TestResult {
     let mut home = Home::with(&[
         ("gba/Cartridge.gba", b"cartridge"),
