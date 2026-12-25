@@ -257,7 +257,11 @@ fn info(body: &[u8]) -> Result<Info> {
             name: name(child(root, "hostname")?),
             https_port: number(root, "HttpsPort")?,
             hardware_address: child(root, "mac").ok().and_then(hardware_address),
-            open: Some(number(root, "currentgame")?).filter(|&open| open != 0),
+            // Sunshine answers -1 rather than 0 while it closes one.
+            open: number::<i32>(root, "currentgame")?
+                .try_into()
+                .ok()
+                .filter(|&open| open != 0),
             protocol: Protocol {
                 version: name(child(root, "appversion")?),
                 geforce_version: name(child(root, "GfeVersion")?),
@@ -339,6 +343,8 @@ mod tests {
         assert_eq!(info(INFO.as_bytes())?, expected);
         let open = INFO.replace("<currentgame>0", "<currentgame>12");
         assert_eq!(info(open.as_bytes())?.open, Some(12));
+        let closing = INFO.replace("<currentgame>0", "<currentgame>-1");
+        assert_eq!(info(closing.as_bytes())?.open, None);
         Ok(())
     }
 
