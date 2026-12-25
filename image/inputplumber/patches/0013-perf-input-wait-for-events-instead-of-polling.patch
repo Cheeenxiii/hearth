@@ -1,0 +1,831 @@
+perf(input): wait for events instead of polling
+
+The driver of an evdev source device read it 400 times per second, and the one of
+a target device polled it 125 times per second for most of them. A gamepad woke
+up the processor hundreds of times per second, even if nobody touched it.
+
+Give the drivers the file descriptors of the devices, and the time of what they
+scheduled. They then sleep until an event, a command or that time, which also
+removes up to 2.5 ms before an event is read.
+
+A device tells whether it still needs a fixed rate. It is the default: only
+the evdev and LED sources, and the targets made with uinput or D-Bus, do without.
+Among them the mouse still needs it while it moves, and the touchpad and the
+touchscreen while they are touched.
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 4bbd5bf..d147232 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -128,7 +128,7 @@ log = { version = "0.4.29", features = [
+   "release_max_level_debug",
+ ] }
+ mio = { version = "1.1.1", features = ["os-poll", "os-ext", "net"] }
+-nix = { version = "0.30.1", features = ["fs"] }
++nix = { version = "0.30.1", features = ["fs", "poll"] }
+ packed_struct = "0.10.1"
+ procfs = "0.18.0"
+ ratatui = "0.30.0"
+diff --git a/src/input/event/evdev/translator.rs b/src/input/event/evdev/translator.rs
+index d922d9a..17c8c56 100644
+--- a/src/input/event/evdev/translator.rs
++++ b/src/input/event/evdev/translator.rs
+@@ -1,6 +1,6 @@
+ use std::{
+     collections::{hash_map::Entry, HashMap, HashSet},
+-    time::Duration,
++    time::{Duration, Instant},
+ };
+ 
+ use evdev::{AbsInfo, InputEvent};
+@@ -154,6 +154,11 @@ impl EventTranslator {
+         self.translatable_events.contains(&event_signature)
+     }
+ 
++    /// Returns when the next scheduled event is ready
++    pub fn next_event(&self) -> Option<Instant> {
++        self.scheduled_events.iter().map(|event| event.due()).min()
++    }
++
+     /// Poll for scheduled events
+     pub fn poll(&mut self) -> Vec<NativeEvent> {
+         let mut ready_events = vec![];
+diff --git a/src/input/event/native.rs b/src/input/event/native.rs
+index af045d2..d78e173 100644
+--- a/src/input/event/native.rs
++++ b/src/input/event/native.rs
+@@ -197,7 +197,12 @@ impl ScheduledNativeEvent {
+ 
+     /// Returns true when the scheduled event is ready to be emitted
+     pub fn is_ready(&self) -> bool {
+-        self.scheduled_time.elapsed() > self.wait_time
++        Instant::now() >= self.due()
++    }
++
++    /// Returns when the scheduled event becomes ready to be emitted
++    pub fn due(&self) -> Instant {
++        self.scheduled_time + self.wait_time
+     }
+ 
+     /// Returns the capability that the scheduled event implements
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 7a96177..a7aa361 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -8,3 +8,4 @@ pub mod output_capability;
+ pub mod output_event;
+ pub mod source;
+ pub mod target;
++pub mod wait;
+diff --git a/src/input/source/evdev/blocked.rs b/src/input/source/evdev/blocked.rs
+index d5325fe..0eebdf4 100644
+--- a/src/input/source/evdev/blocked.rs
++++ b/src/input/source/evdev/blocked.rs
+@@ -30,6 +30,10 @@ impl BlockedEventDevice {
+ }
+ 
+ impl SourceInputDevice for BlockedEventDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+         Ok(vec![])
+     }
+diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
+index 722a3e4..df67c3f 100644
+--- a/src/input/source/evdev/gamepad.rs
++++ b/src/input/source/evdev/gamepad.rs
+@@ -1,5 +1,6 @@
+ use std::fmt::Debug;
+-use std::os::fd::AsFd;
++use std::os::fd::{AsFd, BorrowedFd};
++use std::time::Instant;
+ use std::{collections::HashMap, error::Error};
+ 
+ use evdev::{
+@@ -57,8 +58,6 @@ impl GamepadEventDevice {
+         device.grab()?;
+ 
+         // Set the device to do non-blocking reads
+-        // TODO: use epoll to wake up when data is available
+-        // https://github.com/emberian/evdev/blob/main/examples/evtest_nonblocking.rs
+         let fd = device.as_fd();
+         nix::fcntl::fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+ 
+@@ -564,6 +563,18 @@ fn track_hats(
+ }
+ 
+ impl SourceInputDevice for GamepadEventDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
++    fn event_fd(&self) -> Option<BorrowedFd<'_>> {
++        Some(self.device.as_fd())
++    }
++
++    fn next_event(&self) -> Option<Instant> {
++        self.translator.as_ref()?.next_event()
++    }
++
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+         let mut native_events = vec![];
+diff --git a/src/input/source/evdev/keyboard.rs b/src/input/source/evdev/keyboard.rs
+index abf9de5..1739340 100644
+--- a/src/input/source/evdev/keyboard.rs
++++ b/src/input/source/evdev/keyboard.rs
+@@ -1,5 +1,6 @@
+ use std::fmt::Debug;
+-use std::os::fd::AsFd;
++use std::os::fd::{AsFd, BorrowedFd};
++use std::time::Instant;
+ use std::{collections::HashMap, error::Error};
+ 
+ use evdev::{Device, EventType, InputEvent};
+@@ -43,8 +44,6 @@ impl KeyboardEventDevice {
+         }
+ 
+         // Set the device to do non-blocking reads
+-        // TODO: use epoll to wake up when data is available
+-        // https://github.com/emberian/evdev/blob/main/examples/evtest_nonblocking.rs
+         let fd = device.as_fd();
+         nix::fcntl::fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+ 
+@@ -72,6 +71,18 @@ impl KeyboardEventDevice {
+ }
+ 
+ impl SourceInputDevice for KeyboardEventDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
++    fn event_fd(&self) -> Option<BorrowedFd<'_>> {
++        Some(self.device.as_fd())
++    }
++
++    fn next_event(&self) -> Option<Instant> {
++        self.translator.as_ref()?.next_event()
++    }
++
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+         let mut native_events = vec![];
+diff --git a/src/input/source/evdev/touchscreen.rs b/src/input/source/evdev/touchscreen.rs
+index ae8d8b5..b144ea5 100644
+--- a/src/input/source/evdev/touchscreen.rs
++++ b/src/input/source/evdev/touchscreen.rs
+@@ -1,6 +1,7 @@
+ use std::collections::HashSet;
+ use std::fmt::Debug;
+-use std::os::fd::AsFd;
++use std::os::fd::{AsFd, BorrowedFd};
++use std::time::Instant;
+ use std::{collections::HashMap, error::Error};
+ 
+ use evdev::{
+@@ -123,8 +124,6 @@ impl TouchscreenEventDevice {
+         device.grab()?;
+ 
+         // Set the device to do non-blocking reads
+-        // TODO: use epoll to wake up when data is available
+-        // https://github.com/emberian/evdev/blob/main/examples/evtest_nonblocking.rs
+         let fd = device.as_fd();
+         nix::fcntl::fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+ 
+@@ -304,6 +303,18 @@ impl TouchscreenEventDevice {
+ }
+ 
+ impl SourceInputDevice for TouchscreenEventDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
++    fn event_fd(&self) -> Option<BorrowedFd<'_>> {
++        Some(self.device.as_fd())
++    }
++
++    fn next_event(&self) -> Option<Instant> {
++        self.translator.as_ref()?.next_event()
++    }
++
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+         let mut native_events = vec![];
+diff --git a/src/input/source/led/multicolor.rs b/src/input/source/led/multicolor.rs
+index f11341f..e130520 100644
+--- a/src/input/source/led/multicolor.rs
++++ b/src/input/source/led/multicolor.rs
+@@ -259,6 +259,10 @@ impl Debug for LedMultiColor {
+ }
+ 
+ impl SourceInputDevice for LedMultiColor {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
+     fn poll(&mut self) -> Result<Vec<crate::input::event::native::NativeEvent>, InputError> {
+         Ok(Vec::new())
+     }
+diff --git a/src/input/source/mod.rs b/src/input/source/mod.rs
+index 9264752..9cea769 100644
+--- a/src/input/source/mod.rs
++++ b/src/input/source/mod.rs
+@@ -2,6 +2,8 @@ use std::{
+     collections::HashSet,
+     env,
+     error::Error,
++    io,
++    os::fd::{BorrowedFd, OwnedFd},
+     str::FromStr,
+     sync::{Arc, Mutex, MutexGuard},
+     thread,
+@@ -12,7 +14,11 @@ use ::evdev::FFEffectData;
+ use led::LedDevice;
+ use packed_struct::types::SizedInteger;
+ use thiserror::Error;
+-use tokio::sync::mpsc::{self, error::TryRecvError};
++use tokio::{
++    io::unix::AsyncFd,
++    runtime::Handle,
++    sync::mpsc::{self, error::TryRecvError},
++};
+ 
+ use crate::{
+     config,
+@@ -33,6 +39,7 @@ use super::{
+     info::{DeviceInfo, DeviceInfoRef},
+     output_capability::OutputCapability,
+     output_event::OutputEvent,
++    wait,
+ };
+ 
+ pub mod client;
+@@ -119,6 +126,25 @@ pub trait SourceInputDevice {
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError>;
+ 
++    /// Whether the device needs to be polled at a fixed rate. The source driver only
++    /// polls a device that does not after a command, when
++    /// [SourceInputDevice::event_fd] is readable, and at the time of
++    /// [SourceInputDevice::next_event].
++    fn is_periodic(&self) -> bool {
++        true
++    }
++
++    /// Returns the file descriptor which is readable when the device has input
++    /// events.
++    fn event_fd(&self) -> Option<BorrowedFd<'_>> {
++        None
++    }
++
++    /// Returns when the device emits its next event by itself, if it is to
++    fn next_event(&self) -> Option<Instant> {
++        None
++    }
++
+     /// Returns the possible input events this device is capable of emitting
+     fn get_capabilities(&self) -> Result<Vec<Capability>, InputError>;
+ 
+@@ -378,6 +404,9 @@ impl<T: SourceInputDevice + SourceOutputDevice + Send + 'static> SourceDriver<T>
+             Err(_) => false,
+         };
+ 
++        let event_fd = self.event_fd()?;
++        let runtime = Handle::current();
++
+         // Spawn a blocking task to run the source device.
+         let task =
+             tokio::task::spawn_blocking(move || -> Result<(), Box<dyn Error + Send + Sync>> {
+@@ -463,6 +492,29 @@ impl<T: SourceInputDevice + SourceOutputDevice + Send + 'static> SourceDriver<T>
+                         break;
+                     }
+ 
++                    // Wait until there is something to do
++                    if !implementation.is_periodic() {
++                        let command = runtime.block_on(async {
++                            tokio::select! {
++                                result = wait::readable(event_fd.as_ref()) => result.map(|_| None),
++                                _ = wait::until(implementation.next_event()) => Ok(None),
++                                command = rx.recv() => Ok(command),
++                            }
++                        })?;
++                        if let Some(command) = command {
++                            let result = SourceDriver::process_command(
++                                &mut implementation,
++                                &mut event_filter,
++                                command,
++                            );
++                            if let Err(e) = result {
++                                log::debug!("Error processing received command: {e:?}");
++                                break;
++                            }
++                        }
++                        continue;
++                    }
++
+                     let poll_time = poll_time_start.elapsed();
+                     // Sleep up to the configured duration after polling timeout
+                     if let Some(remaining) = self.options.poll_rate.checked_sub(poll_time) {
+@@ -484,6 +536,70 @@ impl<T: SourceInputDevice + SourceOutputDevice + Send + 'static> SourceDriver<T>
+         Ok(())
+     }
+ 
++    /// Returns the file descriptor to wait on for input events of the device
++    fn event_fd(&self) -> io::Result<Option<AsyncFd<OwnedFd>>> {
++        let implementation = self.implementation.lock().unwrap();
++        implementation.event_fd().map(wait::register).transpose()
++    }
++
++    /// Process the given [SourceCommand] received over a channel
++    fn process_command(
++        implementation: &mut MutexGuard<'_, T>,
++        event_filter: &mut HashSet<Capability>,
++        cmd: SourceCommand,
++    ) -> Result<(), Box<dyn Error>> {
++        match cmd {
++            SourceCommand::UploadEffect(data, composite_dev) => {
++                let res = match implementation.upload_effect(data) {
++                    Ok(id) => composite_dev.send(Ok(id)),
++                    Err(e) => {
++                        let err = format!("Failed to upload effect: {:?}", e);
++                        composite_dev.send(Err(err.into()))
++                    }
++                };
++                if let Err(err) = res {
++                    log::error!("Failed to send upload result: {:?}", err);
++                }
++            }
++            SourceCommand::UpdateEffect(effect_id, data) => {
++                implementation.update_effect(effect_id, data)?;
++            }
++            SourceCommand::EraseEffect(id, composite_dev) => {
++                let res = match implementation.erase_effect(id) {
++                    Ok(_) => composite_dev.send(Ok(())),
++                    Err(e) => {
++                        let err = format!("Failed to erase effect: {e:?}");
++                        composite_dev.send(Err(err.into()))
++                    }
++                };
++                if let Err(err) = res {
++                    log::error!("Failed to send erase result: {:?}", err);
++                }
++            }
++            SourceCommand::WriteEvent(event) => {
++                log::trace!("Received output event: {:?}", event);
++                implementation.write_event(event)?;
++            }
++            SourceCommand::Stop => {
++                implementation.stop()?;
++                return Err("Device stopped".into());
++            }
++            SourceCommand::SetEventFilter(events) => {
++                let filter = HashSet::from_iter(events);
++                *event_filter = filter;
++                implementation.update_event_filter(event_filter.clone())?
++            }
++            SourceCommand::GetEventFilter(sender) => {
++                let events = event_filter.clone().into_iter().collect();
++                if let Err(e) = sender.send(events) {
++                    log::error!("Failed to get filtered events: {e}");
++                };
++            }
++        }
++
++        Ok(())
++    }
++
+     /// Read commands sent to this device from the channel until it is
+     /// empty.
+     fn receive_commands(
+@@ -495,54 +611,7 @@ impl<T: SourceInputDevice + SourceOutputDevice + Send + 'static> SourceDriver<T>
+         let mut commands_processed = 0;
+         loop {
+             match rx.try_recv() {
+-                Ok(cmd) => match cmd {
+-                    SourceCommand::UploadEffect(data, composite_dev) => {
+-                        let res = match implementation.upload_effect(data) {
+-                            Ok(id) => composite_dev.send(Ok(id)),
+-                            Err(e) => {
+-                                let err = format!("Failed to upload effect: {:?}", e);
+-                                composite_dev.send(Err(err.into()))
+-                            }
+-                        };
+-                        if let Err(err) = res {
+-                            log::error!("Failed to send upload result: {:?}", err);
+-                        }
+-                    }
+-                    SourceCommand::UpdateEffect(effect_id, data) => {
+-                        implementation.update_effect(effect_id, data)?;
+-                    }
+-                    SourceCommand::EraseEffect(id, composite_dev) => {
+-                        let res = match implementation.erase_effect(id) {
+-                            Ok(_) => composite_dev.send(Ok(())),
+-                            Err(e) => {
+-                                let err = format!("Failed to erase effect: {e:?}");
+-                                composite_dev.send(Err(err.into()))
+-                            }
+-                        };
+-                        if let Err(err) = res {
+-                            log::error!("Failed to send erase result: {:?}", err);
+-                        }
+-                    }
+-                    SourceCommand::WriteEvent(event) => {
+-                        log::trace!("Received output event: {:?}", event);
+-                        implementation.write_event(event)?;
+-                    }
+-                    SourceCommand::Stop => {
+-                        implementation.stop()?;
+-                        return Err("Device stopped".into());
+-                    }
+-                    SourceCommand::SetEventFilter(events) => {
+-                        let filter = HashSet::from_iter(events);
+-                        *event_filter = filter;
+-                        implementation.update_event_filter(event_filter.clone())?
+-                    }
+-                    SourceCommand::GetEventFilter(sender) => {
+-                        let events = event_filter.clone().into_iter().collect();
+-                        if let Err(e) = sender.send(events) {
+-                            log::error!("Failed to get filtered events: {e}");
+-                        };
+-                    }
+-                },
++                Ok(cmd) => Self::process_command(implementation, event_filter, cmd)?,
+                 Err(e) => match e {
+                     TryRecvError::Empty => return Ok(()),
+                     TryRecvError::Disconnected => {
+diff --git a/src/input/target/dbus.rs b/src/input/target/dbus.rs
+index 7ce4729..50da1dc 100644
+--- a/src/input/target/dbus.rs
++++ b/src/input/target/dbus.rs
+@@ -461,6 +461,10 @@ impl TargetInputDevice for DBusDevice {
+ }
+ 
+ impl TargetOutputDevice for DBusDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
+     fn on_output_capabilities_changed(
+         &mut self,
+         capabilities: HashSet<OutputCapability>,
+diff --git a/src/input/target/keyboard.rs b/src/input/target/keyboard.rs
+index 0c5d686..1cc679a 100644
+--- a/src/input/target/keyboard.rs
++++ b/src/input/target/keyboard.rs
+@@ -431,4 +431,8 @@ impl TargetInputDevice for KeyboardDevice {
+     }
+ }
+ 
+-impl TargetOutputDevice for KeyboardDevice {}
++impl TargetOutputDevice for KeyboardDevice {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++}
+diff --git a/src/input/target/mod.rs b/src/input/target/mod.rs
+index 4d73f6e..841aca8 100644
+--- a/src/input/target/mod.rs
++++ b/src/input/target/mod.rs
+@@ -18,6 +18,7 @@ use std::{
+     env,
+     error::Error,
+     io,
++    os::fd::{BorrowedFd, OwnedFd},
+     sync::{Arc, Mutex, MutexGuard},
+     time::Duration,
+ };
+@@ -27,8 +28,10 @@ use horipad_steam::HoripadSteamDevice;
+ use steam_deck_uhid::SteamDeckUhidDevice;
+ use thiserror::Error;
+ use tokio::{
++    io::unix::AsyncFd,
+     sync::mpsc::{self, error::TryRecvError},
+     task::JoinHandle,
++    time::MissedTickBehavior,
+ };
+ use unified_gamepad::UnifiedGamepadDevice;
+ 
+@@ -50,6 +53,7 @@ use super::{
+     },
+     output_capability::OutputCapability,
+     output_event::OutputEvent,
++    wait,
+ };
+ 
+ use std::convert::TryFrom;
+@@ -357,7 +361,9 @@ pub trait TargetInputDevice {
+ 
+     /// Returns scheduled events that should be written later. This function will
+     /// be called every poll iteration by the [TargetDriver] and schedule the
+-    /// events to be written at the specified time.
++    /// events to be written at the specified time. Events that are not due yet
++    /// must be returned too: nothing else polls a device that is not periodic
++    /// when they become due.
+     fn scheduled_events(&mut self) -> Option<Vec<ScheduledNativeEvent>> {
+         None
+     }
+@@ -407,6 +413,20 @@ pub trait TargetOutputDevice {
+         Ok(vec![])
+     }
+ 
++    /// Whether the device needs to be polled at a fixed rate, for example to keep
++    /// sending its input reports. The target driver only polls a device that does
++    /// not after a command, when a scheduled event is due, and when
++    /// [TargetOutputDevice::output_fd] is readable.
++    fn is_periodic(&self) -> bool {
++        true
++    }
++
++    /// Returns the file descriptor which is readable when the device has output
++    /// events.
++    fn output_fd(&self) -> Option<BorrowedFd<'_>> {
++        None
++    }
++
+     /// Returns the possible output events this device is capable of emitting
+     #[allow(dead_code)]
+     fn get_output_capabilities(&self) -> Result<Vec<OutputCapability>, OutputError> {
+@@ -491,6 +511,8 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+             Err(_) => false,
+         };
+ 
++        let output_fd = self.output_fd()?;
++
+         // Spawn a blocking task to run the target device. The '?' operator should
+         // be avoided in this task so cleanup tasks can run to remove the DBus
+         // interface and stop the device if an error occurs.
+@@ -517,6 +539,7 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+ 
+                 log::debug!("Target device running: {}", self.dbus.path());
+                 let mut interval = tokio::time::interval(self.options.poll_rate);
++                interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+                 loop {
+                     // Find any scheduled events that are ready to be sent
+                     let mut ready_events = vec![];
+@@ -585,10 +608,25 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+                         }
+                     }
+ 
+-                    // Sleep for the configured duration or until a command is sent
++                    // Sleep until the next poll of a periodic device, or until there
++                    // is something to do: a scheduled event, an output event or a
++                    // command.
++                    let is_periodic = self.implementation.lock().unwrap().is_periodic();
++                    let next_event = self.scheduled_events.iter().map(|e| e.due()).min();
+                     tokio::select! {
+-                        _ = interval.tick() => (),
+-                        Some(cmd) = rx.recv() => {
++                        _ = interval.tick(), if is_periodic => (),
++                        _ = wait::until(next_event) => (),
++                        result = wait::readable(output_fd.as_ref()) => {
++                            if let Err(e) = result {
++                                log::error!("Error waiting for output events: {e:?}");
++                                break;
++                            }
++                        }
++                        cmd = rx.recv() => {
++                            let Some(cmd) = cmd else {
++                                log::debug!("Receive channel disconnected");
++                                break;
++                            };
+                             let mut implementation = self.implementation.lock().unwrap();
+                             let result = Self::process_command(&self.type_id, &mut composite_device, &metrics_tx, &mut implementation, cmd);
+                             if let Err(e) = result {
+@@ -616,6 +654,12 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+         Ok(())
+     }
+ 
++    /// Returns the file descriptor to wait on for output events of the device
++    fn output_fd(&self) -> io::Result<Option<AsyncFd<OwnedFd>>> {
++        let implementation = self.implementation.lock().unwrap();
++        implementation.output_fd().map(wait::register).transpose()
++    }
++
+     /// Start the performance metrics dbus interface
+     fn start_metrics_interface(
+         dbus: &mut DBusInterfaceManager,
+diff --git a/src/input/target/mouse.rs b/src/input/target/mouse.rs
+index a77590c..fc82179 100644
+--- a/src/input/target/mouse.rs
++++ b/src/input/target/mouse.rs
+@@ -50,6 +50,12 @@ pub struct MouseMotionState {
+     mouse_velocity: (f64, f64),
+ }
+ 
++impl MouseMotionState {
++    fn is_moving(&self) -> bool {
++        self.mouse_velocity != (0.0, 0.0)
++    }
++}
++
+ /// [MouseDevice] is a target virtual mouse that can be used to send mouse input
+ #[derive(Debug)]
+ pub struct MouseDevice {
+@@ -125,6 +131,11 @@ impl MouseDevice {
+             _ => (None, None),
+         };
+ 
++        // The mouse is not polled while it stands still: it starts to move now
++        if !self.state.is_moving() {
++            self.last_poll = Instant::now();
++        }
++
+         // Update the mouse velocity
+         if let Some(x) = x {
+             self.state.mouse_velocity.0 = x;
+@@ -191,6 +202,11 @@ impl TargetInputDevice for MouseDevice {
+ }
+ 
+ impl TargetOutputDevice for MouseDevice {
++    /// The mouse moves by itself as long as it has a velocity
++    fn is_periodic(&self) -> bool {
++        self.state.is_moving()
++    }
++
+     /// Move the mouse based on the given input event translation
+     fn poll(&mut self, _: &Option<CompositeDeviceClient>) -> Result<Vec<OutputEvent>, OutputError> {
+         // Calculate the delta between the last poll
+diff --git a/src/input/target/touchpad.rs b/src/input/target/touchpad.rs
+index feff970..f916237 100644
+--- a/src/input/target/touchpad.rs
++++ b/src/input/target/touchpad.rs
+@@ -372,6 +372,11 @@ impl TargetInputDevice for TouchpadDevice {
+ }
+ 
+ impl TargetOutputDevice for TouchpadDevice {
++    /// Active touches keep sending timestamps
++    fn is_periodic(&self) -> bool {
++        self.is_touching
++    }
++
+     // Check to see if MSC_TIMESTAMP events should be sent. Timestamp events
+     // should be sent continuously during active touches.
+     fn poll(&mut self, _: &Option<CompositeDeviceClient>) -> Result<Vec<OutputEvent>, OutputError> {
+diff --git a/src/input/target/touchscreen.rs b/src/input/target/touchscreen.rs
+index 0bf9fe7..6085442 100644
+--- a/src/input/target/touchscreen.rs
++++ b/src/input/target/touchscreen.rs
+@@ -548,6 +548,12 @@ impl TargetInputDevice for TouchscreenDevice {
+ }
+ 
+ impl TargetOutputDevice for TouchscreenDevice {
++    /// The configuration of the device has to arrive first, then active touches keep
++    /// sending timestamps
++    fn is_periodic(&self) -> bool {
++        self.config_rx.is_some() || self.is_touching
++    }
++
+     // Check to see if MSC_TIMESTAMP events should be sent. Timestamp events
+     // should be sent continuously during active touches.
+     fn poll(&mut self, _: &Option<CompositeDeviceClient>) -> Result<Vec<OutputEvent>, OutputError> {
+diff --git a/src/input/target/xpad.rs b/src/input/target/xpad.rs
+index 2d7dd96..cac1850 100644
+--- a/src/input/target/xpad.rs
++++ b/src/input/target/xpad.rs
+@@ -1,4 +1,9 @@
+-use std::{collections::HashMap, error::Error, os::fd::AsFd, time::Duration};
++use std::{
++    collections::HashMap,
++    error::Error,
++    os::fd::{AsFd, BorrowedFd},
++    time::Duration,
++};
+ 
+ use evdev::{
+     uinput::{VirtualDevice, VirtualDeviceBuilder},
+@@ -161,8 +166,6 @@ impl XBoxController {
+             .build()?;
+ 
+         // Set the device to do non-blocking reads
+-        // TODO: use epoll to wake up when data is available
+-        // https://github.com/emberian/evdev/blob/main/examples/evtest_nonblocking.rs
+         let fd = device.as_fd();
+         nix::fcntl::fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+ 
+@@ -289,13 +292,7 @@ impl TargetInputDevice for XBoxController {
+         if self.queued_events.is_empty() {
+             return None;
+         }
+-        let (ready, pending): (Vec<_>, Vec<_>) =
+-            self.queued_events.drain(..).partition(|e| e.is_ready());
+-        self.queued_events = pending;
+-        if ready.is_empty() {
+-            return None;
+-        }
+-        Some(ready)
++        Some(self.queued_events.drain(..).collect())
+     }
+ 
+     /// Clear any local state on the target device.
+@@ -313,6 +310,14 @@ impl TargetInputDevice for XBoxController {
+ }
+ 
+ impl TargetOutputDevice for XBoxController {
++    fn is_periodic(&self) -> bool {
++        false
++    }
++
++    fn output_fd(&self) -> Option<BorrowedFd<'_>> {
++        Some(self.device.as_fd())
++    }
++
+     /// Process force feedback events from the device
+     fn poll(
+         &mut self,
+diff --git a/src/input/wait.rs b/src/input/wait.rs
+new file mode 100644
+index 0000000..4048fd4
+--- /dev/null
++++ b/src/input/wait.rs
+@@ -0,0 +1,89 @@
++use std::{
++    io,
++    os::fd::{AsFd, BorrowedFd, OwnedFd},
++    time::Instant,
++};
++
++use nix::{
++    errno::Errno,
++    poll::{poll, PollFd, PollFlags, PollTimeout},
++};
++use tokio::io::{unix::AsyncFd, Interest};
++
++/// Register a file descriptor to wait on with [readable]
++pub fn register(fd: BorrowedFd) -> io::Result<AsyncFd<OwnedFd>> {
++    AsyncFd::with_interest(fd.try_clone_to_owned()?, Interest::READABLE)
++}
++
++/// Wait until the given file descriptor is readable, or forever without one. It
++/// stays readable until everything was read from it.
++pub async fn readable(fd: Option<&AsyncFd<OwnedFd>>) -> io::Result<()> {
++    let Some(fd) = fd else {
++        return std::future::pending().await;
++    };
++    loop {
++        if let Ok(result) = fd.readable().await?.try_io(|fd| check_readable(fd.as_fd())) {
++            return result;
++        }
++    }
++}
++
++/// Wait until the given time, or forever without one
++pub async fn until(time: Option<Instant>) {
++    match time {
++        Some(time) => tokio::time::sleep_until(time.into()).await,
++        None => std::future::pending().await,
++    }
++}
++
++/// Returns [io::ErrorKind::WouldBlock] if there is nothing to read. A device that
++/// went away counts as readable, because reading it tells the error.
++fn check_readable(fd: BorrowedFd) -> io::Result<()> {
++    let mut fds = [PollFd::new(fd, PollFlags::POLLIN)];
++    match poll(&mut fds, PollTimeout::ZERO) {
++        Ok(0) => Err(io::ErrorKind::WouldBlock.into()),
++        // Interrupted: the caller reads it, and waits again if there is nothing
++        Ok(_) | Err(Errno::EINTR) => Ok(()),
++        Err(e) => Err(e.into()),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::{
++        io::{pipe, Read, Write},
++        time::Duration,
++    };
++
++    use tokio::time::timeout;
++
++    use super::*;
++
++    #[tokio::test]
++    async fn stays_readable_until_everything_was_read() {
++        let (mut reader, mut writer) = pipe().unwrap();
++        let fd = register(reader.as_fd()).unwrap();
++        writer.write_all(&[1, 2]).unwrap();
++
++        let mut byte = [0];
++        for _ in 0..2 {
++            readable(Some(&fd)).await.unwrap();
++            reader.read_exact(&mut byte).unwrap();
++        }
++        let moment = Duration::from_millis(20);
++        assert!(timeout(moment, readable(Some(&fd))).await.is_err());
++
++        writer.write_all(&[3]).unwrap();
++        readable(Some(&fd)).await.unwrap();
++        reader.read_exact(&mut byte).unwrap();
++        assert_eq!(byte, [3]);
++    }
++
++    #[tokio::test]
++    async fn is_readable_once_the_other_end_is_gone() {
++        let (reader, writer) = pipe().unwrap();
++        let fd = register(reader.as_fd()).unwrap();
++        drop(writer);
++        readable(Some(&fd)).await.unwrap();
++    }
++}
