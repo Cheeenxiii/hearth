@@ -1349,6 +1349,7 @@ dependencies = [
  "hearth-test-pipewire",
  "hearth-test-ps1",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "inotify",
  "khronos-egl",
  "libc",
@@ -1756,6 +1757,10 @@ dependencies = [
 
 [[package]]
 name = "hearth-test-save"
+version = "0.0.0"
+
+[[package]]
+name = "hearth-test-sega-8-bit"
 version = "0.0.0"
 
 [[package]]
@@ -4004,6 +4009,7 @@ dependencies = [
  "hearth-test-networkmanager",
  "hearth-test-ps1",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",

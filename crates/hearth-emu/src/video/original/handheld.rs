@@ -49,6 +49,11 @@ impl Lcd {
                 include_str!("../../../shaders/handheld/gba-color.frag"),
                 include_str!("../../../shaders/handheld/lcd3x.frag"),
             ),
+            // Its colours stay the game's (ADR 0024).
+            Handheld::GameGear => (
+                include_str!("../../../shaders/handheld/copy.frag"),
+                include_str!("../../../shaders/handheld/lcd3x.frag"),
+            ),
             Handheld::NintendoDs => (
                 include_str!("../../../shaders/handheld/nds-color.frag"),
                 include_str!("../../../shaders/handheld/lcd3x.frag"),
