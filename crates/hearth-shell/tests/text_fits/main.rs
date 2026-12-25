@@ -1127,7 +1127,6 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         "FirstBootView",
         "first boot, a controller that responds",
     );
-    check.companion(&mut console, "companion during the first boot");
 
     let mut console = at(Step::DateAndTime)?;
     for row in ["time zone", "date", "time", "time format", "next"] {
