@@ -440,6 +440,8 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum GameButtonMark {
+        MarkOne,
+        MarkTwo,
         MarkA,
         MarkB,
         MarkC,
@@ -449,6 +451,7 @@ pub mod ffi {
         MarkL,
         MarkR,
         MarkMode,
+        MarkPause,
         MarkCross,
         MarkCircle,
         MarkSquare,
@@ -486,6 +489,8 @@ pub mod ffi {
         Nes,
         SuperNes,
         MegaDrive,
+        MasterSystem,
+        GameGear,
         FirstPlayStation,
         NintendoDs,
         Nintendo3ds,

@@ -87,6 +87,7 @@ jobs:
             ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
             ^crates/hearth-(machine|recovery|system)/src/
+            ^crates/hearth-test-(ps1|sega-8-bit)/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -325,6 +326,8 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
           install -D --mode=0644 --target-directory=out/payload/import out/roms/hearth-test.gba out/roms/hearth-test.png out/roms/packaged.hearth out/roms/damaged.hearth
           install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
+          install -D --mode=0644 out/roms/game-gear.gg "out/payload/several-consoles/Game Gear.gg"
+          install -D --mode=0644 out/roms/master-system.sms "out/payload/several-consoles/Master System.sms"
           for disc in 1 2; do
             install -D --mode=0644 "out/roms/two-discs (Disc $disc).chd" "out/payload/two-discs/hearth-test (Disc $disc).chd"
           done
@@ -524,6 +527,10 @@ jobs:
       - name: A PlayStation game of two discs is imported, then played with one and the other
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario two-discs --label two-discs --payload out/payload --timeout 600
+
+      - name: Games of a Game Gear and a Master System are imported and played, and find their saves
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario several-consoles --label several-consoles --payload out/payload --timeout 600
 
       - name: A sentence tells that no session can run
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

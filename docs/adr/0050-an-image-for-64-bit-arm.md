@@ -19,7 +19,7 @@ Hearth's code, its shell and its cores are compiled and tested on ARM, but there
 | Machines with UEFI | As a PC | What their graphics allow |
 | Chromebooks with a Snapdragon 7c (`trogdor`) | ChromeOS firmware in developer mode, then U-Boot in a ChromeOS kernel partition ([0082](0082-how-a-chromebook-starts.md), not tried on a machine) | Every core: OpenGL ES 3.2 |
 | Raspberry Pi 4 | U-Boot, as a file of the boot partition | All but the Nintendo 3DS: OpenGL ES 3.1 |
-| Anbernic with an Allwinner H700 | U-Boot, 128 KiB into the card, with a kernel and an image of its own, because its screen stays dark with the official kernel ([0069](0069-a-family-with-a-kernel-of-its-own.md), not tried on a machine) | All but the Nintendo 3DS |
+| Anbernic with an Allwinner H700 | U-Boot, 256 KiB into the card, with a kernel and an image of its own, because its screen stays dark with the official kernel ([0069](0069-a-family-with-a-kernel-of-its-own.md), not tried on a machine) | All but the Nintendo 3DS |
 
 - **The Raspberry Pi 3 is not one of them.** Its graphics stop at [OpenGL ES 2.0](https://docs.mesa3d.org/drivers/vc4.html), and the game host needs 3.0: the interface may start, no game would. It can serve to try the start and the memory use on a small machine.
 - What each machine plays is read in the documentation of Mesa and in [0040](0040-cores-that-draw-with-the-gpu.md), not tried.

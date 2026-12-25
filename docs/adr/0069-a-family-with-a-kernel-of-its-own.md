@@ -44,7 +44,7 @@ Both series are longer than the 20 patches of 0045, and a fault in them would re
 | Tests | The scenarios on the image, with the screen of a VM | Screen, buttons, sound and sleep need the machine: no VM has them |
 | Release | | One more set of files, about 2 GB |
 
-A first measure: of the 24 patches that this series takes from ROCKNIX, made for 7.3.5, 22 apply to 7.4 as they are, one needed two lines changed, and one lost a part that Linux 7.4 has. Three more are ours.
+A first measure: of the 24 patches that this series takes from ROCKNIX, made for 7.3.5, 22 apply to 7.4 as they are, one needed two lines changed, and one lost a part that Linux 7.4 has. Eight more are ours, and a ninth is the tree of a console that ROCKNIX added since.
 
 **A security fix of the kernel** reaches a family when its series applies. If it does not within a week, the family's release waits and says so; the other machines do not wait.
 

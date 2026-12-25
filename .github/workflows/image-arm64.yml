@@ -147,7 +147,9 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: &built out/families
-          key: family-${{ matrix.family }}-${{ hashFiles(format('image/arm64/{0}/**', matrix.family), 'image/mkosi.conf', 'image/mkosi.conf.d/arm64/mkosi.conf') }}
+          key: family-${{ matrix.family }}-${{ hashFiles(format('image/arm64/{0}/**', matrix.family), 'image/arm64/fetch-u-boot.sh', 'image/mkosi.conf', 'image/mkosi.conf.d/arm64/mkosi.conf') }}
+          # What an older one holds of the same recipes is not built again.
+          restore-keys: family-${{ matrix.family }}-
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Build image

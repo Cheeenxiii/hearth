@@ -1,9 +1,11 @@
-From 03bc64ff669ff5e6ca039d0112460581867b43f7 Mon Sep 17 00:00:00 2001
+From 0f6f0cae1d49d4a997aacbdeba7dcbe4897d9fc4 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 09:14:36 +0000
-Subject: [PATCH] arm64: dts: allwinner: h700: describe the sticks once,
- and the other Anbernic handhelds
+Subject: [PATCH] arm64: dts: allwinner: h700: describe the sticks
+ once, and the other Anbernic handhelds
 
+The trees of the handhelds are ROCKNIX's (https://github.com/ROCKNIX/distribution,
+39580f6), with the kernel's own drivers for the sticks in place of its own.
 ---
  arch/arm64/boot/dts/allwinner/Makefile        |  14 +++
  .../allwinner/sun50i-h700-anbernic-rg28xx.dts |  17 +++
@@ -16,13 +18,13 @@ Subject: [PATCH] arm64: dts: allwinner: h700: describe the sticks once,
  ...i-h700-anbernic-rg35xx-plus-rev6-panel.dts |  16 +++
  .../sun50i-h700-anbernic-rg35xx-pro.dts       |  13 +++
  ...un50i-h700-anbernic-rg35xx-sp-v2-panel.dts |  16 +++
- ...sun50i-h700-anbernic-rg40xx-h-v2-panel.dts |  16 +++
- .../sun50i-h700-anbernic-rg40xx-h.dts         |  25 +++++
- ...sun50i-h700-anbernic-rg40xx-v-v2-panel.dts |  16 +++
- .../sun50i-h700-anbernic-rg40xx-v.dts         |  17 +++
+ ...sun50i-h700-anbernic-rg40xx-h-v2-panel.dts |  15 +++
+ .../sun50i-h700-anbernic-rg40xx-h.dts         |  24 ++++
+ ...sun50i-h700-anbernic-rg40xx-v-v2-panel.dts |  15 +++
+ .../sun50i-h700-anbernic-rg40xx-v.dts         |  16 +++
  .../sun50i-h700-anbernic-rgcubexx.dts         |  30 +++++
  .../sun50i-h700-anbernic-sticks.dtsi          | 105 ++++++++++++++++++
- 17 files changed, 375 insertions(+), 95 deletions(-)
+ 17 files changed, 371 insertions(+), 95 deletions(-)
  create mode 100644 arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg28xx.dts
  create mode 100644 arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg34xx-sp-v2-panel.dts
  create mode 100644 arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg34xx-sp.dts
@@ -397,14 +399,13 @@ index 000000000..f7ffd625e
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h-v2-panel.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h-v2-panel.dts
 new file mode 100644
-index 000000000..907fff155
+index 000000000..4918b2e57
 --- /dev/null
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h-v2-panel.dts
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,15 @@
 +// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +/*
-+ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
-+ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
 + */
 +
 +#include "sun50i-h700-anbernic-rg40xx-h.dts"
@@ -419,14 +420,13 @@ index 000000000..907fff155
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
 new file mode 100644
-index 000000000..9346e09d4
+index 000000000..9af42e8c5
 --- /dev/null
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,24 @@
 +// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +/*
-+ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
-+ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
 + */
 +
 +#include "sun50i-h700-anbernic-rg35xx-plus.dts"
@@ -450,14 +450,13 @@ index 000000000..9346e09d4
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v-v2-panel.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v-v2-panel.dts
 new file mode 100644
-index 000000000..9f5b3ed3c
+index 000000000..afd8cdcd6
 --- /dev/null
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v-v2-panel.dts
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,15 @@
 +// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +/*
-+ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
-+ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
 + */
 +
 +#include "sun50i-h700-anbernic-rg40xx-v.dts"
@@ -472,14 +471,13 @@ index 000000000..9f5b3ed3c
 +};
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
 new file mode 100644
-index 000000000..d9ead1de9
+index 000000000..2a0bec04b
 --- /dev/null
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,16 @@
 +// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +/*
-+ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
-+ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
 + */
 +
 +#include "sun50i-h700-anbernic-rg35xx-plus.dts"

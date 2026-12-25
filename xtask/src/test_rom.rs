@@ -1,6 +1,6 @@
 //! `cargo xtask test-rom`: builds the test ROMs of `tests/roms/` with the `arm-none-eabi`
-//! toolchain, and writes the discs of the PlayStation test game, and what the import finds beside
-//! a ROM: its cover, a package, and a damaged one.
+//! toolchain, and writes the games whose programs are in Rust, and what the import finds
+//! beside a ROM: its cover, a package, and a damaged one.
 
 use std::fs;
 use std::io::{Cursor, Write};
@@ -9,6 +9,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use hearth_test_ps1::two_discs;
+use hearth_test_sega_8_bit::System;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -47,6 +48,7 @@ pub fn run() -> Result<()> {
     build_one_screen(&sources.join("hearth-test"), &build_dir)?;
     build_two_screens(&sources.join("two-screens"), &build_dir)?;
     write_discs(&build_dir)?;
+    write_sega_8_bit_games(&build_dir)?;
     let cover = build_dir.join("hearth-test.png");
     cover::write(&cover)?;
     println!("test cover: {}", cover.display());
@@ -92,6 +94,19 @@ fn write_discs(build_dir: &Path) -> Result<()> {
         fs::write(&path, disc.chd())
             .with_context(|| format!("failed to write {}", path.display()))?;
         println!("test disc: {}", path.display());
+    }
+    Ok(())
+}
+
+fn write_sega_8_bit_games(build_dir: &Path) -> Result<()> {
+    for (name, system) in [
+        ("master-system.sms", System::MasterSystem),
+        ("game-gear.gg", System::GameGear),
+    ] {
+        let path = build_dir.join(name);
+        fs::write(&path, hearth_test_sega_8_bit::game(system))
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        println!("test ROM: {}", path.display());
     }
     Ok(())
 }

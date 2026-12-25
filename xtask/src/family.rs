@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail};
 
 use crate::{image, recreate_dir, repo_root, run_command, self_test, spawn_error};
 
+/// What the families and the Chromebooks fetch the same U-Boot with.
+const FETCH_U_BOOT: &str = "fetch-u-boot.sh";
+
 #[derive(clap::Args)]
 pub struct CardArgs {
     /// Family of the machine, a directory of `image/arm64`.
@@ -96,18 +99,21 @@ impl Family {
     /// Builds the packages that its image takes in place of others, and the boot loader of each
     /// machine. `distribution` says which packages they are built from and with.
     pub fn build(&self, distribution: &str) -> Result<()> {
-        for part in ["packages", "loaders"] {
-            self.build_part(part, distribution)?;
-        }
-        Ok(())
+        self.build_part("packages", &[], distribution)?;
+        self.build_part("loaders", &[FETCH_U_BOOT], distribution)
     }
 
     /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since. The
     /// script finds this program in `XTASK`.
-    fn build_part(&self, part: &str, distribution: &str) -> Result<()> {
+    /// It reads its own directory, and `shared` beside those of the families.
+    fn build_part(&self, part: &str, shared: &[&str], distribution: &str) -> Result<()> {
         let output = self.output.join(part);
         let marker = self.output.join(format!("{part}.inputs"));
-        let inputs = format!("{distribution}\n{}", hashes(&self.sources.join(part))?);
+        let inputs = {
+            let mut files = files_under(&self.sources.join(part))?;
+            files.extend(shared.iter().map(|name| self.sources.with_file_name(name)));
+            format!("{distribution}\n{}", hashes(&files)?)
+        };
         if fs::read_to_string(&marker).is_ok_and(|built| built == inputs) {
             return Ok(());
         }
@@ -127,8 +133,8 @@ impl Family {
     }
 }
 
-/// The hash and the name of each file under `dir`.
-fn hashes(dir: &Path) -> Result<String> {
+/// The files under `dir`, sorted.
+fn files_under(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut pending = vec![dir.to_owned()];
     while let Some(dir) = pending.pop() {
@@ -144,8 +150,13 @@ fn hashes(dir: &Path) -> Result<String> {
         }
     }
     files.sort();
+    Ok(files)
+}
+
+/// The hash and the name of each of `files`.
+fn hashes(files: &[PathBuf]) -> Result<String> {
     let output = Command::new("sha256sum")
-        .args(&files)
+        .args(files)
         .stderr(Stdio::inherit())
         .output()
         .map_err(|err| spawn_error("sha256sum", err))?;
@@ -169,6 +180,7 @@ mod tests {
             fs::write(&script, text)?;
             run_command(Command::new("chmod").arg("+x").arg(&script))?;
         }
+        fs::write(root.join("image/arm64").join(FETCH_U_BOOT), "one")?;
         Family::open(root, "f")
     }
 
@@ -186,8 +198,15 @@ mod tests {
         family.build("date 1")?;
         assert_eq!(runs()?, "packages\nloaders\nloaders\n");
 
+        fs::write(root.path().join("image/arm64").join(FETCH_U_BOOT), "two")?;
+        family.build("date 1")?;
+        assert_eq!(runs()?, "packages\nloaders\nloaders\nloaders\n");
+
         family.build("date 2")?;
-        assert_eq!(runs()?, "packages\nloaders\nloaders\npackages\nloaders\n");
+        assert_eq!(
+            runs()?,
+            "packages\nloaders\nloaders\nloaders\npackages\nloaders\n"
+        );
         Ok(())
     }
 

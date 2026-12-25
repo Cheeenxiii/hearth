@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
+use hearth_test_sega_8_bit::System;
 use serde::{Serialize, Serializer};
 
 use super::budget::Usage;
@@ -166,6 +167,36 @@ const TWO_DISCS_PICTURES: [&str; 4] = [
     FIRST_DISC_PICTURE,
     "disc-menu",
     SECOND_DISC_PICTURE,
+];
+
+/// A console of the several consoles scenario, whose game is played, closed, then played again.
+/// Its game fills the picture with a colour, and with another once it finds its save.
+pub struct Console {
+    /// Names of the pictures of the game, of which the gamepad's drive is given the first.
+    pub first_picture: &'static str,
+    pub again_picture: &'static str,
+    pub colours: [[u8; 3]; 2],
+}
+
+/// The consoles, in the order of the titles of their games, which is that of home.
+pub const CONSOLES: [Console; 2] = [
+    Console {
+        first_picture: "game-gear",
+        again_picture: "game-gear-again",
+        colours: System::GameGear.colours(),
+    },
+    Console {
+        first_picture: "master-system",
+        again_picture: "master-system-again",
+        colours: System::MasterSystem.colours(),
+    },
+];
+const SEVERAL_CONSOLES_PICTURES: [&str; 5] = [
+    "import",
+    CONSOLES[0].first_picture,
+    CONSOLES[0].again_picture,
+    CONSOLES[1].first_picture,
+    CONSOLES[1].again_picture,
 ];
 
 /// The pictures it asks for in the profiles scenario that show each another screen.
@@ -325,6 +356,9 @@ pub enum Scenario {
     /// quick access, the player changes to the second, and the same game carries on with it.
     /// The game has no sound and keeps no save.
     TwoDiscs,
+    /// As `import`, with a game for each of several consoles: the player plays each, closes it,
+    /// then plays it again, and it finds its save. The games have no sound.
+    SeveralConsoles,
     /// With a gamepad, the player gives the profile of the console a name, then adds another
     /// one, whose name a finger types on the touch screen. The first plays the game of the
     /// library, then the second, then the first again, until the power key is held. Each profile
@@ -356,6 +390,7 @@ impl Scenario {
                 | Self::GamesDrive
                 | Self::WindowsGame
                 | Self::TwoDiscs
+                | Self::SeveralConsoles
                 | Self::Profiles
                 | Self::InputPlumberKilled
         )
@@ -365,6 +400,7 @@ impl Scenario {
     pub fn game_starts(self) -> usize {
         match self {
             Self::Profiles => 3,
+            Self::SeveralConsoles => 2 * CONSOLES.len(),
             _ => 1,
         }
     }
@@ -377,14 +413,18 @@ impl Scenario {
     /// Whether the game it plays is given a recording, and keeps in its save and in its sound
     /// what it saw of it.
     pub fn plays_recording(self) -> bool {
-        self.plays() && self != Self::TwoDiscs
+        self.plays() && !matches!(self, Self::TwoDiscs | Self::SeveralConsoles)
     }
 
     /// Whether the player imports the games of a USB drive.
     pub fn imports(self) -> bool {
         matches!(
             self,
-            Self::Import | Self::GamesDrive | Self::TwoDiscs | Self::WindowsGame
+            Self::Import
+                | Self::GamesDrive
+                | Self::TwoDiscs
+                | Self::SeveralConsoles
+                | Self::WindowsGame
         )
     }
 
@@ -396,6 +436,7 @@ impl Scenario {
             Self::GamesDrive => &GAMES_DRIVE_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
             Self::TwoDiscs => &TWO_DISCS_PICTURES,
+            Self::SeveralConsoles => &SEVERAL_CONSOLES_PICTURES,
             Self::Profiles => &PROFILES_PICTURES,
             _ => &[],
         }
@@ -1060,8 +1101,8 @@ fn boot_and_unit(
 ///   drive is done and the game was resumed as often as the scenario goes home; the shell
 ///   starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
-///   Profiles passes the same way, with three starts of the game and an exit after each of the
-///   first two.
+///   Profiles and several consoles pass the same way, with more starts of a game and an exit
+///   after each but the last.
 /// - Import and Windows game pass once the gamepad's drive closed the game and restarted the
 ///   guest, and the second boot passes as Play does. They fail in the first boot if a game
 ///   unit fails, the game is launched twice, or the session fails as in Play.
@@ -1206,6 +1247,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::GamesDrive
         | Scenario::WindowsGame
         | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles
         | Scenario::Profiles
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
@@ -2038,6 +2080,23 @@ mod tests {
         let mut booted = vec![frame_1(P1), frame_2(P1), started(), shell_started()];
         booted.extend(entries);
         booted
+    }
+
+    #[test]
+    fn the_gamepad_s_drive_asks_for_every_picture_of_the_consoles() {
+        let asked: Vec<String> = CONSOLES
+            .iter()
+            .flat_map(|console| {
+                let first = console.first_picture;
+                [first.to_owned(), format!("{first}-again")]
+            })
+            .collect();
+        let named: Vec<_> = CONSOLES
+            .iter()
+            .flat_map(|console| [console.first_picture, console.again_picture])
+            .collect();
+        assert_eq!(named, asked);
+        assert_eq!(SEVERAL_CONSOLES_PICTURES[1..], asked);
     }
 
     #[test]

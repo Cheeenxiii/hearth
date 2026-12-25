@@ -1,7 +1,8 @@
-From 18e0060c26eaa8ba61f1349802015b1b3dd9234d Mon Sep 17 00:00:00 2001
+From ecea0345689b9d55eb1ef2474737d67b4d8a8210 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 09:40:35 +0000
-Subject: [PATCH] drm/sun4i: rgb: take the type of the connector from the panel
+Subject: [PATCH] drm/sun4i: rgb: take the type of the connector from
+ the panel
 
 A program that looks for the built-in screen finds a connector of an unknown
 type, although the panel knows its own.
@@ -22,3 +23,6 @@ index 94fda035a..0bd165ab1 100644
  		if (ret) {
  			dev_err(drm->dev, "Couldn't initialise the rgb connector\n");
  			goto err_cleanup_connector;
+-- 
+2.43.0
+

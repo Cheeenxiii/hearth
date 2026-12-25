@@ -1,20 +1,20 @@
-From 48c962f156a2ed77a22be990cad3563619e12feb Mon Sep 17 00:00:00 2001
+From 9e9f78ef2200dec6a4a568f981139cb9ac7785ef Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 10:24:27 +0000
-Subject: [PATCH] drm/sun4i: let the display engine of the H616 be built as
- modules
+Subject: [PATCH] drm/sun4i: let the display engine of the H616 be
+ built as modules
 
 The driver of the planes calls the mixer's, and the mixer's calls it: they
 go into one module, as in linux-next. And sun4i-drm calls the two functions
 of the TCON's that stop and start its clocks.
 ---
- drivers/gpu/drm/sun4i/Kconfig         |  8 --------
+ drivers/gpu/drm/sun4i/Kconfig         |  8 -------
  drivers/gpu/drm/sun4i/Makefile        |  4 ++--
  drivers/gpu/drm/sun4i/sun4i_tcon.c    |  2 ++
- drivers/gpu/drm/sun4i/sun50i_planes.c |  9 +--------
+ drivers/gpu/drm/sun4i/sun50i_planes.c |  9 +-------
  drivers/gpu/drm/sun4i/sun50i_planes.h |  2 ++
- drivers/gpu/drm/sun4i/sun8i_mixer.c   | 25 ++++++++++++++++++++++++-
- 6 files changed, 31 insertions(+), 19 deletions(-)
+ drivers/gpu/drm/sun4i/sun8i_mixer.c   | 30 ++++++++++++++++++++++-----
+ 6 files changed, 32 insertions(+), 23 deletions(-)
 
 diff --git a/drivers/gpu/drm/sun4i/Kconfig b/drivers/gpu/drm/sun4i/Kconfig
 index 946dd7606..b56ba00aa 100644
@@ -115,10 +115,22 @@ index 446feaeb0..d7eca6822 100644
 +
  #endif /* _SUN50I_PLANES_H_ */
 diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-index 6b0dd2159..67f5e4c96 100644
+index 6b0dd2159..91ed6f900 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-@@ -1037,7 +1037,30 @@ static struct platform_driver sun8i_mixer_platform_driver = {
+@@ -375,10 +375,7 @@ static struct drm_plane **sun50i_layers_init(struct drm_device *drm,
+ {
+ 	struct sun8i_mixer *mixer = engine_to_sun8i_mixer(engine);
+ 
+-	if (IS_ENABLED(CONFIG_DRM_SUN50I_PLANES))
+-		return sun50i_planes_setup(mixer->planes_dev, drm, engine->id);
+-
+-	return NULL;
++	return sun50i_planes_setup(mixer->planes_dev, drm, engine->id);
+ }
+ 
+ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
+@@ -1037,7 +1034,30 @@ static struct platform_driver sun8i_mixer_platform_driver = {
  		.of_match_table	= sun8i_mixer_of_table,
  	},
  };
