@@ -2967,6 +2967,14 @@
         <translation>Impossible de supprimer la sauvegarde</translation>
     </message>
     <message>
+        <source>Master System</source>
+        <translation>Master System</translation>
+    </message>
+    <message>
+        <source>Game Gear</source>
+        <translation>Game Gear</translation>
+    </message>
+    <message>
         <source>Unnamed drive</source>
         <extracomment>A disk that does not say its name.</extracomment>
         <translation>Disque sans nom</translation>

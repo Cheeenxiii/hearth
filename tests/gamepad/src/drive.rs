@@ -58,6 +58,7 @@ const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
 
 const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
+const GAMEPAD_GONE: Event = compositor("controller disconnected", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
@@ -405,6 +406,17 @@ impl Driver {
         self.wait(&[GAME_LAUNCHED, INPUT_TO_GAME])?;
         println!("game launched");
         Ok(())
+    }
+
+    /// As `launch_first_game`, for the game `tiles` to the right of it. A game that has just
+    /// been closed comes first on home.
+    pub fn launch_game_after(&mut self, tiles: usize) -> Result<()> {
+        // The shell stores the time played, by which home orders the games.
+        thread::sleep(REST_TIME);
+        for _ in 0..tiles {
+            self.controller.press(Press::Right)?;
+        }
+        self.launch_first_game()
     }
 
     /// As `launch_first_game`, for a Windows game, the first of the console: the environment
@@ -814,7 +826,7 @@ impl Driver {
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
-    fn capture(&mut self, name: &str) -> Result<()> {
+    pub fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
         self.ask(&format!("capture {name}"), &format!("captured-{name}"))
     }
@@ -875,6 +887,15 @@ impl Driver {
         println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
+
+    /// Unplugs the gamepad, the only one, during play, which pauses the game, and plugs it in
+    /// again, which resumes it.
+    pub fn unplug_during_play(&mut self) -> Result<()> {
+        self.controller.unplug()?;
+        self.wait(&[GAMEPAD_GONE, self.engine.paused()])?;
+        self.controller.plug_in()?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME, self.engine.resumed()])
     }
 }
 

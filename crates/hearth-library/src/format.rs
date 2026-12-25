@@ -17,6 +17,8 @@ const TYPES: &[FileType] = &[
     FileType::of("smc", SystemId::Snes),
     FileType::of("md", SystemId::Md),
     FileType::of("gen", SystemId::Md),
+    FileType::of("sms", SystemId::Sms),
+    FileType::of("gg", SystemId::Gg),
     FileType::of("nds", SystemId::Nds),
     FileType::n3ds_title("3ds"),
     FileType::n3ds_title("cci"),
@@ -235,6 +237,7 @@ mod tests {
             extensions(&[SystemId::Md, SystemId::Snes]),
             ["sfc", "smc", "md", "gen"]
         );
+        assert_eq!(extensions(&[SystemId::Sms, SystemId::Gg]), ["sms", "gg"]);
         assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
         assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue", "m3u"]);
         assert_eq!(extensions(&[SystemId::Psp]), ["chd", "cso", "iso"]);

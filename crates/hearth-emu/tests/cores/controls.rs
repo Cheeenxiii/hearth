@@ -7,6 +7,7 @@ use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 use hearth_games::{GameButton, Position};
+use hearth_test_sega_8_bit::System;
 
 use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout, Side};
@@ -16,8 +17,8 @@ use crate::machine::Machine;
 use crate::multitap::Multitaps;
 use crate::touch::Stylus;
 use crate::{
-    BLASTEM, Core, MELONDS_DS, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL,
-    core_directory, manifest, manifest_values,
+    BLASTEM, Core, GEARSYSTEM, GEARSYSTEM_GAME_GEAR, MELONDS_DS, MESEN, MESEN_S, MGBA, SAMEBOY,
+    SAMEBOY_COLOR, SERIAL, core_directory, manifest, manifest_values,
 };
 use crate::{n3ds, nds, psp};
 
@@ -52,6 +53,8 @@ struct Console {
     /// The buttons the game reads for player `port`, from its battery RAM.
     buttons: fn(ram: &[u8], port: usize) -> u32,
     players: usize,
+    /// The buttons that the console has once, for the first player.
+    first_player_only: u32,
     /// The game whose adapter the players' controllers are on.
     multitap: Option<Listed>,
     /// The marks on the console's own controller, and the buttons they press.
@@ -119,6 +122,7 @@ const NES: Console = Console {
     rom: nes,
     buttons: |ram, port| ram[port].into(),
     players: 2,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::A, 0x80),
@@ -165,6 +169,7 @@ const SNES: Console = Console {
     rom: snes,
     buttons: |ram, port| u16::from_be_bytes([ram[2 * port], ram[2 * port + 1]]).into(),
     players: 2,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::B, 0x8000),
@@ -208,6 +213,7 @@ const GBA: Console = Console {
     rom: |_| gba(),
     buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]])) & 0x3FF,
     players: 1,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::A, 0x001),
@@ -249,6 +255,7 @@ const GAME_BOY: Console = Console {
     rom: |_| game_boy(GameBoy::Original),
     buttons: |ram, _| ram[0].into(),
     players: 1,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::A, 0x01),
@@ -299,6 +306,7 @@ const MD: Console = Console {
         read(0, 0x3F) << 16 | read(1, 0x30) << 8 | read(2, 0x0F)
     },
     players: 2,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::A, 0x00_10_00),
@@ -332,6 +340,95 @@ const MD: Console = Console {
         (STICK_LEFT, 0x04_00_00),
         (STICK_RIGHT, 0x08_00_00),
     ],
+};
+
+/// The two ports of the controllers, inverted: up, down, left, right, 1 and 2
+/// from bit 0, for one player after the other, then the Reset button of the
+/// console, which no control presses. Its Pause button answers to the first
+/// player.
+const MASTER_SYSTEM: Console = Console {
+    core: &GEARSYSTEM,
+    file_name: "game.sms",
+    rom: |region| {
+        #[rustfmt::skip]
+        let pause = [
+            0xF5,             // push af
+            0x3E, 0x09,       // ld a, 9
+            0x32, 0x00, 0xC0, // ld [$c000], a
+            0xF1,             // pop af
+            0xED, 0x45,       // retn
+        ];
+        // The button interrupts the game once, however long it is held: the
+        // game shows it for eight frames.
+        #[rustfmt::skip]
+        let paused = [
+            0x3A, 0x00, 0xC0, // ld a, [$c000]
+            0xB7,             // or a
+            0x28, 0x04,       // jr z, over
+            0x3D,             // dec a
+            0x32, 0x00, 0xC0, // ld [$c000], a
+        ];
+        sega_8_bit(&pause, &paused, System::MasterSystem, region)
+    },
+    buttons: |ram, port| {
+        let pads = u32::from(u16::from_le_bytes([ram[0], ram[1]]));
+        let paused = port == 0 && ram[2] != 0;
+        let reset = pads >> 12 & 1;
+        pads >> (6 * port) & 0x3F | u32::from(paused) << 6 | reset << 7
+    },
+    players: 2,
+    first_player_only: 0x40,
+    multitap: None,
+    marks: &[
+        (GameButton::One, 0x10),
+        (GameButton::Two, 0x20),
+        (GameButton::Pause, 0x40),
+    ],
+    controls: &[
+        (UP, 0x01),
+        (DOWN, 0x02),
+        (LEFT, 0x04),
+        (RIGHT, 0x08),
+        (SOUTH, 0x10),
+        (EAST, 0x20),
+        (START, 0x40),
+        (WEST, 0),
+        (NORTH, 0),
+        (SELECT, 0),
+        (L1, 0),
+        (R1, 0),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
+        (STICK_UP, 0x01),
+        (STICK_DOWN, 0x02),
+        (STICK_LEFT, 0x04),
+        (STICK_RIGHT, 0x08),
+    ],
+};
+
+/// The first port of the Master System, and Start in bit 7 of a port of its own.
+const GAME_GEAR: Console = Console {
+    core: &GEARSYSTEM_GAME_GEAR,
+    file_name: "game.gg",
+    rom: |region| {
+        #[rustfmt::skip]
+        let start = [
+            0xDB, 0x00, // in a, [$00]
+            0x2F,       // cpl
+            0xE6, 0x80, // and $80
+        ];
+        sega_8_bit(&[], &start, System::GameGear, region)
+    },
+    players: 1,
+    first_player_only: 0,
+    marks: &[
+        (GameButton::One, 0x10),
+        (GameButton::Two, 0x20),
+        (GameButton::Start, 0x40),
+    ],
+    ..MASTER_SYSTEM
 };
 
 /// A game that reads the five controllers of the Super Multitap: "Super
@@ -400,6 +497,7 @@ const NDS: Console = Console {
     rom: |_| nds::buttons_rom(),
     buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]]) ^ 0xFFF) & 0x3FFF,
     players: 1,
+    first_player_only: 0,
     multitap: None,
     marks: &[
         (GameButton::A, 0x001),
@@ -526,36 +624,35 @@ fn control_at(position: Position) -> Control {
     }
 }
 
-/// The engine manifest of the core `name` places each of the console's `marks`
-/// on the control that presses the same button in `controls`.
+/// The engine manifest of the core `name` places each of the `marks` of the
+/// console `system` on the control that presses the same button in `controls`.
 fn check_marks(
     name: &str,
+    system: &str,
     marks: &[(GameButton, u32)],
     controls: &[(Control, u32)],
 ) -> anyhow::Result<()> {
     let engine = manifest(name)?;
-    for &system in engine.systems() {
-        let buttons = engine
-            .buttons(system)
-            .with_context(|| format!("no buttons of {system}"))?;
-        let placed: Vec<_> = buttons
-            .original()
-            .map(|(button, position)| {
-                let control = control_at(position);
-                let pressed = controls.iter().find(|&&(other, _)| other == control);
-                (button, pressed.map(|&(_, pressed)| pressed))
-            })
-            .collect();
-        let mut expected: Vec<_> = marks
-            .iter()
-            .map(|&(button, pressed)| (button, Some(pressed)))
-            .collect();
-        expected.sort();
-        ensure!(
-            placed == expected,
-            "{system}: the manifest places {placed:x?}, not {expected:x?}"
-        );
-    }
+    let buttons = engine
+        .buttons(system.parse()?)
+        .with_context(|| format!("no buttons of {system}"))?;
+    let placed: Vec<_> = buttons
+        .original()
+        .map(|(button, position)| {
+            let control = control_at(position);
+            let pressed = controls.iter().find(|&&(other, _)| other == control);
+            (button, pressed.map(|&(_, pressed)| pressed))
+        })
+        .collect();
+    let mut expected: Vec<_> = marks
+        .iter()
+        .map(|&(button, pressed)| (button, Some(pressed)))
+        .collect();
+    expected.sort();
+    ensure!(
+        placed == expected,
+        "{system}: the manifest places {placed:x?}, not {expected:x?}"
+    );
     Ok(())
 }
 
@@ -573,7 +670,10 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
             game.machine.player.pads[port].apply(control.event(true));
             game.machine.run(REACTION_FRAMES)?;
             let mut expected = released.clone();
-            expected[port] = pressed;
+            expected[port] = match port {
+                0 => pressed,
+                _ => pressed & !console.first_player_only,
+            };
             let seen = game.buttons()?;
             ensure!(
                 seen == expected,
@@ -634,12 +734,27 @@ pub fn check_machine_speed_and_sound(
 
 #[test]
 fn manifests_name_the_buttons_where_games_read_them() -> anyhow::Result<()> {
-    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD, &NDS] {
-        check_marks(console.core.name, console.marks, console.controls)?;
+    for console in [
+        &NES,
+        &SNES,
+        &GBA,
+        &GAME_BOY,
+        &GAME_BOY_COLOR,
+        &MD,
+        &MASTER_SYSTEM,
+        &GAME_GEAR,
+        &NDS,
+    ] {
+        check_marks(
+            console.core.name,
+            console.core.system,
+            console.marks,
+            console.controls,
+        )?;
     }
     let psp = psp::CONTROLS.map(|(control, buttons, _)| (control, buttons.into()));
-    check_marks(psp::CORE, &psp::MARKS, &psp)?;
-    check_marks(n3ds::CORE, &n3ds::MARKS, &n3ds::CONTROLS)
+    check_marks(psp::CORE, "psp", &psp::MARKS, &psp)?;
+    check_marks(n3ds::CORE, "3ds", &n3ds::MARKS, &n3ds::CONTROLS)
 }
 
 #[test]
@@ -708,6 +823,16 @@ fn mega_drive_controls_of_two_players_with_a_four_way_play() -> anyhow::Result<(
 }
 
 #[test]
+fn master_system_controls() -> anyhow::Result<()> {
+    check_controls(&MASTER_SYSTEM)
+}
+
+#[test]
+fn game_gear_controls() -> anyhow::Result<()> {
+    check_controls(&GAME_GEAR)
+}
+
+#[test]
 fn nintendo_ds_controls() -> anyhow::Result<()> {
     check_controls(&NDS)
 }
@@ -743,10 +868,55 @@ fn mega_drive_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&MD, Region::Europe, 49.7)
 }
 
+#[test]
+fn master_system_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&MASTER_SYSTEM, Region::America, 59.9)?;
+    check_speed_and_sound(&MASTER_SYSTEM, Region::Europe, 49.7)
+}
+
+/// The Game Gear has one speed everywhere.
+#[test]
+fn game_gear_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&GAME_GEAR, Region::America, 59.9)
+}
+
 /// The Nintendo DS has one speed everywhere.
 #[test]
 fn nintendo_ds_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&NDS, Region::America, 59.8)
+}
+
+/// Tone channel 0 plays 440 Hz; the first two bytes of the battery RAM are the
+/// two ports of the controllers, and the third what `third` leaves in a, once a
+/// frame. `pause` runs when the Pause button is pressed.
+fn sega_8_bit(pause: &[u8], third: &[u8], console: System, region: Region) -> Vec<u8> {
+    const LOOP: u16 = hearth_test_sega_8_bit::ENTRY + 0x11;
+    let [loop_lo, loop_hi] = LOOP.to_le_bytes();
+    #[rustfmt::skip]
+    let program = [
+        &[0x3E, 0x08][..],         // 070 ld a, $08
+        &[0x32, 0xFC, 0xFF],       // 072 ld [$fffc], a  ; the battery RAM on
+        &[0x3E, 0x8E],             // 075 ld a, $8e
+        &[0xD3, 0x7F],             // 077 out [$7f], a
+        &[0x3E, 0x0F],             // 079 ld a, $0f
+        &[0xD3, 0x7F],             // 07b out [$7f], a   ; 440 Hz
+        &[0x3E, 0x90],             // 07d ld a, $90
+        &[0xD3, 0x7F],             // 07f out [$7f], a   ; full volume
+        &[0xDB, 0xBF],             // 081 loop: in a, [$bf]
+        &[0x17],                   // 083 rla
+        &[0x30, 0xFB],             // 084 jr nc, loop    ; until the picture ends
+        &[0xDB, 0xDC],             // 086 in a, [$dc]
+        &[0x2F],                   // 088 cpl
+        &[0x32, 0x00, 0x80],       // 089 ld [$8000], a
+        &[0xDB, 0xDD],             // 08c in a, [$dd]
+        &[0x2F],                   // 08e cpl
+        &[0x32, 0x01, 0x80],       // 08f ld [$8001], a
+        third,
+        &[0x32, 0x02, 0x80],       // ld [$8002], a
+        &[0xC3, loop_lo, loop_hi], // jp loop
+    ]
+    .concat();
+    games::sega_8_bit_rom(pause, &program, console, region)
 }
 
 /// Pulse channel 1 plays 440 Hz; byte `port` of the battery RAM is what the

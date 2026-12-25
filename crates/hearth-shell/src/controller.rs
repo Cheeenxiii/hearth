@@ -3344,6 +3344,8 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Nes => ffi::System::Nes,
         SystemId::Snes => ffi::System::SuperNes,
         SystemId::Md => ffi::System::MegaDrive,
+        SystemId::Sms => ffi::System::MasterSystem,
+        SystemId::Gg => ffi::System::GameGear,
         SystemId::Ps1 => ffi::System::FirstPlayStation,
         SystemId::Nds => ffi::System::NintendoDs,
         SystemId::N3ds => ffi::System::Nintendo3ds,
@@ -3557,6 +3559,8 @@ fn game_layout(choice: LayoutChoice) -> ffi::GameLayout {
 
 fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
     match button {
+        ConsoleButton::One => ffi::GameButtonMark::MarkOne,
+        ConsoleButton::Two => ffi::GameButtonMark::MarkTwo,
         ConsoleButton::A => ffi::GameButtonMark::MarkA,
         ConsoleButton::B => ffi::GameButtonMark::MarkB,
         ConsoleButton::C => ffi::GameButtonMark::MarkC,
@@ -3566,6 +3570,7 @@ fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
         ConsoleButton::L => ffi::GameButtonMark::MarkL,
         ConsoleButton::R => ffi::GameButtonMark::MarkR,
         ConsoleButton::Mode => ffi::GameButtonMark::MarkMode,
+        ConsoleButton::Pause => ffi::GameButtonMark::MarkPause,
         ConsoleButton::Cross => ffi::GameButtonMark::MarkCross,
         ConsoleButton::Circle => ffi::GameButtonMark::MarkCircle,
         ConsoleButton::Square => ffi::GameButtonMark::MarkSquare,

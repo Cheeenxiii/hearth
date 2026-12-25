@@ -395,9 +395,10 @@ fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
     Ok(())
 }
 
-const HANDHELDS: [Handheld; 3] = [
+const HANDHELDS: [Handheld; 4] = [
     Handheld::GameBoyColor,
     Handheld::GameBoyAdvance,
+    Handheld::GameGear,
     Handheld::NintendoDs,
 ];
 

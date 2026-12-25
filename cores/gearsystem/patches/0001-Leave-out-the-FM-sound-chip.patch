@@ -1,0 +1,164 @@
+From 9415d7726cf0615ca2a089684b711f3b0701d556 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 15:56:24 +0000
+Subject: [PATCH] Leave out the FM sound chip
+
+The emulation of the YM2413 (src/audio/emu2413) comes from Genesis Plus GX,
+under a licence that forbids commercial use. Without it the port that
+tells games of the chip reads as empty, and they play their music on the PSG
+that every console has.
+---
+ platforms/libretro/Makefile.common |  3 +--
+ src/Audio.cpp                      |  4 ++--
+ src/YM2413.cpp                     | 32 ++++--------------------------
+ src/YM2413.h                       |  1 -
+ 4 files changed, 7 insertions(+), 33 deletions(-)
+
+diff --git a/platforms/libretro/Makefile.common b/platforms/libretro/Makefile.common
+index f5573759..22f8b7ba 100644
+--- a/platforms/libretro/Makefile.common
++++ b/platforms/libretro/Makefile.common
+@@ -1,5 +1,4 @@
+-SOURCES_C   := $(SOURCE_DIR)/audio/emu2413/emu2413.c \
+-               $(DEPS_DIR)/miniz/miniz.c
++SOURCES_C   := $(DEPS_DIR)/miniz/miniz.c
+ 
+ SOURCES_CXX := $(CORE_DIR)/libretro.cpp \
+                $(CORE_DIR)/libretro_link.cpp \
+diff --git a/src/Audio.cpp b/src/Audio.cpp
+index f0682de5..b06d7a28 100644
+--- a/src/Audio.cpp
++++ b/src/Audio.cpp
+@@ -36,7 +36,7 @@ Audio::Audio(Cartridge * pCartridge)
+     m_bYM2413Enabled = false;
+     m_bPSGEnabled = true;
+     m_bYM2413ForceDisabled = false;
+-    m_bYM2413CartridgeNotSupported = false;
++    m_bYM2413CartridgeNotSupported = true;
+     m_bMute = false;
+     m_master_volume = 1.0f;
+     m_psg_volume = 1.0f;
+@@ -162,7 +162,7 @@ void Audio::Reset(bool bPAL)
+     m_pBuffer->clock_rate(m_bPAL ? (m_pCartridge->IsSG1000() ? GS_MASTER_CLOCK_PAL_SG1000 : GS_MASTER_CLOCK_PAL) : GS_MASTER_CLOCK_NTSC);
+     m_pYM2413->Reset(m_bPAL ? (m_pCartridge->IsSG1000() ? GS_MASTER_CLOCK_PAL_SG1000 : GS_MASTER_CLOCK_PAL) : GS_MASTER_CLOCK_NTSC);
+     m_ElapsedCycles = 0;
+-    m_bYM2413CartridgeNotSupported = (m_pCartridge->GetFeatures() & GS_DB_FEATURE_DISABLE_YM2413);
++    m_bYM2413CartridgeNotSupported = true;
+     if (m_pApu->is_debug_enabled())
+     {
+         long clock = m_bPAL ? (m_pCartridge->IsSG1000() ? GS_MASTER_CLOCK_PAL_SG1000 : GS_MASTER_CLOCK_PAL) : GS_MASTER_CLOCK_NTSC;
+diff --git a/src/YM2413.cpp b/src/YM2413.cpp
+index ebd271b1..f91039c0 100644
+--- a/src/YM2413.cpp
++++ b/src/YM2413.cpp
+@@ -41,7 +41,6 @@ YM2413::~YM2413()
+ void YM2413::Init(int clockRate)
+ {
+     m_pBuffer = new s16[GS_AUDIO_BUFFER_SIZE];
+-    YM2413Init();
+     Reset(clockRate);
+ }
+ 
+@@ -58,33 +57,24 @@ void YM2413::Reset(int clockRate)
+     m_CurrentSample = 0;
+     m_bEnabled = false;
+ 
+-    YM2413ResetChip();
+-
+     for (int i = 0; i < GS_AUDIO_BUFFER_SIZE; i++)
+     {
+         m_pBuffer[i] = 0;
+     }
+ }
+ 
+-void YM2413::Write(u8 port, u8 value)
++void YM2413::Write(u8, u8)
+ {
+-    if (port & 0x01)
+-    {
+-        Sync();
+-    }
+-
+-    YM2413Write(port, value);
+ }
+ 
+ u8 YM2413::Read()
+ {
+-    return YM2413Read();
++    return 0xFF;
+ }
+ 
+ u8 YM2413::GetSelectedRegister() const
+ {
+-    const YM2413_OPLL* context = reinterpret_cast<const YM2413_OPLL*>(YM2413GetContextPtr());
+-    return context->address;
++    return 0;
+ }
+ 
+ void YM2413::Tick(unsigned int clockCycles)
+@@ -164,7 +154,7 @@ void YM2413::Sync()
+             if (m_iCycleCounter >= 72)
+             {
+                 m_iCycleCounter -= 72;
+-                m_CurrentSample = YM2413Update();
++                m_CurrentSample = 0;
+             }
+ 
+             if (m_iSampleCounter >= (1 << kYM2413SampleAccuracy))
+@@ -189,10 +179,6 @@ void YM2413::SaveState(std::ostream& stream)
+     stream.write(reinterpret_cast<const char*>(&m_CurrentSample), sizeof(s16));
+     stream.write(reinterpret_cast<const char*>(&m_bEnabled), sizeof(bool));
+     stream.write(reinterpret_cast<const char*>(&m_iSampleRateFactor), sizeof(int));
+-
+-    unsigned char* context = YM2413GetContextPtr();
+-    unsigned int contex_size = YM2413GetContextSize();
+-    stream.write(reinterpret_cast<const char*>(context), contex_size);
+ }
+ 
+ void YM2413::ValidateState()
+@@ -211,8 +197,6 @@ void YM2413::ValidateState()
+ 
+     if (m_iClockRate < GS_AUDIO_SAMPLE_RATE)
+         m_iClockRate = GS_MASTER_CLOCK_NTSC;
+-
+-    YM2413ValidateContext();
+ }
+ 
+ void YM2413::LoadState(std::istream& stream, int version)
+@@ -230,10 +214,6 @@ void YM2413::LoadState(std::istream& stream, int version)
+     if (version < 110)
+         stream.read(reinterpret_cast<char*>(m_pBuffer), sizeof(s16) * GS_AUDIO_BUFFER_SIZE);
+ 
+-    unsigned char* context = YM2413GetContextPtr();
+-    unsigned int context_size = YM2413GetContextSize();
+-    stream.read(reinterpret_cast<char*>(context), context_size);
+-
+     ValidateState();
+ 
+     m_iSampleRateFactor = (int)(((s64)GS_AUDIO_SAMPLE_RATE * (1 << kYM2413SampleAccuracy) + (m_iClockRate / 2)) / m_iClockRate);
+@@ -253,10 +233,6 @@ void YM2413::LoadStateV1(std::istream& stream)
+     stream.seekg(sizeof(s16) * GS_AUDIO_BUFFER_SIZE_V1, std::ios::cur);
+     memset(m_pBuffer, 0, sizeof(s16) * GS_AUDIO_BUFFER_SIZE);
+ 
+-    unsigned char* context = YM2413GetContextPtr();
+-    unsigned int context_size = YM2413GetContextSize();
+-    stream.read(reinterpret_cast<char*>(context), context_size);
+-
+     ValidateState();
+ 
+     m_iSampleRateFactor = (int)(((s64)GS_AUDIO_SAMPLE_RATE * (1 << kYM2413SampleAccuracy) + (m_iClockRate / 2)) / m_iClockRate);
+diff --git a/src/YM2413.h b/src/YM2413.h
+index 90aab45f..198892b4 100644
+--- a/src/YM2413.h
++++ b/src/YM2413.h
+@@ -3,7 +3,6 @@
+ 
+ #include "definitions.h"
+ #include "log.h"
+-#include "audio/emu2413/emu2413.h"
+ 
+ class YM2413
+ {
+-- 
+2.43.0
+
