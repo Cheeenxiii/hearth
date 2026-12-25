@@ -529,6 +529,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup. systemd leaves one file writable, the unit's own `memory.pressure` (`MemoryPressureWatch=`), through which a process only asks to be told of memory pressure |
 | New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
 | `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
+| `/media` | empty (`TemporaryFileSystem=`): the drives for games are mounted there, with the files of other games ([ADR 0057](../docs/adr/0057-games-on-a-second-drive.md)) |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |

@@ -235,6 +235,7 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
             } else {
                 let mut driver = Driver::start_with_drive(handheld)?;
                 driver.prepare_games_drive()?;
+                Driver::check_mounts()?;
                 driver.import_games_from_add()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
