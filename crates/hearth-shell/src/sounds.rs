@@ -491,6 +491,8 @@ mod tests {
                 | Sound::PanelClose => -33.0,
                 Sound::Notice | Sound::Error => -30.0,
                 Sound::Launch => -29.0,
+                Sound::Boot => -27.0,
+                Sound::Home => -31.0,
             };
             let measured = loudness_lufs(&clips.0[sound as usize]);
             assert!(
@@ -574,13 +576,13 @@ mod tests {
         let graph = PipeWire::start(dir.path())?;
         let sounds = serve_in(dir.path())?;
         let recording = graph.record(&dir.path().join("sounds.wav"))?;
-        send(&sounds, Sound::Launch)?;
+        send(&sounds, Sound::Notice)?;
         thread::sleep(3 * ACTIVE_FOR);
-        send(&sounds, Sound::Launch)?;
+        send(&sounds, Sound::Notice)?;
         thread::sleep(ACTIVE_FOR);
         let loudness = loudness(&recording.stop()?)?;
 
-        let expected = 10_f32.powf(Sound::Launch.peak_db() / 20.0);
+        let expected = 10_f32.powf(Sound::Notice.peak_db() / 20.0);
         let as_expected = |peak: f32| (peak / expected - 1.0).abs() < 0.2;
         assert!(as_expected(loudness[0]), "the first: {loudness:?}");
         assert!(loudness[1] < THRESHOLD, "silence between: {loudness:?}");

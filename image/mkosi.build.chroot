@@ -73,4 +73,5 @@ install -D --mode=0644 LICENSES/CC-BY-4.0.txt "$DESTDIR/usr/share/licenses/heart
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"
 install -D --mode=0644 --target-directory="$DESTDIR/usr/share/licenses/material-sounds" crates/hearth-design/assets/material-sounds/LICENSE crates/hearth-design/assets/material-sounds/README.md
+install -D --mode=0644 crates/hearth-design/assets/click-and-chime/LICENSE "$DESTDIR/usr/share/licenses/click-and-chime/LICENSE"
 install -D --mode=0644 crates/hearth-shell/assets/vector-gamepads/Readme.txt "$DESTDIR/usr/share/licenses/vector-gamepads/Readme.txt"

@@ -22,6 +22,9 @@ TimeoutStartSec=30
 # A program that hangs as it starts may not end when it is asked to.
 TimeoutStartFailureMode=kill
 ExecStart=/usr/bin/hearth-shell
+# Tells the first start from a restart, which has no sound.
+RuntimeDirectory=hearth-shell
+RuntimeDirectoryPreserve=yes
 Restart=on-failure
 # Only a failure past the start limit counts as one for OnFailure=.
 RestartMode=direct

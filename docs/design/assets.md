@@ -10,7 +10,8 @@ Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and s
 | Pictures of player profiles | [Avatars](#avatars), seven collections | In the README of each | [Avatars](#avatars) | CC0-1.0, CC-BY-4.0, MIT and public domain, by collection |
 | Kenney Input Prompts | Controller button glyphs, in one colour: the filled buttons, the outline style of the others, the shoulder buttons with their letters | 1.5A | [kenney.nl/assets/input-prompts](https://kenney.nl/assets/input-prompts) | CC0-1.0 |
 | 8th Gen Console Vector Gamepad Collection, by TheHoodieGuy02 | Drawings of the Xbox One, DualShock 4 and Joy-Con controllers on the [buttons of a game](content.md#buttons-of-a-game), without their background and the details too small to read there | `VectorGamepad.zip`, identified by its SHA-256 sum | [opengameart.org](https://opengameart.org/content/8th-gen-console-vector-gamepad-collection) | CC0-1.0 |
-| Material sound resources, by Google | Interface sounds | The set has no version; Ogg Vorbis files decoded to WAV, from the copy in [materia-sound-theme](https://github.com/nana-4/materia-sound-theme) at commit `10d30e9` | [m2.material.io](https://m2.material.io/design/sound/sound-resources.html) | CC-BY-4.0, which asks to credit Google |
+| Click & Chime, by Angelo Jabonite | Sounds of the start, of a launch and of the return from a game | 1.1.1, at commit `6d242f5`; WAV files converted to 48 kHz | [github.com/DAJabonite/click-and-chime-free](https://github.com/DAJabonite/click-and-chime-free) | CC0-1.0 |
+| Material sound resources, by Google | The other interface sounds | The set has no version; Ogg Vorbis files decoded to WAV, from the copy in [materia-sound-theme](https://github.com/nana-4/materia-sound-theme) at commit `10d30e9` | [m2.material.io](https://m2.material.io/design/sound/sound-resources.html) | CC-BY-4.0, which asks to credit Google |
 
 ## Avatars
 

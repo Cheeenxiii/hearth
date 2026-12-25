@@ -12143,6 +12143,69 @@ fn a_launch_has_its_sound_and_a_game_in_front_none() -> TestResult {
 }
 
 #[test]
+fn home_has_its_sound_when_it_leaves_a_game() -> TestResult {
+    let mut console = Console::new(15)?;
+    console.play(0, UNIT);
+    console.hears(&[
+        (Action::Guide, Some(Sound::Home)),
+        (Action::Guide, Some(Sound::Boundary)),
+    ]);
+    let mut console = Console::new(15)?;
+    console.play(0, UNIT);
+    console.hears(&[
+        (Action::Quick, Some(Sound::PanelOpen)),
+        (Action::Guide, Some(Sound::Home)),
+    ]);
+    Ok(())
+}
+
+/// A shell whose first screen is about to show at 0.
+fn starting(settings: Settings) -> Result<Shell, InvalidGameId> {
+    let mut shell = Shell::new(settings);
+    shell.handle(0, Input::PoweredOn);
+    shell.handle(0, Input::Foreground(None));
+    shell.handle(0, opening(library(3)?));
+    shell.handle(0, Input::Recovered(None));
+    assert_eq!(shell.sound(), None);
+    Ok(shell)
+}
+
+#[test]
+fn a_console_that_is_on_sounds_once_an_output_can_play_it() -> TestResult {
+    let output = || {
+        Input::Volume(Some(Volume {
+            percent: 40,
+            muted: false,
+        }))
+    };
+    let mut shell = starting(Settings::default())?;
+    shell.handle(0, output());
+    assert_eq!(shell.sound(), None, "before the first screen");
+    shell.handle(10, Input::ScreenReady);
+    assert_eq!(shell.sound(), Some(Sound::Boot));
+    shell.handle(20, output());
+    assert_eq!(shell.sound(), None, "once");
+
+    let mut shell = starting(Settings::default())?;
+    shell.handle(10, Input::ScreenReady);
+    assert_eq!(shell.sound(), None, "no output yet");
+    shell.handle(500, output());
+    assert_eq!(shell.sound(), Some(Sound::Boot));
+
+    let mut shell = starting(Settings::default())?;
+    shell.handle(10, Input::ScreenReady);
+    shell.handle(5000, output());
+    assert_eq!(shell.sound(), None, "too late");
+
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, output());
+    let mut shell = ready(shell, library(3)?, players(1));
+    shell.handle(10, output());
+    assert_eq!(shell.sound(), None, "after a restart of the shell");
+    Ok(())
+}
+
+#[test]
 fn home_during_a_launch_is_silent_until_the_menu_opens_over_it() -> TestResult {
     let mut console = Console::new(3)?;
     console.press(Action::Accept);

@@ -17,6 +17,9 @@ use super::{
 /// The focus or a value moves with one sound at most in this long while a
 /// direction is held.
 const MOVE_SOUND_INTERVAL_MS: u64 = 50;
+/// The sound of a console that is on plays this long at most after its first
+/// screen shows.
+const BOOT_SOUND_WAIT_MS: u64 = 2000;
 
 /// What the sound of a press depends on: what is in front, and its focus.
 pub(super) struct Scene {
@@ -86,6 +89,18 @@ impl Scene {
             Screen::Launching(_)
                 | Screen::QuickAccess {
                     over: MenuOver::Launching(_),
+                    ..
+                }
+        )
+    }
+
+    /// Whether a game is in front, or under quick access.
+    fn in_game(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Playing
+                | Screen::QuickAccess {
+                    over: MenuOver::Game,
                     ..
                 }
         )
@@ -221,7 +236,9 @@ impl Shell {
     pub(super) fn home_answer(&self, before: &Scene, effects: &[Effect]) -> Option<Sound> {
         let after = self.scene();
         Self::layer_answer(before, &after, effects).or_else(|| {
-            if before.closed_a_panel(&after) {
+            if before.in_game() && after.screen == Screen::HOME {
+                Some(Sound::Home)
+            } else if before.closed_a_panel(&after) {
                 Some(Sound::PanelClose)
             } else {
                 // Over a launch, HOME only closes the layers in front of it.
@@ -247,6 +264,27 @@ impl Shell {
         (after.quick_access() && !before.quick_access()
             || after.power_menu.is_some() && before.power_menu.is_none())
         .then_some(Sound::PanelOpen)
+    }
+
+    /// The first screen shows.
+    pub(super) fn wait_for_boot_sound(&mut self) {
+        if self.powered_on {
+            self.boot_sound_until_ms = Some(self.now_ms + BOOT_SOUND_WAIT_MS);
+        }
+    }
+
+    /// The sound of the console that is on, once its first screen shows and an
+    /// output can play it, unless another came first.
+    pub(super) fn boot_sound(&mut self) {
+        let Some(until) = self.boot_sound_until_ms else {
+            return;
+        };
+        if self.sound.is_some() || self.now_ms >= until {
+            self.boot_sound_until_ms = None;
+        } else if self.volume.is_some() {
+            self.boot_sound_until_ms = None;
+            self.sound = Some(Sound::Boot);
+        }
     }
 
     /// The sound of the button that opens the page of a game and

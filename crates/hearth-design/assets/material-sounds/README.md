@@ -1,7 +1,6 @@
 # Material sound resources
 
-`alert_error-03.wav`, `hero_simple-celebration-03.wav`,
-`navigation-cancel.wav`, `navigation_forward-selection-minimal.wav`,
+`alert_error-03.wav`, `navigation-cancel.wav`, `navigation_forward-selection-minimal.wav`,
 `notification_simple-01.wav`, `notification_simple-02.wav`,
 `state-change_confirm-up.wav`, `ui_lock.wav`, `ui_tap-variant-01.wav` and
 `ui_unlock.wav`: sounds of the [Material sound

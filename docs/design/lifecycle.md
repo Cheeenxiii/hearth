@@ -26,7 +26,7 @@ Rules that hold for every moment below:
 | Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
 | Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and the wordmark is never held |
 | Exit | The shell cross-fades the first screen over it in `durationSlow`, on each output separately |
-| Sound | `boot` (677 ms) starts with the first frame of the first screen, whichever screen it is (home, first boot, installer), only on the first screen after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
+| Sound | `boot` (1300 ms) starts when the first screen shows, whichever screen it is (home, first boot, installer), or once the sound output is known, within 2 s; after that, or if another sound comes first, it is dropped. Only the first start of the shell in a session has it: not its restarts, nor a wake. A session that starts again after a failure has it again. It follows the system volume and the interface sounds setting |
 
 Targets, all unverified: under 15 s from the power button to the first screen on a supported device (the firmware's share is outside Hearth's control); the compositor's first frame within 3 s of the kernel's start, and the boot scene committed within 500 ms of the shell's start, on a Steam Deck ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md), [ADR 0015](../adr/0015-text-is-a-client-surface.md)).
 
@@ -81,7 +81,7 @@ Details:
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
-**Sound.** `boot` with the first frame of the first step ([Boot](#boot)); then the interface sounds (move, accept, back, boundary).
+**Sound.** `boot` when the first step shows ([Boot](#boot)); then the interface sounds (move, accept, back, boundary).
 
 **What experience.md keeps.** The row "First boot" of the Screens table, pointing to this section, and the "First boot | HOME" row of the states table. Its journey and its power key section are one-sentence summaries linking here.
 
@@ -289,7 +289,7 @@ The installer ends with Power off rather than Restart because the running system
 
 **Idle.** Dimming and screen off apply; sleep is unavailable in the installer ([System events](navigation.md#system-events)).
 
-**Sound.** `boot` with the first frame of the first screen; interface sounds; `error` on Failed.
+**Sound.** `boot` when the first screen shows ([Boot](#boot)); interface sounds; `error` on Failed.
 
 **Two screens.** Primary output only; others show the boot scene.
 

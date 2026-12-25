@@ -335,6 +335,9 @@ pub enum Input {
     GameMapped(String),
     /// `hearth_shell_v1.game_gone`.
     GameGone(String),
+    /// On startup, before the first screen: no shell ran before this one in
+    /// the session.
+    PoweredOn,
     /// On startup, once: the game that survived a shell restart, if any.
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
@@ -1493,6 +1496,10 @@ pub struct Shell {
     sound: Option<Sound>,
     /// When the focus last moved with a sound.
     move_sound_ms: Option<u64>,
+    /// Whether this is the first shell of the session.
+    powered_on: bool,
+    /// Until when the sound of a console that is on waits for an output.
+    boot_sound_until_ms: Option<u64>,
     /// Whether the input handled last pressed the focused element.
     element_pressed: bool,
     /// The controller of the press that the last input was.
@@ -1586,6 +1593,8 @@ impl Shell {
             now_ms: 0,
             sound: None,
             move_sound_ms: None,
+            powered_on: false,
+            boot_sound_until_ms: None,
             element_pressed: false,
             pressed_by: None,
         }
@@ -2733,6 +2742,7 @@ impl Shell {
         }
         let lights = self.idle.light_displays(self.displays.enabled());
         effects.extend(lights.into_iter().map(Effect::LightDisplay));
+        self.boot_sound();
         if !self.preferences.interface_sounds {
             self.sound = None;
         }
@@ -3035,6 +3045,10 @@ impl Shell {
                 Vec::new()
             }
             Input::ScreenReady => self.screen_ready(),
+            Input::PoweredOn => {
+                self.powered_on = true;
+                Vec::new()
+            }
             Input::SceneShown => {
                 self.scene_due_ms = None;
                 Vec::new()
@@ -3540,6 +3554,7 @@ impl Shell {
             effects.push(Effect::Milestone(Milestone::HomeShown));
         }
         if self.sleep != Sleep::Asleep {
+            self.wait_for_boot_sound();
             effects.extend(self.adopt());
             effects.extend(self.act_on_reports());
         }

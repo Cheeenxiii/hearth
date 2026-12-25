@@ -1,5 +1,6 @@
-//! The vendored interface sounds, from Google's Material sound resources, each
-//! at the level `docs/design/design-system.md` ("Sound") gives it.
+//! The vendored interface sounds, from Google's Material sound resources and
+//! from Click & Chime, each at the level `docs/design/design-system.md`
+//! ("Sound") gives it.
 
 /// A moment of the interface that has a sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,11 +15,15 @@ pub enum Sound {
     Launch,
     Notice,
     Error,
+    /// The console is on.
+    Boot,
+    /// A game gives way to home.
+    Home,
 }
 
 impl Sound {
     /// In the order of the variants: a sound is at the place `self as usize`.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Move,
         Self::Boundary,
         Self::Accept,
@@ -29,6 +34,8 @@ impl Sound {
         Self::Launch,
         Self::Notice,
         Self::Error,
+        Self::Boot,
+        Self::Home,
     ];
 
     /// Its WAV file: 16-bit PCM at 48 kHz, of one or two channels.
@@ -43,11 +50,11 @@ impl Sound {
             Self::Toggle => include_bytes!("../assets/material-sounds/state-change_confirm-up.wav"),
             Self::PanelOpen => include_bytes!("../assets/material-sounds/ui_unlock.wav"),
             Self::PanelClose => include_bytes!("../assets/material-sounds/ui_lock.wav"),
-            Self::Launch => {
-                include_bytes!("../assets/material-sounds/hero_simple-celebration-03.wav")
-            }
+            Self::Launch => include_bytes!("../assets/click-and-chime/reward_chime_01.wav"),
             Self::Notice => include_bytes!("../assets/material-sounds/notification_simple-02.wav"),
             Self::Error => include_bytes!("../assets/material-sounds/alert_error-03.wav"),
+            Self::Boot => include_bytes!("../assets/click-and-chime/reward_chime_06.wav"),
+            Self::Home => include_bytes!("../assets/click-and-chime/kalimba_note_03.wav"),
         }
     }
 
@@ -63,9 +70,11 @@ impl Sound {
             Self::Toggle => -25.4,
             Self::PanelOpen => -22.9,
             Self::PanelClose => -18.4,
-            Self::Launch => -20.0,
+            Self::Launch => -23.1,
             Self::Notice => -21.4,
             Self::Error => -19.3,
+            Self::Boot => -20.2,
+            Self::Home => -26.8,
         }
     }
 }

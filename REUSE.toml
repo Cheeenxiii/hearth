@@ -90,6 +90,12 @@ SPDX-FileCopyrightText = "TheHoodieGuy02 (https://opengameart.org/users/thehoodi
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
+path = "crates/hearth-design/assets/click-and-chime/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Angelo Jabonite (https://github.com/DAJabonite/click-and-chime-free)"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = "crates/hearth-design/assets/material-sounds/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Google LLC (https://m2.material.io/design/sound/sound-resources.html)"
