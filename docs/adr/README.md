@@ -10,7 +10,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended, also by 0033 and 0050, detailed by 0061 |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015, 0016, 0032 and 0056 |
-| [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
+| [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted, amended by 0063 |
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015, 0028, 0045 and 0047 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted, amended by 0011 |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
@@ -41,7 +41,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041, 0042 and 0056, extended by 0058 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted, amended, also by 0049 and 0052 |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 and 0054, amended by 0055 |
-| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 |
+| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 and 0063 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted, amended by 0043 |
 | [0041](0041-recipes.md) | Recipes: native games, apps and player engines | accepted, amended, also by 0044, 0046, 0051, 0052, 0053 and 0062, extended by 0058 |
@@ -63,3 +63,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
+| [0063](0063-games-of-a-computer.md) | The games of a computer are played by an engine of Hearth | accepted, not built |
