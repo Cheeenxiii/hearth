@@ -34,7 +34,8 @@ fi
 
 # Left out, and Proton's script does without them:
 # - ZLUDA and the compute libraries of NVIDIA;
-# - the alternative builds of DXVK and of vkd3d-proton;
+# - the alternative builds of DXVK and of vkd3d-proton, but dxvk-sarek, which its
+#   script takes when the GPU has no Vulkan 1.3 (ADR 0048);
 # - the Vulkan layers, and the bridge to Discord;
 # - xalia, which plays launchers with a controller under X11 only;
 # - winetricks with its tools, which downloads what it installs, and zenity,
@@ -48,7 +49,6 @@ bsdtar --extract --file "$package" --directory "$proton" --strip-components 5 \
     --exclude "$source/files/lib/wine/nvidia-libs" \
     --exclude "$source/files/lib/wine/d7vk" \
     --exclude "$source/files/lib/wine/dxvk-low-latency" \
-    --exclude "$source/files/lib/wine/dxvk-sarek" \
     --exclude "$source/files/lib/wine/vkd3d-low-latency" \
     --exclude "$source/files/lib/wine/discord-rpc-bridge" \
     --exclude "$source/files/lib/x86_64-linux-gnu/libVkLayer_*" \

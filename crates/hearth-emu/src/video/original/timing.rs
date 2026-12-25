@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use glow::HasContext as _;
 
-/// `GPU_DISJOINT_EXT`, which `glow` does not name.
-const GPU_DISJOINT: u32 = 0x8FBB;
+use crate::video::timer::{self, GPU_DISJOINT};
 
 /// What the GPU offers the original screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +24,7 @@ impl Capabilities {
         Capabilities {
             float_targets: has("GL_EXT_color_buffer_float")
                 || has("GL_EXT_color_buffer_half_float"),
-            timer_queries: has("GL_EXT_disjoint_timer_query"),
+            timer_queries: timer::is_supported(gl),
         }
     }
 }

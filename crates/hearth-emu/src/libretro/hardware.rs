@@ -9,6 +9,7 @@
 
 use std::ffi::{CStr, c_uint, c_void};
 use std::num::NonZeroU32;
+use std::time::Duration;
 
 use super::ffi;
 
@@ -63,6 +64,8 @@ pub trait HardwareContext {
     fn texture(&self) -> NonZeroU32;
     /// Width and height of the texture in pixels.
     fn size(&self) -> (u32, u32);
+    /// How long the GPU took to draw a frame, for each frame it was timed for, in order.
+    fn drawing_time(&mut self) -> Option<Duration>;
     /// The address of a function of the context, null when it has none of this name.
     fn proc_address(&self, name: &CStr) -> *const c_void;
 }
@@ -179,6 +182,9 @@ mod tests {
         }
         fn size(&self) -> (u32, u32) {
             (400, 480)
+        }
+        fn drawing_time(&mut self) -> Option<Duration> {
+            None
         }
         fn proc_address(&self, _name: &CStr) -> *const c_void {
             std::ptr::null()

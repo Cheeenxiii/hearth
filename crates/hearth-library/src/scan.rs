@@ -115,6 +115,10 @@ impl Candidate {
         &self.title
     }
 
+    pub fn system(&self) -> SystemId {
+        self.format.system
+    }
+
     /// Size of the game on the console, in bytes, as the drive declares it; for a game to be
     /// installed, that of its installer.
     pub fn size(&self) -> u64 {
