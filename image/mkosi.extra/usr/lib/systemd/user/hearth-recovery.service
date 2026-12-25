@@ -21,6 +21,9 @@ WatchdogSec=5
 TimeoutStartSec=30
 # A program that hangs as it starts may not end when it is asked to.
 TimeoutStartFailureMode=kill
+# Qt keeps a second graphics context for each window, only to draw the
+# decorations, which no window has.
+Environment=QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 ExecStart=/usr/bin/hearth-recovery
 Restart=on-failure
 # Only a failure past the start limit counts as one for FailureAction=.
