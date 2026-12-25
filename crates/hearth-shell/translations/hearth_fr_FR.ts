@@ -1418,8 +1418,25 @@
         <translation>Redémarrer</translation>
     </message>
     <message>
+        <source>Home</source>
+        <extracomment>Goes back to the home screen.</extracomment>
+        <translation>Accueil</translation>
+    </message>
+    <message>
         <source>Power off</source>
         <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Storage is full: restarting or powering off loses what the game couldn&apos;t save.</source>
+        <translation>Stockage plein : redémarrer ou éteindre fait perdre ce que le jeu n&apos;a pas pu sauvegarder.</translation>
+    </message>
+    <message>
+        <source>Restarting or powering off closes the game and loses what it couldn&apos;t save.</source>
+        <translation>Redémarrer ou éteindre ferme le jeu et fait perdre ce qu&apos;il n&apos;a pas pu sauvegarder.</translation>
+    </message>
+    <message>
+        <source>Restarting or powering off closes the game. Progress since its last save will be lost.</source>
+        <translation>Redémarrer ou éteindre ferme le jeu. La progression depuis sa dernière sauvegarde sera perdue.</translation>
     </message>
     <message>
         <source>Back</source>
@@ -1433,11 +1450,6 @@
         <source>Power</source>
         <extracomment>The title of the menu to sleep, restart or power off.</extracomment>
         <translation>Alimentation</translation>
-    </message>
-    <message>
-        <source>Restarting or powering off closes %1.</source>
-        <extracomment>%1 is the title of the open game.</extracomment>
-        <translation>Redémarrer ou éteindre la console ferme %1.</translation>
     </message>
 </context>
 <context>

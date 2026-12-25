@@ -17,6 +17,7 @@ use hearth_games::{ButtonMarks, Engines, SystemId};
 use hearth_library::{
     DriveContents, Game, GameFiles, Interrupt, Place, Play, Profile, ProfileName, Save, Usage,
 };
+use hearth_recipe::Kind;
 use hearth_shell::audio;
 use hearth_shell::bridge::controller::ffi::QAbstractListModel;
 use hearth_shell::clock::{self, Date, Time};
@@ -126,6 +127,7 @@ pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         }),
         installed: false,
         program: None,
+        touch: false,
         cover: None,
         size: 734_003_200 - index as u64,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
@@ -237,6 +239,20 @@ impl Console {
         Self::started(games, 1, scale, None, prepare)
     }
 
+    /// An app used by touch in front, without a controller.
+    pub fn in_a_touch_app(scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        let app = Game {
+            program: Some(Kind::App),
+            touch: true,
+            ..game(0)?
+        };
+        let mut console = Self::holding(vec![app], 1, scale, None, |_| {})?;
+        console.play();
+        console.input(Input::TouchScreen(true));
+        console.lose_controllers();
+        Ok(console)
+    }
+
     fn started(
         games: usize,
         profiles: usize,
@@ -244,7 +260,17 @@ impl Console {
         setup: Option<Input>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
+        let games = (0..games).map(game).collect::<Result<_, _>>()?;
+        Self::holding(games, profiles, scale, setup, prepare)
+    }
+
+    fn holding(
+        games: Vec<Game>,
+        profiles: usize,
+        scale: UiScale,
+        setup: Option<Input>,
+        prepare: impl FnOnce(&mut Shell),
+    ) -> Result<Self, Box<dyn Error>> {
         let ids = games.iter().map(|game| game.id);
         let history = ids.enumerate().map(|(index, id)| (id, play(index)));
         let history = history.collect();

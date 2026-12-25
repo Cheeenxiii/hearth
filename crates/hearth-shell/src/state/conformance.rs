@@ -2880,9 +2880,10 @@ fn view(shell: &Shell) -> View {
     }
     if shell.power_menu().is_some() {
         let row = |row| match row {
-            PowerRequest::Sleep => Element::named("row", "Sleep"),
-            PowerRequest::Restart => Element::named("row", "Restart"),
-            PowerRequest::PowerOff => Element::named("row", "Power off"),
+            PowerRow::Request(PowerRequest::Sleep) => Element::named("row", "Sleep"),
+            PowerRow::Request(PowerRequest::Restart) => Element::named("row", "Restart"),
+            PowerRow::Request(PowerRequest::PowerOff) => Element::named("row", "Power off"),
+            PowerRow::Home => Element::named("row", "Home"),
         };
         return View {
             node: POWER_MENU,
@@ -3989,6 +3990,8 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "several-discs" => self.discs,
+            // The walks open no app used by touch.
+            "leaves-app" => false,
             "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
             "toggled-on" => self.toggled,
             "focused-row-confirmed" => self.confirmed,

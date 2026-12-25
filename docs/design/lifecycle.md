@@ -107,7 +107,7 @@ Details:
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes as soon as a controller or a keyboard is connected, or [where touch is enough](feedback.md#no-controller), to build, at once: the player is back where they were. A game suspended behind another screen stays suspended.
+1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes as soon as a controller or a keyboard is connected, or [where touch is enough](feedback.md#no-controller), at once: the player is back where they were. A game suspended behind another screen stays suspended.
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act. Over a game the shell receives HOME, `quick` and the keys of the console only: another press goes to the game, if the hardware delivers the one that woke the console at all (unverified).
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
@@ -150,15 +150,15 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 |---|---|
 | Title | "Power" |
 | Rows | "Sleep" (`moon`, focused), "Restart" (`arrow-clockwise`), "Power off" (`power`). Without sleep: "Restart" (focused), "Power off" |
-| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." (its last sentence changes while a save has failed, [feedback.md](feedback.md#storage)). For a game of a computer (to build, [ADR 0066](../adr/0066-games-of-a-computer.md)): "<title> stays open on <computer>." |
+| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes the game. Progress since its last save will be lost." While a save has failed ([feedback.md](feedback.md#storage)): "Storage is full: restarting or powering off loses what the game couldn't save." or "Restarting or powering off closes the game and loses what it couldn't save." It does not name the game, so that the four rows and two lines fit at the largest interface size. For a game of a computer (to build, [ADR 0066](../adr/0066-games-of-a-computer.md)): "<title> stays open on <computer>." |
 
-**An app used by touch.** To build ([ADR 0058](../adr/0058-home-by-touch.md)): opened by the power key over an app whose recipe has `touch = true`, the menu has a last row, "Home" (`house`), which does what HOME does. It is the way out by finger of an app whose own button does not answer.
+**An app used by touch.** ([ADR 0058](../adr/0058-home-by-touch.md)) Opened by the power key over an app whose recipe has `touch = true`, the menu has a last row, "Home" (`house`), which does what HOME does. It is the way out by finger of an app whose own button does not answer.
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
 **Left alone.** After 10 s without a press on it, the menu requests sleep, over a game too, where sleep is available. The power key counts as a press, and nothing is counted while the key is held, or while the critical battery dialog or the no-controller state covers the menu; the count starts again once the player sees it. It asks once: after a refusal the menu stays, and the count starts again at the next press. Both follow the Switch, whose power menu opens when the power button is held for 3 s and puts the console to sleep by itself ([Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22319)).
 
-**Back.** Closes the menu; focus returns to Home's power button, to the Power entry of quick access, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to quick access](navigation.md#exceptions-to-quick-access).
+**Back.** Closes the menu; focus returns to Home's power button, to the Power entry of quick access, or to the screen it opened over; a tap on its hint also closes quick access under a menu that the power key opened. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to quick access](navigation.md#exceptions-to-quick-access).
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 

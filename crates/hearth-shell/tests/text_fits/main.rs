@@ -1176,6 +1176,16 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
         "closing a game that cannot save",
     );
 
+    let mut console = Console::in_a_touch_app(scale)?;
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.input(Input::PowerKey { pressed: true });
+    // Past the hold, one second a tick.
+    for _ in 0..3 {
+        console.input(Input::Tick);
+    }
+    console.input(Input::PowerKey { pressed: false });
+    check.menu(&mut console, "PowerMenu", "power menu over an app");
+
     let mut console = Console::new(3, scale)?;
     console.play();
     console.input(Input::Discs(Discs {

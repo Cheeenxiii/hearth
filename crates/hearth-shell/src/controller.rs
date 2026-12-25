@@ -59,9 +59,9 @@ use crate::state::{
     DisplayName, Edited, Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity,
     ImportStep, Input, KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver,
     Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
-    Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section,
-    SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent,
-    TextSubject, Touch, UpdateStep, Warning,
+    Place, PowerRequest, PowerRow, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton,
+    Screen, Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton,
+    TestEvent, TextSubject, Touch, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -423,6 +423,10 @@ impl ShellController {
             (
                 before.layers_over_game != after.layers_over_game,
                 Self::layers_over_game_changed,
+            ),
+            (
+                before.system_layers_take_touch != after.system_layers_take_touch,
+                Self::system_layers_take_touch_changed,
             ),
             (
                 before.no_controller_open != after.no_controller_open,
@@ -1636,6 +1640,10 @@ impl ShellController {
         self.view.layers_over_game
     }
 
+    pub(crate) fn system_layers_take_touch(&self) -> bool {
+        self.view.system_layers_take_touch
+    }
+
     pub(crate) fn volume(&self) -> i32 {
         self.view.volume
     }
@@ -2321,6 +2329,7 @@ struct View {
     lost_dialog_over_power_menu: bool,
     lost_players: Vec<u32>,
     layers_over_game: bool,
+    system_layers_take_touch: bool,
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
@@ -3114,7 +3123,7 @@ impl View {
             critical_in_front: shell.critical_dialog_in_front(),
             critical_request: critical
                 .and_then(|dialog| dialog.request)
-                .map_or(-1, |request| power_row(request).repr),
+                .map_or(-1, |request| power_row(PowerRow::Request(request)).repr),
             critical_seconds: shell
                 .critical_seconds()
                 .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
@@ -3123,6 +3132,7 @@ impl View {
             lost_dialog_over_power_menu: shell.lost_dialog_over_power_menu(),
             lost_players: shell.lost_players().collect(),
             layers_over_game: shell.layers_over_game(),
+            system_layers_take_touch: shell.system_layers_take_touch(),
             volume: percent,
             muted,
             battery: shell.battery(),
@@ -3428,11 +3438,12 @@ fn system(system: SystemId) -> ffi::System {
     }
 }
 
-fn power_row(row: PowerRequest) -> ffi::PowerRow {
+fn power_row(row: PowerRow) -> ffi::PowerRow {
     match row {
-        PowerRequest::Sleep => ffi::PowerRow::Sleep,
-        PowerRequest::Restart => ffi::PowerRow::Restart,
-        PowerRequest::PowerOff => ffi::PowerRow::PowerOff,
+        PowerRow::Request(PowerRequest::Sleep) => ffi::PowerRow::Sleep,
+        PowerRow::Request(PowerRequest::Restart) => ffi::PowerRow::Restart,
+        PowerRow::Request(PowerRequest::PowerOff) => ffi::PowerRow::PowerOff,
+        PowerRow::Home => ffi::PowerRow::HomeRow,
     }
 }
 

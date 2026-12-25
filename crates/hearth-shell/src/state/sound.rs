@@ -10,7 +10,7 @@ use super::installer::Installer;
 use super::profiles::ProfilesAccept;
 use super::{
     Accepts, Act, CriticalDialog, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode,
-    Outcome, PowerRequest, ProfileRow, ProfilesPlace, RowKind, Screen, SettingsScreen, Shell,
+    Outcome, PowerRow, ProfileRow, ProfilesPlace, RowKind, Screen, SettingsScreen, Shell,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -35,7 +35,7 @@ pub(super) struct Scene {
     who_plays: Option<(usize, usize)>,
     menu_entry: Option<MenuEntry>,
     disc_menu: Option<usize>,
-    power_menu: Option<PowerRequest>,
+    power_menu: Option<PowerRow>,
     lost_dialog: bool,
     critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,

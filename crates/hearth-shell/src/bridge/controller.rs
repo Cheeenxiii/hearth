@@ -508,6 +508,7 @@ pub mod ffi {
         Sleep,
         Restart,
         PowerOff,
+        HomeRow,
     }
 
     /// Which screens are on beside an external display.
@@ -900,6 +901,7 @@ pub mod ffi {
         #[qproperty(bool, lost_dialog_over_power_menu, READ = lost_dialog_over_power_menu, NOTIFY = lost_dialog_over_power_menu_changed)]
         #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
+        #[qproperty(bool, system_layers_take_touch, READ = system_layers_take_touch, NOTIFY = system_layers_take_touch_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
@@ -1209,6 +1211,9 @@ pub mod ffi {
         /// Whether the power menu or a dialog of the system is over the game
         /// without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
+        /// Whether the power menu and the dialog of a critical battery answer
+        /// a finger.
+        fn system_layers_take_touch(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
         fn muted(self: &ShellController) -> bool;
@@ -1700,6 +1705,8 @@ pub mod ffi {
         fn lost_players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn layers_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn system_layers_take_touch_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn volume_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -66,8 +66,7 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
     ProfileId, ProgramSettings, SaveError, SeenButtons, SystemId,
 };
-use hearth_library::GamesDriveId;
-use hearth_library::{Play, Profile};
+use hearth_library::{Game, GamesDriveId, Play, Profile};
 use hearth_recipe::Kind;
 use hearth_wireless::{bluetooth, network as wireless};
 
@@ -697,9 +696,8 @@ pub enum MenuEntry {
     Power,
 }
 
-/// What the console asks of logind; also the rows of the power menu, in
-/// their order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// What the console asks of logind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PowerRequest {
     Sleep,
     Restart,
@@ -1138,10 +1136,21 @@ impl Saves {
 /// The power menu while it is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PowerMenu {
-    focus: PowerRequest,
+    focus: PowerRow,
+    /// Whether the power key opened it: over an app used by touch, it then
+    /// leads home.
+    by_power_key: bool,
     /// When the console goes to sleep if the menu is left alone; none once it
     /// has asked to.
     sleep_at_ms: Option<u64>,
+}
+
+/// A row of the power menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PowerRow {
+    Request(PowerRequest),
+    /// Leaves an app used by touch, as HOME does.
+    Home,
 }
 
 /// A request that a menu or a dialog waits for.
@@ -1245,7 +1254,7 @@ enum Accepts {
     /// The disc at this place of the list.
     Disc(usize),
     Button(Dialog),
-    Power(PowerRequest),
+    Power(PowerRow),
     /// A button of the critical battery dialog: what it asks of logind, or
     /// whether closing the dialog goes back to a game.
     CriticalPower(PowerRequest),
@@ -2022,11 +2031,15 @@ impl Shell {
     }
 
     /// The rows of the power menu.
-    pub fn power_rows(&self) -> Vec<PowerRequest> {
+    pub fn power_rows(&self) -> Vec<PowerRow> {
         [
-            (PowerRequest::Sleep, self.sleep_offered()),
-            (PowerRequest::Restart, true),
-            (PowerRequest::PowerOff, true),
+            (PowerRow::Request(PowerRequest::Sleep), self.sleep_offered()),
+            (PowerRow::Request(PowerRequest::Restart), true),
+            (PowerRow::Request(PowerRequest::PowerOff), true),
+            (
+                PowerRow::Home,
+                self.power_key_menu_open() && self.touch_app_in_front(),
+            ),
         ]
         .into_iter()
         .filter_map(|(row, shows)| shows.then_some(row))
@@ -2075,8 +2088,12 @@ impl Shell {
         }
     }
 
+    fn power_key_menu_open(&self) -> bool {
+        self.power_menu.is_some_and(|menu| menu.by_power_key)
+    }
+
     /// The focused row of the power menu; none while it is closed.
-    pub fn power_menu(&self) -> Option<PowerRequest> {
+    pub fn power_menu(&self) -> Option<PowerRow> {
         self.power_menu.map(|menu| menu.focus)
     }
 
@@ -2898,11 +2915,19 @@ impl Shell {
 
     /// Whether an app is in front, under quick access or not.
     fn app_in_front(&self) -> bool {
-        self.screen.shows_the_game()
-            && self
-                .session_game()
-                .and_then(|game| self.library.get(game))
-                .is_some_and(|game| game.program == Some(Kind::App))
+        self.front_game()
+            .is_some_and(|game| game.program == Some(Kind::App))
+    }
+
+    /// The same, for an app used by touch.
+    fn touch_app_in_front(&self) -> bool {
+        self.front_game().is_some_and(|game| game.touch)
+    }
+
+    fn front_game(&self) -> Option<&Game> {
+        self.session_game()
+            .filter(|_| self.screen.shows_the_game())
+            .and_then(|game| self.library.get(game))
     }
 
     /// Whether quick access or a layer of the system is open.
@@ -3060,11 +3085,7 @@ impl Shell {
             Input::Woke => self.woke(),
             Input::SleepAvailable(available) => {
                 self.sleep_available = available;
-                if let Some(menu) = &mut self.power_menu
-                    && !available
-                {
-                    menu.focus = menu.focus.max(PowerRequest::Restart);
-                }
+                self.keep_power_focus();
                 Vec::new()
             }
             Input::RequestRefused(request) => {
@@ -3426,10 +3447,11 @@ impl Shell {
     /// once it had the time to come back by itself and that of a critical
     /// battery, which is more urgent, is closed. The no-controller layer takes
     /// its place when nothing can answer it, and it closes when the game leaves
-    /// the front: a notice then tells what it had yet to.
+    /// the front, or once a finger is enough: a notice then tells what it had
+    /// yet to.
     fn settle_lost_dialog(&mut self) {
         let misses = self.misses_controllers();
-        if !self.game_in_front() {
+        if !self.game_in_front() || self.touch_is_enough() {
             for number in self.lost_controllers.forget() {
                 if misses && self.screen != Screen::ShuttingDown {
                     self.controller_notice(NoticeKind::ControllerDisconnected, number);
@@ -3973,7 +3995,21 @@ impl Shell {
             self.screen = Screen::MENU_OVER_GAME;
         }
         self.open_power_menu();
+        if let Some(menu) = &mut self.power_menu {
+            menu.by_power_key = true;
+        }
         Vec::new()
+    }
+
+    /// The first row takes the focus of a row that is gone.
+    fn keep_power_focus(&mut self) {
+        let rows = self.power_rows();
+        if let Some(menu) = &mut self.power_menu
+            && !rows.contains(&menu.focus)
+            && let Some(&first) = rows.first()
+        {
+            menu.focus = first;
+        }
     }
 
     fn open_power_menu(&mut self) {
@@ -3981,6 +4017,7 @@ impl Shell {
         self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().map(|&focus| PowerMenu {
             focus,
+            by_power_key: false,
             sleep_at_ms: Some(self.now_ms + POWER_MENU_SLEEP_MS),
         });
     }
@@ -4606,7 +4643,10 @@ impl Shell {
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Accept | Act::Back if self.request_pending() => Vec::new(),
-            Act::Accept => self.request(menu.focus),
+            Act::Accept => match menu.focus {
+                PowerRow::Request(request) => self.request(request),
+                PowerRow::Home => self.press_home(),
+            },
             Act::Back => {
                 self.power_menu = None;
                 Vec::new()
@@ -5709,7 +5749,7 @@ impl Shell {
     /// what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
-            || !self.no_controller.is_driven()
+            || !(self.no_controller.is_driven() || self.touch_is_enough())
             || self.dialog_holds_game()
             || !std::mem::take(&mut self.resume_due)
         {
@@ -6191,6 +6231,7 @@ impl Shell {
                 _ => Screen::HOME,
             };
         }
+        self.keep_power_focus();
         // Removing a profile or another game is not about the game.
         let close_dialog = |dialog: &mut Option<Dialog>| {
             dialog.take_if(|dialog| {

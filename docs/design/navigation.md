@@ -168,7 +168,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 | Idle timer (not with a game in the foreground, unless nothing drives the interface, nor with an app there that plays something, nor during a launch, nor while a change of profile waits) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen; a controller or a keyboard that connects ([Idle and the no-controller state](#system-events)) |
 | Sleep timer, sleep available (not with a game in the foreground, unless nothing drives the interface, nor with an app there that plays something, nor during a launch or a write, nor while a change of profile waits) | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
 | No controller (over critical battery, once it closes) | Shell, first boot, installer | No-controller state ([feedback.md](feedback.md#no-controller)) | A controller or a keyboard connects; the first press of a gamepad it paired; a tap [where touch is enough](feedback.md#no-controller) |
-| Controller lost (with a game in the foreground only, unless it is an app that plays something; elsewhere a notice; over critical battery or a request to logind, once it closes or is answered) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it, the game ending |
+| Controller lost (with a game in the foreground only, unless it is an app that plays something or one [where touch is enough](feedback.md#no-controller); elsewhere a notice; over critical battery or a request to logind, once it closes or is answered) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it, the game ending |
 | Battery critical | Shell, first boot, installer | Battery critical ([feedback.md](feedback.md#critical-battery)) | B, a choice, the charger, the end of the countdown |
 | A suspended game exits by itself, or fails and is stopped | Shell | Nothing: the place on screen stays, and the dialogs about the game close ([End of a game](#end-of-a-game)); a notice when it is a failure | — |
 | Stopping a game failed | Shell | Nothing moves; notice. A launch that waited for the stop ends ([End of a game](#end-of-a-game)) | — |
@@ -363,6 +363,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `other-game-suspended` | Another game than that one is suspended |
 | `playing` | The node is Playing: a game is in the foreground, with nothing over it |
 | `several-discs` | The open game comes on several discs |
+| `leaves-app` | The power key opened the power menu, and an app used by touch is in front ([lifecycle.md](lifecycle.md#power-menu)) |
 | `disc-in-drive` | The disc of the focused row is in the drive of the game's console, or going in, and the last change did not fail |
 | `two-screens-one-output` | Both screens of the open two-screen game share one output |
 | `backlight` | An enabled built-in panel has a backlight |

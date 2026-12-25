@@ -1,9 +1,10 @@
-//! A finger on home (`docs/design/interaction.md`, "Touch"). The view tells
-//! which element was tapped; it takes the focus, then does what A does on it.
+//! A finger on home, and on what covers home or an app
+//! (`docs/design/interaction.md`, "Touch"). The view tells which element was
+//! tapped; it takes the focus, then does what A does on it.
 
 use super::{
-    Accepts, Act, Confirm, DialogButton, Effect, HomeView, MenuOver, PowerRequest, ProfilesAccept,
-    Screen, Shell,
+    Accepts, Act, Confirm, Dialog, DialogButton, Effect, HomeView, MenuOver, PowerRequest,
+    PowerRow, ProfilesAccept, Screen, Shell,
 };
 
 /// A list of elements that a finger can tap.
@@ -105,29 +106,43 @@ impl Shell {
     }
 
     /// Whether a finger can do without a controller: on home, but for the
-    /// options of a game, and during a launch.
+    /// options of a game, during a launch, and in an app used by touch. Over
+    /// quick access there, only under the power menu, which answers it.
     pub(super) fn touch_is_enough(&self) -> bool {
         self.touch.screen
-            && matches!(
-                self.screen,
-                Screen::Home { options: None, .. } | Screen::Launching(_)
-            )
+            && match self.screen {
+                Screen::Home { options: None, .. } | Screen::Launching(_) => true,
+                Screen::Playing => self.touch_app_in_front(),
+                Screen::QuickAccess { .. } => self.power_menu.is_some() && self.over_touch(),
+                _ => false,
+            }
+    }
+
+    /// Whether the power menu and the dialog of a critical battery answer a
+    /// finger: not over a game, which a stray touch would leave, nor under the
+    /// dialog about lost controllers, which another one answers.
+    pub fn system_layers_take_touch(&self) -> bool {
+        !self.lost_dialog_in_front() && (!self.screen.shows_the_game() || self.touch_app_in_front())
     }
 
     /// Whether a tap closes the no-controller layer, with the layers under it
     /// that no finger uses.
     pub fn touch_dismisses(&self) -> bool {
-        self.touch.screen
-            && !self.critical_dialog_in_front()
-            && matches!(
-                self.screen,
-                Screen::Home { .. }
-                    | Screen::Launching(_)
-                    | Screen::QuickAccess {
-                        over: MenuOver::Home { .. } | MenuOver::Launching(_),
-                        ..
-                    }
-            )
+        self.touch.screen && !self.critical_dialog_in_front() && self.over_touch()
+    }
+
+    /// Whether what shows, under quick access or not, is home, a launch or an
+    /// app used by touch.
+    fn over_touch(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Home { .. }
+                | Screen::Launching(_)
+                | Screen::QuickAccess {
+                    over: MenuOver::Home { .. } | MenuOver::Launching(_),
+                    ..
+                }
+        ) || self.touch_app_in_front()
     }
 
     pub(super) fn touch_screen_changed(&mut self, present: bool) {
@@ -174,7 +189,16 @@ impl Shell {
                 if !self.no_controller_in_front() && self.answers_back_by_touch() =>
             {
                 self.touch.armed = None;
-                self.act(Act::Back, false)
+                let by_power_key = self.power_key_menu_open();
+                let effects = self.act(Act::Back, false);
+                // Quick access, under that menu, answers no finger.
+                if by_power_key
+                    && self.power_menu.is_none()
+                    && let Screen::QuickAccess { over, .. } = self.screen
+                {
+                    self.close_menu(over);
+                }
+                effects
             }
             Touch::Back { .. } => Vec::new(),
         }
@@ -194,7 +218,7 @@ impl Shell {
                 self.sound = self.move_sound(false);
                 return Vec::new();
             }
-        } else if self.touch_is_enough() && needs_controller(accepts) {
+        } else if self.touch_is_enough() && self.needs_controller(accepts) {
             self.touch.misses_controller = true;
             return Vec::new();
         }
@@ -206,12 +230,27 @@ impl Shell {
         self.no_controller.is_open() && !self.critical_dialog_in_front()
     }
 
+    /// Whether what A does is played, or used, with a controller.
+    fn needs_controller(&self, accepts: Accepts) -> bool {
+        let is_by_touch = |game: usize| self.library.get(game).is_some_and(|game| game.touch);
+        match accepts {
+            Accepts::Game { game, .. } => !is_by_touch(game),
+            Accepts::Profiles(ProfilesAccept::Play { who, .. }) => !is_by_touch(who.game),
+            Accepts::Button(Dialog { confirm, focus }) => {
+                focus == DialogButton::Confirm
+                    && !matches!(confirm, Confirm::Switch { to } if is_by_touch(to))
+            }
+            Accepts::System(_) => true,
+            _ => false,
+        }
+    }
+
     /// Whether A ends the open game, and what it has not saved.
     fn closes_a_game(&self, accepts: Accepts) -> bool {
         self.session.is_some()
             && match accepts {
                 Accepts::Button(dialog) => dialog.focus == DialogButton::Confirm,
-                Accepts::Power(request) | Accepts::CriticalPower(request) => {
+                Accepts::Power(PowerRow::Request(request)) | Accepts::CriticalPower(request) => {
                     request != PowerRequest::Sleep
                 }
                 _ => false,
@@ -220,7 +259,7 @@ impl Shell {
 
     /// Whether the layer in front goes back at a tap on the hint of B.
     fn answers_back_by_touch(&self) -> bool {
-        if self.screen.shows_the_game() {
+        if !self.system_layers_take_touch() {
             return false;
         }
         self.system_layer_open()
@@ -244,6 +283,9 @@ impl Shell {
         }
         self.touch.misses_controller = false;
         if let Screen::QuickAccess { over, .. } = self.screen {
+            if over == MenuOver::Game {
+                self.power_menu = None;
+            }
             self.close_menu(over);
         }
         if let Screen::Home {
@@ -260,9 +302,9 @@ impl Shell {
     }
 
     /// Gives the focus to an element of the layer in front; false for one that
-    /// is not there, or no longer. Over a game, no layer answers a finger.
+    /// is not there, or no longer.
     fn focus_on(&mut self, Element { list, index }: Element) -> bool {
-        if self.screen.shows_the_game() {
+        if !self.system_layers_take_touch() {
             return false;
         }
         if self.critical_dialog_in_front()
@@ -304,17 +346,6 @@ impl Shell {
                 }
                 _ => false,
             }
-    }
-}
-
-/// Whether what A does is played, or used, with a controller.
-fn needs_controller(accepts: Accepts) -> bool {
-    match accepts {
-        Accepts::Game { .. }
-        | Accepts::System(_)
-        | Accepts::Profiles(ProfilesAccept::Play { .. }) => true,
-        Accepts::Button(dialog) => dialog.focus == DialogButton::Confirm,
-        _ => false,
     }
 }
 
