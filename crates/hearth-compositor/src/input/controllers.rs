@@ -22,6 +22,19 @@ pub enum ConnectionType {
     BuiltIn,
     Usb,
     Bluetooth,
+    /// Of another device, on which the player of this console plays the game.
+    Remote,
+    /// Of the console of a player who joined the game.
+    Guest,
+}
+
+impl ConnectionType {
+    /// Whether the controller is held in front of another device. It then
+    /// plays the game and leaves the console alone: what it may do besides is
+    /// [`Event::RemoteHome`](crate::input::inputplumber::Event::RemoteHome).
+    pub fn is_of_another_device(self) -> bool {
+        matches!(self, Self::Remote | Self::Guest)
+    }
 }
 
 /// What is known of a controller when it connects.
@@ -177,7 +190,11 @@ impl Registry {
                 order.push(id);
             }
         }
-        let built_in: Vec<bool> = order.iter().map(|&id| self.is_built_in(id)).collect();
+        let built_in: Vec<bool> = order
+            .iter()
+            .filter(|&&id| self.connection(id) != ConnectionType::Guest)
+            .map(|&id| self.connection(id) == ConnectionType::BuiltIn)
+            .collect();
         if built_in.contains(&true) && built_in.contains(&false) {
             self.built_in_first = !built_in.is_sorted();
         }
@@ -259,13 +276,15 @@ impl Registry {
     }
 
     /// The labels to expect of the next input while no connected controller
-    /// has reached the shell: those of player 1.
+    /// has reached the shell: those of the first that can.
     pub fn expected_labels(&self) -> Option<ButtonLabels> {
         if self.active.is_some() {
             return None;
         }
-        let (first, _) = self.listing().next()?;
-        Some(self.controllers[&first].labels)
+        self.listing()
+            .map(|(id, _)| &self.controllers[&id])
+            .find(|info| !info.connection.is_of_another_device())
+            .map(|info| info.labels)
     }
 
     pub fn info(&self, id: ControllerId) -> Option<&ControllerInfo> {
@@ -344,8 +363,8 @@ impl Registry {
         })
     }
 
-    fn is_built_in(&self, id: ControllerId) -> bool {
-        self.controllers[&id].connection == ConnectionType::BuiltIn
+    fn connection(&self, id: ControllerId) -> ConnectionType {
+        self.controllers[&id].connection
     }
 
     fn remove(&mut self, id: ControllerId) {
@@ -363,14 +382,16 @@ impl Registry {
     /// Drops the empty slots, and puts the built-in controllers last unless
     /// the player chose otherwise: they are there from boot, and whoever
     /// connects another controller to a handheld means to play with it. The
-    /// order is otherwise kept.
+    /// guests come after everyone of this console. The order is otherwise kept.
     fn close_up(&mut self) {
         self.slots.retain(Option::is_some);
-        if !self.built_in_first {
-            let mut slots = std::mem::take(&mut self.slots);
-            slots.sort_by_key(|slot| slot.is_some_and(|id| self.is_built_in(id)));
-            self.slots = slots;
-        }
+        let mut slots = std::mem::take(&mut self.slots);
+        slots.sort_by_key(|slot| match slot.map(|id| self.connection(id)) {
+            Some(ConnectionType::Guest) => 2,
+            Some(ConnectionType::BuiltIn) if !self.built_in_first => 1,
+            _ => 0,
+        });
+        self.slots = slots;
     }
 
     /// Drops the empty slots after the last controller, which are no holes.
@@ -414,11 +435,15 @@ mod tests {
     }
 
     fn connect_built_in(registry: &mut Registry, name: &str) -> Vec<Delta> {
-        let built_in = ControllerInfo {
-            connection: ConnectionType::BuiltIn,
+        connect_by(registry, name, ConnectionType::BuiltIn)
+    }
+
+    fn connect_by(registry: &mut Registry, name: &str, connection: ConnectionType) -> Vec<Delta> {
+        let controller = ControllerInfo {
+            connection,
             ..info(name)
         };
-        registry.update(&[], vec![built_in])
+        registry.update(&[], vec![controller])
     }
 
     fn disconnect(registry: &mut Registry, names: &[&str]) -> Vec<Delta> {
@@ -519,6 +544,37 @@ mod tests {
                 write(&["a", "b", "deck"])
             ]
         );
+    }
+
+    #[test]
+    fn a_remote_controller_is_a_player_of_the_console_and_a_guest_comes_last() {
+        let mut registry = Registry::default();
+        connect_by(&mut registry, "guest", ConnectionType::Guest);
+        connect_built_in(&mut registry, "deck");
+        connect_by(&mut registry, "phone", ConnectionType::Remote);
+        assert_eq!(numbers(&registry), [(2, 1), (1, 2), (0, 3)]);
+
+        // Where the guest is in an order says nothing of the built-in one.
+        registry.set_order(&[1, 0]);
+        connect(&mut registry, &["a"]);
+        assert_eq!(numbers(&registry), [(2, 1), (3, 2), (1, 3), (0, 4)]);
+        registry.set_order(&[1, 2]);
+        assert_eq!(numbers(&registry), [(1, 1), (2, 2), (3, 3), (0, 4)]);
+    }
+
+    #[test]
+    fn the_hints_are_for_a_controller_that_reaches_the_shell() {
+        let mut registry = Registry::default();
+        connect_by(&mut registry, "phone", ConnectionType::Remote);
+        assert_eq!(registry.expected_labels(), None);
+        let deck = ControllerInfo {
+            labels: ButtonLabels::Xbox,
+            connection: ConnectionType::BuiltIn,
+            ..info("deck")
+        };
+        registry.update(&[], vec![deck]);
+        assert_eq!(numbers(&registry), [(0, 1), (1, 2)]);
+        assert_eq!(registry.expected_labels(), Some(ButtonLabels::Xbox));
     }
 
     #[test]

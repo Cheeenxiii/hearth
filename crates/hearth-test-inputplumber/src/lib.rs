@@ -328,6 +328,8 @@ struct Targets {
 /// What the fake InputPlumber keeps, shared with the objects it serves.
 #[derive(Default)]
 struct State {
+    /// The names of the devices that have another than the usual one.
+    names: BTreeMap<u32, String>,
     /// Intercept modes of every device, by device index.
     modes: BTreeMap<u32, ModeState>,
     /// The profile of every device that has another than
@@ -420,7 +422,9 @@ struct CompositeDevice {
 impl CompositeDevice {
     #[zbus(property)]
     fn name(&self) -> String {
-        format!("Fake controller {}", self.index)
+        let state = self.shared.lock();
+        let name = state.names.get(&self.index).cloned();
+        name.unwrap_or_else(|| format!("Fake controller {}", self.index))
     }
 
     #[zbus(property)]
@@ -1057,6 +1061,14 @@ impl FakeInputPlumber {
         let index = self.add_device_without_gamepad()?;
         self.attach_gamepad_to(index)?;
         Ok(index)
+    }
+
+    /// Like [`FakeInputPlumber::add_device`], of a configuration that gives
+    /// its devices `name`.
+    pub fn add_named_device(&mut self, name: &str) -> anyhow::Result<u32> {
+        let index = self.next_index;
+        self.shared.lock().names.insert(index, name.to_owned());
+        self.add_device()
     }
 
     /// Plugs a device that has no gamepad target yet; returns its index.

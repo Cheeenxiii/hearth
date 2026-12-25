@@ -1001,6 +1001,29 @@ impl Hearth {
         shell_protocol::send_input(self, input, controller);
     }
 
+    /// HOME was pressed on the controller at `device`, which is of another
+    /// device: it leaves the game, and does nothing elsewhere. Its release goes
+    /// with it, so that it is never held, which would open quick access. The
+    /// hints and the controller the shell is used with stay as they were.
+    pub fn remote_home(&mut self, device: &str) {
+        if !self.shell_bound()
+            || self.shell_has_controller_focus()
+            || self.shell_pressed.contains_key(&UiAction::Guide)
+        {
+            return;
+        }
+        let controller = self.controllers.id_of(device);
+        let time_ms = monotonic_ms();
+        for pressed in [true, false] {
+            let home = ShellInput::Action {
+                action: UiAction::Guide,
+                pressed,
+                time_ms,
+            };
+            shell_protocol::send_input(self, home, controller);
+        }
+    }
+
     /// The hints are now for a controller with `labels`.
     pub fn set_button_labels(&mut self, labels: ButtonLabels) {
         if labels == self.button_labels {
