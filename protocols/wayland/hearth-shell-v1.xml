@@ -742,8 +742,8 @@
         controllers are unchanged. The first event of the stream is
         confirm_button. The stream is granted only while no game
         is connected, because the controller's input also reaches its
-        virtual gamepad meanwhile, nor to a controller of another device;
-        otherwise ended is sent at once. One
+        virtual gamepad meanwhile, and never for a controller of another
+        device; otherwise ended is sent at once. One
         stream exists at a time: a second one is the input_active error.
         The shell destroys the stream when it leaves the page or covers
         it, which it does on guide and quick.
