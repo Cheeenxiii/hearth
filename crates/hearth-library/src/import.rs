@@ -36,10 +36,6 @@ use crate::package::{self, Archive, Package, PackageError};
 use crate::places::{Place, Root};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 
-/// Space an import always leaves free on the console's storage, in bytes, so that games
-/// can still save ([feedback.md](../../../docs/design/feedback.md#storage)).
-pub const STORAGE_RESERVE: u64 = 512_000_000;
-
 const BUFFER: usize = 1 << 20;
 
 /// What an import reports while it runs.
@@ -254,8 +250,9 @@ impl Library {
         report
     }
 
-    /// Bytes free at `place`, [`STORAGE_RESERVE`] included on the console, and those of a
-    /// copy cut short, which is given up when they are needed. None while its drive is away.
+    /// Bytes free at `place`, [`STORAGE_RESERVE`](crate::STORAGE_RESERVE) included on the
+    /// console, and those of a copy cut short, which is given up when they are needed. None
+    /// while its drive is away.
     pub fn free_space(&self, place: Place) -> Result<Option<u64>> {
         self.root_of(place)
             .map(|root| self.free_at(&root))

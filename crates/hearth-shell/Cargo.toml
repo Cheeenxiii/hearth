@@ -17,6 +17,7 @@ cxx = "1"
 cxx-qt = "0.10"
 cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hearth-album = { path = "../hearth-album" }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
@@ -28,7 +29,7 @@ libc = "0.2"
 hound = "3"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rtrb = "0.4"
-rustix = { version = "1", features = ["time"] }
+rustix = { version = "1", features = ["fs", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

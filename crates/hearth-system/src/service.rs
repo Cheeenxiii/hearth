@@ -27,6 +27,12 @@ pub fn notify_ready() {
     tracing::info!("ready");
 }
 
+/// Tells that the program is about to end by itself, so that the service manager starts it
+/// again for what is asked from now on.
+pub fn notify_stopping() {
+    notify(NotifyState::Stopping);
+}
+
 /// Pings the watchdog.
 pub fn notify_watchdog() {
     notify(NotifyState::Watchdog);

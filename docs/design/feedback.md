@@ -265,7 +265,7 @@ The notice names the display as it reports itself (the make and model of its ide
 
 ## USB drives
 
-Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`, a drive for games apart): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive, but for those [it prepared for games](#drives-for-games). What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
+Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`, a drive for games apart): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is safe at any time but [during a copy to the drive](#copies-to-a-usb-drive): Hearth never asks to eject a drive, but for those [it prepared for games](#drives-for-games). What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
 
 | Event | Layer | String | Duration |
 |---|---|---|---|
@@ -275,9 +275,24 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 
 A drive with several partitions gives one notice, keyed by the drive: the drive counts as connected once the mount of each of them has ended, within 60 s. A partition that appears later is read with the others, from the start. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
 
+### Copies to a USB drive
+
+The one exception to the read-only mounts ([ADR 0086](../adr/0086-pictures-and-clips-of-games.md)): for the time of a copy of the album, the shell unmounts the largest file system of the drive, mounts it with `rw,nosuid,nodev,noexec`, copies, writes everything to the drive, then mounts it read-only again, whatever became of the copy. For everything else the drive stays connected meanwhile: no notice, no new scan.
+
+| Case | What the copy does |
+|---|---|
+| Something reads the drive | It waits up to 10 s for that to end, then gives up as busy. No scan, import nor update of the drive starts until the copy has ended |
+| The drive, or its file system, refuses to be written | Nothing is copied; the drive is mounted read-only again |
+| The drive is pulled out | The copy ends. The files copied before are whole; the one under way is not there, or keeps an unfinished name that the next copy deletes |
+| Something reads the drive at the end | The shell waits up to a minute. After that the drive stays writable, and the copy says that it is not safe to remove |
+| The drive cannot be mounted again | It is safe to remove, and counts as a drive that cannot be read |
+| The shell stops during a copy | The next one mounts the drive read-only again as it finds it |
+
+The texts of the page and of its notices are those of the album.
+
 ## Drives for games
 
-Source: udisks2, as above, for the partitions of the type that Hearth gives them ([ADR 0057](../adr/0057-games-on-a-second-drive.md)); they are the only ones mounted to be written. One that comes or goes says nothing by itself: home shows its games dimmed while it is away. All of these notices have the `hard-drive` icon and share one key, except the first two, keyed by the game.
+Source: udisks2, as above, for the partitions of the type that Hearth gives them ([ADR 0057](../adr/0057-games-on-a-second-drive.md)); they are the only ones mounted to be written for as long as they are there. One that comes or goes says nothing by itself: home shows its games dimmed while it is away. All of these notices have the `hard-drive` icon and share one key, except the first two, keyed by the game.
 
 | Event | Layer | String | Duration |
 |---|---|---|---|

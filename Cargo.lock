@@ -1280,6 +1280,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-album"
+version = "0.0.0"
+dependencies = [
+ "hearth-games",
+ "png",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "hearth-album-service"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "blocking",
+ "clap",
+ "hearth-album",
+ "hearth-games",
+ "hearth-system",
+ "hearth-test-inputplumber",
+ "tempfile",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-compositor"
 version = "0.0.0"
 dependencies = [
@@ -1622,6 +1651,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "futures-util",
+ "hearth-album",
  "hearth-design",
  "hearth-games",
  "hearth-library",

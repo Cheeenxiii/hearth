@@ -134,7 +134,7 @@ UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, whi
 
 ### USB mounting
 
-udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/usr/lib/hearth/mount_options.conf`, which `/etc/udisks2` links to, makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
+udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/usr/lib/hearth/mount_options.conf`, which `/etc/udisks2` links to, makes read-only the default, lets a request name `rw` for the [copies to a drive](feedback.md#copies-to-a-usb-drive), and refuses `exec`, `suid` and `dev`, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session read-only and, when asked, writable, and checks that a mount with `exec` is refused.
 
 ### Time and time zone
 

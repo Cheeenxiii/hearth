@@ -2,11 +2,15 @@
 //! (`docs/design/feedback.md`, "USB drives").
 //!
 //! udisks2 lists the block devices and the drives they belong to. The shell
-//! asks it to mount each file system of a removable drive, always read-only,
+//! asks it to mount each file system of a removable drive, read-only,
 //! so that a drive can be unplugged at any time; nothing unmounts one before.
 //! [`follow`] reports the drives after each change, once their file systems
 //! are mounted: what reads a drive, an import or an update, reads it from
 //! there.
+//!
+//! For the time of a copy to it, and no longer, [`write`] has the drive mounted
+//! to be written instead (`docs/adr/0086-pictures-and-clips-of-games.md`). It
+//! stays the same drive in the reports meanwhile, where it was.
 //!
 //! A drive that Hearth prepared for games is the exception
 //! (`docs/adr/0057-games-on-a-second-drive.md`): it is written to, may be an
@@ -19,6 +23,8 @@ use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
@@ -26,7 +32,8 @@ use async_io::Timer;
 use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 use futures_util::stream::{self, FuturesUnordered};
-use hearth_library::GamesDriveId;
+use hearth_library::{GamesDriveId, Interrupt};
+use rustix::fs::{StatVfsMountFlags, statvfs};
 use tracing::{error, info, warn};
 use zbus::fdo::ObjectManagerProxy;
 use zbus::names::{MemberName, OwnedInterfaceName};
@@ -50,6 +57,8 @@ const ALREADY_MOUNTED: &str = "org.freedesktop.UDisks2.Error.AlreadyMounted";
 /// udisks2's error for a file system that something reads.
 const BUSY: &str = "org.freedesktop.UDisks2.Error.DeviceBusy";
 const READ_ONLY: &str = "ro,nosuid,nodev,noexec";
+/// Those of a drive for the time of a copy to it.
+const WRITABLE: &str = "rw,nosuid,nodev,noexec";
 /// Those of a drive for games, which the image allows to no other
 /// (`93-hearth-games-drive.rules`).
 const FOR_GAMES: &str = "rw,nosuid,nodev,noatime";
@@ -59,6 +68,8 @@ const GAMES_PARTITION: &str = "e1f4600f-fa75-42a6-bcdd-747b984b9cff";
 const MOUNT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long an unmount waits for what reads the file system to end, and between two tries.
 const IDLE_WITHIN: Duration = Duration::from_secs(10);
+/// The same, after a copy to the drive: it stays writable otherwise.
+const IDLE_AFTER_COPY_WITHIN: Duration = Duration::from_secs(60);
 const BUSY_RETRY: Duration = Duration::from_millis(200);
 /// Where the image links each disk that may be erased, by its name: all but
 /// the one the system runs from.
@@ -131,6 +142,8 @@ struct Block {
     label: String,
     /// Of its file system.
     uuid: String,
+    /// In bytes.
+    size: u64,
     ignored: bool,
     /// The other names of its device, in `/dev`.
     symlinks: Vec<PathBuf>,
@@ -187,6 +200,7 @@ impl Block {
         }
         read(properties, "IdLabel", &mut self.label);
         read(properties, "IdUUID", &mut self.uuid);
+        read(properties, "Size", &mut self.size);
         read(properties, "HintIgnore", &mut self.ignored);
         read_paths(properties, "Symlinks", &mut self.symlinks);
     }
@@ -312,6 +326,26 @@ enum Mount {
     Ejected,
 }
 
+/// How a file system is to be mounted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    ReadOnly,
+    /// In place of a mount that a shell cut short during a copy left writable.
+    ReadOnlyAgain,
+    ForGames,
+}
+
+/// A file system that a copy writes to.
+#[derive(Debug)]
+struct Lent {
+    /// Tells it from one of an earlier connection.
+    attempt: u32,
+    /// Ends the copy.
+    interrupt: Arc<Interrupt>,
+    /// Closed once the file system is gone.
+    _there: Sender<()>,
+}
+
 /// Everything udisks2 lists, and the mounts asked of it.
 #[derive(Debug, Default)]
 struct Devices {
@@ -325,6 +359,9 @@ struct Devices {
     attempts: u32,
     /// The drives being erased, by their object, with who waits for their mounts to end.
     held: BTreeMap<String, Sender<()>>,
+    /// By the object of the file system. Its mount stays the one it had before, whatever
+    /// udisks2 tells, until it is given back.
+    lent: BTreeMap<String, Lent>,
 }
 
 impl Devices {
@@ -357,7 +394,8 @@ impl Devices {
             self.mounts.remove(path);
         } else if was_mounted
             && !mounted(object)
-            && let Some(mount) = self.mounts.get_mut(path)
+            && !self.lent.contains_key(path)
+            && let Some(mount @ Mount::At(_)) = self.mounts.get_mut(path)
         {
             *mount = Mount::Ejected;
         }
@@ -389,8 +427,9 @@ impl Devices {
             self.add(path, &interfaces, appeared);
         }
         let objects = &self.objects;
-        let known = &mut self.known;
+        let (known, lent) = (&mut self.known, &self.lent);
         self.mounts.retain(|path, mount| match mount {
+            _ if lent.contains_key(path) => true,
             // A mount may have failed because udisks2 stopped.
             Mount::Asked(_) | Mount::Failed | Mount::Ejected => false,
             Mount::At(at) => {
@@ -412,10 +451,17 @@ impl Devices {
 
     fn forget_gone(&mut self) {
         let objects = &self.objects;
-        self.mounts.retain(|path, _| {
-            objects
-                .get(path)
-                .is_some_and(|object| object.filesystem.is_some())
+        let is_there = |path: &String| {
+            let object = objects.get(path);
+            object.is_some_and(|object| object.filesystem.is_some())
+        };
+        self.mounts.retain(|path, _| is_there(path));
+        self.lent.retain(|path, lent| {
+            let stays = is_there(path);
+            if !stays {
+                lent.interrupt.drive_removed();
+            }
+            stays
         });
         let drives = self.removable();
         self.known.retain(|path, _| drives.contains_key(path));
@@ -518,10 +564,17 @@ impl Devices {
         }
     }
 
-    /// The file systems to mount, each with its attempt and its options: those of the drives,
+    /// The file systems to mount, each with its attempt and how: those of the drives,
     /// but for those mounted already, by a previous shell or after the wait
     /// for their mount ended. They count as asked from now on.
-    fn take_unmounted(&mut self) -> Vec<(String, u32, &'static str)> {
+    fn take_unmounted(&mut self) -> Vec<(String, u32, Access)> {
+        self.take_unmounted_where(is_writable)
+    }
+
+    fn take_unmounted_where(
+        &mut self,
+        is_writable: impl Fn(&Path) -> bool,
+    ) -> Vec<(String, u32, Access)> {
         let mut asked = Vec::new();
         let games: Vec<_> = self
             .for_games()
@@ -536,15 +589,21 @@ impl Devices {
                 .objects
                 .get(&path)
                 .and_then(|object| object.filesystem.as_ref()?.mount_points.first());
-            if let Some(at) = mounted {
-                self.mounts.insert(path, Mount::At(at.clone()));
-            } else if !self.mounts.contains_key(&path) {
-                self.attempts += 1;
-                let for_games = self.objects.get(&path).is_some_and(Object::keeps_games);
-                let options = if for_games { FOR_GAMES } else { READ_ONLY };
-                asked.push((path.clone(), self.attempts, options));
-                self.mounts.insert(path, Mount::Asked(self.attempts));
-            }
+            let for_games = self.objects.get(&path).is_some_and(Object::keeps_games);
+            let is_new = !self.mounts.contains_key(&path);
+            let access = match mounted {
+                Some(at) if !for_games && is_new && is_writable(at) => Access::ReadOnlyAgain,
+                Some(at) => {
+                    self.mounts.insert(path, Mount::At(at.clone()));
+                    continue;
+                }
+                None if !is_new => continue,
+                None if for_games => Access::ForGames,
+                None => Access::ReadOnly,
+            };
+            self.attempts += 1;
+            asked.push((path.clone(), self.attempts, access));
+            self.mounts.insert(path, Mount::Asked(self.attempts));
         }
         asked
     }
@@ -562,12 +621,15 @@ impl Devices {
             .collect()
     }
 
-    /// Leaves the file systems of a drive to what erases it, or takes them back.
-    fn hold(&mut self, hold: Hold) {
+    /// Leaves the file systems of a drive to what erases it, or takes them back, or lends one
+    /// to what copies to it.
+    fn hold(&mut self, hold: Hold) -> Option<Loan> {
         match hold {
             Hold::Take { drive, quiet } => {
                 for path in self.filesystems_of(&drive) {
-                    if !matches!(self.mounts.get(&path), Some(Mount::Asked(_))) {
+                    if let Some(lent) = self.lent.get(&path) {
+                        lent.interrupt.drive_removed();
+                    } else if !matches!(self.mounts.get(&path), Some(Mount::Asked(_))) {
                         self.mounts.insert(path, Mount::Ejected);
                     }
                 }
@@ -582,16 +644,98 @@ impl Devices {
                     }
                 }
             }
+            Hold::Write {
+                drive,
+                interrupt,
+                lent,
+            } => match self.lend(drive, interrupt) {
+                Ok((path, attempt, there)) => {
+                    return Some(Loan {
+                        path,
+                        attempt,
+                        there,
+                        lent,
+                        idle_within: IDLE_WITHIN,
+                        idle_after_within: IDLE_AFTER_COPY_WITHIN,
+                    });
+                }
+                Err(error) => {
+                    // Who asked may have given up.
+                    let _ = lent.try_send(Err(error));
+                }
+            },
+        }
+        None
+    }
+
+    /// Lends the largest file system of a drive that is mounted: its object, the attempt,
+    /// and what closes once it is gone.
+    fn lend(
+        &mut self,
+        drive: DriveId,
+        interrupt: Arc<Interrupt>,
+    ) -> Result<(String, u32, Receiver<()>), WriteError> {
+        let filesystems = self
+            .known
+            .iter()
+            .find(|(_, (id, _))| *id == drive)
+            .and_then(|(path, _)| self.removable().remove(path))
+            .ok_or(WriteError::Gone)?;
+        if filesystems.iter().any(|path| self.lent.contains_key(path)) {
+            return Err(WriteError::Busy);
+        }
+        let size = |path: &String| {
+            let block = self
+                .objects
+                .get(path)
+                .and_then(|object| object.block.as_ref());
+            block.map(|block| block.size)
+        };
+        let path = filesystems
+            .into_iter()
+            .filter(|path| matches!(self.mounts.get(path), Some(Mount::At(_))))
+            .max_by_key(size)
+            .ok_or(WriteError::ReadOnly)?;
+        self.attempts += 1;
+        let (sender, there) = async_channel::bounded(1);
+        let lent = Lent {
+            attempt: self.attempts,
+            interrupt,
+            _there: sender,
+        };
+        self.lent.insert(path.clone(), lent);
+        Ok((path, self.attempts, there))
+    }
+
+    /// The copy of `attempt` gave its file system back, with another `mount` if it has one.
+    /// Its drive may have gone meanwhile, and come back.
+    fn given_back(&mut self, path: &str, attempt: u32, mount: Option<Mount>) {
+        if self
+            .lent
+            .get(path)
+            .is_none_or(|lent| lent.attempt != attempt)
+        {
+            return;
+        }
+        self.lent.remove(path);
+        let is_held = self
+            .objects
+            .get(path)
+            .and_then(|object| object.block.as_ref())
+            .is_some_and(|block| self.held.contains_key(&block.drive));
+        let mount = if is_held { Some(Mount::Ejected) } else { mount };
+        if let Some(mount) = mount {
+            self.mounts.insert(path.to_owned(), mount);
         }
     }
 
     /// Tells that nothing mounts the drives held any more, once it is so.
     fn tell_quiet(&self) {
         for (drive, quiet) in &self.held {
-            let mounting = self
-                .filesystems_of(drive)
-                .iter()
-                .any(|path| matches!(self.mounts.get(path), Some(Mount::Asked(_))));
+            let mounting = self.filesystems_of(drive).iter().any(|path| {
+                self.lent.contains_key(path)
+                    || matches!(self.mounts.get(path), Some(Mount::Asked(_)))
+            });
             if !mounting {
                 // What waits hears the first; the others are of no use.
                 let _ = quiet.try_send(());
@@ -658,6 +802,28 @@ impl Devices {
     }
 }
 
+/// Whether what is mounted at a path can be written to.
+fn is_writable(at: &Path) -> bool {
+    statvfs(at).is_ok_and(|stats| !stats.f_flag.contains(StatVfsMountFlags::RDONLY))
+}
+
+/// Mounts the file system `path` as `access` tells; where it is.
+async fn mount_for(bus: &Connection, path: &str, access: Access) -> zbus::Result<PathBuf> {
+    let options = match access {
+        Access::ReadOnly => READ_ONLY,
+        Access::ReadOnlyAgain => {
+            let filesystem = Proxy::new(bus, DESTINATION, path, FILESYSTEM).await?;
+            // One that something still reads is taken as it is.
+            if let Err(error) = unmount_once_idle(&filesystem, IDLE_WITHIN).await {
+                warn!(%path, %error, "a drive stays writable");
+            }
+            READ_ONLY
+        }
+        Access::ForGames => FOR_GAMES,
+    };
+    mount(bus, path, options).await
+}
+
 /// Mounts the file system `path`; where it is.
 async fn mount(bus: &Connection, path: &str, options: &str) -> zbus::Result<PathBuf> {
     let filesystem = Proxy::new(bus, DESTINATION, path, FILESYSTEM).await?;
@@ -700,7 +866,7 @@ async fn unmount_on(bus: &Connection, disk: &Disk) -> zbus::Result<()> {
             .is_some_and(|filesystem| !filesystem.mount_points.is_empty());
         if of_disk && mounted {
             let filesystem = Proxy::new(bus, DESTINATION, path.as_str(), FILESYSTEM).await?;
-            unmount_once_idle(&filesystem).await?;
+            unmount_once_idle(&filesystem, IDLE_WITHIN).await?;
         }
     }
     Ok(())
@@ -708,14 +874,12 @@ async fn unmount_on(bus: &Connection, disk: &Disk) -> zbus::Result<()> {
 
 /// What reads the file system, such as a scan or the deletion of a game, was told to end or
 /// is about to.
-async fn unmount_once_idle(filesystem: &Proxy<'_>) -> zbus::Result<()> {
-    let until = Instant::now() + IDLE_WITHIN;
+async fn unmount_once_idle(filesystem: &Proxy<'_>, limit: Duration) -> zbus::Result<()> {
+    let until = Instant::now() + limit;
     loop {
         let options = HashMap::from([("auth.no_user_interaction", Variant::from(true))]);
         match filesystem.call::<_, _, ()>("Unmount", &(options,)).await {
-            Err(zbus::Error::MethodError(name, _, _))
-                if name.as_str() == BUSY && Instant::now() < until =>
-            {
+            Err(error) if is_busy(&error) && Instant::now() < until => {
                 Timer::after(BUSY_RETRY).await;
             }
             result => return result,
@@ -723,14 +887,204 @@ async fn unmount_once_idle(filesystem: &Proxy<'_>) -> zbus::Result<()> {
     }
 }
 
-/// The drive of a disk, by its object, while the disk is erased.
+fn is_busy(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::MethodError(name, _, _) if name.as_str() == BUSY)
+}
+
+/// What is asked of the one that follows the drives, which alone mounts them.
 #[derive(Debug, Clone)]
 pub enum Hold {
-    /// It counts as unplugged, and is not mounted: `quiet` tells once no mount asked before
-    /// is under way.
+    /// The drive of a disk, by its object, is about to be erased. It counts as unplugged, and
+    /// is not mounted: `quiet` tells once no mount asked before is under way.
     Take { drive: String, quiet: Sender<()> },
     /// Its file systems are mounted again, or the new ones if it was `erased`.
     Release { drive: String, erased: bool },
+    /// See [`write`].
+    Write {
+        drive: DriveId,
+        interrupt: Arc<Interrupt>,
+        lent: Sender<Result<Writable, WriteError>>,
+    },
+}
+
+/// Why a drive cannot be written to. It stays as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WriteError {
+    #[error("the drive is gone")]
+    Gone,
+    /// A scan, an import, an update or an app.
+    #[error("something reads the drive")]
+    Busy,
+    /// Its lock, its file system or the state of that one does not let it be written.
+    #[error("the drive can only be read")]
+    ReadOnly,
+    #[error("udisks2 failed")]
+    Failed,
+}
+
+/// A drive mounted to be written, until it is given back or dropped.
+#[derive(Debug)]
+pub struct Writable {
+    /// Where its largest file system is.
+    pub at: PathBuf,
+    /// Tells by its end that the copy is over.
+    _copying: Sender<()>,
+    given_back: Receiver<bool>,
+}
+
+impl Writable {
+    /// Has the drive mounted read-only again, once nothing uses it. Whether it can be taken
+    /// away: false when something kept it from being unmounted.
+    pub async fn give_back(self) -> bool {
+        let Self {
+            _copying: copying,
+            given_back,
+            ..
+        } = self;
+        drop(copying);
+        given_back.recv().await.unwrap_or(false)
+    }
+}
+
+/// Mounts the largest file system of `drive` to be written, for the time of a copy. Waits for
+/// what reads it to end, for a while. `interrupt` is set if the drive goes, or is about to be
+/// erased.
+///
+/// Nothing may start to read the drive before it is given back: at both ends of the copy it is
+/// not mounted for a moment, and a scan would find it empty.
+pub async fn write(
+    drive: DriveId,
+    interrupt: Arc<Interrupt>,
+    holds: &Sender<Hold>,
+) -> Result<Writable, WriteError> {
+    let (lent, is_lent) = async_channel::bounded(1);
+    let request = Hold::Write {
+        drive,
+        interrupt,
+        lent,
+    };
+    // Neither fails while the drives are followed.
+    holds.send(request).await.map_err(|_| WriteError::Failed)?;
+    is_lent.recv().await.unwrap_or(Err(WriteError::Failed))
+}
+
+/// A file system to lend.
+struct Loan {
+    path: String,
+    attempt: u32,
+    /// Closed once it is gone.
+    there: Receiver<()>,
+    lent: Sender<Result<Writable, WriteError>>,
+    /// How long to wait for what reads it, before the copy and after it.
+    idle_within: Duration,
+    idle_after_within: Duration,
+}
+
+/// How a loan ended.
+struct GivenBack {
+    path: String,
+    attempt: u32,
+    /// None when it did not change.
+    mount: Option<Mount>,
+    answer: Answer,
+}
+
+/// What to tell the one that asked, once the end of the loan counts.
+enum Answer {
+    Refused(Sender<Result<Writable, WriteError>>, WriteError),
+    /// Whether the drive can be taken away.
+    GivenBack(Sender<bool>, bool),
+}
+
+impl Answer {
+    /// Nothing happens if who asked has given up.
+    fn send(self) {
+        match self {
+            Self::Refused(lent, error) => {
+                let _ = lent.try_send(Err(error));
+            }
+            Self::GivenBack(given_back, can_be_removed) => {
+                let _ = given_back.try_send(can_be_removed);
+            }
+        }
+    }
+}
+
+/// Mounts a file system to be written, lends it, and mounts it read-only again whatever became
+/// of the copy.
+async fn lend(bus: &Connection, loan: Loan) -> GivenBack {
+    let Loan {
+        path,
+        attempt,
+        there,
+        lent,
+        idle_within,
+        idle_after_within,
+    } = loan;
+    let end = |mount, answer| GivenBack {
+        path: path.clone(),
+        attempt,
+        mount,
+        answer,
+    };
+    let refuse = |error: &zbus::Error, refusal| {
+        warn!(%path, %error, "a drive cannot be written to");
+        let gone = there.is_closed();
+        Answer::Refused(lent.clone(), if gone { WriteError::Gone } else { refusal })
+    };
+    let unmount = async |limit| {
+        let filesystem = Proxy::new(bus, DESTINATION, path.as_str(), FILESYSTEM).await?;
+        unmount_once_idle(&filesystem, limit).await
+    };
+    let mount_read_only = async || match mount(bus, &path, READ_ONLY).await {
+        Ok(at) => Mount::At(at),
+        Err(error) => {
+            warn!(%path, %error, "a drive cannot be mounted again");
+            Mount::Failed
+        }
+    };
+    if let Err(error) = unmount(idle_within).await {
+        let refusal = if is_busy(&error) {
+            WriteError::Busy
+        } else {
+            WriteError::Failed
+        };
+        return end(None, refuse(&error, refusal));
+    }
+    let at = match mount(bus, &path, WRITABLE).await {
+        Ok(at) => at,
+        Err(error) => {
+            let answer = refuse(&error, WriteError::ReadOnly);
+            return end(Some(mount_read_only().await), answer);
+        }
+    };
+    info!(%path, "a drive is mounted to be written");
+    let (copying, copy) = async_channel::bounded(1);
+    let (given_back, is_given_back) = async_channel::bounded(1);
+    let writable = Writable {
+        at: at.clone(),
+        _copying: copying,
+        given_back: is_given_back,
+    };
+    // One that nobody waits for any more is dropped, and given back so.
+    let _ = lent.try_send(Ok(writable));
+    drop(lent);
+    // Nothing is sent: it ends with what it lent.
+    let _ = copy.recv().await;
+    // Another drive may be there by now.
+    if there.is_closed() {
+        return end(None, Answer::GivenBack(given_back, true));
+    }
+    if let Err(error) = unmount(idle_after_within).await {
+        let gone = there.is_closed();
+        if !gone {
+            error!(%path, %error, "a drive stays writable");
+        }
+        return end(Some(Mount::At(at)), Answer::GivenBack(given_back, gone));
+    }
+    let mount = mount_read_only().await;
+    info!(%path, "the drive is no longer written to");
+    end(Some(mount), Answer::GivenBack(given_back, true))
 }
 
 /// Keeps the file systems of `disk` from being mounted, until its release.
@@ -818,6 +1172,13 @@ pub async fn follow(kind: Kind, holds: Receiver<Hold>, report: impl Fn(Input)) {
     }
 }
 
+/// What was asked of udisks2 and ended.
+enum Ended {
+    /// The mount of a file system, by its attempt.
+    Mounted(String, u32, zbus::Result<PathBuf>),
+    GivenBack(GivenBack),
+}
+
 enum Event {
     Added(OwnedObjectPath, Interfaces),
     Removed(OwnedObjectPath, Vec<String>),
@@ -889,20 +1250,32 @@ async fn watch(
             Box::pin(holds.clone()).map(Event::Held),
         ),
     );
+    // Nobody gives back what was lent on a connection that ended.
+    for path in std::mem::take(&mut devices.lent).into_keys() {
+        devices.mounts.remove(&path);
+    }
     list(&manager, devices).await?;
     following();
-    let mut mounting = FuturesUnordered::new();
+    let mut under_way: FuturesUnordered<Pin<Box<dyn Future<Output = Ended> + '_>>> =
+        FuturesUnordered::new();
+    let mut loan = None;
     loop {
+        if let Some(loan) = loan.take() {
+            under_way.push(Box::pin(
+                async move { Ended::GivenBack(lend(bus, loan).await) },
+            ));
+        }
         let unmounted = match kind {
             Kind::Player => devices.take_unmounted(),
             Kind::Installable => Vec::new(),
         };
         devices.tell_quiet();
-        let unmounted = unmounted.into_iter();
-        mounting.extend(unmounted.map(|(path, attempt, options)| async move {
-            let result = mount(bus, &path, options).await;
-            (path, attempt, result)
-        }));
+        for (path, attempt, access) in unmounted {
+            under_way.push(Box::pin(async move {
+                let result = mount_for(bus, &path, access).await;
+                Ended::Mounted(path, attempt, result)
+            }));
+        }
         for (drives, reported) in kind.read(devices).into_iter().zip(reported.iter_mut()) {
             if *reported == drives {
                 continue;
@@ -915,13 +1288,13 @@ async fn watch(
             reported.clone_from(&drives);
             report(drives);
         }
-        let mounted = async {
-            match mounting.next().await {
-                Some(mounted) => mounted,
+        let ended = async {
+            match under_way.next().await {
+                Some(ended) => ended,
                 None => future::pending().await,
             }
         };
-        match future::select(events.next(), Box::pin(mounted)).await {
+        match future::select(events.next(), Box::pin(ended)).await {
             Either::Left((None, _)) => return Ok(()),
             Either::Left((Some(Event::Added(path, interfaces)), _)) => {
                 devices.add(path.to_string(), &interfaces, true);
@@ -933,8 +1306,18 @@ async fn watch(
                 devices.remove(&path, interfaces.iter().map(String::as_str));
             }
             Either::Left((Some(Event::Started), _)) => list(&manager, devices).await?,
-            Either::Left((Some(Event::Held(hold)), _)) => devices.hold(hold),
-            Either::Right(((path, attempt, result), _)) => {
+            Either::Left((Some(Event::Held(hold)), _)) => loan = devices.hold(hold),
+            Either::Right((Ended::GivenBack(ended), _)) => {
+                let GivenBack {
+                    path,
+                    attempt,
+                    mount,
+                    answer,
+                } = ended;
+                devices.given_back(&path, attempt, mount);
+                answer.send();
+            }
+            Either::Right((Ended::Mounted(path, attempt, result), _)) => {
                 if let Err(error) = &result {
                     warn!(%path, %error, "a drive cannot be mounted");
                 }
@@ -959,20 +1342,21 @@ async fn list(manager: &ObjectManagerProxy<'_>, devices: &mut Devices) -> zbus::
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
     use std::sync::mpsc::{self, Receiver};
     use std::thread;
 
     use async_io::block_on;
+    use hearth_library::Interruption;
     use hearth_test_inputplumber::SystemBus;
     use hearth_test_udisks::{FakeDrive, FakeUdisks, ForGames};
     use zbus::connection::Builder;
 
     use super::*;
 
-    const TIMEOUT: Duration = Duration::from_secs(10);
-    const USB: FakeDrive = FakeDrive {
+    pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
+    pub(crate) const USB: FakeDrive = FakeDrive {
         name: "sda",
         bus: "usb",
         label: "GAMES",
@@ -985,10 +1369,19 @@ mod tests {
 
     /// Follows the USB drives on `bus`; returns the reports.
     fn follow(bus: &SystemBus) -> zbus::Result<Receiver<Vec<Drive>>> {
-        follow_kind(bus, Kind::Player, |input| match input {
+        follow_and_hold(bus).map(|(reports, _)| reports)
+    }
+
+    /// Follows the USB drives on `bus`; returns the reports, and where to ask for more.
+    pub(crate) fn follow_and_hold(
+        bus: &SystemBus,
+    ) -> zbus::Result<(Receiver<Vec<Drive>>, Sender<Hold>)> {
+        let (holds, held) = async_channel::unbounded();
+        let reports = follow_holding(bus, Kind::Player, held, |input| match input {
             Input::Drives(drives) => Some(drives),
             _ => None,
-        })
+        })?;
+        Ok((reports, holds))
     }
 
     /// Follows udisks2 on `bus` on a thread of its own; returns what `read`
@@ -996,6 +1389,15 @@ mod tests {
     fn follow_kind<T: Send + 'static>(
         bus: &SystemBus,
         kind: Kind,
+        read: impl Fn(Input) -> Option<T> + Send + 'static,
+    ) -> zbus::Result<Receiver<T>> {
+        follow_holding(bus, kind, async_channel::unbounded().1, read)
+    }
+
+    fn follow_holding<T: Send + 'static>(
+        bus: &SystemBus,
+        kind: Kind,
+        held: async_channel::Receiver<Hold>,
         read: impl Fn(Input) -> Option<T> + Send + 'static,
     ) -> zbus::Result<Receiver<T>> {
         let bus = block_on(Builder::address(bus.address()).build())?;
@@ -1010,7 +1412,6 @@ mod tests {
                 };
                 let mut devices = Devices::default();
                 let mut reported = kind.read(&mut devices);
-                let (_holds, held) = async_channel::unbounded();
                 watch(
                     &bus,
                     kind,
@@ -1190,6 +1591,7 @@ mod tests {
                     drive: "/drive".into(),
                     label: String::new(),
                     uuid: String::new(),
+                    size: 0,
                     ignored,
                     symlinks: Vec::new(),
                 }),
@@ -1265,6 +1667,239 @@ mod tests {
             erased: true,
         });
         assert_eq!(devices.take_unmounted().len(), 1);
+    }
+
+    /// Asks `devices` to lend `drive`.
+    fn ask(devices: &mut Devices, drive: DriveId) -> (Option<Loan>, Asked) {
+        let (lent, is_lent) = async_channel::bounded(1);
+        let interrupt = Arc::new(Interrupt::new());
+        let loan = devices.hold(Hold::Write {
+            drive,
+            interrupt: Arc::clone(&interrupt),
+            lent,
+        });
+        (loan, Asked { interrupt, is_lent })
+    }
+
+    /// What the one that asked for a drive holds.
+    struct Asked {
+        interrupt: Arc<Interrupt>,
+        is_lent: async_channel::Receiver<Result<Writable, WriteError>>,
+    }
+
+    impl Asked {
+        fn refusal(&self) -> Option<WriteError> {
+            self.is_lent.try_recv().ok()?.err()
+        }
+    }
+
+    #[test]
+    fn the_largest_file_system_that_is_mounted_is_lent_once() -> TestResult {
+        let at = [Some("/run/media/boot"), Some("/run/media/a"), None];
+        let mut devices = devices(&at, false);
+        for (path, size) in [("/block/0", 1), ("/block/1", 9), ("/block/2", 10)] {
+            if let Some(object) = devices.objects.get_mut(path) {
+                object.block.get_or_insert_default().size = size;
+            }
+        }
+        let asked = devices.take_unmounted();
+        devices.mounted("/block/2", asked[0].1, None);
+        let before = devices.drives();
+        let id = before[0].id;
+
+        assert_eq!(
+            ask(&mut devices, DriveId(9)).1.refusal(),
+            Some(WriteError::Gone)
+        );
+        let (loan, asked) = ask(&mut devices, id);
+        let loan = loan.map(|loan| (loan.path, loan.attempt, loan.there));
+        let Some((path, attempt, there)) = loan else {
+            unreachable!("{:?}", asked.refusal())
+        };
+        assert_eq!(path, "/block/1");
+        assert_eq!(
+            ask(&mut devices, id).1.refusal(),
+            Some(WriteError::Busy),
+            "it is lent"
+        );
+        let unmounted = Properties::from([(
+            "MountPoints".to_owned(),
+            Variant::from(Vec::<Vec<u8>>::new()).try_into_owned()?,
+        )]);
+        devices.update(&path, FILESYSTEM, &unmounted);
+        assert_eq!(devices.take_unmounted(), []);
+        assert_eq!(devices.drives(), before);
+
+        devices.given_back(&path, attempt, Some(Mount::At("/run/media/a".into())));
+        assert_eq!(devices.drives(), before);
+        assert!(there.is_closed());
+        assert_eq!(asked.interrupt.get(), None);
+        assert!(ask(&mut devices, id).0.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_without_a_mount_is_not_lent() {
+        let mut devices = devices(&[None], false);
+        let asked = devices.take_unmounted();
+        devices.mounted("/block/0", asked[0].1, None);
+        let id = devices.drives()[0].id;
+        assert_eq!(
+            ask(&mut devices, id).1.refusal(),
+            Some(WriteError::ReadOnly)
+        );
+    }
+
+    #[test]
+    fn a_drive_that_goes_while_it_is_lent_ends_the_copy_and_comes_back_as_another() {
+        let mut devices = devices(&[Some("/run/media/a")], false);
+        devices.take_unmounted();
+        let id = devices.drives()[0].id;
+        let (loan, asked) = ask(&mut devices, id);
+        let object = devices.objects.remove("/block/0").unwrap_or_default();
+        devices.forget_gone();
+        assert_eq!(asked.interrupt.get(), Some(Interruption::DriveRemoved));
+        assert!(loan.as_ref().is_some_and(|loan| loan.there.is_closed()));
+        assert_eq!(devices.drives(), []);
+
+        devices.objects.insert("/block/0".into(), object);
+        devices.take_unmounted();
+        let back = devices.drives();
+        assert_ne!(back[0].id, id);
+        let attempt = loan.map_or(0, |loan| loan.attempt);
+        devices.given_back("/block/0", attempt, Some(Mount::Failed));
+        assert_eq!(devices.drives(), back, "it is not the drive that was lent");
+    }
+
+    #[test]
+    fn a_disk_to_erase_is_waited_for_until_the_copy_to_it_ends() {
+        let mut devices = devices(&[Some("/run/media/a")], false);
+        devices.take_unmounted();
+        let id = devices.drives()[0].id;
+        let (loan, asked) = ask(&mut devices, id);
+        let (quiet, is_quiet) = async_channel::bounded(1);
+        let drive = "/drive".to_owned();
+        devices.hold(Hold::Take { drive, quiet });
+        devices.tell_quiet();
+        assert_eq!(devices.drives(), []);
+        assert_eq!(asked.interrupt.get(), Some(Interruption::DriveRemoved));
+        assert!(is_quiet.try_recv().is_err());
+        let attempt = loan.map_or(0, |loan| loan.attempt);
+        devices.given_back("/block/0", attempt, Some(Mount::At("/run/media/a".into())));
+        devices.tell_quiet();
+        assert_eq!(is_quiet.try_recv(), Ok(()));
+        assert_eq!(devices.drives(), []);
+    }
+
+    #[test]
+    fn a_drive_that_a_shell_left_writable_is_mounted_again() -> TestResult {
+        let mut devices = devices(&[Some("/run/media/a"), Some("/run/media/b")], false);
+        let asked = devices.take_unmounted_where(|at| at == Path::new("/run/media/a"));
+        let [(path, attempt, Access::ReadOnlyAgain)] = asked.as_slice() else {
+            return Err(format!("{asked:?}").into());
+        };
+        assert_eq!(devices.drives(), []);
+        devices.mounted(path, *attempt, Some("/run/media/a".into()));
+        assert_eq!(devices.take_unmounted_where(|_| true), []);
+        assert_eq!(devices.drives()[0].mounts.len(), 2);
+
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let (udisks, client, loan, _) = loan(&bus, dir.path(), BUSY_RETRY)?;
+        let at = block_on(mount_for(&client, &loan.path, Access::ReadOnlyAgain))?;
+        assert_eq!(at, dir.path());
+        assert_eq!(udisks.mounts(USB.name)?, ["ro", "ro"]);
+        Ok(())
+    }
+
+    /// A drive mounted on a bus of its own, and a loan of it that waits for `idle_within` only.
+    fn loan(
+        bus: &SystemBus,
+        dir: &Path,
+        idle_within: Duration,
+    ) -> Result<(FakeUdisks, Connection, Loan, Asked), Box<dyn std::error::Error>> {
+        let udisks = FakeUdisks::start(bus.address())?;
+        udisks.plug(&FakeDrive {
+            mounts_at: Some(dir),
+            ..USB
+        })?;
+        let client = block_on(Builder::address(bus.address()).build())?;
+        let path = format!("/org/freedesktop/UDisks2/block_devices/{}", USB.name);
+        block_on(mount(&client, &path, READ_ONLY))?;
+        let (there, stays) = async_channel::bounded(1);
+        // It never goes.
+        std::mem::forget(there);
+        let (lent, is_lent) = async_channel::bounded(1);
+        let loan = Loan {
+            path,
+            attempt: 1,
+            there: stays,
+            lent,
+            idle_within,
+            idle_after_within: idle_within,
+        };
+        let interrupt = Arc::new(Interrupt::new());
+        Ok((udisks, client, loan, Asked { interrupt, is_lent }))
+    }
+
+    #[test]
+    fn a_drive_that_something_reads_is_busy_and_stays_as_it_is() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let (udisks, client, loan, asked) = loan(&bus, dir.path(), BUSY_RETRY)?;
+        udisks.set_busy(USB.name, true)?;
+        let ended = block_on(lend(&client, loan));
+        assert_eq!(ended.mount, None);
+        ended.answer.send();
+        assert_eq!(asked.refusal(), Some(WriteError::Busy));
+        assert_eq!(udisks.mounts(USB.name)?, ["ro"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_that_is_read_at_the_end_of_a_copy_stays_writable_and_says_so() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let (udisks, client, loan, asked) = loan(&bus, dir.path(), BUSY_RETRY)?;
+        let (ended, can_be_removed) = block_on(future::join(
+            async {
+                let ended = lend(&client, loan).await;
+                let mount = ended.mount;
+                ended.answer.send();
+                mount
+            },
+            async {
+                let writable = asked.is_lent.recv().await??;
+                udisks.set_busy(USB.name, true)?;
+                Ok::<_, Box<dyn std::error::Error>>(writable.give_back().await)
+            },
+        ));
+        assert!(!can_be_removed?);
+        assert_eq!(ended, Some(Mount::At(dir.path().into())));
+        assert_eq!(udisks.mounts(USB.name)?, ["ro", "rw"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_that_cannot_be_mounted_again_can_be_removed() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let udisks = FakeUdisks::start(bus.address())?;
+        udisks.plug(&FakeDrive {
+            mounts_at: Some(dir.path()),
+            ..USB
+        })?;
+        let (reports, holds) = follow_and_hold(&bus)?;
+        let id = reports.recv_timeout(TIMEOUT)?[0].id;
+        let interrupt = Arc::new(Interrupt::new());
+        let writable = block_on(write(id, Arc::clone(&interrupt), &holds))?;
+        udisks.refuse(USB.name, Some("ro"))?;
+        assert!(block_on(writable.give_back()));
+        let drives = reports.recv_timeout(TIMEOUT)?;
+        assert_eq!(drives[0].id, id);
+        assert_eq!(drives[0].mounts, Vec::<PathBuf>::new(), "it cannot be read");
+        assert_eq!(interrupt.get(), None);
+        Ok(())
     }
 
     #[test]

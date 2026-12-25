@@ -1,0 +1,19 @@
+[package]
+name = "hearth-album"
+description = "The album: the pictures and clips of games on the console, and their copies on USB drives"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-games = { path = "../hearth-games" }
+png = "0.18"
+rustix = { version = "1", features = ["fs"] }
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

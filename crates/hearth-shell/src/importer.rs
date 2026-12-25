@@ -126,10 +126,10 @@ impl Finds {
 
 /// Reports at most once per [`PROGRESS_INTERVAL`].
 #[derive(Default)]
-struct Throttle(Option<Instant>);
+pub(crate) struct Throttle(Option<Instant>);
 
 impl Throttle {
-    fn ready(&mut self) -> bool {
+    pub(crate) fn ready(&mut self) -> bool {
         let ready = self
             .0
             .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);

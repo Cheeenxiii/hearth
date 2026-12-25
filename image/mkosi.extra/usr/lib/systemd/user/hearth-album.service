@@ -1,0 +1,20 @@
+[Unit]
+Description=Hearth album
+# The bus starts it at the first request, and it leaves once it has had none for a
+# while (ADR 0086). It asks the compositor for the pictures.
+After=hearth-compositor.service
+PartOf=hearth-session.target
+
+[Service]
+# Beside the games, and below each of them.
+Slice=hearth-games.slice
+CPUWeight=10
+IOSchedulingPriority=7
+Type=dbus
+BusName=org.hearth.Album1
+# It says that it ends before it gives up its name.
+NotifyAccess=main
+ExecStart=/usr/bin/hearth-album
+# It reads the picture of every game, and has no use for a network.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
