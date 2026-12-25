@@ -67,6 +67,12 @@ use crate::state::{FrameId, Hearth, State};
 /// Scan-out formats, in order of preference.
 const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Xrgb8888, Fourcc::Argb8888];
 
+/// The primary plane may show a client's buffer in any format it accepts, not
+/// only in the one the compositor draws in: a game's buffer rarely has the
+/// modifier the compositor chose.
+const FRAME_FLAGS: FrameFlags =
+    FrameFlags::DEFAULT.union(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY);
+
 type OutputManager = DrmOutputManager<
     GbmAllocator<DrmDeviceFd>,
     GbmFramebufferExporter<DrmDeviceFd>,
@@ -266,7 +272,7 @@ impl Drm {
 
         let result = surface
             .drm_output
-            .render_frame(&mut gpu.renderer, &elements, BG_BASE, FrameFlags::DEFAULT)
+            .render_frame(&mut gpu.renderer, &elements, BG_BASE, FRAME_FLAGS)
             .context("cannot render a frame")?;
         let is_empty = result.is_empty;
         if let Some(feedback) = &surface.feedback {
