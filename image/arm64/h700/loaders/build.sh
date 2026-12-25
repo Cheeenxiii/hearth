@@ -33,8 +33,8 @@ cp "$here/u-boot.config" board/sunxi/hearth.config
 cp "$here/u-boot.env" board/sunxi/hearth.env
 make anbernic_rg35xx_h700_defconfig hearth.config
 
-# The chip looks here, and the first partition starts at 1 MiB.
-limit=$((1024 * 1024 - 128 * 1024))
+# write.sh puts it at 256 KiB, and the first partition starts at 1 MiB.
+limit=$((1024 * 1024 - 256 * 1024))
 tree=allwinner/hearth
 sed -i "s|^CONFIG_DEFAULT_DEVICE_TREE=.*|CONFIG_DEFAULT_DEVICE_TREE=\"$tree\"|
     s|^CONFIG_OF_LIST=.*|CONFIG_OF_LIST=\"$tree\"|" .config
