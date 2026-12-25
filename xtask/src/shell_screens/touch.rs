@@ -137,6 +137,14 @@ pub fn capture_all(
             .is_some_and(|row| layout.shows_row_start(row)),
         "the row did not come back to its start"
     );
+    finger.drag_and_return(right, left)?;
+    captures.last = None;
+    captures.take(
+        "home-returned",
+        STILL,
+        &shows_home,
+        "home under a finger that came back",
+    )?;
     finger.press(layout.first_tile())?;
     captures.take(
         "game-without-controller",
@@ -205,6 +213,13 @@ impl Finger<'_> {
     fn drag(&self, from: Place, to: Place) -> Result<()> {
         self.move_down(from, to)?;
         thread::sleep(REST);
+        self.up()
+    }
+
+    /// Goes away and lifts where it landed.
+    fn drag_and_return(&self, from: Place, to: Place) -> Result<()> {
+        self.move_down(from, to)?;
+        self.at("motion", from)?;
         self.up()
     }
 

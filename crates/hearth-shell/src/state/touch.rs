@@ -34,6 +34,12 @@ pub enum Touch {
     Landed {
         finger: i32,
     },
+    /// It moved further than a tap does. The view can still report a tap:
+    /// before Qt 6.10, a `TapHandler` misses the moves of a finger that
+    /// scrolls what it is in.
+    Moved {
+        finger: i32,
+    },
     Tapped {
         finger: i32,
         element: Element,
@@ -60,6 +66,8 @@ pub(super) struct Touched {
     /// The finger that acts: the first one down, unless it woke the console,
     /// until a press or a change of what is in front.
     finger: Option<i32>,
+    /// Whether it moved too far to tap, even if it came back.
+    moved: bool,
     /// A choice that closes a game: tapped once, it acts at the next tap.
     armed: Option<Accepts>,
     /// The list whose focus a finger scrolled out of view.
@@ -136,9 +144,16 @@ impl Shell {
                 if !self.is_typing() {
                     let woke = self.swallowed() || self.idle.activity(self.now_ms);
                     self.touch.finger = (!woke).then_some(finger);
+                    self.touch.moved = false;
                     if woke {
                         self.touch.armed = None;
                     }
+                }
+                Vec::new()
+            }
+            Touch::Moved { finger } => {
+                if self.touch.finger == Some(finger) {
+                    self.touch.moved = true;
                 }
                 Vec::new()
             }
@@ -149,7 +164,7 @@ impl Shell {
                 Vec::new()
             }
             Touch::Tapped { finger, .. } | Touch::Back { finger } | Touch::Dismissed { finger }
-                if self.touch.finger != Some(finger) =>
+                if self.touch.moved || self.touch.finger != Some(finger) =>
             {
                 Vec::new()
             }

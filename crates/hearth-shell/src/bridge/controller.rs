@@ -1858,6 +1858,9 @@ pub mod ffi {
         /// `finger` is the id of its point.
         #[qinvokable]
         fn touch_landed(self: Pin<&mut ShellController>, finger: i32);
+        /// It moved further than a tap does.
+        #[qinvokable]
+        fn touch_moved(self: Pin<&mut ShellController>, finger: i32);
         /// It tapped the element at `index` of `list`.
         #[qinvokable]
         fn touch_tapped(

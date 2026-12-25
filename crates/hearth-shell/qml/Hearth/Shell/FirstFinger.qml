@@ -30,6 +30,9 @@ Item {
     }
 
     PointHandler {
+        // Whether it is further from where it landed than a tap goes.
+        readonly property bool far: active && Math.max(Math.abs(point.position.x - point.pressPosition.x), Math.abs(point.position.y - point.pressPosition.y)) > dragThreshold
+
         acceptedDevices: PointerDevice.TouchScreen
         onActiveChanged: {
             if (active) {
@@ -38,5 +41,7 @@ Item {
             }
             Motion.touched = active && root.shell.touchActs;
         }
+        onFarChanged: if (far)
+            root.shell.touchMoved(point.id)
     }
 }

@@ -13797,6 +13797,26 @@ fn only_the_first_finger_acts() -> TestResult {
 }
 
 #[test]
+fn a_finger_that_moved_does_not_tap_until_it_lands_again() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    let finger = FINGER;
+    let element = Element {
+        list: List::RecentRow,
+        index: ROW_SLOTS,
+    };
+    console.input(Input::Touch(Touch::Landed { finger }));
+    console.input(Input::Touch(Touch::Moved { finger }));
+    console.input(Input::Touch(Touch::Tapped { finger, element }));
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+
+    console.touch(Touch::Tapped { finger, element });
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
 fn the_touch_that_lights_the_screen_does_nothing_else() -> TestResult {
     let mut settings = attended();
     settings.preferences.screen_off = ScreenOff::TwoMinutes;

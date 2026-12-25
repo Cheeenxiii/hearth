@@ -1032,6 +1032,10 @@ impl ShellController {
         self.handle_now(Input::Touch(Touch::Landed { finger }));
     }
 
+    pub(crate) fn touch_moved(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Moved { finger }));
+    }
+
     pub(crate) fn touch_tapped(
         self: Pin<&mut Self>,
         finger: i32,
