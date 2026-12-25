@@ -1,0 +1,19 @@
+Link the renderer with the OpenGL ES it calls
+
+Only the library that uses the renderer named OpenGL ES, ahead of the renderer in
+the linker's order: one that keeps what is needed so far alone dropped it, and
+the core was left with calls to nothing.
+
+diff --git a/Common/CMakeLists.txt b/Common/CMakeLists.txt
+index e80b97ca..2c0d5dd6 100644
+--- a/Common/CMakeLists.txt
++++ b/Common/CMakeLists.txt
+@@ -436,6 +436,8 @@ if(TARGET Ext::GLEW)
+ 	target_link_libraries(Common Ext::GLEW)
+ endif()
+ 
++target_link_libraries(Common ${OPENGL_LIBRARIES})
++
+ if(APPLE AND NOT LIBRETRO)
+ 	target_link_libraries(Common "-framework Metal" "-framework QuartzCore")
+ endif()
