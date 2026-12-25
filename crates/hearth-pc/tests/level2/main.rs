@@ -347,6 +347,26 @@ wineserver -w
 }
 
 #[test]
+fn an_installer_with_a_display_is_left_to_the_player() -> TestResult {
+    let mut console = Console::new()?;
+    assert_eq!(console.install_on(Some("wayland-7"), "inno", "")?, Some(0));
+    let installer = console.path("drive/setup quest.exe");
+    let installer = installer.to_str().unwrap_or_default().replace('/', r"\");
+    assert_eq!(
+        console.log(),
+        format!(
+            r"prepared
+wineserver -w
+on wayland-7: Z:{installer} /NORESTART /SP-
+wineserver -k
+wineserver -w
+"
+        )
+    );
+    Ok(())
+}
+
+#[test]
 fn an_installer_that_fails_is_told_from_one_that_asks_for_a_restart() -> TestResult {
     // 3010, as Linux gives it.
     let restart = "exit 194";

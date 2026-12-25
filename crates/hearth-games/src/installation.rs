@@ -4,18 +4,25 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::sync::Arc;
 
 use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 
-use crate::games::{AbandonedUnit, Error, Games, Result, absolute_utf8};
+use crate::games::{AbandonedUnit, Error, Games, Result, UnitHandle, absolute_utf8};
 use crate::manifest::InstallerKind;
-use crate::unit::{InstallationPlan, Termination, UnitName, address_families, installer_path};
+use crate::security_context::ProgramKind;
+use crate::unit::{
+    InstallationPlan, RuntimePaths, Termination, UnitName, address_families, installer_path,
+};
 use crate::{Engine, Exit, SystemId};
 
-/// Exit status of an engine whose installer failed or waits for an answer, or whose program
-/// refused the player's files.
+/// Exit status of an engine whose installer failed, or whose program refused the player's
+/// files.
 const REFUSED: i32 = 3;
+
+/// Exit status of an engine whose installer waits for an answer.
+const ASKS: i32 = 5;
 
 /// What to install.
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +114,81 @@ fn tell(text: &str, progress: &mut impl FnMut(u32)) {
     }
 }
 
+impl Installation<'_> {
+    fn files(&self) -> Result<Vec<&str>> {
+        self.files.iter().map(|file| absolute_utf8(file)).collect()
+    }
+
+    fn plan<'a>(
+        &'a self,
+        unit: &'a UnitName,
+        files: &'a [&'a str],
+        is_shown: bool,
+        paths: &'a RuntimePaths,
+    ) -> Result<InstallationPlan<'a>> {
+        let staging_dir = absolute_utf8(self.staging_dir)?;
+        let installer = installer_path(absolute_utf8(self.installer)?);
+        let engine = self.engine;
+        let (program, command) = engine
+            .install_command(self.kind, &installer, staging_dir)
+            .ok_or_else(|| Error::InstallsNothing(engine.id().to_owned()))?;
+        Ok(InstallationPlan {
+            unit,
+            program,
+            command,
+            engine: Some(engine.id()),
+            files,
+            content_dir: None,
+            staging_dir,
+            address_families: address_families(SystemId::Pc),
+            is_shown,
+            paths,
+        })
+    }
+}
+
+/// What the end of an installer's unit means.
+fn installed(exit: Exit) -> Result<()> {
+    match exit {
+        Exit::Normal => Ok(()),
+        Exit::Crashed(Termination::Status(REFUSED)) => Err(Error::InstallerFailed),
+        Exit::Crashed(Termination::Status(ASKS)) => Err(Error::InstallerAsks),
+        exit => Err(Error::InstallationFailed(exit)),
+    }
+}
+
+/// An installer that the player answers. Clones share its unit, which goes on when they are
+/// dropped: [`close`](Self::close) ends it.
+#[derive(Clone, Debug)]
+pub struct OpenInstaller(Arc<UnitHandle>);
+
+impl OpenInstaller {
+    /// The unit's name, also the instance id of its Wayland security context.
+    pub fn unit(&self) -> &UnitName {
+        self.0.name()
+    }
+
+    /// Freezes it. [`Error::Ended`] if it ended instead.
+    pub async fn pause(&self) -> Result<()> {
+        self.0.freeze().await
+    }
+
+    /// Thaws it. [`Error::Ended`] if it ended instead.
+    pub async fn resume(&self) -> Result<()> {
+        self.0.thaw().await
+    }
+
+    /// Kills it, frozen or not; [`ended`](Self::ended) then tells when it has ended.
+    pub async fn close(&self) -> Result<()> {
+        self.0.kill().await
+    }
+
+    /// Waits until it ends: whether it installed the game.
+    pub async fn ended(&self) -> Result<()> {
+        installed(self.0.ended().await?)
+    }
+}
+
 impl Games {
     /// Runs an installer to its end, unattended and without a display, and calls `progress`
     /// with how far it is, in thousandths. A game may run meanwhile, and comes first. When
@@ -119,44 +201,37 @@ impl Games {
         mut progress: impl FnMut(u32),
         cancelled: impl Future<Output = ()>,
     ) -> Result<()> {
-        let Installation {
-            engine,
-            kind,
-            installer,
-            files,
-            staging_dir,
-        } = installation;
-        let staging_dir = absolute_utf8(staging_dir)?;
-        let files = files
-            .iter()
-            .map(|file| absolute_utf8(file))
-            .collect::<Result<Vec<_>>>()?;
-        let installer = installer_path(absolute_utf8(installer)?);
-        let (program, command) = engine
-            .install_command(kind, &installer, staging_dir)
-            .ok_or_else(|| Error::InstallsNothing(engine.id().to_owned()))?;
+        let unit = UnitName::generate_installation();
+        let files = installation.files()?;
         let exit = self
             .run_installation(
-                InstallationPlan {
-                    unit: &UnitName::generate_installation(),
-                    program,
-                    command,
-                    engine: Some(engine.id()),
-                    files: &files,
-                    content_dir: None,
-                    staging_dir,
-                    address_families: address_families(SystemId::Pc),
-                    paths: self.paths(),
-                },
+                installation.plan(&unit, &files, false, self.paths())?,
                 |text| tell(text, &mut progress),
                 cancelled,
             )
             .await?;
-        match exit {
-            Exit::Normal => Ok(()),
-            Exit::Crashed(Termination::Status(REFUSED)) => Err(Error::InstallerRefused),
-            exit => Err(Error::InstallationFailed(exit)),
+        installed(exit)
+    }
+
+    /// Runs an installer in front of the player, who answers it with a pointer, and returns
+    /// once its unit runs. The shell keeps it apart from any game, of which one at most is in
+    /// front. Whatever fails, what is in the staging directory is worth nothing.
+    pub async fn open_installer(&self, installation: Installation<'_>) -> Result<OpenInstaller> {
+        let unit = UnitName::generate_installation();
+        let files = installation.files()?;
+        let properties = installation
+            .plan(&unit, &files, true, self.paths())?
+            .properties();
+        let context = self
+            .security_context(ProgramKind::WithPointer, installation.engine, &unit)
+            .await?;
+        let mut abandoned = AbandonedUnit::new(self, &unit);
+        let started = self.start_unit(&unit, &properties, Some(context)).await;
+        if started.is_err() {
+            self.end_unit(&unit).await;
         }
+        abandoned.unit = None;
+        Ok(OpenInstaller(Arc::new(started?)))
     }
 
     /// Has the program of a recipe prepare the player's files. `progress`, `cancelled` and a
@@ -189,6 +264,7 @@ impl Games {
                     content_dir: Some(content_dir),
                     staging_dir: absolute_utf8(&setup)?,
                     address_families: address_families(SystemId::Native),
+                    is_shown: false,
                     paths: self.paths(),
                 },
                 |text| tell(text, &mut progress),
@@ -235,6 +311,7 @@ impl Games {
                     content_dir: None,
                     staging_dir: directory,
                     address_families: &["AF_UNIX"],
+                    is_shown: false,
                     paths: self.paths(),
                 },
                 |_| {},
