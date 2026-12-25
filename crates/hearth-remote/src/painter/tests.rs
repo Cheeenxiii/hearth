@@ -1,11 +1,14 @@
 use std::ffi::c_void;
+use std::fs::File;
+use std::io::Write as _;
+use std::os::fd::AsFd as _;
 
 use anyhow::{Context as _, Result};
 use glow::HasContext as _;
-use hearth_decoder::MemoryPlane;
+use hearth_decoder::{GpuLayer, GpuPlane, MemoryPlane};
 use khronos_egl as egl;
 
-use super::{Painter, Shown, fit, plane_size};
+use super::{GR88, LINEAR, Painter, R8, Shown, fit, plane_size};
 
 /// `EGL_PLATFORM_SURFACELESS_MESA`.
 const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
@@ -217,48 +220,85 @@ fn the_colour_of_two_pixels_is_that_of_the_left_one() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn the_two_samples_of_a_colour_may_be_together() -> Result<()> {
-    let size = (64, 36);
-    let mut window = Window::new(size)?;
-    let painter = window.painter()?;
-    let [y, u, v] = [0, 1, 2].map(|plane| samples(size, QUARTERS, plane, 0));
-    let together: Vec<u8> = u.iter().zip(&v).flat_map(|(&u, &v)| [u, v]).collect();
-    let mut textures = Vec::new();
-    for (plane, internal, format, samples) in [
-        (0, glow::R8, glow::RED, &y),
-        (1, glow::RG8, glow::RG, &together),
-    ] {
-        let (width, height) = plane_size(size, plane);
-        textures.push(painter.texture(None)?);
-        // SAFETY: the context is current, and the samples are as many as are read.
-        unsafe {
-            painter.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            painter.gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                internal.cast_signed(),
-                width.try_into()?,
-                height.try_into()?,
-                0,
-                format,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(samples)),
-            );
-        }
-    }
+/// A picture whose Y, then U and V together, are in one file. The driver that draws on the
+/// processor takes a file for a buffer.
+fn import(painter: &mut Painter, size: (u32, u32), file: &File, modifier: u64) -> Result<()> {
+    let layer = |format, offset| GpuLayer {
+        format,
+        planes: vec![GpuPlane {
+            buffer: file.as_fd(),
+            modifier,
+            offset,
+            pitch: PITCH,
+        }],
+    };
+    let textures = painter.import(size, &[layer(R8, 0), layer(GR88, PITCH * size.1)])?;
     painter.replace(Some(Shown {
         size,
         textures,
         on_gpu: None,
     }));
+    Ok(())
+}
+
+/// More than a line of the pictures that are imported.
+const PITCH: u32 = 256;
+
+#[test]
+fn a_picture_is_drawn_from_the_buffer_that_holds_it() -> Result<()> {
+    let size = (64, 36);
+    let [y, u, v] = [0, 1, 2].map(|plane| samples(size, QUARTERS, plane, 0));
+    let together: Vec<u8> = u.iter().zip(&v).flat_map(|(&u, &v)| [u, v]).collect();
+    let mut file = tempfile::tempfile_in("/dev/shm")?;
+    for line in y.chunks(64).chain(together.chunks(64)) {
+        file.write_all(line)?;
+        file.write_all(&[255; PITCH as usize - 64])?;
+    }
+
+    let mut window = Window::new(size)?;
+    import(window.painter()?, size, &file, LINEAR)?;
     assert_quarters(&window.draw()?, QUARTERS);
+    Ok(())
+}
+
+#[test]
+fn a_refused_picture_leaves_the_last_one() -> Result<()> {
+    let mut window = Window::new((64, 36))?;
+    window.show((64, 36), QUARTERS)?;
+
+    let line = [128; 32];
+    let planes = [32, 16, 8].map(|length| MemoryPlane {
+        samples: &line[..length],
+        pitch: length,
+    });
+    let painter = window.painter()?;
+    assert!(painter.show_memory((32, 1), &planes).is_err());
+    // A layout of a GPU's, whether or not the driver can be told of it.
+    let file = tempfile::tempfile_in("/dev/shm")?;
+    let modifier = 1 << 56 | 1;
+    assert!(import(painter, (64, 36), &file, modifier).is_err());
+    painter.modifiers = false;
+    assert!(import(painter, (64, 36), &file, modifier).is_err());
+
+    assert_quarters(&window.draw()?, QUARTERS);
+    Ok(())
+}
+
+#[test]
+fn a_picture_may_have_an_odd_size() -> Result<()> {
+    let mut window = Window::new((63, 35))?;
+    window.show((63, 35), [RED; 4])?;
+    let pixels = window.draw()?;
+    assert_close(pixels[0][62], RED);
+    assert_close(pixels[34][62], RED);
     Ok(())
 }
 
 #[test]
 fn a_picture_of_another_shape_is_in_the_middle_of_black() -> Result<()> {
     let mut window = Window::new((128, 80))?;
+    window.show((128, 80), [WHITE; 4])?;
+    window.draw()?;
     window.show((64, 36), [WHITE; 4])?;
     let pixels = window.draw()?;
     assert_close(pixels[2][64], BLACK);

@@ -1659,6 +1659,7 @@ dependencies = [
  "glow",
  "hearth-decoder",
  "khronos-egl",
+ "tempfile",
 ]
 
 [[package]]

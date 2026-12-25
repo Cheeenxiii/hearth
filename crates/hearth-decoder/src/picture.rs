@@ -4,7 +4,7 @@ use std::os::fd::BorrowedFd;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use crate::library::{DrmFrame, Frame, MAP_READ};
+use crate::library::{DrmFrame, DrmPlane, Frame, MAP_READ};
 use crate::{Error, Library, Result};
 
 /// A frame of the library's, with what it refers to.
@@ -118,11 +118,13 @@ impl Picture {
         (fields.width.unsigned_abs(), fields.height.unsigned_abs())
     }
 
-    pub fn planes(&self) -> Planes<'_> {
+    pub fn planes(&self) -> Result<Planes<'_>> {
         if self.on_gpu {
-            Planes::Gpu(self.gpu_layers())
+            let layers = self.gpu_layers().ok_or(Error::Layers)?;
+            Ok(Planes::Gpu(layers))
         } else {
-            Planes::Memory([0, 1, 2].map(|plane| self.memory_plane(plane)))
+            let planes = [0, 1, 2].map(|plane| self.memory_plane(plane));
+            Ok(Planes::Memory(planes))
         }
     }
 
@@ -145,31 +147,35 @@ impl Picture {
         MemoryPlane { samples, pitch }
     }
 
-    fn gpu_layers(&self) -> Vec<GpuLayer<'_>> {
+    /// Nothing if the description does not hold together.
+    fn gpu_layers(&self) -> Option<Vec<GpuLayer<'_>>> {
         // SAFETY: a frame mapped to `drm_prime` has its description there.
         let picture = unsafe { &*self.frame.fields().data[0].cast::<DrmFrame>() };
-        let count = |count: i32| usize::try_from(count).unwrap_or(0);
-        let objects = &picture.objects[..count(picture.object_count).min(picture.objects.len())];
-        let layers = picture.layers.iter().take(count(picture.layer_count));
+        let objects = first(&picture.objects, picture.object_count)?;
+        let layers = first(&picture.layers, picture.layer_count)?;
+        let plane = |plane: &DrmPlane| {
+            let object = objects.get(usize::try_from(plane.object).ok()?)?;
+            Some(GpuPlane {
+                // SAFETY: the descriptor is open for as long as the frame.
+                buffer: unsafe { BorrowedFd::borrow_raw(object.fd) },
+                modifier: object.modifier,
+                offset: plane.offset.try_into().ok()?,
+                pitch: plane.pitch.try_into().ok()?,
+            })
+        };
         layers
-            .map(|layer| GpuLayer {
-                format: layer.format,
-                planes: layer
-                    .planes
-                    .iter()
-                    .take(count(layer.plane_count))
-                    .filter_map(|plane| {
-                        let object = objects.get(usize::try_from(plane.object).ok()?)?;
-                        Some(GpuPlane {
-                            // SAFETY: the descriptor is open for as long as the frame.
-                            buffer: unsafe { BorrowedFd::borrow_raw(object.fd) },
-                            modifier: object.modifier,
-                            offset: plane.offset.try_into().ok()?,
-                            pitch: plane.pitch.try_into().ok()?,
-                        })
-                    })
-                    .collect(),
+            .iter()
+            .map(|layer| {
+                let planes = first(&layer.planes, layer.plane_count)?;
+                Some(GpuLayer {
+                    format: layer.format,
+                    planes: planes.iter().map(plane).collect::<Option<_>>()?,
+                })
             })
             .collect()
     }
+}
+
+fn first<T>(all: &[T], count: i32) -> Option<&[T]> {
+    all.get(..usize::try_from(count).ok()?)
 }

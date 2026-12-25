@@ -85,7 +85,7 @@ fn libraries() -> Result<PathBuf> {
 /// Checks that a picture is of the size asked for, and of [`COLOUR`] where the pointer is not.
 fn check(picture: &Picture) -> Result<()> {
     ensure!(picture.size() == (1280, 720), "{:?}", picture.size());
-    let Planes::Memory([y, u, v]) = picture.planes() else {
+    let Planes::Memory([y, u, v]) = picture.planes()? else {
         bail!("no GPU decodes here");
     };
     let samples = [

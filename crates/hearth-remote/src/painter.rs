@@ -58,6 +58,12 @@ const DMA_BUF_PLANES: [[egl::Attrib; 5]; 4] = [
     [0x3278, 0x3279, 0x327A, 0x3447, 0x3448],
     [0x3440, 0x3441, 0x3442, 0x3449, 0x344A],
 ];
+/// `DRM_FORMAT_R8`: one sample.
+const R8: u32 = 0x2020_3852;
+/// `DRM_FORMAT_GR88`: U, then V.
+const GR88: u32 = 0x3838_5247;
+/// `DRM_FORMAT_MOD_LINEAR`: line after line.
+const LINEAR: u64 = 0;
 /// `DRM_FORMAT_MOD_INVALID`: the driver knows the layout by itself.
 const NO_MODIFIER: u64 = 0x00ff_ffff_ffff_ffff;
 
@@ -132,7 +138,7 @@ impl Painter {
     /// Takes the picture to draw from now on.
     pub fn show(&mut self, picture: Picture) -> anyhow::Result<()> {
         let size = picture.size();
-        match picture.planes() {
+        match picture.planes()? {
             Planes::Memory(planes) => self.show_memory(size, &planes),
             Planes::Gpu(layers) => {
                 let textures = self.import(size, &layers)?;
@@ -148,14 +154,29 @@ impl Painter {
     }
 
     fn show_memory(&mut self, size: (u32, u32), planes: &[MemoryPlane<'_>]) -> anyhow::Result<()> {
+        for (index, plane) in planes.iter().enumerate() {
+            let (width, height) = plane_size(size, index);
+            let length = plane.pitch * height.saturating_sub(1) as usize + width as usize;
+            ensure!(
+                plane.pitch >= width as usize && plane.samples.len() >= length,
+                "a plane is too short"
+            );
+        }
         if self
             .shown
             .as_ref()
             .is_none_or(|shown| shown.size != size || shown.on_gpu.is_some())
         {
-            let textures = (0..planes.len())
-                .map(|plane| self.texture(Some(plane_size(size, plane))))
-                .collect::<anyhow::Result<_>>()?;
+            let mut textures = Vec::new();
+            for plane in 0..planes.len() {
+                match self.texture(Some(plane_size(size, plane))) {
+                    Ok(texture) => textures.push(texture),
+                    Err(error) => {
+                        self.delete(&textures);
+                        return Err(error);
+                    }
+                }
+            }
             self.replace(Some(Shown {
                 size,
                 textures,
@@ -165,11 +186,6 @@ impl Painter {
         let textures = self.shown.iter().flat_map(|shown| &shown.textures);
         for (index, (plane, &texture)) in planes.iter().zip(textures).enumerate() {
             let (width, height) = plane_size(size, index);
-            let length = plane.pitch * height.saturating_sub(1) as usize + width as usize;
-            ensure!(
-                plane.pitch >= width as usize && plane.samples.len() >= length,
-                "a plane is too short"
-            );
             // SAFETY: the context is current, with no other way of reading samples than the two
             // that are set here. The texture has this size, and the samples are as many as are
             // read, by the check above.
@@ -194,16 +210,16 @@ impl Painter {
         self.check("take the picture")
     }
 
-    /// Makes textures of a decoder's buffers. Unverified: no GPU has decoded yet.
+    /// Makes textures of a decoder's buffers. Unverified with those of a GPU.
     fn import(
         &self,
         size: (u32, u32),
         layers: &[GpuLayer<'_>],
     ) -> anyhow::Result<Vec<glow::Texture>> {
+        let formats: Vec<u32> = layers.iter().map(|layer| layer.format).collect();
         ensure!(
-            matches!(layers.len(), 2 | 3),
-            "a picture of {} layers",
-            layers.len()
+            matches!(formats[..], [R8, GR88] | [R8, R8, R8]),
+            "a picture in the unknown formats {formats:#x?}"
         );
         let image_to_texture = self
             .image_to_texture
@@ -261,6 +277,14 @@ impl Painter {
                 ]);
             }
         }
+        ensure!(
+            self.modifiers
+                || layer
+                    .planes
+                    .iter()
+                    .all(|plane| matches!(plane.modifier, LINEAR | NO_MODIFIER)),
+            "the driver cannot be told the layout of the decoder's buffer"
+        );
         attributes.push(egl::ATTRIB_NONE);
         // SAFETY: an image of a buffer is made without a context nor a client buffer.
         unsafe {
@@ -307,6 +331,10 @@ impl Painter {
                     width.try_into()?,
                     height.try_into()?,
                 );
+            }
+            if let Err(error) = self.check("make a texture") {
+                gl.delete_texture(texture);
+                return Err(error);
             }
             Ok(texture)
         }

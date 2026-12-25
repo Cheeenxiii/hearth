@@ -35,6 +35,8 @@ pub enum Error {
     /// It never will: only another decoder, or another stream, helps.
     #[error("the GPU does not decode this stream")]
     NotOnGpu,
+    #[error("the GPU describes its picture in a way that does not hold together")]
+    Layers,
     #[error("there is no memory left for a picture")]
     Memory,
 }

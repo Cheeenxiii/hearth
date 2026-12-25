@@ -13,5 +13,8 @@ glow = "0.18"
 hearth-decoder = { path = "../hearth-decoder" }
 khronos-egl = { version = "6", features = ["static"] }
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
