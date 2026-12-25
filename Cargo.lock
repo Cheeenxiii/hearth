@@ -1593,6 +1593,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-report"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "hearth-system",
+ "rustix 1.1.6",
+ "serde",
+ "signal-hook",
+ "tempfile",
+ "toml",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
@@ -1671,7 +1687,6 @@ dependencies = [
  "clap",
  "evdev",
  "rustix 1.1.6",
- "sd-notify",
  "serde_json",
 ]
 

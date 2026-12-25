@@ -6194,6 +6194,28 @@ fn a_time_zone_applies_from_its_city_and_b_changes_nothing()
     Ok(())
 }
 
+#[test]
+fn a_new_console_offers_the_city_of_its_language() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(Input::Language(french()));
+    console.input(Input::TimeZone("UTC".into()));
+    console.press(Action::Accept);
+    console.input(Input::TimeZones(crate::clock::time_zones(french())?));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.shell.time_zone(),
+        "UTC",
+        "the focus applies nothing"
+    );
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTimeZone(
+            "Europe/Paris".into()
+        ))]
+    );
+    Ok(())
+}
+
 fn clock_answer(zone: &str, taken: bool) -> Input {
     Input::ClockAnswered {
         command: ClockCommand::SetTimeZone(zone.into()),
@@ -11627,6 +11649,49 @@ fn a_console_left_without_a_controller_over_a_game_sleeps_until_one_connects() -
     console.connect(1, None);
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     assert!(console.prompt().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_controller_or_a_keyboard_that_connects_lights_the_screen() -> ImportResult {
+    let connect: [fn(&mut Console) -> Vec<Effect>; 2] = [
+        |console| console.connect(1, None),
+        |console| console.input(Input::Keyboard(KEYBOARD)),
+    ];
+    for connect in connect {
+        for critical in [false, true] {
+            let mut console = left_alone()?;
+            if critical {
+                console.copy(&three_games()?);
+                console.input(battery(5, Charge::Discharging, Warning::Critical));
+            }
+            console.unplug_keyboard();
+            console.wait(3 * MINUTE_MS);
+            assert_eq!(
+                console.lights(),
+                [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+            );
+            connect(&mut console);
+            assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+            assert_eq!(console.shell.critical_dialog_in_front(), critical);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn what_comes_back_by_itself_leaves_the_screen_off() -> TestResult {
+    let mut console = left_alone()?;
+    console.connect(1, None);
+    console.wait(3 * MINUTE_MS);
+    console.lights();
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.unplug_keyboard();
+    console.wait(GRACE_MS);
+    console.connect(1, None);
+    console.input(Input::Keyboard(KEYBOARD));
+    assert_eq!(console.lights(), []);
     Ok(())
 }
 

@@ -260,11 +260,11 @@ struct Plan {
     bluetooth: bool,
     /// Whether the games are of several discs.
     discs: bool,
+    /// Whether the console lacks what its games need.
+    beyond: bool,
     /// Whether there are saves: of the first game, and of one that is not on
     /// the console.
     saves: bool,
-    /// Whether the console lacks what its games need.
-    beyond: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -290,8 +290,8 @@ const INSTALLER: Plan = Plan {
     network_time: false,
     bluetooth: false,
     discs: false,
-    saves: false,
     beyond: false,
+    saves: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -333,8 +333,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -376,8 +376,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -409,8 +409,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -443,8 +443,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // The power key held opens it where a press asks for sleep.
     Plan {
@@ -477,8 +477,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -514,8 +514,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -544,8 +544,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -583,8 +583,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -617,8 +617,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -654,8 +654,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -688,8 +688,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -740,8 +740,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // Over an update online, beside those of the drives.
     Plan {
@@ -783,8 +783,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -827,8 +827,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -879,8 +879,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -906,8 +906,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -932,8 +932,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -959,8 +959,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -996,8 +996,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 0,
@@ -1026,8 +1026,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -1057,8 +1057,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -1088,8 +1088,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -1116,8 +1116,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -1142,8 +1142,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -1177,8 +1177,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -1210,8 +1210,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -1240,8 +1240,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -1270,8 +1270,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 1,
@@ -1300,8 +1300,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -1327,8 +1327,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1364,8 +1364,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // The discs of the game in front.
     Plan {
@@ -1395,8 +1395,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: true,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // On a console that lacks what its games need.
     Plan {
@@ -1426,11 +1426,11 @@ const PLANS: [Plan; 46] = [
         controllers: false,
         players: false,
         networks: false,
-        saves: false,
         bluetooth: false,
         discs: false,
         beyond: true,
         network_time: false,
+        saves: false,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
@@ -1460,8 +1460,8 @@ const PLANS: [Plan; 46] = [
         networks: true,
         network_time: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         bluetooth: false,
     },
     // Over the controllers and the headphones, some paired and others to pair,
@@ -1499,8 +1499,8 @@ const PLANS: [Plan; 46] = [
         networks: false,
         network_time: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         bluetooth: true,
     },
     // Over the controllers of two players, with a game open and without one.
@@ -1537,8 +1537,8 @@ const PLANS: [Plan; 46] = [
         networks: false,
         network_time: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         bluetooth: false,
     },
     // Over a game that the second of two players leaves and joins again.
@@ -1569,8 +1569,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // Over the clock, which the network's time sets.
     Plan {
@@ -1600,8 +1600,8 @@ const PLANS: [Plan; 46] = [
         network_time: true,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     Plan {
         games: 0,
@@ -1630,8 +1630,8 @@ const PLANS: [Plan; 46] = [
         network_time: true,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
     },
     // Over airplane mode, with both radios.
     Plan {
@@ -1659,9 +1659,9 @@ const PLANS: [Plan; 46] = [
         players: false,
         networks: true,
         network_time: false,
-        beyond: false,
         bluetooth: true,
         discs: false,
+        beyond: false,
         saves: false,
     },
     // Over what fills the storage, with a game open and without one.
@@ -1741,8 +1741,8 @@ const PLANS: [Plan; 46] = [
         network_time: false,
         bluetooth: false,
         discs: false,
-        saves: false,
         beyond: false,
+        saves: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
         players: false,
@@ -6320,7 +6320,7 @@ impl State {
                 if self.world.controller?.is_some() {
                     return None;
                 }
-                let missed = self.on_stack(NO_CONTROLLER) || idle && self.shell.game_in_front();
+                let missed = self.on_stack(NO_CONTROLLER) || idle;
                 self.connect_controller(CONTROLLERS[0], None);
                 self.handle(Input::Bluetooth(bluetooth::Event::Paired(Vec::new())));
                 return Some(if missed {
@@ -6342,6 +6342,8 @@ impl State {
                     }
                     return Some(if missed {
                         Happening::Event(&["controller-reconnected"])
+                    } else if idle {
+                        Happening::Event(&["controller-connected"])
                     } else {
                         Happening::Unseen
                     });

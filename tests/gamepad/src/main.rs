@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use sd_notify::NotifyState;
 
 use crate::controller::{Controller, Press};
 use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
@@ -73,9 +72,10 @@ enum Mode {
     /// Starts the first game, kills the shell during play, plays on, and goes
     /// to home and back through the new shell.
     KillShell { recording: PathBuf },
-    /// Imports the games of the USB drive into the empty console, which refuses the damaged one,
-    /// starts the first of them, plays it, closes it and restarts the console; then starts it again
-    /// from home and plays it.
+    /// Chooses the language, the time zone and the time format of a new console, imports the
+    /// games of the USB drive, of which it refuses the damaged one, starts the first of them,
+    /// plays it, closes it and restarts the console; then checks these choices, starts the game
+    /// again from home and plays it.
     Import { recording: PathBuf },
     /// Installs the Windows game of the USB drive on the empty console, starts it, plays it,
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
@@ -113,7 +113,6 @@ fn main() -> Result<()> {
     let Args { handheld, command } = Args::parse();
     let _controller = drive(handheld, command)?;
     println!("done");
-    sd_notify::notify(&[NotifyState::Ready]).context("telling systemd that it is done")?;
     // A player's gamepad stays plugged in: a game whose own goes is paused.
     loop {
         thread::park();
@@ -204,11 +203,12 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
             let recording = read(&recording)?;
             if Driver::is_set_up() {
                 let mut driver = Driver::start(handheld)?;
+                Driver::check_choices()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
                 driver
             } else {
-                let mut driver = Driver::start_with_drive(handheld)?;
+                let mut driver = Driver::start_with_drive_and_choices(handheld)?;
                 driver.import_beside_a_damaged_game()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;

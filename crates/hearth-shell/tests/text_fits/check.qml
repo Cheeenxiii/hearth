@@ -201,7 +201,7 @@ Item {
 
     Component.onCompleted: {
         if (!Qt.fontFamilies().includes(Tokens.fontFamily)) {
-            console.error(`${Tokens.fontFamily} is not installed: see image/fetch-typeface.sh`);
+            console.error(`${Tokens.fontFamily} is not installed: see image/typeface/README.md`);
             Qt.exit(1);
             return;
         }

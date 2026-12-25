@@ -2608,9 +2608,9 @@ impl Shell {
     }
 
     /// Announces the controllers that came and went, but for those that come
-    /// back after the start or the wake. One that goes during a game has a
-    /// dialog instead, unless another takes its place. A film goes on without
-    /// a controller.
+    /// back by themselves. One that goes during a game has a dialog instead,
+    /// unless another takes its place. A film goes on without a controller. A
+    /// player turned on one that comes, which lights the screen.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
@@ -2635,6 +2635,9 @@ impl Shell {
             for number in changes.disconnected {
                 self.controller_notice(NoticeKind::ControllerDisconnected, number);
             }
+        }
+        if !changes.connected.is_empty() {
+            self.idle.activity(self.now_ms);
         }
         for number in changes.connected {
             self.controller_notice(NoticeKind::ControllerConnected, number);
@@ -2999,7 +3002,12 @@ impl Shell {
             }
             Input::TimeZones(zones) => {
                 if self.focused_clock_row() == Some(ClockRow::TimeZone) {
-                    self.zone_lists = Some(ZoneLists::new(zones, self.time_zone()));
+                    let open = if self.first_boot.is_some() {
+                        ZoneLists::of_new_console
+                    } else {
+                        ZoneLists::new
+                    };
+                    self.zone_lists = Some(open(zones, self.time_zone()));
                     self.stop_repeat();
                 }
                 Vec::new()
@@ -3048,7 +3056,9 @@ impl Shell {
                 Vec::new()
             }
             Input::Keyboard(event) => {
-                self.no_controller.keyboard(event);
+                if self.no_controller.keyboard(event) && self.misses_controllers() {
+                    self.idle.activity(self.now_ms);
+                }
                 Vec::new()
             }
             Input::Bluetooth(event) => self.bluetooth_event(event),
@@ -5066,7 +5076,7 @@ impl Shell {
             installer.focus_language(language);
         }
         if let Some(lists) = &mut self.zone_lists {
-            lists.focus_current_city();
+            lists.focus_start_city();
         }
     }
 

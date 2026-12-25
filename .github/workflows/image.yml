@@ -3,6 +3,7 @@
 # changes how the image is built, started, installed, updated or tested, or how
 # real displays are driven. Main runs all of it twice a day, on everything merged
 # since its last run, and also after a merge that changes the keys of its caches.
+# The workflow `release` calls it to build a version and play the scenarios on it.
 name: image
 
 on:
@@ -15,16 +16,24 @@ on:
         description: Power cuts during updates, 100 for a milestone
         type: number
         default: 10
+  workflow_call:
+    inputs:
+      version:
+        description: The version to build, whose files the artifact release-x86-64 holds
+        type: string
+        required: true
   # Only the runs of main save the caches that the others use.
   schedule:
     - cron: "17 3,15 * * *"
-  # What the keys of the packages, the third-party software and Proton are made
-  # from. Until these are saved again, every other run gets or compiles them anew.
+  # What the keys of the packages, the third-party software, Proton and the game
+  # titles are made from. Until these are saved again, every other run gets or
+  # compiles them anew.
   push:
     branches: [main]
     paths:
       - cores/*/patches/*
       - cores/*/recipe.toml
+      - image/fetch-catalogs.sh
       - image/inputplumber/**
       - image/mkosi.conf
       - image/mkosi.conf.d/x86-64/**
@@ -38,7 +47,7 @@ on:
       - xtask/src/licenses/*.rs
 
 concurrency:
-  group: image-${{ github.ref }}
+  group: image-${{ inputs.version }}${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -64,7 +73,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|release|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes
@@ -116,7 +125,7 @@ jobs:
           save: ${{ matrix.save-cache || false }}
       - name: Install the interface typeface
         run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
+          install -D --mode=0644 --target-directory="$HOME/.local/share/fonts" image/typeface/Manrope.ttf
           fc-cache --force
       # The shell starts a game on the systemd user manager, as in the image.
       - name: Start a user service manager
@@ -168,7 +177,7 @@ jobs:
     # One job, so that the scenarios do not wait for a runner again.
     name: Build the image and run what a player does
     needs: scope
-    if: ${{ needs.scope.outputs.image == 'true' && github.event_name != 'pull_request' }}
+    if: ${{ inputs.version || (needs.scope.outputs.image == 'true' && github.event_name != 'pull_request') }}
     runs-on: ubuntu-24.04
     # The image takes up to an hour of it when every core and InputPlumber is compiled.
     timeout-minutes: 120
@@ -221,6 +230,13 @@ jobs:
           key: image-proton-${{ hashFiles('image/proton/*.sh', 'image/proton/patches/*') }}
           restore-keys: image-proton-
 
+      - name: Restore the game titles
+        id: catalogs
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &catalogs out/mkosi/build/catalogs
+          key: image-catalogs-${{ hashFiles('image/fetch-catalogs.sh') }}
+
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
@@ -236,8 +252,19 @@ jobs:
         # The container's overlay root cannot host mkosi's overlay mounts.
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
 
+      - name: Get the key of the release
+        if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-key
+          path: out/release-key
+
+      # A release is this update: the scenarios bring it to the image above.
       - name: Build an update
-        run: cargo --locked xtask update 999.0.0 --workspace-dir "$RUNNER_TEMP/mkosi"
+        env:
+          VERSION: ${{ inputs.version || '999.0.0' }}
+          KEYRING: ${{ inputs.version && 'out/release-key/update.pgp' }}
+        run: cargo --locked xtask update "$VERSION" ${KEYRING:+--update-keyring "$KEYRING"} --workspace-dir "$RUNNER_TEMP/mkosi"
 
       - name: Save the packages of the image
         if: ${{ github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true' }}
@@ -259,6 +286,13 @@ jobs:
         with:
           path: *proton
           key: ${{ steps.proton.outputs.cache-primary-key }}
+
+      - name: Save the game titles
+        if: ${{ github.ref == 'refs/heads/main' && steps.catalogs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *catalogs
+          key: ${{ steps.catalogs.outputs.cache-primary-key }}
 
       - name: Build the game unit checks
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
@@ -306,7 +340,7 @@ jobs:
           install -D --mode=0644 --target-directory="$radios" \
             tests/radios/bluetooth.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
             tests/radios/dnsd.conf
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
+          curl --fail --silent --show-error --location --proto '=https' --retry 8 --output "$radios/bumble.whl" \
             https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
           echo "e31b0f9fc49112538638040f38bfb19feefd7a5038340fc33f1607372f342052  $radios/bumble.whl" \
             | sha256sum --check --strict --quiet
@@ -361,6 +395,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --payload out/payload --timeout 600
 
+      - name: The self-test drive starts the console, reports on the machine and leaves its disk alone
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario self-test --label self-test
+
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --payload out/payload --timeout 300
@@ -368,6 +406,25 @@ jobs:
       - name: Update downloaded from the latest release
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario online-update --label online-update --update out/update --payload out/payload --timeout 300
+
+      - name: Installation of the release
+        if: ${{ !cancelled() && inputs.version && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install-release --image out/image/update/hearth.raw --payload out/payload --timeout 600
+
+      - name: Pack the release
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: target/debug/xtask release pack "$VERSION"
+
+      - name: Upload the release
+        if: ${{ inputs.version }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-x86-64
+          path: out/release
+          compression-level: 0
+          retention-days: 1
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
@@ -554,7 +611,7 @@ jobs:
 
   publish:
     name: Publish the tested image
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.version }}
     needs: [shell-screens, build, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -580,7 +637,7 @@ jobs:
 
   report:
     name: Report the state of main
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !inputs.version }}
     needs: [shell-screens, build, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

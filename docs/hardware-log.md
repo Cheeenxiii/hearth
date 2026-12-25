@@ -10,7 +10,7 @@ One entry per session on a real machine (test level 4, see [ADR 0005](adr/0005-f
 - Kernel: version
 - Scenario: what was run
 - Result: passed / failed / blocked, per check
-- Diagnostic bundle: location of raw input events, output descriptions, journal, core dumps
+- Report: location of the folder that the [self-test drive](adr/0061-a-drive-that-tests-a-machine.md) wrote
 - Differences from the cloud: what the VM or twin did not show, and the follow-up change
 ```
 
