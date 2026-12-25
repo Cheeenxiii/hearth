@@ -29,11 +29,16 @@ const ARTICLES: &[(&str, &str)] = &[
     ("Gli", " "),
 ];
 
-/// `title` with control characters turned into spaces, without bidirectional formatting
-/// characters (which would reorder the text around it), runs of white space or
-/// characters beyond [`TITLE_LIMIT`].
+/// `title` as [`sanitize_text`] makes it, within [`TITLE_LIMIT`].
 pub(crate) fn sanitize(title: &str) -> String {
-    let words = title
+    sanitize_text(title, TITLE_LIMIT)
+}
+
+/// `text` with control characters turned into spaces, without bidirectional formatting
+/// characters (which would reorder the text around it), runs of white space or
+/// characters beyond `limit`.
+pub(crate) fn sanitize_text(text: &str, limit: usize) -> String {
+    let words = text
         .chars()
         .filter(|&c| !is_bidi_format(c))
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -43,7 +48,7 @@ pub(crate) fn sanitize(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .take(TITLE_LIMIT)
+        .take(limit)
         .collect()
 }
 
