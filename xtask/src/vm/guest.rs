@@ -230,7 +230,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rescue
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => &[],
+        | Scenario::NoSession
+        | Scenario::SelfTest => &[],
     }
 }
 
@@ -879,7 +880,11 @@ pub fn credentials(
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
+        Scenario::Boot
+        | Scenario::Rescue
+        | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
+        | Scenario::SelfTest => {}
         Scenario::Services => credentials.push(Credential::new(
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
@@ -1213,6 +1218,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
         | Scenario::NoSession
+        | Scenario::SelfTest
         | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {

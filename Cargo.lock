@@ -1562,7 +1562,10 @@ dependencies = [
  "clap",
  "hearth-library",
  "hearth-recipe",
+ "serde",
+ "sha2 0.11.3",
  "tempfile",
+ "toml",
  "zip",
 ]
 
@@ -1584,6 +1587,22 @@ dependencies = [
  "hearth-qt-build",
  "hearth-system",
  "thiserror 2.0.21",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-report"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "hearth-system",
+ "rustix 1.1.6",
+ "serde",
+ "signal-hook",
+ "tempfile",
+ "toml",
  "tracing",
  "zbus 6.8.0",
 ]

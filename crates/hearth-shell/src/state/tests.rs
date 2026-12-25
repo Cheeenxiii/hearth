@@ -3,13 +3,15 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_INTERVAL_MS};
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+    Game, ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
+    Usage,
 };
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
@@ -29,6 +31,7 @@ use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
+use crate::storage;
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -4231,7 +4234,12 @@ impl Console {
     /// Moves down the sections to `section`, then to its rows.
     fn open_section(&mut self, section: Section) {
         while self.place().0 != section {
-            assert_eq!(self.press(Action::Down), []);
+            let effects = self.press(Action::Down);
+            if self.place().0 == Section::Storage {
+                assert_eq!(effects, [Effect::Storage(storage::Command::Measure)]);
+            } else {
+                assert_eq!(effects, []);
+            }
         }
         self.press(Action::Right);
         assert_eq!(self.place(), (section, Place::Rows));
@@ -5034,6 +5042,278 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
         console.shell.menu_entries(),
         [MenuEntry::Volume, MenuEntry::Sleep, MenuEntry::Power]
     );
+    Ok(())
+}
+
+/// The save that `player` has of game `index`, on the console or not.
+fn save(player: usize, index: usize, title: Option<&str>) -> Result<Save, InvalidGameId> {
+    Ok(Save {
+        profile: profile(player).id,
+        game: game(index)?.id,
+        title: title.map(Into::into),
+        installed: false,
+        size: 1000,
+        written: SystemTime::UNIX_EPOCH,
+    })
+}
+
+impl Console {
+    /// The answer to the last thing asked about the storage.
+    fn measured(&mut self, saves: &[Save], free: u64) -> Vec<Effect> {
+        self.input(Input::Storage(storage::Report::Measured(Some(Usage {
+            saves: saves.to_vec(),
+            free,
+            total: 100_000_000_000,
+        }))))
+    }
+
+    /// Opens the section of what fills the storage.
+    fn open_storage(&mut self, saves: &[Save]) {
+        self.open_settings();
+        while self.place().0 != Section::Storage {
+            self.press(Action::Down);
+        }
+        self.measured(saves, STORAGE_RESERVE);
+    }
+
+    fn kept_titles(&self) -> Vec<Option<&str>> {
+        let saves = self.shell.kept_saves().iter();
+        saves.map(|save| save.title.as_deref()).collect()
+    }
+}
+
+/// A library of games of these sizes, in bytes.
+fn sized(sizes: &[u64]) -> Result<Library, InvalidGameId> {
+    let games = sizes.iter().enumerate().map(|(index, &size)| {
+        Ok(Game {
+            size,
+            ..game(index)?
+        })
+    });
+    Ok(Library::new(
+        games.collect::<Result<_, _>>()?,
+        HashMap::new(),
+    ))
+}
+
+#[test]
+fn the_games_that_fill_the_storage_are_removed_from_their_list() -> TestResult {
+    let shell = ready(Shell::new(attended()), sized(&[5, 30, 20])?, players(1));
+    let mut console = Console::with(shell);
+    console.open_storage(&[]);
+    let other = 100_000_000_000 - STORAGE_RESERVE - 55;
+    assert_eq!(console.shell.storage_other(), other);
+    console.press(Action::Right);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::GamesOnConsole)
+    );
+    console.press(Action::Down);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::GamesOnConsole),
+        "the sizes only tell something"
+    );
+    console.press(Action::Accept);
+    assert_eq!(console.shell.storage_games(), [1, 2, 0]);
+    assert_eq!(console.place().1, Place::StorageGames(1));
+    console.press(Action::Down);
+
+    let list = *console.screen();
+    let remove = |console: &mut Console| {
+        console.press(Action::Accept);
+        console.press(Action::Right);
+        console.press(Action::Accept)
+    };
+    assert_eq!(remove(&mut console), [Effect::RemoveGame(game(2)?.id)]);
+    assert_eq!(*console.screen(), list, "only the dialog closes");
+    assert_eq!(console.place().1, Place::StorageGames(0), "the next one");
+    assert_eq!(console.shell.storage_other(), other, "until it is measured");
+    assert_eq!(
+        console.input(Input::Import(Report::Removed {
+            id: game(2)?.id,
+            kept: None,
+        })),
+        [Effect::Storage(storage::Command::Measure)]
+    );
+    remove(&mut console);
+    console.measured(&[], STORAGE_RESERVE);
+    assert_eq!(console.shell.storage_other(), other, "it still goes");
+    assert_eq!(console.place().1, Place::StorageGames(1), "the one before");
+    remove(&mut console);
+    assert_eq!(console.place().1, Place::Sections, "nothing is left");
+    assert_eq!(console.press(Action::Accept), [Effect::Boundary(None)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_with_a_unit_stays_in_the_list_of_the_storage() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.open_storage(&[]);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    let list = *console.screen();
+    assert_eq!(console.place().1, Place::StorageGames(0));
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), list);
+    assert_eq!(console.notices(), [(NoticeKind::CloseFirst, 0)]);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        *console.screen(),
+        Screen::Settings {
+            dialog: Some(Dialog::new(Confirm::RemoveGame { game: 1 }))
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn a_save_without_a_game_is_deleted_once_confirmed() -> TestResult {
+    let mut console = Console::new(1)?;
+    let mut playable = save(0, 0, Some("On the console"))?;
+    playable.installed = true;
+    let saves = [
+        save(0, 7, None)?,
+        playable.clone(),
+        save(0, 8, Some("zelda"))?,
+        save(0, 9, Some("Advance"))?,
+    ];
+    console.open_storage(&saves);
+    assert_eq!(
+        console.kept_titles(),
+        [Some("Advance"), Some("zelda"), None],
+        "by title, whatever the case, the lost ones last"
+    );
+    console.press(Action::Right);
+    console.press(Action::Down);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::KeptSaves));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    assert_eq!(console.kept_titles().len(), 3);
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let delete = |index| {
+        Ok::<_, InvalidGameId>(Effect::Storage(storage::Command::DeleteSave {
+            profile: profile(0).id,
+            game: game(index)?.id,
+        }))
+    };
+    assert_eq!(console.press(Action::Accept), [delete(8)?]);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    assert_eq!(console.kept_titles(), [Some("Advance"), None]);
+    assert_eq!(console.place().1, Place::KeptSaves(1), "the next one");
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [delete(7)?]);
+    assert_eq!(console.place().1, Place::KeptSaves(0), "the one before");
+    console.measured(&[saves[0].clone(), saves[3].clone()], STORAGE_RESERVE);
+    assert_eq!(
+        console.kept_titles(),
+        [Some("Advance")],
+        "an answer from before the last deletion does not count"
+    );
+    console.input(Input::Storage(storage::Report::SaveNotDeleted));
+    assert!(
+        console
+            .shell
+            .notices()
+            .iter()
+            .any(|notice| notice.kind == NoticeKind::SaveNotDeleted)
+    );
+    console.measured(&[saves[0].clone(), saves[3].clone()], STORAGE_RESERVE);
+    assert_eq!(console.kept_titles(), [Some("Advance"), None]);
+
+    console.press(Action::Accept);
+    assert!(console.shell.save_asked().is_some());
+    let effects = console.press(Action::Guide);
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Storage(_)))
+    );
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn a_save_whose_game_comes_back_leaves_the_list_with_its_dialog() -> TestResult {
+    let mut console = Console::new(1)?;
+    let saves = [save(0, 8, Some("First"))?, save(0, 9, Some("Second"))?];
+    console.open_storage(&saves);
+    console.press(Action::Right);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.save_asked(), Some(&saves[1]));
+
+    let imported = |index| Ok::<_, InvalidGameId>(Input::Import(Report::Imported(game(index)?)));
+    assert_eq!(
+        console.input(imported(8)?),
+        [Effect::Storage(storage::Command::Measure)]
+    );
+    console.measured(&saves[1..], STORAGE_RESERVE);
+    assert_eq!(
+        console.shell.save_asked(),
+        Some(&saves[1]),
+        "the dialog follows its save"
+    );
+    console.input(imported(9)?);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    assert_eq!(console.place().1, Place::Rows, "its page closes too");
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::GamesOnConsole)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_storage_keeps_its_focused_row_and_its_sizes_within_a_visit() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.open_storage(&[save(0, 8, Some("Kept"))?]);
+    console.press(Action::Right);
+    console.press(Action::Down);
+    console.press(Action::Back);
+    console.press(Action::Down);
+    assert_eq!(
+        console.press(Action::Up),
+        [Effect::Storage(storage::Command::Measure)]
+    );
+    assert!(console.shell.storage_usage().is_some());
+    console.press(Action::Right);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::KeptSaves));
+
+    console.press(Action::Back);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    assert_eq!(console.shell.storage_usage(), None);
+    Ok(())
+}
+
+#[test]
+fn the_storage_warns_before_games_cannot_save() -> TestResult {
+    let mut console = Console::new(1)?;
+    assert_eq!(console.shell.storage_room(), Room::Enough);
+    console.open_storage(&[]);
+    for (free, room) in [
+        (2_000_000_000, Room::Enough),
+        (1_999_999_999, Room::AlmostFull),
+        (STORAGE_RESERVE, Room::AlmostFull),
+        (STORAGE_RESERVE - 1, Room::Full),
+    ] {
+        console.measured(&[], free);
+        assert_eq!(console.shell.storage_room(), room, "{free} bytes free");
+    }
     Ok(())
 }
 
@@ -11213,6 +11493,49 @@ fn a_console_left_without_a_controller_over_a_game_sleeps_until_one_connects() -
 }
 
 #[test]
+fn a_controller_or_a_keyboard_that_connects_lights_the_screen() -> ImportResult {
+    let connect: [fn(&mut Console) -> Vec<Effect>; 2] = [
+        |console| console.connect(1, None),
+        |console| console.input(Input::Keyboard(KEYBOARD)),
+    ];
+    for connect in connect {
+        for critical in [false, true] {
+            let mut console = left_alone()?;
+            if critical {
+                console.copy(&three_games()?);
+                console.input(battery(5, Charge::Discharging, Warning::Critical));
+            }
+            console.unplug_keyboard();
+            console.wait(3 * MINUTE_MS);
+            assert_eq!(
+                console.lights(),
+                [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+            );
+            connect(&mut console);
+            assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+            assert_eq!(console.shell.critical_dialog_in_front(), critical);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn what_comes_back_by_itself_leaves_the_screen_off() -> TestResult {
+    let mut console = left_alone()?;
+    console.connect(1, None);
+    console.wait(3 * MINUTE_MS);
+    console.lights();
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.unplug_keyboard();
+    console.wait(GRACE_MS);
+    console.connect(1, None);
+    console.input(Input::Keyboard(KEYBOARD));
+    assert_eq!(console.lights(), []);
+    Ok(())
+}
+
+#[test]
 fn a_game_that_comes_to_the_front_without_a_controller_is_paused() -> TestResult {
     let mut console = Console::starting(20)?;
     console.connect(1, None);
@@ -12351,9 +12674,12 @@ fn the_network_section_shows_with_its_hardware() -> NetworkResult {
         console.press(Action::Accept),
         [Effect::Network(Command::SetWired(true))]
     );
-    console.network_event(wireless::Event::State(None));
+    assert_eq!(
+        console.network_event(wireless::Event::State(None)),
+        [Effect::Storage(storage::Command::Measure)]
+    );
     assert!(!shown(&console), "NetworkManager stopped");
-    assert_eq!(console.place().0, Section::Region, "the next section");
+    assert_eq!(console.place().0, Section::Storage, "the next section");
     Ok(())
 }
 
@@ -13402,7 +13728,7 @@ fn buttons_are_not_tested_over_an_open_game() -> TestResult {
     console.open_settings();
     console.open_section(Section::Controllers);
     console.press(Action::Accept);
-    assert_eq!(console.shell.test_blocked_by(), Some((0, false)));
+    assert_eq!(console.shell.blocked_by(), Some((0, false)));
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
     let notices = console.notice_kinds();

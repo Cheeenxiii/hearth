@@ -247,6 +247,10 @@ pub enum Scenario {
     /// disk then boots as in `boot`, from its own system partition, in French, with the first
     /// boot past its choice of the language.
     Install,
+    /// The compositor boots as in `boot` from the self-test drive, on a machine whose internal
+    /// disk holds the same version. The drive then holds a report on the machine and its
+    /// start, and the disk is as it was.
+    SelfTest,
     /// With a gamepad, the player has the console erase everything from Settings while an
     /// update is being written; the same version then boots as in `boot`, without the
     /// player's data, and the player goes through the first boot again.
@@ -408,7 +412,13 @@ impl Scenario {
     pub fn uses_usb_drive(self) -> bool {
         (self.updates() && self != Self::OnlineUpdate)
             || self.imports()
-            || matches!(self, Self::Services | Self::Install)
+            || self.starts_usb_drive()
+            || self == Self::Services
+    }
+
+    /// Whether the firmware starts the USB drive, as the internal disk has no boot files.
+    pub fn starts_usb_drive(self) -> bool {
+        matches!(self, Self::Install | Self::SelfTest)
     }
 
     /// Whether the guest restarts by itself.
@@ -983,7 +993,7 @@ fn boot_and_unit(
 ///   reported the compositor and shell units started, with no other compositor process,
 ///   core dump, or failure, restart or second start of either unit, and once the report on
 ///   the machine is written and the compositor saw every controller built into the machine.
-///   It fails if that report does.
+///   It fails if that report does. Self-test passes as Boot does.
 /// - Crash passes once a process P1 showed every output and dumped core, and a later
 ///   process P2 showed every output, with each unit started twice, failed and restarted
 ///   at most once, and no third process: the shell, which loses its compositor, comes
@@ -1135,7 +1145,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 verdict => verdict,
             }
         }
-        Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::Boot | Scenario::SelfTest => session(machine, observations, &complete, 1),
         Scenario::NoSession => match observations.boots.as_slice() {
             [.., boot] if boot.last_resort => match observations.session_restarts {
                 SESSION_RESTARTS => Verdict::Passed,

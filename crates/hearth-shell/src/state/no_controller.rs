@@ -316,7 +316,8 @@ impl NoController {
         Some(own.into_iter().chain(self.forget_claims()).collect())
     }
 
-    pub(super) fn keyboard(&mut self, event: KeyboardEvent) {
+    /// Returns whether a keyboard that drives the interface connected.
+    pub(super) fn keyboard(&mut self, event: KeyboardEvent) -> bool {
         match event {
             KeyboardEvent::Connected {
                 id,
@@ -326,9 +327,11 @@ impl NoController {
                 let drives = self.is_known(connection, address.as_deref());
                 let keyboard = Keyboard { connection, drives };
                 self.keyboards.insert(id, keyboard);
+                drives
             }
             KeyboardEvent::Removed { id } => {
                 self.keyboards.remove(&id);
+                false
             }
         }
     }

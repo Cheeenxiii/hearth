@@ -47,9 +47,9 @@ The repository now belongs to an organization, so it has [GitHub's merge queue](
 The rule of `main` on GitHub sets the queue, and two of its settings are part of this decision:
 
 - **Every entry must pass, not only the last of a group** (`ALLGREEN`). Each is compared with the one ahead to decide whether it needs the image, so a documentation PR behind a failed image PR would otherwise carry it into `main`.
-- **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 145, and they may wait for a runner. An entry that runs out of time leaves the queue.
+- **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 175, and they may wait for a runner. An entry that runs out of time leaves the queue.
 
-Three entries are tested at the same time, for the 20 jobs of the free plan.
+Four entries are tested at the same time, for the 20 jobs of the free plan.
 
 A scenario that a PR breaks now shows after it joined the queue, where it delays those behind it, and GitHub does not stop the runs that this makes useless. A PR that is likely to break one therefore runs them by hand first.
 
