@@ -67,7 +67,7 @@ BindReadOnlyPaths=/srv/games:/games
 Environment="HEARTH_HOME_NAME=Living room"
 ```
 
-`BindReadOnlyPaths=` shows the service one directory, even one in a home, which it cannot see otherwise.
+`BindReadOnlyPaths=` shows the service one directory, even one in a home, which it cannot see otherwise. Its account belongs to nobody, so every account must be able to read the files there.
 
 ## Options
 
@@ -114,6 +114,8 @@ sudo systemctl stop hearth-home
 sudo cp --archive /var/lib/hearth-home/. hearth-home-backup
 sudo systemctl start hearth-home
 ```
+
+To bring a copy back, stop the service, put the content of the copy in place of that of the directory of data, and start the service. Consoles then give it again the current saves that the copy lacks. Under systemd, `sudo cp --archive hearth-home-backup/. /var/lib/hearth-home` is enough: the files get their account at the start.
 
 ## Who can read the saves
 

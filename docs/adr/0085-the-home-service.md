@@ -44,6 +44,8 @@ It runs on a machine that Hearth knows nothing about: a small board beside a med
 - **Days are those on which the game was played**, so nothing expires while nobody plays. Saves are in the order in which the service got them; the dates that consoles give only group them.
 - **A limit on the earlier saves of all games**, 20 GB unless the owner says otherwise, past which the oldest leave first, those just replaced last.
 - **A save that is already known, or older than one it holds, changes nothing.** Two with the same content become one, by the rule of 0046.
+- **A save outlives a deletion made beside it**, and then comes from it: what the player deleted does not come back, in whatever order the service hears of both.
+- **A save of a player it does not know is kept**, since a console sends none without the player's consent and refusing it could lose the only copy.
 - **Players who turn out to be one** bring their saves together: their current ones then wait side by side, as if two consoles had played apart.
 
 ### Which games it keeps
@@ -51,6 +53,10 @@ It runs on a machine that Hearth knows nothing about: a small board beside a med
 - **Those of a directory that its owner names** (`--games`), which it only reads: the files that an import from a USB drive takes, recognised by the same code. A file there that changes is another version, and one that is not a game is ignored. A game is offered once its files have not changed for 90 seconds, by a clock that nobody sets, so that one still being copied there is not. It is offered as the file, the archive or the folder it is, which the console imports as from a drive. Nothing there counts as a safe copy, so a move to the service always writes one of its own.
 - **One that only passes through**, taken from a console for another that asked for it, is marked so. It leaves once it is delivered or no longer asked for, unless a player sends the same game meanwhile, which makes it stay.
 - **Room is checked first.** The service leaves 1 GB of its disk free. A game that does not fit is refused before it is sent; a save is refused too rather than put in the place of another, and the console says it once.
+
+### What it tells of games
+- **One list**, of its own directory and of the named one, whose number only grows. It is told once the named directory was looked at after a start: until then its games would seem gone.
+- **It makes no picture smaller**, since it would have to decode images that others made. A cover of up to 128 KiB serves as its own small one; a larger one beside a game of the named directory is not shown in the lists of the others.
 
 ### What it refuses
 - **It answers only the machines of its network**: private and link-local addresses, and the IPv6 prefixes of its own interfaces. A prefix is at most as wide as a /64. An option names other ranges, for a private tunnel. This holds before any key is looked at. On a rented server, neighbours can be in those ranges: only the keys keep them out there.
@@ -79,6 +85,7 @@ The service and the consoles are updated apart. The protocol settles on the olde
 - The first pairing needs a terminal on the machine. Everything else is done on a console with a controller.
 
 ## To check
+- That the sandbox of the reader of discs starts inside that of the systemd unit.
 - How long the first look at a large directory of games takes on a small board: every file is read once for its digest.
 - That a container with the network of the host is found on the common systems of a NAS.
 
