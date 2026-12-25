@@ -32,4 +32,5 @@ A few records explain most of the project: [offline first](adr/0020-offline-firs
 | [Engine manifests](../protocols/engine-manifest.md) | How a program that runs games is described and isolated |
 | [Hardware twins](../tests/twins/README.md) | How the virtual machines stand in for real devices |
 | [Making a release](releasing.md) | How a version is prepared, signed and published |
+| [First try on an Anbernic handheld](first-try-h700.md) | How to start one with an H700 from a card, and what to report |
 | [Real-hardware log](hardware-log.md) | Sessions on real machines: none so far |
