@@ -1,0 +1,93 @@
+From 9e1e86600979cd38821bea19dea9973853e411b0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:56:19 +0000
+Subject: [PATCH] arm64: dts: allwinner: h700: describe the vibration motor
+
+It is on PWM 2, except on the RG40XX and the RG CubeXX, whose lights take that
+pin and which have it on PWM 3. The pins and the period are those of ROCKNIX.
+---
+ .../allwinner/sun50i-h700-anbernic-rg35xx-2024.dts   |  8 ++++++++
+ .../dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts  | 12 ++++++++++++
+ .../dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts  | 12 ++++++++++++
+ .../dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts  | 12 ++++++++++++
+ 4 files changed, 44 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+index 90eed5eda..f406f18f5 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+@@ -296,6 +296,14 @@ reg_usb0_vbus: regulator-usb0-vbus {
+ 		regulator-name = "usb0-vbus";
+ 		vin-supply = <&reg_boost>;
+ 	};
++
++	vibrator: vibrator {
++		compatible = "pwm-vibrator";
++		pwms = <&pwm 2 1000000 0>;
++		pwm-names = "enable";
++		pinctrl-0 = <&pwm2_pin>;
++		pinctrl-names = "default";
++	};
+ };
+ 
+ &codec {
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
+index 9346e09d4..7ac246cc0 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
+@@ -23,3 +23,15 @@ &axis_ry {
+ &panel {
+ 	compatible = "anbernic,rg40xx-panel", "panel-mipi-dpi-spi";
+ };
++
++&pio {
++	vibrator_pin: vibrator-pin {
++		pins = "PI13";
++		function = "pwm3";
++	};
++};
++
++&vibrator {
++	pwms = <&pwm 3 1000000 0>;
++	pinctrl-0 = <&vibrator_pin>;
++};
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
+index d9ead1de9..5d9fbe29f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
+@@ -15,3 +15,15 @@ / {
+ &panel {
+ 	compatible = "anbernic,rg40xx-panel", "panel-mipi-dpi-spi";
+ };
++
++&pio {
++	vibrator_pin: vibrator-pin {
++		pins = "PI13";
++		function = "pwm3";
++	};
++};
++
++&vibrator {
++	pwms = <&pwm 3 1000000 0>;
++	pinctrl-0 = <&vibrator_pin>;
++};
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts
+index d2a990e6f..b9676b007 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts
+@@ -28,3 +28,15 @@ &reg_lcd {
+ &panel {
+ 	compatible = "anbernic,rgcubexx-panel", "panel-mipi-dpi-spi";
+ };
++
++&pio {
++	vibrator_pin: vibrator-pin {
++		pins = "PI13";
++		function = "pwm3";
++	};
++};
++
++&vibrator {
++	pwms = <&pwm 3 1000000 0>;
++	pinctrl-0 = <&vibrator_pin>;
++};

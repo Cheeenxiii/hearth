@@ -7,8 +7,8 @@ name: Anbernic H700
 # tell them from.
 matches: []
 
-# The kernel reads the buttons and the sticks of these handhelds with two drivers.
-# Some have no sticks.
+# The kernel reads the buttons and the sticks of these handhelds with two drivers
+# and turns their motor with a third. Some have no sticks.
 source_devices:
   - group: gamepad
     evdev:
@@ -18,6 +18,10 @@ source_devices:
   - group: gamepad
     evdev:
       name: adc-joystick
+      handler: event*
+  - group: gamepad
+    evdev:
+      name: pwm-vibrator
       handler: event*
 
 target_devices:
