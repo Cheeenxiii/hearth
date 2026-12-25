@@ -9,6 +9,7 @@ DialogTemplate {
     id: root
 
     shown: shell.whoPlaysFocus >= 0
+    takesTouch: true
     cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * tiles.ringRoom) + 2 * metrics.space6
     spacing: metrics.space6
     hints: [
@@ -64,6 +65,8 @@ DialogTemplate {
                 markedIndex: root.shell.whoPlaysMarked
                 showsFocus: root.active
                 surface: Tokens.bgElevated
+                takesTouch: root.active
+                onTapped: (index, finger) => root.shell.touchTapped(finger, Shell.WhoPlaysProfiles, index)
             }
         }
     }
