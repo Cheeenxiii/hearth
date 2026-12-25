@@ -1,0 +1,101 @@
+fix(manager): keep the last gamepad order that was set
+
+Setting GamepadOrder creates the virtual gamepads again in that order, but
+the manager's own list kept the order the devices were connected in. It
+resumes the devices in the order of that list when the system wakes, and
+announces that list at the next connection, so the order set was lost at
+the first sleep.
+
+Requests that arrived during a reordering were sent again and again from
+tasks of their own, so of two of them the first could be carried out last.
+
+Put the list in the order that was set, keep only the last request that
+waits, and leave the devices time to create their targets one after the
+other on wake, as a reordering does.
+
+diff --git a/src/input/manager.rs b/src/input/manager.rs
+index a42019b..cddc57b 100644
+--- a/src/input/manager.rs
++++ b/src/input/manager.rs
+@@ -188,6 +188,8 @@ pub struct Manager {
+     target_gamepad_order: Vec<String>,
+     /// Whether or not target gamepad reordering is changing.
+     target_gamepad_order_changing: bool,
++    /// The last order requested while the target gamepads were being reordered
++    target_gamepad_order_pending: Option<Vec<String>>,
+     /// Defines whether or not InputPlumber should try to automatically manage all
+     /// input devices that have a [CompositeDeviceConfig] definition
+     manage_all_devices: bool,
+@@ -314,6 +316,7 @@ impl Manager {
+             manage_all_devices: false,
+             target_gamepad_order: vec![],
+             target_gamepad_order_changing: false,
++            target_gamepad_order_pending: None,
+             uninitialized_udev_devices: HashMap::new(),
+         }
+     }
+@@ -681,6 +684,8 @@ impl Manager {
+                             if let Err(e) = device.resume().await {
+                                 log::error!("Failed to call resume handler on device: {e:?}");
+                             }
++                            // The device creates its targets after it has answered
++                            tokio::time::sleep(Duration::from_millis(100)).await;
+                         }
+ 
+                         // Resume any remaining composite devices
+@@ -717,6 +722,9 @@ impl Manager {
+                 ManagerCommand::GamepadReorderingFinished => {
+                     log::info!("Finished reordering target devices");
+                     self.target_gamepad_order_changing = false;
++                    if let Some(order) = self.target_gamepad_order_pending.take() {
++                        self.set_gamepad_order(order).await;
++                    }
+                 }
+                 ManagerCommand::RecheckUninitializedUdevDevices => {
+                     self.recheck_uninitialized_devices().await;
+@@ -1976,15 +1984,11 @@ impl Manager {
+     /// Set the player order of the given composite device paths. Each device
+     /// will be suspended and resumed in player order.
+     async fn set_gamepad_order(&mut self, order: Vec<String>) {
+-        // If gamepad reordering is already in progress, requeue the request
+-        let tx = self.tx.clone();
++        // If gamepad reordering is already in progress, keep the last request
++        // until it has finished
+         if self.target_gamepad_order_changing {
+-            log::debug!("Gamepad reordering in progress. Requeuing reordering request.");
+-            tokio::task::spawn(async move {
+-                let _ = tx
+-                    .send(ManagerCommand::SetGamepadOrder { dbus_paths: order })
+-                    .await;
+-            });
++            log::debug!("Gamepad reordering in progress. Delaying reordering request.");
++            self.target_gamepad_order_pending = Some(order);
+             return;
+         }
+         log::info!("Setting player order to: {order:?}");
+@@ -2001,6 +2005,17 @@ impl Manager {
+             })
+             .collect();
+ 
++        // Keep this order for the next system wake and the next connection.
++        // Devices left out of the request go last.
++        let mut gamepad_order = self.target_gamepad_order.clone();
++        gamepad_order.sort_by_key(|path| {
++            new_order
++                .iter()
++                .position(|other| other == path)
++                .unwrap_or(new_order.len())
++        });
++        self.update_and_emit_gamepad_order(gamepad_order);
++
+         // Get each device to resume
+         let devices: Vec<CompositeDeviceClient> = new_order
+             .into_iter()
+@@ -2009,6 +2024,7 @@ impl Manager {
+ 
+         self.target_gamepad_order_changing = true;
+ 
++        let tx = self.tx.clone();
+         tokio::task::spawn(async move {
+             // Suspend all composite devices
+             for device in devices.iter() {

@@ -29,10 +29,14 @@
 //!   appends a device when a gamepad target is attached to a device the list
 //!   lacks, and removes it when the device goes, and each change sets the
 //!   property to the list and announces it. A write stores the list as
-//!   given, filtered or not, in the property only, and answers at once; the
-//!   fake then suspends the listed devices in turn, stopping every target
-//!   but the D-Bus one, debug targets included, 200 ms per target (scaled
-//!   down), waits, and resumes the devices one by one in that order. A
+//!   given, filtered or not, in the property, and answers at once. The
+//!   manager's list takes this order, with the devices left out of it last;
+//!   the fake then suspends the listed devices in turn, stopping every
+//!   target but the D-Bus one, debug targets included, 200 ms per target
+//!   (scaled down), waits, and resumes the devices one by one in that order.
+//!   Of the writes made meanwhile, only the last one follows. This is the
+//!   manager of Hearth's image: that of 0.86.1 keeps the order in the
+//!   property only, and carries out every write, in any order (ADR 0023). A
 //!   resumed device stops the targets attached during its suspension whose
 //!   type it did not have before, and creates its targets again, by type;
 //! - debug targets the manager creates, attaches and stops: their
@@ -342,10 +346,10 @@ struct State {
     /// How many of the next writes of `Enabled` fail.
     failing_vibration_writes: u32,
     /// The manager's own list: the devices that had a gamepad target
-    /// attached, in the order they were attached.
+    /// attached, in the order last written, then that of attachment.
     internal_order: Vec<String>,
     /// The value of `GamepadOrder`: the internal list after each change of
-    /// it, the list as written after a write.
+    /// it, the list as written until the manager has taken a write.
     order_property: Vec<String>,
     /// Whether the resumption of suspended devices waits.
     resume_held: bool,
@@ -612,7 +616,7 @@ impl Manager {
         order: Vec<String>,
         #[zbus(connection)] connection: &zbus::Connection,
     ) {
-        {
+        let write = {
             let mut state = self.shared.lock();
             state
                 .order_writes
@@ -621,11 +625,12 @@ impl Manager {
             let debug_targets = state.debug_targets.len();
             state.debug_targets_at_order_writes.push(debug_targets);
             state.reorderings += 1;
-        }
+            state.order_writes.len()
+        };
         let connection = zbus::blocking::Connection::from(connection.clone());
         let shared = self.shared.clone();
         thread::spawn(move || {
-            if let Err(error) = reorder(&connection, &shared, &order) {
+            if let Err(error) = reorder(&connection, &shared, write, &order) {
                 eprintln!("the fake InputPlumber cannot reorder: {error:#}");
             }
             shared.lock().reorderings -= 1;
@@ -863,13 +868,40 @@ fn announce_gamepad_order(connection: &Connection, order: Vec<String>) -> anyhow
     Ok(())
 }
 
+/// Puts the manager's list in the order written, the devices left out last,
+/// and returns it.
+fn keep_order(state: &mut State, order: &[String]) -> Vec<String> {
+    state.internal_order.sort_by_key(|device| {
+        order
+            .iter()
+            .position(|other| other == device)
+            .unwrap_or(order.len())
+    });
+    state.order_property = state.internal_order.clone();
+    state.internal_order.clone()
+}
+
 /// Suspends the devices of `order` that exist, then resumes them one by one
-/// in that order, as the manager does on a write of `GamepadOrder`.
-fn reorder(connection: &Connection, shared: &Shared, order: &[String]) -> anyhow::Result<()> {
+/// in that order, as the manager does on a write of `GamepadOrder`, the
+/// `write`th. Nothing is done if another write came while this one waited.
+fn reorder(
+    connection: &Connection,
+    shared: &Shared,
+    write: usize,
+    order: &[String],
+) -> anyhow::Result<()> {
     let _turn = shared
         .reordering
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let listed = {
+        let mut state = shared.lock();
+        if state.order_writes.len() != write {
+            return Ok(());
+        }
+        keep_order(&mut state, order)
+    };
+    announce_gamepad_order(connection, listed)?;
     let devices: Vec<u32> = order
         .iter()
         .filter_map(|path| device_index(path))
