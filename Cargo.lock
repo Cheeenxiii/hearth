@@ -1470,6 +1470,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-native"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "calloop",
+ "clap",
+ "hearth-engine",
+ "hearth-program",
+ "hearth-recipe",
+ "hearth-test-unit",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-pc"
 version = "0.0.0"
 dependencies = [
@@ -1477,12 +1494,25 @@ dependencies = [
  "calloop",
  "clap",
  "hearth-engine",
+ "hearth-program",
+ "hearth-test-unit",
  "inotify",
- "libc",
  "rustix 1.1.6",
  "tempfile",
  "tracing",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-program"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "calloop",
+ "hearth-engine",
+ "libc",
+ "rustix 1.1.6",
+ "tracing",
 ]
 
 [[package]]
@@ -1705,6 +1735,14 @@ name = "hearth-test-udisks"
 version = "0.0.0"
 dependencies = [
  "async-io",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-test-unit"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
  "zbus 6.8.0",
 ]
 

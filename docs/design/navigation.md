@@ -376,6 +376,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `import-on-stack` | An Import state is on the stack |
 | `selection-fits` | The games selected for import fit in the free space |
 | `nothing-selected` | No game is selected for import |
+| `read-network` | The update that the node's state offers comes from the network |
 | `update-found` | A connected USB drive holds an update for this console |
 | `other-update` | Another connected USB drive than the one that goes holds an update for this console |
 | `update-running` | An update is being applied |

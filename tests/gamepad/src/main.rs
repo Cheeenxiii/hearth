@@ -102,6 +102,9 @@ enum Mode {
     TwoDiscs,
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
+        /// Downloads the update instead, without a USB drive.
+        #[arg(long)]
+        online: bool,
         /// Asks for a picture of the update that is ready.
         #[arg(long)]
         pictured: bool,
@@ -233,9 +236,16 @@ fn main() -> Result<()> {
             driver.change_to_second_disc()?;
             driver.capture_disc("second-disc")?;
         }
-        Mode::Update { pictured } => {
-            let mut driver = Driver::start_with_update(machine)?;
-            driver.apply_update()?;
+        Mode::Update { online, pictured } => {
+            let mut driver = if online {
+                let mut driver = Driver::start(machine)?;
+                driver.apply_update_online()?;
+                driver
+            } else {
+                let mut driver = Driver::start_with_update(machine)?;
+                driver.apply_update()?;
+                driver
+            };
             driver.restart_updated(pictured)?;
         }
         Mode::Profiles { recording } => {

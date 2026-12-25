@@ -8,7 +8,8 @@ name: ARM
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Not at each push: the night's run on main covers what is pushed after, once merged.
+    types: [opened, reopened, ready_for_review]
     paths-ignore: [docs/images/**, tools/navigation/**, LICENSES/**, "**.md", REUSE.toml]
   # On main, where the caches that every branch finds are saved.
   schedule:

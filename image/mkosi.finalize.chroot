@@ -14,6 +14,11 @@ systemd-hwdb --usr --strict update
 # no such mode.
 chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
 
+# The authorities as ca-certificates extracts them into /etc, where a link to
+# this file takes their place (usr/lib/tmpfiles.d/hearth-etc.conf).
+trust extract --comment --format=pem-bundle --filter=ca-anchors --overwrite \
+    --purpose=server-auth /usr/lib/hearth/tls-ca-bundle.pem
+
 factory=/usr/share/factory/etc
 mkdir -p "$factory"
 cp --archive /etc/. "$factory/"

@@ -26,6 +26,8 @@ Hearth's code, its shell and its cores are compiled and tested on ARM, but there
 
 **Windows games are left out.** Proton for ARM, with the translation of x86 programs, is a test version of Valve's. The image has no engine for them, so none is offered in the library.
 
+**Nor are the programs of recipes there** ([0041](0041-recipes.md)): a recipe says nothing of the processor, and its programs are built for x86-64.
+
 ## What was tried
 By hand, before the image was in the repository, in a VM of QEMU without KVM, with a Cortex-A53 or A72, U-Boot 2025.10 and systemd-boot 262:
 

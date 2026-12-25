@@ -1,0 +1,39 @@
+format = 1
+id = "example-quest"
+revision = 1
+type = "game"
+title = "Example Quest"
+version = "1.0"
+licence = "GPL-2.0-only"
+sources = "https://example.org/quest"
+build = "official"
+
+exec = [
+    "{program}/bin/quest", "{file:original}", "{file:extra}", "--language={language}",
+    "--name={player}",
+]
+
+[environment]
+QUEST_SIZE = "{interface_size}"
+
+[settings.language]
+other = "english"
+fr = "french"
+
+[[download]]
+url = "https://example.org/quest-1.0.tar.xz"
+size = 1
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kind = "tar"
+unpacked = 1
+
+[[file]]
+id = "original"
+label = "Your copy of Example Quest"
+extensions = ["exa"]
+
+[[file]]
+id = "extra"
+label = "Its extra levels"
+extensions = ["exa"]
+optional = true

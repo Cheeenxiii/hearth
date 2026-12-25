@@ -57,9 +57,9 @@ use crate::state::{
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
     Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
     KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
-    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
-    Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
+    Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
+    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
+    Shell, Side, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
@@ -222,7 +222,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 108] = [
+        let changes: &[(bool, Notify)] = &[
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -589,8 +589,12 @@ impl ShellController {
                 before.reduced_motion != after.reduced_motion,
                 Self::reduced_motion_changed,
             ),
+            (
+                before.look_for_updates != after.look_for_updates,
+                Self::look_for_updates_changed,
+            ),
         ];
-        for (changed, notify) in changes {
+        for &(changed, notify) in changes {
             if changed {
                 notify(self.as_mut());
             }
@@ -609,6 +613,7 @@ impl ShellController {
                 Command::Start {
                     profile,
                     game: title.clone(),
+                    program: self.shell.program_settings(),
                 }
             }
             Effect::PauseGame => Command::Pause,
@@ -716,6 +721,9 @@ impl ShellController {
             Effect::HistoryChanged => return self.history_changed(),
             Effect::LookForUpdate { drive, mounts } => {
                 return self.ask_updates(updates::Command::Look { drive, mounts });
+            }
+            Effect::LookForUpdateOnline => {
+                return self.ask_updates(updates::Command::LookOnline);
             }
             Effect::ApplyUpdate(update) => {
                 return self.ask_updates(updates::Command::Apply(update));
@@ -1871,6 +1879,14 @@ impl ShellController {
         self.view.update.damaged
     }
 
+    pub(crate) fn update_online(&self) -> bool {
+        self.view.update.online
+    }
+
+    pub(crate) fn update_search(&self) -> ffi::UpdateSearch {
+        self.view.update.search
+    }
+
     pub(crate) fn update_end(&self) -> ffi::UpdateEnd {
         self.view.update.end
     }
@@ -1949,6 +1965,10 @@ impl ShellController {
 
     pub(crate) fn reduced_motion(&self) -> bool {
         self.view.reduced_motion
+    }
+
+    pub(crate) fn look_for_updates(&self) -> bool {
+        self.view.look_for_updates
     }
 
     pub(crate) fn settings_sections(&self) -> QList<i32> {
@@ -2127,6 +2147,7 @@ struct View {
     keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
+    look_for_updates: bool,
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
@@ -2570,6 +2591,8 @@ struct UpdateView {
     end: ffi::UpdateEnd,
     needs_charger: bool,
     damaged: bool,
+    online: bool,
+    search: ffi::UpdateSearch,
 }
 
 impl UpdateView {
@@ -2590,12 +2613,20 @@ impl UpdateView {
                 Progress::Ready { .. } => ffi::UpdateEnd::ReadyToRestart,
                 Progress::Stopped { stop, .. } => match stop {
                     Stop::DriveRemoved => ffi::UpdateEnd::UpdateDriveRemoved,
+                    Stop::NotDownloaded => ffi::UpdateEnd::UpdateNotDownloaded,
                     Stop::Failed(Failure::Damaged) => ffi::UpdateEnd::UpdateFilesDamaged,
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
             needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
+            online: shell.update_origin() == Some(Origin::Online),
+            search: match shell.online_search() {
+                None => ffi::UpdateSearch::NoUpdateSearch,
+                Some(OnlineSearch::Searching) => ffi::UpdateSearch::SearchingUpdate,
+                Some(OnlineSearch::UpToDate) => ffi::UpdateSearch::NoNewerUpdate,
+                Some(OnlineSearch::Unanswered) => ffi::UpdateSearch::UpdateSearchFailed,
+            },
         }
     }
 }
@@ -2635,6 +2666,7 @@ impl NoticeView {
             ) => percent.to_string(),
             (
                 NoticeKind::UpdateFound(version)
+                | NoticeKind::UpdateOnline(version)
                 | NoticeKind::Updated(version)
                 | NoticeKind::RolledBack(version),
                 _,
@@ -2666,8 +2698,9 @@ impl NoticeView {
                 Subject::Battery => -5,
                 Subject::Installation => -6,
                 Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOnline => -8,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -10),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2887,6 +2920,7 @@ impl View {
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
+            look_for_updates: preferences.look_for_updates,
             settings_sections: shell
                 .settings_sections()
                 .into_iter()
@@ -3095,6 +3129,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::N3ds => ffi::System::Nintendo3ds,
         SystemId::Psp => ffi::System::PlayStationPortable,
         SystemId::Pc => ffi::System::Pc,
+        SystemId::Native => ffi::System::Native,
     }
 }
 
@@ -3218,6 +3253,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
+        SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
         SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
@@ -3447,6 +3483,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
         NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
+        NoticeKind::UpdateOnline(_) => ffi::NoticeKind::UpdateOnline,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
         NoticeKind::UpdateStopped => ffi::NoticeKind::UpdateStopped,

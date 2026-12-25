@@ -8,6 +8,7 @@ use serde_json::json;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
+use super::release;
 use super::scenario::{
     COMPOSITOR_UNIT, CONFIRM_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT,
     DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT,
@@ -174,6 +175,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Games => &[GAMES_CHECK_BINARY, WINDOWS_GAME, VULKAN_DRIVER],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
         Scenario::Update
+        | Scenario::OnlineUpdate
         | Scenario::Rollback
         | Scenario::PowerCuts
         | Scenario::Install
@@ -379,6 +381,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
+        Scenario::OnlineUpdate => "update --online --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
         Scenario::Install => "install".to_owned(),
@@ -390,7 +393,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     let (condition, before) = match scenario {
-        Scenario::Update | Scenario::PowerCuts => {
+        Scenario::Update | Scenario::OnlineUpdate | Scenario::PowerCuts => {
             (format!("ConditionPathExists=!{ON_TRIAL}\n"), String::new())
         }
         Scenario::Install => (format!("{ON_THE_MEDIUM}\n"), String::new()),
@@ -725,6 +728,42 @@ ExecStart=/usr/bin/sh -c '. /usr/lib/os-release; set -- /boot/FSCK*; if [ -e \"$
     )
 }
 
+/// System unit of the online update scenario: adds the server of the harness to the hosts
+/// and its certificate to the authorities of the image, whose own files stay as they are.
+const RELEASE_SERVICE: &str = "hearth-vm-release.service";
+const RELEASE_CERTIFICATE: &str = "/run/hearth-vm-release.crt";
+
+fn release_unit() -> String {
+    let added = |line: &str, to: &str| {
+        let whole = format!("/run/hearth-vm-{}", to.rsplit('/').next().unwrap_or(to));
+        format!(
+            "ExecStart=/usr/bin/sh -c '{{ cat {to} && {line}; }} >{whole}'\n\
+             ExecStart=/usr/bin/mount --bind {whole} {to}\n"
+        )
+    };
+    let hosts = added(
+        &format!("echo {} {}", release::ADDRESS, release::HOST),
+        "/etc/hosts",
+    );
+    let authorities = added(
+        &format!("cat {RELEASE_CERTIFICATE}"),
+        "/etc/ssl/certs/ca-certificates.crt",
+    );
+    format!(
+        "\
+[Unit]
+Description=Answer for the server of the releases (VM online update scenario)
+ConditionPathExists=!/etc/initrd-release
+After=systemd-tmpfiles-setup.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+{hosts}{authorities}"
+    )
+}
+
 /// System unit of the update scenario: empties the kernel image of the first update as the
 /// guest restarts, which is what a power cut right after the update leaves: systemd-sysupdate
 /// renames the file last, and Linux writes the size of a renamed file later on this file
@@ -922,6 +961,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 )
             });
         }
+        Scenario::OnlineUpdate => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+            Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
+        ]),
         Scenario::PowerCuts => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -1131,6 +1178,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     credentials
 }
 
+/// What makes the guest take the server with `certificate` for the one of the releases.
+pub fn release_credentials(certificate: &str) -> [Credential; 2] {
+    [
+        Credential::new(
+            format!("systemd.extra-unit.{RELEASE_SERVICE}"),
+            release_unit(),
+        ),
+        Credential::new("tmpfiles.extra", file(RELEASE_CERTIFICATE, certificate)),
+    ]
+}
+
 /// Extra kernel command line arguments, handed to systemd-stub. `serial_port` takes the
 /// kernel's messages.
 pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output]) -> String {
@@ -1147,6 +1205,13 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
             let _ = write!(
                 cmdline,
                 " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE} \
+                 systemd.wants={GAMEPAD_UNIT}"
+            );
+        }
+        Scenario::OnlineUpdate => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={RELEASE_SERVICE} \
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }

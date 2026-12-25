@@ -7,12 +7,10 @@
 //! and the controllers are the game's own.
 
 mod app;
-mod child;
 mod crash;
 mod environment;
 mod installation;
 mod layers;
-mod namespace;
 mod progress;
 mod proton;
 
@@ -24,8 +22,8 @@ use std::process::ExitCode;
 use anyhow::{Context as _, ensure};
 use clap::{ArgAction, Args, Parser, Subcommand};
 use hearth_engine::unit::init_logging;
+use hearth_program::{Exit, StatusContext as _, exit_code};
 
-use crate::app::{Exit, Failure, StatusContext as _};
 use crate::installation::InstallerKind;
 
 #[derive(Debug, Parser)]
@@ -100,21 +98,14 @@ pub struct Install {
 
 fn main() -> ExitCode {
     init_logging();
-    let outcome = match Cli::parse().command {
+    exit_code(match Cli::parse().command {
         Command::Run(run) => check_program(&run)
             .status(Exit::CONTENT)
             .and_then(|()| app::run(&run))
             .map(Exit::status),
         Command::Install(install) => installation::run(&install),
         Command::ReportCrash { .. } => crash::report().status(Exit::FAILURE).map(|()| 0),
-    };
-    match outcome {
-        Ok(status) => ExitCode::from(status),
-        Err(Failure { status, error }) => {
-            tracing::error!("{error:#}");
-            ExitCode::from(status)
-        }
-    }
+    })
 }
 
 /// Every Windows program starts with the header of a DOS one.
