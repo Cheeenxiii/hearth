@@ -1310,6 +1310,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-capture"
+version = "0.0.0"
+dependencies = [
+ "gbm",
+ "memmap2",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-scanner",
+]
+
+[[package]]
 name = "hearth-compositor"
 version = "0.0.0"
 dependencies = [
