@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use hearth_library::{GamesDrive, GamesDriveId, Place as GamesPlace};
 
 use super::settings::{Place, SettingsRow};
+use super::transfers::InstallerDrive;
 use super::{Confirm, Direction, Disk, Effect, NoticeKind, Shell, Subject, step_in};
 use crate::drives::{GamesDrives, GamesPartition};
 use crate::storage::{Command, DriveReport};
@@ -423,7 +424,7 @@ impl Shell {
     }
 
     /// The drive went: its games stay, but the one that runs from it ends, and so does
-    /// an import that copies to it.
+    /// an import that copies to it and a game that installs on it.
     fn drive_out_of_reach(&mut self, id: GamesDriveId) -> Vec<Effect> {
         let place = GamesPlace::Drive(id);
         let playing = self
@@ -445,6 +446,7 @@ impl Shell {
             self.import.place_goes();
             effects.push(Effect::ImportPlaceGone);
         }
+        effects.extend(self.installer_drive_gone(InstallerDrive::To(id)));
         effects.extend(self.look_again());
         effects
     }

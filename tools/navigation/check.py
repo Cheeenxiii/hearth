@@ -493,8 +493,8 @@ def check_nodes(gr, err, opener):
             err.add(i, f"back = {b} outside a flow")
         if (h is not None) != gr.in_shell(i):
             err.add(i, "`home` belongs to the nodes of the shell phase, and to all of them")
-        if (h == "launch") != any(is_event(a) and a.get("target") == gr.playing for a in gr.actions(i)):
-            err.add(i, "home = launch belongs to the nodes that a game leaves for Playing, and only to them")
+        if (h == "launch") != any(a["button"] == "event:game-mapped" for a in gr.actions(i)):
+            err.add(i, "home = launch belongs to the nodes that wait for a game to map, and only to them")
         if (m == "close") != (i == gr.quick_access):
             err.add(i, "menu = close belongs to quick access, and only to it")
         if "menu_else" in n and m != "close-all":

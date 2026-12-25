@@ -15,11 +15,12 @@ use std::thread;
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
     DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
-    Place,
+    NotImported, Place, Reason, Transfer,
 };
 use tracing::{error, info, warn};
 
 use crate::drives::DriveId;
+use crate::installers;
 use crate::io_priority;
 use crate::recipes::Subject;
 use crate::state::{Input, ScanId};
@@ -55,6 +56,8 @@ pub enum Command {
         games: Vec<usize>,
         /// Where they go.
         place: Place,
+        /// The label of the drive; empty without one.
+        label: String,
     },
     /// The drive that the import copies to went.
     PlaceGone,
@@ -95,6 +98,8 @@ pub enum Report {
     },
     /// A game is in the library.
     Imported(Game),
+    /// The installer of a game of the import waits for the player, in the transfers.
+    Held(Transfer),
     Finished(ImportReport),
     /// The removal of a game ended. It comes in order with `Imported`: either
     /// says what the library holds from then on.
@@ -247,8 +252,9 @@ where
                 drive,
                 found,
                 games,
+                label,
                 place,
-            } => self.import(drive, found, games, place),
+            } => self.import(drive, found, games, label, place),
             Command::PlaceGone => {
                 if let Some((_, import)) = &self.import {
                     import.drive_removed();
@@ -344,7 +350,14 @@ where
         }
     }
 
-    fn import(&mut self, drive: DriveId, found: Arc<Found>, games: Vec<usize>, place: Place) {
+    fn import(
+        &mut self,
+        drive: DriveId,
+        found: Arc<Found>,
+        games: Vec<usize>,
+        label: String,
+        place: Place,
+    ) {
         let interrupt = Arc::new(Interrupt::new());
         // The drive may have gone since the state asked.
         if !self.scans.contains_key(&drive) {
@@ -365,7 +378,8 @@ where
                 .filter_map(|game| found.contents.games.get(game).cloned())
                 .collect();
             let mut throttle = Throttle::new(PROGRESS_INTERVAL);
-            let finished = library.import(&candidates, place, &interrupt, |event| {
+            let mut not_held = Vec::new();
+            let mut finished = library.import(&candidates, place, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
                     ImportEvent::Progress {
@@ -383,9 +397,23 @@ where
                         }
                     }
                     ImportEvent::Imported(game) => Report::Imported(game.clone()),
+                    ImportEvent::Held { candidate, hold } => {
+                        match installers::hold(&library, candidate, hold, &label, place) {
+                            Ok(Some(transfer)) => Report::Held(transfer),
+                            held => {
+                                error!(?held, "cannot keep an installer that needs the player");
+                                not_held.push(NotImported {
+                                    file: candidate.file_name(),
+                                    reason: Reason::NotInstalled,
+                                });
+                                return;
+                            }
+                        }
+                    }
                 };
                 report(Input::Import(event));
             });
+            finished.not_imported.append(&mut not_held);
             drop(awake);
             report(Input::Import(Report::Finished(finished)));
         });
@@ -589,6 +617,7 @@ pub(crate) mod tests {
                 }) as Box<dyn FnOnce(&[Report]) -> Command>,
                 Box::new(|reports| Command::Import {
                     drive: DRIVE,
+                    label: String::new(),
                     found: match reports.last() {
                         Some(Report::Scanned {
                             found: Some(found), ..
@@ -664,6 +693,7 @@ pub(crate) mod tests {
         let found = found(&[Finding::new("Game")])?;
         let import = Box::new(move |_: &[Report]| Command::Import {
             drive: DriveId(1),
+            label: String::new(),
             found,
             games: vec![0],
             place: Place::Console,

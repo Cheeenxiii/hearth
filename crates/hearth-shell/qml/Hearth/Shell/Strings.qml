@@ -26,6 +26,9 @@ QtObject {
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
 
+    //: Closes the questions that a game asks before it installs, which gives up installing it.
+    readonly property string stopInstalling: qsTr("Stop installing")
+
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
     }
@@ -137,6 +140,16 @@ QtObject {
             return qsTr("The drive can't be read");
         case Shell.TransferNotPrepared:
             return qsTr("Couldn't be prepared");
+        case Shell.TransferOpening:
+            //: The questions that a game asks before it installs are about to show.
+            return qsTr("Opening");
+        case Shell.TransferOpen:
+            //: The questions that a game asks before it installs wait behind home.
+            return qsTr("Paused");
+        case Shell.TransferNeedsAnswer:
+            return qsTr("This game asks questions before it installs");
+        case Shell.TransferNotInstalled:
+            return qsTr("Couldn't be installed");
         default:
             return share(transfer.copied, transfer.total);
         }
@@ -591,6 +604,9 @@ QtObject {
             return app ? "" : qsTr("Progress since the game's last save will be lost.");
         }
     }
+
+    // What closing the installation of a game that asks questions undoes.
+    readonly property string lostInstallation: qsTr("The game won't be installed. Its questions can be answered again later.")
 
     // `name` is the game's title, the display's name, the battery's percentage
     // or a version; `count` and `others` are games, or `count` is a player

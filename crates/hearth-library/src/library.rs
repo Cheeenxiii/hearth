@@ -32,7 +32,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -197,6 +197,8 @@ pub struct Library {
     db: Mutex<Connection>,
     /// Where each drive for games is mounted, of those that are connected.
     pub(crate) drives: Mutex<HashMap<GamesDriveId, Mounted>>,
+    /// How many installers the player answered since the library was opened.
+    pub(crate) answered: AtomicU64,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
     /// An import runs.
@@ -245,6 +247,7 @@ impl Library {
             importing: AtomicBool::new(false),
             import_left: Mutex::default(),
             commit_lock: Mutex::new(()),
+            answered: AtomicU64::new(0),
             saves_lock: Mutex::new(()),
         };
         library.reconcile()?;

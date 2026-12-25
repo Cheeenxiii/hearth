@@ -59,7 +59,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0053](0053-catalogues-for-every-player.md) | Catalogues are open to every player, player engines stay in developer mode | accepted |
 | [0054](0054-installers-of-windows-games.md) | Installers of Windows games: run without a display, into the game's own layer | accepted, completed by 0055, amended by 0056 |
 | [0055](0055-updates-and-add-ons-of-imported-games.md) | Updates and add-ons of imported games: a new state of the game beside the previous one | accepted |
-| [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
+| [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted |
 | [0057](0057-games-on-a-second-drive.md) | Games on a second drive, which Hearth prepares and udisks2 mounts; saves stay on the console | accepted |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0059](0059-the-network-of-a-program.md) | The network of a program is its own, joined to the console's by pasta | accepted |

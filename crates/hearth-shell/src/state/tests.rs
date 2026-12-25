@@ -27,6 +27,7 @@ use super::*;
 use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
+use crate::installers;
 use crate::library::Library;
 use crate::library::tests::{added, game, library, library_of_apps, library_with_buttons, played};
 use crate::profiles::Player;
@@ -16375,5 +16376,350 @@ fn the_keyboard_moves_to_the_other_side_and_stays_there() -> TestResult {
     console.press(Action::Back);
     console.open_program_keyboard();
     assert!(console.shell.program_keyboard_at_top());
+    Ok(())
+}
+
+/// The transfer of the first game of a drive, whose installer `hold` holds back.
+fn held_back(
+    found: &Found,
+    hold: hearth_library::Hold,
+) -> Result<hearth_library::Transfer, Box<dyn std::error::Error>> {
+    let mut asked = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    let installer = found.contents.games.first().ok_or("no installer")?;
+    Ok(hearth_library::Transfer {
+        subject: installers::tests::subject(installer),
+        hold: Some(hold),
+        ..asked.pop().ok_or("no transfer")?
+    })
+}
+
+const ASKS: hearth_library::Hold = hearth_library::Hold::Needs(hearth_library::Need::Answer);
+
+/// A console on its list of transfers, with one game that asks questions, on a drive.
+fn asking() -> Result<(Console, hearth_library::TransferId), Box<dyn std::error::Error>> {
+    let found = found(&[Finding::new("One")])?;
+    let transfer = held_back(&found, ASKS)?;
+    let id = transfer.id;
+    let mut console = Console::new(20)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&found));
+    assert_eq!(console.input(Input::Transfers(vec![transfer])), []);
+    for action in [Action::Down, Action::Accept, Action::Up, Action::Accept] {
+        console.press(action);
+    }
+    assert!(console.shell.transfers_open());
+    Ok((console, id))
+}
+
+impl Console {
+    fn transfer_option(&self) -> Option<TransferAction> {
+        self.shell.transfer_options().map(|(_, focus)| focus)
+    }
+
+    /// Opens the installer of the focused transfer, whose window shows.
+    fn open_questions(&mut self, id: hearth_library::TransferId) {
+        self.press(Action::Accept);
+        self.press(Action::Accept);
+        let dialog = Some(Dialog::new(Confirm::OpenInstaller));
+        assert_eq!(*self.screen(), Screen::Add { dialog });
+        self.press(Action::Right);
+        assert_eq!(
+            self.press(Action::Accept),
+            [Effect::Transfer(Order::Open(id))]
+        );
+        assert!(self.shell.installer_opening(id));
+        let instance = INSTALLER.to_owned();
+        self.input(Input::GameStarted { instance });
+        self.input(Input::GameMapped(INSTALLER.into()));
+        self.input(Input::Foreground(Some(INSTALLER.into())));
+        self.settle();
+    }
+}
+
+const INSTALLER: &str = "hearth-install.service";
+
+#[test]
+fn a_game_that_asks_questions_is_answered_and_joins_the_library() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!(console.shell.session_installer(), Some(id));
+    assert_eq!(console.shell.session_game(), None);
+
+    console.input(Input::InstallerEnded);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+    assert_eq!(console.shell.home().recent_focus, 0);
+    let phase = |console: &Console| {
+        let entry = console.shell.transfers().get(id);
+        entry.map(|entry| entry.phase)
+    };
+    assert_eq!(phase(&console), Some(transfers::Phase::Installing));
+    console.transfer(id, Event::Done);
+    assert_eq!(phase(&console), None);
+    assert!(matches!(
+        console.kinds().as_slice(),
+        [NoticeKind::TransferAdded(_), ..]
+    ));
+    Ok(())
+}
+
+#[test]
+fn home_pauses_the_questions_of_a_game_and_its_entry_resumes_them() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    let mut effects = console.press(Action::Guide);
+    effects.extend(console.input(Input::Foreground(None)));
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.shell.installer_waits(id));
+
+    console.settle();
+    for action in [Action::Down, Action::Accept, Action::Up, Action::Accept] {
+        console.press(action);
+    }
+    console.press(Action::Accept);
+    assert_eq!(
+        console.transfer_option(),
+        Some(TransferAction::Open),
+        "{:?}",
+        console.shell.add_focus()
+    );
+    let effects = console.press(Action::Accept);
+    let instance = INSTALLER.to_owned();
+    assert!(
+        effects.contains(&Effect::ShowGame { instance }),
+        "{effects:?}"
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_questions_the_player_closed_asks_them_again() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    console.press(Action::Quick);
+    while console.shell.menu_entry() != Some(MenuEntry::CloseGame) {
+        console.press(Action::Down);
+    }
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    let effects = console.input(Input::Foreground(None));
+    assert!(effects.contains(&Effect::StopGame), "{effects:?}");
+    console.input(Input::InstallerEnded);
+    console.transfer(id, Event::Stopped(TransferStopped::Closed));
+    let entry = console.shell.transfers().get(id).ok_or("it stays")?;
+    assert_eq!(entry.transfer.hold, Some(ASKS));
+    let actions = console.shell.transfer_actions(entry);
+    assert_eq!(actions, [TransferAction::Open, TransferAction::Remove]);
+    Ok(())
+}
+
+#[test]
+fn the_questions_of_a_game_wait_for_a_player_who_left_the_list() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    let instance = INSTALLER.to_owned();
+    console.input(Input::GameStarted { instance });
+    let effects = console.input(Input::GameMapped(INSTALLER.into()));
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    assert!(console.shell.installer_waits(id));
+    assert!(matches!(
+        console.kinds().as_slice(),
+        [NoticeKind::TransferNeedsPlayer(_), ..]
+    ));
+    Ok(())
+}
+
+#[test]
+fn the_questions_of_a_game_end_with_its_drive() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    let effects = console.input(Input::Drives(Vec::new()));
+    assert!(effects.contains(&Effect::StopGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    console.input(Input::InstallerEnded);
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    console.transfer(id, Event::Stopped(TransferStopped::Closed));
+    let entry = console.shell.transfers().get(id).ok_or("it stays")?;
+    assert_eq!(
+        console.shell.transfer_actions(entry),
+        [TransferAction::Remove],
+        "without its drive"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_asks_goes_where_new_games_do_and_ends_with_that_drive() -> ImportResult {
+    let place = |console: &Console, id| {
+        let entry = console.shell.transfers().get(id);
+        entry.map(|entry| entry.transfer.place)
+    };
+    let (mut console, id) = asking()?;
+    console.connect_drive(true)?;
+    console.shell.preferences.new_games_drive = Some(DRIVE);
+    console.open_questions(id);
+    assert_eq!(place(&console, id), Some(GamesPlace::Drive(DRIVE)));
+    let effects = console.disconnect_drive();
+    assert!(effects.contains(&Effect::StopGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    console.input(Input::InstallerEnded);
+    // The USB drive, which stays, has a notice of its own.
+    let told = console.kinds();
+    assert!(told.contains(&NoticeKind::DriveRemovedInGame), "{told:?}");
+    console.transfer(id, Event::Stopped(TransferStopped::Closed));
+
+    let (mut console, id) = asking()?;
+    console.connect_drive(true)?;
+    console.shell.preferences.new_games_drive = Some(DRIVE);
+    console.disconnect_drive();
+    console.open_questions(id);
+    assert_eq!(place(&console, id), Some(GamesPlace::Console));
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_drive_goes_while_it_is_kept_waits_for_the_player_again() -> ImportResult {
+    for kept in [false, true] {
+        let (mut console, id) = asking()?;
+        console.open_questions(id);
+        let run = console.shell.transfer_run(id).ok_or("no run")?;
+        console.input(Input::InstallerEnded);
+        console.input(Input::Drives(Vec::new()));
+        assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+        let failure = hearth_library::TransferFailure::UnreadableDrive;
+        let event = match kept {
+            true => Event::Done,
+            false => Event::Stopped(TransferStopped::Failed(failure)),
+        };
+        console.input(Input::Transfer(id, run, event));
+        let hold = console
+            .shell
+            .transfers()
+            .get(id)
+            .map(|entry| entry.transfer.hold);
+        assert_eq!(hold, (!kept).then_some(Some(ASKS)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_drive_read_again_still_has_the_game_that_asks_questions() -> ImportResult {
+    let (mut console, _) = asking()?;
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    let screen = *console.screen();
+    let id = game(console.recent()[0])?.id;
+    console.import(Report::Removed { id, kept: None });
+    assert!(console.shell.import().running_scan(DriveId(1)).is_some());
+    assert_eq!(console.transfer_option(), Some(TransferAction::Open));
+    assert_eq!(*console.screen(), screen);
+    console.scanned(1, Some(&found(&[])?));
+    assert_eq!(console.transfer_option(), Some(TransferAction::Remove));
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
+    Ok(())
+}
+
+#[test]
+fn the_open_game_closes_before_the_questions_of_another() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.press(Action::Guide);
+    console.input(Input::Foreground(None));
+    console.suspend(0, UNIT);
+    for action in [Action::Down, Action::Accept, Action::Up, Action::Accept] {
+        console.press(action);
+    }
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    let effects = console.input(Input::GameExited(Exit::Normal));
+    assert!(
+        effects.contains(&Effect::Transfer(Order::Open(id))),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_import_leaves_a_game_that_asks_questions_to_the_transfers() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let mut console = Console::new(3)?;
+    console.copy(&games);
+    let transfer = held_back(&games, ASKS)?;
+    let id = transfer.id;
+    console.import(Report::Held(transfer));
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
+    assert_eq!(console.step(), Some(ImportStep::Done));
+    let outcome = console.shell.import().outcome().ok_or("it ended")?;
+    assert_eq!((outcome.held(), outcome.imported()), (1, 0));
+    assert_eq!(console.shell.listed(), [Listed::Transfer(id)]);
+    Ok(())
+}
+
+#[test]
+fn the_next_window_of_a_game_that_asks_comes_back_by_itself() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    let gone = || Input::GameGone(INSTALLER.into());
+    let mapped = || Input::GameMapped(INSTALLER.into());
+
+    assert_eq!(console.input(gone()), []);
+    assert_eq!(*console.screen(), home());
+    let instance = INSTALLER.to_owned();
+    assert_eq!(console.input(mapped()), [Effect::ShowGame { instance }]);
+    assert_eq!(*console.screen(), Screen::Playing);
+
+    console.input(gone());
+    console.settle();
+    console.press(Action::Down);
+    assert_eq!(console.input(mapped()), [Effect::PauseGame]);
+    assert_eq!(*console.screen(), home());
+    assert!(console.shell.installer_waits(id));
+
+    // Its window closed as HOME was pressed: it is not left paused.
+    assert_eq!(console.input(gone()), [Effect::ResumeGame]);
+    Ok(())
+}
+
+#[test]
+fn a_window_does_not_answer_whether_to_stop_installing() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    console.input(Input::GameGone(INSTALLER.into()));
+    console.settle();
+    for action in [Action::Down, Action::Accept, Action::Up, Action::Accept] {
+        console.press(action);
+    }
+    assert!(console.shell.transfers_open());
+    console.press(Action::Quick);
+    while console.shell.menu_entry() != Some(MenuEntry::CloseGame) {
+        console.press(Action::Down);
+    }
+    console.press(Action::Accept);
+    let asked = *console.screen();
+
+    let mapped = console.input(Input::GameMapped(INSTALLER.into()));
+    assert_eq!(mapped, [Effect::PauseGame]);
+    assert_eq!(*console.screen(), asked);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_installs_without_a_window_can_be_stopped() -> ImportResult {
+    let (mut console, id) = asking()?;
+    console.open_questions(id);
+    console.input(Input::GameGone(INSTALLER.into()));
+    console.settle();
+    console.press(Action::Quick);
+    let entries = console.shell.menu_entries();
+    assert!(entries.contains(&MenuEntry::CloseGame), "{entries:?}");
     Ok(())
 }

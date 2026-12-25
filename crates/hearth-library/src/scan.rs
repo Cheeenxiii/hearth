@@ -208,7 +208,7 @@ pub enum Reason {
     NotRecognised,
     /// "Encrypted game": the keys of its console still protect it.
     Encrypted,
-    /// "Can't be installed here": its installer fails, or needs an answer; or what a recipe
+    /// "Can't be installed here": its installer leaves no game; or what a recipe
     /// downloads is not what the recipe says, or does not go together.
     NotInstalled,
     /// "Couldn't be read".

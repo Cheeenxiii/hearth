@@ -340,6 +340,7 @@ mod tests {
                     place: Place::Console,
                     size: 10,
                     room: 10,
+                    hold: None,
                 },
                 &[],
             )?
@@ -422,6 +423,7 @@ mod tests {
                 place: Place::Console,
                 size: 10,
                 room: 10,
+                hold: None,
             };
             let transfer = library.add_transfer(&request, &[])?.ok_or("no room")?;
             library.record_progress(transfer.id, MOST)?;

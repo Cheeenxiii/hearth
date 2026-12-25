@@ -118,7 +118,12 @@ StageTemplate {
         }
     }
     warning: {
-        if (step !== Shell.UpdateStageReady || shell.suspendedGame < 0)
+        if (step !== Shell.UpdateStageReady)
+            return "";
+        if (shell.sessionInstaller.title !== undefined)
+            //: %1 is the title of a game that asks questions before it installs.
+            return qsTr("Restarting stops installing %1.").arg(shell.sessionInstaller.title);
+        if (shell.suspendedGame < 0)
             return "";
         const name = shell.titleName(shell.suspendedGame);
         if (shell.titleIsApp(shell.suspendedGame))

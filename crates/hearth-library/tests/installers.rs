@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use hearth_games::{GameId, InstallerKind, SystemId};
 use hearth_library::{
-    DISC_READER, DriveContents, Game, ImportEnd, ImportEvent, ImportReport, InstallerFailed,
-    InstallerRun, InstallerRunner, Interrupt, Interruption, Library, Place, Reason,
+    Candidate, DISC_READER, DriveContents, Game, GamesDriveId, Hold, ImportEnd, ImportEvent,
+    ImportReport, InstallerFailed, InstallerRun, InstallerRunner, Interrupt, Interruption, Library,
+    Need, NotInstalled, Place, Reason, TransferFailure,
 };
 use rustix::fs::{CWD, FileType, Mode};
 use sha2::{Digest, Sha256};
@@ -83,8 +84,62 @@ impl InstallerRunner for Runner {
         progress(500);
         match (self.0)(&run, is_stopped) {
             Ok(true) => Ok(()),
-            _ => Err(InstallerFailed),
+            _ => Err(InstallerFailed::Failed),
         }
+    }
+}
+
+/// Ends without installing, for this reason.
+struct Fails(InstallerFailed);
+
+impl InstallerRunner for Fails {
+    fn run(
+        &self,
+        _: InstallerRun<'_>,
+        _: &mut dyn FnMut(u32),
+        _: &dyn Fn() -> bool,
+    ) -> Result<(), InstallerFailed> {
+        Err(self.0)
+    }
+}
+
+/// Installs while the same installer is imported.
+struct InstallsWhileImporting<'a>(&'a Console);
+
+impl InstallerRunner for InstallsWhileImporting<'_> {
+    fn run(
+        &self,
+        run: InstallerRun<'_>,
+        _: &mut dyn FnMut(u32),
+        _: &dyn Fn() -> bool,
+    ) -> Result<(), InstallerFailed> {
+        let imported = self.0.import(&Interrupt::new());
+        assert!(imported.is_ok_and(|report| report.end == ImportEnd::Completed));
+        assert!(matches!(lay_down(&run), Ok(true)));
+        Ok(())
+    }
+}
+
+/// Installs, then has the player answer the installer `other` before the library keeps the game.
+struct InstallsBeforeAnother<'a> {
+    console: &'a Console,
+    other: &'a Candidate,
+}
+
+impl InstallerRunner for InstallsBeforeAnother<'_> {
+    fn run(
+        &self,
+        run: InstallerRun<'_>,
+        _: &mut dyn FnMut(u32),
+        _: &dyn Fn() -> bool,
+    ) -> Result<(), InstallerFailed> {
+        assert!(matches!(lay_down(&run), Ok(true)));
+        let library = &self.console.library;
+        let fails = Fails(InstallerFailed::Failed);
+        let answered =
+            library.install_answered(self.other, Place::Console, &fails, &Interrupt::new());
+        assert!(matches!(answered, Err(NotInstalled::Closed)));
+        Ok(())
     }
 }
 
@@ -98,6 +153,10 @@ impl Console {
     fn new(
         run: impl Fn(&InstallerRun<'_>, &dyn Fn() -> bool) -> TestResult<bool> + Send + Sync + 'static,
     ) -> TestResult<Self> {
+        Self::with_runner(Runner(Box::new(run)))
+    }
+
+    fn with_runner(runner: impl InstallerRunner + 'static) -> TestResult<Self> {
         let dir = tempfile::tempdir()?;
         for name in ["drive", "hearth", "catalog"] {
             fs::create_dir(dir.path().join(name))?;
@@ -107,7 +166,7 @@ impl Console {
             &dir.path().join("catalog"),
             Path::new(DISC_READER),
         )?
-        .with_installers(Runner(Box::new(run)));
+        .with_installers(runner);
         Ok(Self { dir, library })
     }
 
@@ -304,7 +363,7 @@ fn without_a_shortcut_the_folder_nearest_to_the_root_has_the_game() -> TestResul
 }
 
 #[test]
-fn an_installer_that_leaves_no_game_or_fails_is_refused_and_leaves_nothing() -> TestResult {
+fn an_installer_that_leaves_no_game_or_fails_leaves_nothing() -> TestResult {
     for installs in [true, false] {
         let console = Console::new(move |run, _| {
             let setup = run.staging_dir.join("setup");
@@ -322,11 +381,134 @@ fn an_installer_that_leaves_no_game_or_fails_is_refused_and_leaves_nothing() -> 
         console.put(&[("setup.exe", &nsis())])?;
         let report = console.import(&Interrupt::new())?;
         assert_eq!(report.end, ImportEnd::Completed);
-        assert_eq!(report.not_imported.len(), 1);
-        assert_eq!(report.not_imported[0].reason, Reason::NotInstalled);
+        let reasons: Vec<_> = report.not_imported.iter().map(|file| file.reason).collect();
+        let refused: &[Reason] = if installs {
+            &[Reason::NotInstalled]
+        } else {
+            &[]
+        };
+        assert_eq!(reasons, refused);
         assert_eq!(console.incoming()?, 0);
         assert_eq!(console.library.games()?, []);
     }
+    Ok(())
+}
+
+#[test]
+fn an_installer_that_needs_the_player_is_held() -> TestResult {
+    for (failed, expected) in [
+        (InstallerFailed::Asks, Some(Hold::Needs(Need::Answer))),
+        (
+            InstallerFailed::Failed,
+            Some(Hold::Failed(TransferFailure::NotInstalled)),
+        ),
+        (InstallerFailed::Ended, None),
+    ] {
+        let console = Console::with_runner(Fails(failed))?;
+        console.put(&[("Old Quest-setup.exe", &nsis())])?;
+        let mut held = None;
+        let games = console.scan()?.games;
+        let report = console
+            .library
+            .import(&games, Place::Console, &Interrupt::new(), |event| {
+                if let ImportEvent::Held { candidate, hold } = event {
+                    held = Some((candidate.title().to_owned(), hold));
+                }
+            });
+        let refused = usize::from(expected.is_none());
+        assert_eq!(held, expected.map(|hold| ("Old Quest".to_owned(), hold)));
+        assert_eq!(report.not_imported.len(), refused);
+        assert_eq!(report.end, ImportEnd::Completed);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_installer_the_player_answers_is_installed() -> TestResult {
+    let console = Console::with_runner(Fails(InstallerFailed::Asks))?;
+    console.put(&[("setup.exe", &nsis())])?;
+    let found = console.scan()?.games;
+    let candidate = found.first().ok_or("no game")?;
+    let answered = InstallsWhileImporting(&console);
+    let answer = |runner: &dyn InstallerRunner, interrupt: &Interrupt| {
+        console
+            .library
+            .install_answered(candidate, Place::Console, runner, interrupt)
+            .map_err(|end| format!("{end:?}"))
+    };
+    let closed = Interrupt::new();
+    closed.stop();
+    assert_eq!(
+        answer(&Fails(InstallerFailed::Ended), &closed),
+        Err("Interrupted(Stopped)".to_owned())
+    );
+    assert_eq!(
+        answer(&Fails(InstallerFailed::Failed), &Interrupt::new()),
+        Err("Closed".to_owned()),
+        "the player closed it from its own window"
+    );
+    let game = answer(&answered, &Interrupt::new())?.ok_or("on the console")?;
+    assert_eq!(game.title, "Star Quest");
+    assert_eq!(console.library.games()?, [game]);
+    assert_eq!(answer(&answered, &Interrupt::new())?, None);
+    assert_eq!(console.incoming()?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_the_player_answers_goes_to_a_drive_that_is_there() -> TestResult {
+    let console = Console::with_runner(Fails(InstallerFailed::Asks))?;
+    console.put(&[("setup.exe", &nsis())])?;
+    let found = console.scan()?.games;
+    let candidate = found.first().ok_or("no game")?;
+    let drive = tempfile::tempdir()?;
+    let id: GamesDriveId = "00112233-4455-6677-8899-aabbccddeeff".parse()?;
+    let answer = || {
+        console
+            .library
+            .install_answered(
+                candidate,
+                Place::Drive(id),
+                &InstallsWhileImporting(&console),
+                &Interrupt::new(),
+            )
+            .map_err(|end| format!("{end:?}"))
+    };
+    assert_eq!(answer(), Err("Interrupted(DriveRemoved)".to_owned()));
+    let root = || fs::File::open(drive.path());
+    assert!(
+        console
+            .library
+            .add_drive(&id, &root()?, "Fast 1 TB", 1_000)?
+    );
+    assert!(console.library.connect_drive(&id, drive.path(), root()?)?);
+    let game = answer()?.ok_or("on the console")?;
+    assert_eq!(game.place, Place::Drive(id));
+    let kept = drive.path().join("games").join(game.id.to_string());
+    assert!(kept.is_dir());
+    assert_eq!(fs::read_dir(drive.path().join("incoming"))?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn an_installer_answered_while_the_game_of_another_is_kept_leaves_it_whole() -> TestResult {
+    let console = Console::with_runner(Fails(InstallerFailed::Asks))?;
+    console.put(&[("one.exe", &nsis()), ("two.exe", &nsis())])?;
+    let found = console.scan()?.games;
+    let [one, two] = found.as_slice() else {
+        return Err("not two games".into());
+    };
+    let runner = InstallsBeforeAnother {
+        console: &console,
+        other: two,
+    };
+    let game = console
+        .library
+        .install_answered(one, Place::Console, &runner, &Interrupt::new())
+        .map_err(|end| format!("{end:?}"))?
+        .ok_or("on the console")?;
+    assert_eq!(game.title, "Star Quest");
+    assert_eq!(console.incoming()?, 0);
     Ok(())
 }
 

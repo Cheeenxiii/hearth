@@ -502,6 +502,12 @@ WindowContent {
         active: root.shell.screen === Shell.AddScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
+    OpenInstallerDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AddScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
     ReplaceProgramDialog {
         shell: root.shell
         metrics: metrics

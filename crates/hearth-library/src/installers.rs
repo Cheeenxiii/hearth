@@ -7,21 +7,25 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::SystemTime;
 
 use hearth_games::InstallerKind;
 use tracing::{debug, info, warn};
 
+use crate::catalog::Catalog;
 use crate::cover::Cover;
 use crate::files::{self, At, Found, GameFile};
 use crate::format;
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Setup, Staged, Staging};
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
-use crate::library::{Library, SETUP_DIR};
+use crate::library::{Error, Game, Library, SETUP_DIR, lock};
 use crate::package::{self, PackageError};
 use crate::pe;
-use crate::places::Root;
+use crate::places::{Place, Root};
+use crate::programs::NotInstalled;
 use crate::scan::{Candidate, Reason, Source, size_of};
 use crate::title;
+use crate::transfers::{Hold, Need, TransferFailure};
 use crate::windows::{self, Program};
 
 /// Extension of the packages of Windows Installer.
@@ -47,6 +51,10 @@ const SHORTCUT: &str = "desktop";
 /// Most of a shortcut that is read. Those of Proton take less than a kilobyte.
 const SHORTCUT_LIMIT: u64 = 1 << 16;
 
+/// The staging directories of the installers that the player answers, each with its number:
+/// the library may still keep the game of one as the next runs.
+const ANSWERED_STAGING: &str = "answered";
+
 /// Runs the installers of Windows games.
 pub trait InstallerRunner: Send + Sync {
     /// Runs an installer to its end, unattended, and calls `progress` with how far it is, in
@@ -71,10 +79,16 @@ pub struct InstallerRun<'a> {
     pub staging_dir: &'a Path,
 }
 
-/// The installer did not install: it failed, was ended, or asked for something. What it left
-/// is worth nothing.
+/// Why the installer did not install. What it left is worth nothing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct InstallerFailed;
+pub enum InstallerFailed {
+    /// It waits for an answer.
+    Asks,
+    /// It ended with a failure.
+    Failed,
+    /// It was ended, or could not run.
+    Ended,
+}
 
 /// The tool that made the installer at `path`; `None` for any other file.
 pub(crate) fn kind_of(path: &Path) -> io::Result<Option<InstallerKind>> {
@@ -165,24 +179,55 @@ fn is_part(name: &str, stem: &str, kind: InstallerKind) -> bool {
 }
 
 impl Library {
-    /// Runs the installer of a game into a staging directory under `root`, and finds the game there.
+    /// Installs at `place` the game of an installer that the player answers, which `runner`
+    /// runs: the game, or `None` when it is already there. An import may run meanwhile.
+    /// Blocks for as long as the player takes: call it off the UI thread.
+    pub fn install_answered(
+        &self,
+        candidate: &Candidate,
+        place: Place,
+        runner: &dyn InstallerRunner,
+        interrupt: &Interrupt,
+    ) -> Result<Option<Game>, NotInstalled> {
+        let root = &self.root_of(place).ok_or(Error::DriveAway)?;
+        let create_staging = || {
+            // What a crash left goes under this lock, all of it.
+            let _commit = lock(&self.commit_lock);
+            let number = self.answered.fetch_add(1, Ordering::Relaxed);
+            let name = format!("{ANSWERED_STAGING}-{number}");
+            Staging::create(&root.incoming_dir(), &name)
+        };
+        let staged = self.stage_installer(
+            candidate,
+            runner,
+            root,
+            create_staging,
+            interrupt,
+            &mut |_| {},
+        )?;
+        let mut catalog = Catalog::new(self.catalog_dir());
+        let _commit = lock(&self.commit_lock);
+        Ok(self.install(candidate, root, SystemTime::now(), &mut catalog, staged)?)
+    }
+
+    /// Runs the installer of a game into a staging directory, and finds the game there.
     /// `progress` gets how many bytes of the installer are done.
     pub(crate) fn stage_installer(
         &self,
         candidate: &Candidate,
-        kind: InstallerKind,
+        runner: &dyn InstallerRunner,
         root: &Root,
+        create_staging: impl FnOnce() -> io::Result<Staging>,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
-        let Some(runner) = &self.installers else {
+        let Source::Installer { path: source, kind } = &candidate.source else {
             return Err(Failure::Skip(Reason::NotInstalled));
         };
         self.make_room(
             root,
             candidate.size().saturating_add(self.promised(root.place)?),
         )?;
-        let source = candidate.path();
         let paths: Vec<_> = candidate
             .files
             .iter()
@@ -191,7 +236,7 @@ impl Library {
                 At::Entry(_) | At::Written(_) => None,
             })
             .collect();
-        let staging = Staging::create(&root.incoming_dir())?;
+        let staging = create_staging()?;
         let cover = import::install_cover(candidate, None, staging.path())
             .map_err(|failure| failure.at(source))?;
 
@@ -215,7 +260,7 @@ impl Library {
                 digests
             });
             let run = InstallerRun {
-                kind,
+                kind: *kind,
                 installer: source,
                 files: &paths,
                 staging_dir: staging.path(),
@@ -241,12 +286,18 @@ impl Library {
         {
             return Err(Failure::End(ImportEnd::Interrupted(interruption), None));
         }
-        let digests = match digests {
-            Ok(digests) if installed.is_ok() => digests,
-            Ok(_) | Err(CopyFailure::Interrupted(_)) => {
+        let digests = match (digests, installed) {
+            (Ok(digests), Ok(())) => digests,
+            (Ok(_) | Err(CopyFailure::Interrupted(_)), Err(InstallerFailed::Asks)) => {
+                return Err(Failure::Hold(Hold::Needs(Need::Answer)));
+            }
+            (Ok(_) | Err(CopyFailure::Interrupted(_)), Err(InstallerFailed::Failed)) => {
+                return Err(Failure::Hold(Hold::Failed(TransferFailure::NotInstalled)));
+            }
+            (Ok(_) | Err(CopyFailure::Interrupted(_)), _) => {
                 return Err(Failure::Skip(Reason::NotInstalled));
             }
-            Err(failure) => return Err(failure.at(source)),
+            (Err(failure), _) => return Err(failure.at(source)),
         };
         let Some(setup) = game_in(&staging.path().join(SETUP_DIR))? else {
             warn!(path = %source.display(), "an installer left no game");

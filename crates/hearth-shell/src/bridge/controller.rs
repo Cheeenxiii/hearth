@@ -131,6 +131,10 @@ pub mod ffi {
         TransferCopying,
         TransferPaused,
         TransferInstalling,
+        /// What installs the game starts, to show its questions.
+        TransferOpening,
+        /// It waits behind home.
+        TransferOpen,
         TransferNeedsFiles,
         TransferNeedsDrive,
         TransferNeedsGamesDrive,
@@ -139,6 +143,8 @@ pub mod ffi {
         TransferTooRecent,
         TransferDriveUnreadable,
         TransferNotPrepared,
+        TransferNeedsAnswer,
+        TransferNotInstalled,
     }
 
     /// An entry of the options of a transfer.
@@ -148,6 +154,8 @@ pub mod ffi {
         ResumeTransfer,
         ContinueTransfer,
         RetryTransfer,
+        AnswerTransfer,
+        OpenTransfer,
         PauseTransfer,
         RemoveTransfer,
     }
@@ -571,6 +579,7 @@ pub mod ffi {
         StopImportDialog,
         ReplaceProgramDialog,
         RemoveTransferDialog,
+        OpenInstallerDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
         EraseDialog,
@@ -950,6 +959,7 @@ pub mod ffi {
         #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
+        #[qproperty(QMap_QString_QVariant, session_installer, READ = session_installer, NOTIFY = session_installer_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, launched_game, READ = launched_game, NOTIFY = launched_game_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
@@ -1095,6 +1105,7 @@ pub mod ffi {
         #[qproperty(bool, import_lost_drive, READ = import_lost_drive, NOTIFY = import_changed)]
         #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
+        #[qproperty(i32, import_held, READ = import_held, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
         #[qproperty(QList_i32, import_programs, READ = import_programs, NOTIFY = import_changed)]
@@ -1213,6 +1224,9 @@ pub mod ffi {
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
+        /// The transfer whose questions the player answers, as in `transfers`; empty
+        /// for none.
+        fn session_installer(self: &ShellController) -> QMap_QString_QVariant;
         fn save_error(self: &ShellController) -> SaveError;
         /// The game that home has given way to: launching, in front, or under
         /// quick access; -1 for none.
@@ -1493,6 +1507,8 @@ pub mod ffi {
         fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;
         fn import_already(self: &ShellController) -> i32;
+        /// The games that joined the transfers to wait for the player.
+        fn import_held(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
         /// What the console has of the program of each recipe found on the drive, as
@@ -1765,6 +1781,8 @@ pub mod ffi {
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn session_installer_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]

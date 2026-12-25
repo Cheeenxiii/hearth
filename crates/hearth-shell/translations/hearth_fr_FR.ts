@@ -187,6 +187,11 @@
         <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
         <translation>Maintenez HOME pour ouvrir le menu</translation>
     </message>
+    <message>
+        <source>Installing: %1</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Installation&#xa0;: %1</translation>
+    </message>
 </context>
 <context>
     <name>CompareCodeDialog</name>
@@ -252,6 +257,11 @@
         <source>Close game</source>
         <extracomment>A button: closes the open game.</extracomment>
         <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Stop installing %1?</source>
+        <extracomment>%1 is the title of a game that asks questions before it installs.</extracomment>
+        <translation>Arrêter l’installation de %1&#xa0;?</translation>
     </message>
 </context>
 <context>
@@ -338,6 +348,11 @@
     <message>
         <source>Battery almost empty</source>
         <translation>Batterie presque vide</translation>
+    </message>
+    <message>
+        <source>The game is still being installed. Connect the charger, or the console will power off in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est encore en cours d’installation. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s.</translation>
     </message>
 </context>
 <context>
@@ -1149,6 +1164,15 @@
         <source>You can unplug the USB drive.</source>
         <translation>Vous pouvez débrancher la clé.</translation>
     </message>
+    <message>
+        <source>Keep the USB drive connected for the games that wait for you.</source>
+        <translation>Laissez la clé USB branchée pour les jeux qui vous attendent.</translation>
+    </message>
+    <message>
+        <source>Waiting for you in Transfers</source>
+        <extracomment>Of games that couldn&apos;t be installed without the player: the list of transfers has them.</extracomment>
+        <translation>En attente dans Transferts</translation>
+    </message>
 </context>
 <context>
     <name>InstallDialog</name>
@@ -1426,6 +1450,42 @@
     </message>
 </context>
 <context>
+    <name>OpenInstallerDialog</name>
+    <message>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Install %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Installer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>It starts again from the beginning. Keep the USB drive connected. The left stick moves a pointer, and the menu, when you hold HOME, has a keyboard.</source>
+        <translation>L’installation reprend depuis le début. Laissez la clé USB branchée. Le stick gauche déplace un pointeur, et le menu, ouvert en maintenant HOME, propose un clavier.</translation>
+    </message>
+    <message>
+        <source>Click, or drag while held</source>
+        <extracomment>What a button of the controller does to a pointer, as the left button of a mouse.</extracomment>
+        <translation>Cliquer, ou glisser en maintenant</translation>
+    </message>
+    <message>
+        <source>Right click</source>
+        <extracomment>What a button of the controller does to a pointer, as the right button of a mouse.</extracomment>
+        <translation>Clic droit</translation>
+    </message>
+    <message>
+        <source>The installation of %1 stops first.</source>
+        <extracomment>%1 is the title of a game being installed.</extracomment>
+        <translation>L’installation de %1 s’arrête d’abord.</translation>
+    </message>
+    <message>
+        <source>%1 closes first.</source>
+        <extracomment>%1 is the title of the open game or app.</extracomment>
+        <translation>%1 se ferme d’abord.</translation>
+    </message>
+</context>
+<context>
     <name>OptionsPanel</name>
     <message>
         <source>Back</source>
@@ -1549,6 +1609,11 @@
         <source>Restarting or powering off closes %1.</source>
         <extracomment>%1 is the title of the open game or app.</extracomment>
         <translation>Redémarrer ou éteindre la console ferme %1.</translation>
+    </message>
+    <message>
+        <source>Restarting or powering off stops installing %1.</source>
+        <extracomment>%1 is the title of a game that asks questions before it installs.</extracomment>
+        <translation>Redémarrer ou éteindre la console arrête l’installation de %1.</translation>
     </message>
 </context>
 <context>
@@ -1695,6 +1760,10 @@
     <message>
         <source>Back</source>
         <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
     </message>
 </context>
 <context>
@@ -3537,6 +3606,29 @@ Leaves out a file that a program can do without.</extracomment>
         <extracomment>%1 is the title of a game or an app.</extracomment>
         <translation>%1&#xa0;: ajout impossible</translation>
     </message>
+    <message>
+        <source>Stop installing</source>
+        <extracomment>Closes the questions that a game asks before it installs, which gives up installing it.</extracomment>
+        <translation>Arrêter l’installation</translation>
+    </message>
+    <message>
+        <source>Opening</source>
+        <extracomment>The questions that a game asks before it installs are about to show.</extracomment>
+        <translation>Ouverture</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <extracomment>The questions that a game asks before it installs wait behind home.</extracomment>
+        <translation>En pause</translation>
+    </message>
+    <message>
+        <source>This game asks questions before it installs</source>
+        <translation>Ce jeu pose des questions avant de s’installer</translation>
+    </message>
+    <message>
+        <source>The game won&apos;t be installed. Its questions can be answered again later.</source>
+        <translation>Le jeu ne sera pas installé. Vous pourrez répondre à ses questions plus tard.</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -3581,6 +3673,16 @@ Leaves out a file that a program can do without.</extracomment>
     <message>
         <source>Resume</source>
         <translation>Reprendre</translation>
+    </message>
+    <message>
+        <source>Answer</source>
+        <extracomment>Goes to the questions that a game asks before it installs.</extracomment>
+        <translation>Répondre</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <extracomment>Shows what a game that couldn&apos;t be installed has to say.</extracomment>
+        <translation>Ouvrir</translation>
     </message>
 </context>
 <context>
@@ -3703,6 +3805,11 @@ Leaves out a file that a program can do without.</extracomment>
         <source>Version %1 is available online. This console has version %2. Games, saves and settings are kept.</source>
         <extracomment>%1 is the version of the system that the update brings, %2 that of the console.</extracomment>
         <translation>La version %1 est disponible en ligne. Cette console a la version %2. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
+    </message>
+    <message>
+        <source>Restarting stops installing %1.</source>
+        <extracomment>%1 is the title of a game that asks questions before it installs.</extracomment>
+        <translation>Le redémarrage arrête l’installation de %1.</translation>
     </message>
 </context>
 <context>

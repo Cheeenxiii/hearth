@@ -21,7 +21,7 @@ Item {
     readonly property bool needsDrive: [Shell.ImportNoDrive, Shell.ImportUnreadable, Shell.ImportNothingFound].includes(step)
     // What the end of an import lists: nothing after a removal, where only
     // the drive matters.
-    readonly property bool listsEnd: step === Shell.ImportDone && (shell.importAlready > 0 || shell.importFailures > 0)
+    readonly property bool listsEnd: step === Shell.ImportDone && (shell.importHeld > 0 || shell.importAlready > 0 || shell.importFailures > 0)
     //: %L1 is how many of the %Ln games are on the console.
     readonly property string partlyImported: qsTr("%L1 of %Ln games were imported.", "", shell.importGames).arg(shell.importImported)
 
@@ -144,6 +144,8 @@ Item {
         case Shell.ImportDone:
             if (shell.importLostDrive)
                 return partlyImported + " " + qsTr("Connect it again to import the rest.");
+            if (shell.importHeld > 0)
+                return qsTr("Keep the USB drive connected for the games that wait for you.");
             return shell.importImported > 0 ? qsTr("They are at the front of home. You can unplug the USB drive.", "", shell.importImported) : qsTr("You can unplug the USB drive.");
         case Shell.ImportDriveRemoved:
             return partlyImported + " " + qsTr("Plug the drive back in to import the rest.");
@@ -398,7 +400,7 @@ Item {
             id: summary
 
             readonly property int failures: root.shell.importFailures
-            readonly property real aboveList: home.height + root.metrics.space4 + (already.visible ? already.height : 0) + (failures > 0 ? heading.height + root.metrics.space4 + root.metrics.space2 : 0)
+            readonly property real aboveList: home.height + root.metrics.space4 + (held.visible ? held.height : 0) + (already.visible ? already.height : 0) + (failures > 0 ? heading.height + root.metrics.space4 + root.metrics.space2 : 0)
             // Whole rows only.
             readonly property int lines: Math.max(1, Math.floor((height - aboveList) / ruler.implicitHeight))
 
@@ -445,9 +447,22 @@ Item {
                 }
 
                 MenuRow {
-                    id: already
+                    id: held
 
                     y: home.height + root.metrics.space4
+                    width: parent.width
+                    visible: root.shell.importHeld > 0
+                    metrics: root.metrics
+                    //: Of games that couldn't be installed without the player: the list of transfers has them.
+                    text: qsTr("Waiting for you in Transfers")
+                    value: Strings.gameCount(root.shell.importHeld)
+                    cycles: false
+                }
+
+                MenuRow {
+                    id: already
+
+                    y: home.height + root.metrics.space4 + (held.visible ? held.height : 0)
                     width: parent.width
                     visible: root.shell.importAlready > 0
                     metrics: root.metrics

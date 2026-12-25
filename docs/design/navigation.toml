@@ -406,6 +406,12 @@ on = "game"
 target = "Game options"
 hint = "Options"
 [[node.action]]
+button = "event:installer-shown"
+target = "Playing"
+effect = "the next window of an installer whose last one was in front, unless the player pressed a button since"
+hint = ""
+clears_stack = true
+[[node.action]]
 button = "A"
 on = "button:Profile"
 target = "Profiles"
@@ -921,7 +927,13 @@ clears_stack = true
 [[node.action]]
 button = "event:game-failed"
 target = "Home Recent"
-effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, or home came to the front unasked. The shell makes sure that the unit ends; notice"
+effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, the drive it installs from is gone, or home came to the front unasked. The shell makes sure that the unit ends; notice"
+hint = ""
+clears_stack = true
+[[node.action]]
+button = "event:installer-hidden"
+target = "Home Recent"
+effect = "the installer goes on without a window"
 hint = ""
 clears_stack = true
 
@@ -958,7 +970,13 @@ clears_stack = true
 [[node.action]]
 button = "event:game-failed"
 target = "Home Recent"
-effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, or home came to the front unasked. The shell makes sure that the unit ends; notice"
+effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, the drive it installs from is gone, or home came to the front unasked. The shell makes sure that the unit ends; notice"
+hint = ""
+clears_stack = true
+[[node.action]]
+button = "event:installer-hidden"
+target = "Home Recent"
+effect = "the installer goes on without a window"
 hint = ""
 clears_stack = true
 
@@ -2623,9 +2641,20 @@ hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:download"
-when = "downloads-listed"
+when = "downloads-listed, not download-installing"
 target = "Transfer options"
 hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:download"
+when = "download-installing"
+effect = "nothing: it has no options"
+hint = "Choose"
+[[node.action]]
+button = "event:installer-shown"
+target = "Playing"
+hint = ""
+clears_stack = true
 [[node.action]]
 button = "event:opener-gone"
 target = "pop"
@@ -2679,6 +2708,25 @@ effect = "the transfer goes on once it has its turn"
 hint = "Choose"
 [[node.action]]
 button = "A"
+on = "entry:Answer"
+when = "download-asks"
+target = "Open installer"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Open"
+when = "download-not-installed"
+target = "Open installer"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Resume"
+when = "download-open, not download-paused"
+target = "Playing"
+hint = "Choose"
+clears_stack = true
+[[node.action]]
+button = "A"
 on = "entry:Remove"
 when = "download-received"
 target = "Remove transfer"
@@ -2686,7 +2734,7 @@ hint = "Choose"
 [[node.action]]
 button = "A"
 on = "entry:Remove"
-when = "not download-received"
+when = "not download-received, not download-open"
 target = "pop"
 effect = "remove the transfer"
 hint = "Choose"
@@ -2713,6 +2761,40 @@ on = "button:Remove"
 target = "pop-to:Transfers"
 effect = "remove the transfer and what it received"
 hint = "Remove"
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Open installer"
+kind = "layer"
+template = "T6"
+spec = "content.md#a-game-that-asks-questions"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "button:Install"
+target = "pop-to:Transfers"
+effect = "close the open game, then start the installer, which comes to the front with its window"
+hint = "Install"
+[[node.action]]
+button = "event:drive-removed"
+when = "read-drive"
+target = "pop"
+effect = "the installer cannot start without its drive"
+hint = ""
 [[node.action]]
 button = "event:opener-gone"
 target = "pop"

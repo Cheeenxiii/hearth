@@ -37,6 +37,7 @@ fn request(title: &str, room: u64) -> TransferRequest {
         place: Place::Console,
         size: 1_000,
         room,
+        hold: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn a_restart_keeps_the_list_in_the_order_it_was_asked() -> TestResult {
     let first = library.add_transfer(
         &TransferRequest {
             cover: cover.clone(),
+            hold: Some(Hold::Needs(Need::Answer)),
             ..request("First", 3_000)
         },
         &[],
@@ -56,7 +58,8 @@ fn a_restart_keeps_the_list_in_the_order_it_was_asked() -> TestResult {
     let second = library
         .add_transfer(&request("Second", 2_000), &[])?
         .ok_or("no room")?;
-    assert_eq!((first.progress.to_write, first.hold), (3_000, None));
+    assert_eq!((first.progress.to_write, second.hold), (3_000, None));
+    assert_eq!(first.hold, Some(Hold::Needs(Need::Answer)));
     let progress = TransferProgress {
         received: 400,
         to_write: 2_600,

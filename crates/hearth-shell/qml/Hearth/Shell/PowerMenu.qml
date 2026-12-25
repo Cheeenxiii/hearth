@@ -12,6 +12,8 @@ DialogTemplate {
     // Whether this window is the one the menu opens in.
     required property bool here
     readonly property int game: shell.suspendedGame
+    // The game that asks questions before it installs; empty for none.
+    readonly property string installing: shell.sessionInstaller.title ?? ""
 
     function icon(row) {
         switch (row) {
@@ -93,12 +95,15 @@ DialogTemplate {
 
     UiText {
         width: parent.width
-        visible: root.game >= 0
+        visible: text !== ""
         metrics: root.metrics
         textStyle: UiText.Label
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         text: {
+            if (root.installing !== "")
+                //: %1 is the title of a game that asks questions before it installs.
+                return qsTr("Restarting or powering off stops installing %1.").arg(root.installing);
             if (root.game < 0)
                 return "";
             const name = root.shell.titleName(root.game);

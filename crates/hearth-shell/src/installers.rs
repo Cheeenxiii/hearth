@@ -1,16 +1,26 @@
 //! Runs the installers of Windows games, and for recipes unpacks what they
 //! download and prepares the player's files, each in a unit of its own, for
-//! the library.
+//! the library. An installer that needs the player becomes a transfer, which
+//! opens it.
 
 use std::path::Path;
+use std::pin::pin;
 use std::time::Duration;
 
-use hearth_games::{Engine, Engines, Error, Games, Installation, Preparation, SystemId, Unpacking};
-use hearth_library::{
-    InstallerFailed, InstallerRun, InstallerRunner, PreparationFailed, Preparer, UnpackFailed,
-    Unpacker,
+use async_channel::Sender;
+use futures_util::future::{self, Either};
+use hearth_games::{
+    Engine, Engines, Error, Games, Installation, OpenInstaller, Preparation, SystemId, Unpacking,
 };
+use hearth_library::{
+    Candidate, Carrier, Hold, InstallerFailed, InstallerRun, InstallerRunner, Library,
+    NotInstalled, Place, PreparationFailed, Preparer, Reason, Transfer, TransferFailure,
+    TransferRequest, UnpackFailed, Unpacker,
+};
+use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
+
+use crate::state::TransferStopped;
 
 /// Between two looks at whether the import still wants the installer.
 const STOP_INTERVAL: Duration = Duration::from_millis(200);
@@ -97,6 +107,37 @@ impl Installers {
     }
 }
 
+fn installation<'a>(engine: &'a Engine, run: InstallerRun<'a>) -> Installation<'a> {
+    Installation {
+        engine,
+        kind: run.kind,
+        installer: run.installer,
+        files: run.files,
+        staging_dir: run.staging_dir,
+    }
+}
+
+fn failed(error: Error) -> InstallerFailed {
+    match error {
+        Error::Cancelled => {
+            info!("an installer was stopped");
+            InstallerFailed::Ended
+        }
+        Error::InstallerAsks => {
+            info!("an installer waits for an answer");
+            InstallerFailed::Asks
+        }
+        Error::InstallerFailed => {
+            warn!("an installer failed");
+            InstallerFailed::Failed
+        }
+        error => {
+            error!(%error, "cannot run an installer");
+            InstallerFailed::Ended
+        }
+    }
+}
+
 impl InstallerRunner for Installers {
     fn run(
         &self,
@@ -104,22 +145,135 @@ impl InstallerRunner for Installers {
         progress: &mut dyn FnMut(u32),
         is_stopped: &dyn Fn() -> bool,
     ) -> Result<(), InstallerFailed> {
-        let installation = Installation {
-            engine: &self.engine,
-            kind: run.kind,
-            installer: run.installer,
-            files: run.files,
-            staging_dir: run.staging_dir,
-        };
         let stopped = once(is_stopped, STOP_INTERVAL);
-        let installed = async_io::block_on(self.games.install(installation, progress, stopped));
-        installed.map_err(|error| {
-            match error {
-                Error::Cancelled => info!("an installer was stopped"),
-                Error::InstallerRefused => warn!("an installer failed, or asked for something"),
-                error => error!(%error, "cannot run an installer"),
+        let installation = installation(&self.engine, run);
+        async_io::block_on(self.games.install(installation, progress, stopped)).map_err(failed)
+    }
+}
+
+/// Runs an installer that the player answers, and hands it over once it is open.
+pub struct Opener {
+    pub games: Games,
+    pub engine: Engine,
+    pub opened: Sender<OpenInstaller>,
+}
+
+impl InstallerRunner for Opener {
+    fn run(
+        &self,
+        run: InstallerRun<'_>,
+        _: &mut dyn FnMut(u32),
+        is_stopped: &dyn Fn() -> bool,
+    ) -> Result<(), InstallerFailed> {
+        let answered = async {
+            let installation = installation(&self.engine, run);
+            let installer = self.games.open_installer(installation).await?;
+            // Whoever waited for it may have ended: it is closed as any other.
+            let handed = self.opened.send(installer.clone()).await;
+            let stopped = async {
+                if handed.is_ok() {
+                    once(is_stopped, STOP_INTERVAL).await;
+                }
+            };
+            match future::select(pin!(installer.ended()), pin!(stopped)).await {
+                Either::Left((ended, _)) => ended,
+                Either::Right(((), ended)) => {
+                    installer.close().await?;
+                    ended.await
+                }
             }
-            InstallerFailed
-        })
+        };
+        async_io::block_on(answered).map_err(failed)
+    }
+}
+
+/// Why the transfer of an installer that the player answered stops without its game.
+pub fn stopped(end: NotInstalled) -> TransferStopped {
+    match end {
+        NotInstalled::Interrupted(_) | NotInstalled::Closed => TransferStopped::Closed,
+        NotInstalled::Failed(Reason::NotEnoughSpace) => {
+            TransferStopped::Failed(TransferFailure::NotEnoughSpace)
+        }
+        NotInstalled::Failed(Reason::Unreadable | Reason::Damaged) => {
+            TransferStopped::Failed(TransferFailure::UnreadableDrive)
+        }
+        end => {
+            warn!(?end, "the installer that the player answered left no game");
+            TransferStopped::Failed(TransferFailure::NotInstalled)
+        }
+    }
+}
+
+/// What the transfer of an installer that needs the player asks for, as the library keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Subject {
+    /// The name of its file.
+    installer: String,
+    /// Bytes of all its files.
+    size: u64,
+}
+
+impl Subject {
+    /// None for any other transfer.
+    pub fn of(transfer: &Transfer) -> Option<Self> {
+        serde_json::from_str(&transfer.subject).ok()
+    }
+
+    fn of_candidate(candidate: &Candidate) -> Self {
+        Self {
+            installer: candidate.file_name().file,
+            size: candidate.size(),
+        }
+    }
+
+    pub fn is_of(&self, candidate: &Candidate) -> bool {
+        *self == Self::of_candidate(candidate)
+    }
+}
+
+/// Puts the installer `candidate` of the drive `drive`, whose game goes to `place`, in the
+/// transfers, held back until the player opens it. One that is there already keeps its place.
+pub fn hold(
+    library: &Library,
+    candidate: &Candidate,
+    hold: Hold,
+    drive: &str,
+    place: Place,
+) -> Result<Option<Transfer>, hearth_library::Error> {
+    let subject = Subject::of_candidate(candidate);
+    let transfers = library.transfers()?;
+    let there = transfers
+        .into_iter()
+        .find(|transfer| Subject::of(transfer).as_ref() == Some(&subject));
+    if let Some(there) = there {
+        library.record_transfer(there.id, there.carrier, Some(hold))?;
+        return library.transfer(there.id);
+    }
+    let request = TransferRequest {
+        title: candidate.title().to_owned(),
+        cover: candidate.read_cover(),
+        origin: drive.to_owned(),
+        subject: serde_json::to_string(&subject)
+            .map_err(|error| hearth_library::Error::Io(error.into()))?,
+        carrier: Carrier::Drive,
+        resumable: false,
+        place,
+        size: candidate.size(),
+        // It is known, and checked, once the installer opens.
+        room: 0,
+        hold: Some(hold),
+    };
+    library.add_transfer(&request, &[])
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use hearth_library::Candidate;
+
+    use super::Subject;
+
+    /// What the transfer of the installer `candidate` asks for.
+    pub(crate) fn subject(candidate: &Candidate) -> String {
+        serde_json::to_string(&Subject::of_candidate(candidate)).unwrap_or_default()
     }
 }

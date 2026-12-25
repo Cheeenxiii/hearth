@@ -26,6 +26,8 @@ Item {
     readonly property bool takesFocus: shell.screen === Shell.QuickAccess && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
+    // The transfer of the open installer, or empty.
+    readonly property var installer: shell.sessionInstaller
 
     signal dismissed
 
@@ -63,6 +65,8 @@ Item {
             //: Opens the list of the discs of a game that comes on several.
             return qsTr("Change disc");
         case Shell.CloseGame:
+            if (installer.title !== undefined)
+                return Strings.stopInstalling;
             return shell.titleIsApp(game) ? qsTr("Close app") : qsTr("Close game");
         case Shell.ScreenRow:
             //: Which screens are on.
@@ -303,6 +307,14 @@ Item {
                     shell: root.shell
                     metrics: metrics
                 }
+            }
+
+            PanelTransferHeader {
+                visible: root.installer.title !== undefined
+                width: parent.width
+                metrics: metrics
+                transfer: root.installer
+                captions: [qsTr("Installing")]
             }
 
             PanelGameHeader {
