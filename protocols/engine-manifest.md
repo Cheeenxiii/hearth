@@ -242,7 +242,7 @@ and reads controllers as described in [engine input](engine-input.md).
 
 In developer mode the player adds engines of their own
 ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md#player-engines),
-[ADR 0061](../docs/adr/0061-what-a-player-engine-may-declare.md)). Each has its
+[ADR 0073](../docs/adr/0073-what-a-player-engine-may-declare.md)). Each has its
 files and its manifest, `engine.toml`, in `/var/lib/hearth/engines/<id>/`:
 
 ```toml

@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network), by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode), by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks may show its window) and by [0061](0061-what-a-player-engine-may-declare.md) (what the manifest of a player engine may hold)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network), by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode), by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks may show its window) and by [0073](0073-what-a-player-engine-may-declare.md) (what the manifest of a player engine may hold)
 
 ## Context
 Hearth has been described as an offline console:

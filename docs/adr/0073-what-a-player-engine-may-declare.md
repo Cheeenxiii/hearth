@@ -1,4 +1,4 @@
-# 0061: What a player engine may declare
+# 0073: What a player engine may declare
 
 Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md), which describes the manifest of a player engine as every key of the engine manifest plus a few of its own.
 
