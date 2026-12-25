@@ -1,0 +1,24 @@
+[package]
+name = "hearth-save"
+description = "What tells the saves of a game apart, and which of two is the newer, on every device of a home."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+getrandom = { version = "0.4", features = ["std"] }
+hearth-id = { path = "../hearth-id" }
+rustix = { version = "1", features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

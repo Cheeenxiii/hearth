@@ -1409,6 +1409,7 @@ dependencies = [
  "clap",
  "futures-util",
  "hearth-engine",
+ "hearth-id",
  "hearth-machine-report",
  "hearth-test-save",
  "rustix 1.1.6",
@@ -1425,6 +1426,17 @@ dependencies = [
  "wayland-protocols",
  "wayland-server",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-id"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -1606,6 +1618,21 @@ dependencies = [
  "toml",
  "tracing",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-save"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "getrandom 0.4.4",
+ "hearth-id",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -10,11 +10,8 @@
 mod buttons;
 mod control;
 mod games;
-mod id;
 mod installation;
 mod manifest;
-mod names;
-mod profile;
 mod requirements;
 mod security_context;
 mod systemd;
@@ -28,13 +25,13 @@ pub use control::{DiscDrive, SaveError, Speed};
 pub use games::{
     Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,
 };
-pub use id::{GameId, InvalidGameId};
+pub use hearth_id::{
+    GameId, InvalidGameId, InvalidProfileId, ProfileId, TITLE_LIMIT, is_bidi_format, is_storable,
+};
 pub use installation::Installation;
 pub use manifest::{
     ENGINES_DIR, Engine, Engines, InstallerKind, ManifestError, Picture, PictureSettings,
     ProgramSettings, RefusedManifest, SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
-pub use names::{TITLE_LIMIT, is_bidi_format, is_storable};
-pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};
