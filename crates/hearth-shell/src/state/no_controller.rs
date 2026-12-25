@@ -50,11 +50,18 @@ pub enum Prompt {
     Failed(String),
 }
 
-/// The player numbers of the controllers that came and went.
+/// The controllers that came and went.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Changes {
-    pub(super) connected: Vec<u32>,
-    pub(super) disconnected: Vec<u32>,
+    pub(super) connected: Vec<PlayerChange>,
+    pub(super) disconnected: Vec<PlayerChange>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PlayerChange {
+    pub(super) player: u32,
+    /// Whether they play on another device.
+    pub(super) away: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +111,9 @@ pub(super) struct NoController {
     grace_until_ms: Option<u64>,
     /// The controllers that drive the interface.
     drivers: BTreeMap<u32, Driver>,
+    /// The players of the controllers of other devices, which never drive the
+    /// interface. Guests are not among them: they come and go without a word.
+    away: BTreeMap<u32, u32>,
     /// Those that do not before their first press.
     strangers: BTreeSet<u32>,
     keyboards: BTreeMap<u32, Keyboard>,
@@ -147,6 +157,11 @@ impl NoController {
     /// Whether a controller or a keyboard drives the interface.
     pub(super) fn is_driven(&self) -> bool {
         !self.drivers.is_empty() || self.keyboards.values().any(|keyboard| keyboard.drives)
+    }
+
+    /// Whether the player of the console plays on another device.
+    pub(super) fn is_away(&self) -> bool {
+        !self.away.is_empty()
     }
 
     /// Whether turning Bluetooth off would take away the controller `active`,
@@ -245,16 +260,30 @@ impl NoController {
     /// The connected controllers changed, or what BlueZ says of them.
     pub(super) fn controllers_changed(&mut self, connected: &[Controller], now_ms: u64) -> Changes {
         let mut changes = Changes::default();
-        self.drivers.retain(|id, driver| {
-            let stays = connected.iter().any(|controller| controller.id == *id);
+        let mut stays = |id, player, away| {
+            let stays = connected.iter().any(|controller| controller.id == id);
             if !stays {
-                changes.disconnected.push(driver.player);
+                changes.disconnected.push(PlayerChange { player, away });
             }
             stays
-        });
+        };
+        self.drivers
+            .retain(|id, driver| stays(*id, driver.player, false));
+        self.away.retain(|id, player| stays(*id, *player, true));
         self.strangers
             .retain(|id| connected.iter().any(|controller| controller.id == *id));
         for controller in connected {
+            let player = controller.number;
+            match controller.connection {
+                Connection::Guest => continue,
+                Connection::Remote => {
+                    if self.away.insert(controller.id, player).is_none() {
+                        changes.connected.push(PlayerChange { player, away: true });
+                    }
+                    continue;
+                }
+                _ => {}
+            }
             let is_trusted = self
                 .paired_at(controller.address.as_deref())
                 .is_some_and(|device| device.trusted);
@@ -270,7 +299,10 @@ impl NoController {
             }
             self.drivers.insert(controller.id, Driver::of(controller));
             if is_new {
-                changes.connected.push(controller.number);
+                changes.connected.push(PlayerChange {
+                    player,
+                    away: false,
+                });
             }
         }
         self.await_presses(connected, now_ms);

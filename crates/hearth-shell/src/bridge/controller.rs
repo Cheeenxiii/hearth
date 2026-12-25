@@ -804,6 +804,8 @@ pub mod ffi {
         BuiltIn,
         Usb,
         Bluetooth,
+        Remote,
+        Guest,
     }
 
     /// What the level indicator shows.

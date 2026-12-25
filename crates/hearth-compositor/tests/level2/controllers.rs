@@ -1303,6 +1303,19 @@ fn the_shell_is_told_of_the_keyboards_as_they_come_and_go() -> anyhow::Result<()
     Ok(())
 }
 
+#[test]
+fn a_game_taken_along_sees_its_player_first_until_they_are_back() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let _game = connect_game(&mut shell, "game-a")?;
+    let remote = rig.plumber.add_named_device(REMOTE)?;
+    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
+    rig.plumber.wait_order(&[1, 0])?;
+    rig.plumber.remove_device(remote)?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    rig.plumber.wait_order(&[0])
+}
+
 /// Presses and releases every button that navigates, and the two that reach the
 /// shell in every state, on a controller of another device.
 fn press_everything(rig: &Rig, controller: u32) -> anyhow::Result<()> {
@@ -1324,13 +1337,13 @@ fn actions(shell: &Client) -> Vec<(ShellEvent, Option<u32>)> {
 }
 
 #[test]
-fn controllers_of_other_devices_are_told_apart_and_guests_come_last() -> anyhow::Result<()> {
+fn controllers_of_other_devices_are_told_apart_and_have_their_places() -> anyhow::Result<()> {
     let mut rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
     assert_eq!(rig.plumber.add_named_device(GUEST)?, 1);
     wait_players(&mut shell, &[(0, 1), (1, 2)])?;
     assert_eq!(rig.plumber.add_named_device(REMOTE)?, 2);
-    wait_players(&mut shell, &[(0, 1), (2, 2), (1, 3)])?;
+    wait_players(&mut shell, &[(2, 1), (0, 2), (1, 3)])?;
     for (id, connection) in [
         (0, ConnectionType::Unknown),
         (1, ConnectionType::Guest),
@@ -1340,8 +1353,8 @@ fn controllers_of_other_devices_are_told_apart_and_guests_come_last() -> anyhow:
         assert!(shell.state.shell_events.contains(&told), "{told:?}");
     }
     rig.plug()?;
-    wait_players(&mut shell, &[(0, 1), (2, 2), (3, 3), (1, 4)])?;
-    rig.plumber.wait_order(&[0, 2, 3, 1])
+    wait_players(&mut shell, &[(2, 1), (0, 2), (3, 3), (1, 4)])?;
+    rig.plumber.wait_order(&[2, 0, 3, 1])
 }
 
 #[test]
@@ -1423,7 +1436,7 @@ fn the_raw_input_of_a_remote_controller_is_refused() -> anyhow::Result<()> {
     let mut rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
     rig.plumber.add_named_device(REMOTE)?;
-    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
     shell.start_input(1)?;
     shell.wait_for("the stream to end", |state| {
         state.input_events == [InputEvent::Ended]

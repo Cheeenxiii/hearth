@@ -632,9 +632,12 @@
       it does in running games. While no game is connected, numbers are
       closed up, order kept, and the built-in controllers are the last
       players unless the last set_player_order put one before another
-      controller; guests come after them all. The compositor keeps InputPlumber's virtual gamepads in
-      player order, so that a game that numbers gamepads by order of
-      appearance agrees with these numbers (protocols/engine-input.md).
+      controller. A remote controller becomes player 1 when it connects, also
+      during a game, and the others are numbered anew without it when it
+      goes; guests are the last players while no game is connected. The
+      compositor keeps InputPlumber's virtual gamepads in player order, so
+      that a game that numbers gamepads by order of appearance agrees with
+      these numbers (protocols/engine-input.md).
     </description>
 
     <enum name="error">

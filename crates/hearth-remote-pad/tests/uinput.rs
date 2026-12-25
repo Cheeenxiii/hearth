@@ -2,7 +2,7 @@
 //! of the kernel's `uinput`. Needs /dev/uinput and the devices it makes, as
 //! root: `cargo test --package hearth-remote-pad --test uinput -- --ignored`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -83,21 +83,20 @@ fn wait_for<T>(
     }
 }
 
-/// Opens the `event` node of a device in sysfs, once it has one.
+/// Opens the `event` node of a device in sysfs, once it has one and udev has
+/// let this user open it.
 fn open_node(device: &Path) -> anyhow::Result<Device> {
-    let node: PathBuf = wait_for("the node of the gamepad", || {
+    let gamepad = wait_for("the node of the gamepad", || {
         for entry in device.read_dir()? {
             let name = entry?.file_name();
-            let node = Path::new("/dev/input").join(&name);
-            if name.to_string_lossy().starts_with("event") && node.exists() {
-                return Ok(Some(node));
+            if name.to_string_lossy().starts_with("event") {
+                return Ok(Device::open(Path::new("/dev/input").join(name)).ok());
             }
         }
         Ok(None)
     })?;
-    let device = Device::open(node)?;
-    device.set_nonblocking(true)?;
-    Ok(device)
+    gamepad.set_nonblocking(true)?;
+    Ok(gamepad)
 }
 
 /// The changes of the next report of `gamepad`.

@@ -46,6 +46,10 @@ pub enum Connection {
     BuiltIn,
     Usb,
     Bluetooth,
+    /// Of another device, on which the player of this console plays.
+    Remote,
+    /// Of the console of a player who joined the game.
+    Guest,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
