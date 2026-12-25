@@ -190,6 +190,7 @@ fn ask(
         resumable: false,
         size: sizes.copied,
         room: sizes.room,
+        hold: None,
     };
     Ok(library.add_transfer(&request, &before)?)
 }
@@ -244,7 +245,7 @@ impl<R: Fn(Input)> Recipes<R> {
                 Reason::Unreadable => TransferFailure::UnreadableDrive,
                 _ => TransferFailure::CannotPrepare,
             }),
-            NotInstalled::Interrupted(_) | NotInstalled::Library(_) => {
+            NotInstalled::Interrupted(_) | NotInstalled::Closed | NotInstalled::Library(_) => {
                 TransferStopped::Failed(TransferFailure::CannotPrepare)
             }
         }

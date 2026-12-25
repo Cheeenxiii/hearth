@@ -169,6 +169,8 @@ pub struct Library {
     pub(crate) unpacker: Option<Box<dyn Unpacker>>,
     pub(crate) preparer: Option<Box<dyn Preparer>>,
     db: Mutex<Connection>,
+    /// How many installers the player answered since the library was opened.
+    pub(crate) answered: AtomicU64,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
     /// An import runs.
@@ -215,6 +217,7 @@ impl Library {
             importing: AtomicBool::new(false),
             import_left: AtomicU64::new(0),
             commit_lock: Mutex::new(()),
+            answered: AtomicU64::new(0),
             saves_lock: Mutex::new(()),
         };
         library.reconcile()?;

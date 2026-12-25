@@ -34,12 +34,16 @@ use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
+use crate::transfers::Hold;
 
 /// Space an import always leaves free on the console's storage, in bytes, so that games
 /// can still save ([feedback.md](../../../docs/design/feedback.md#storage)).
 pub const STORAGE_RESERVE: u64 = 512_000_000;
 
 const BUFFER: usize = 1 << 20;
+
+/// The staging directory of the import in progress.
+pub(crate) const COPY_STAGING: &str = "copy";
 
 /// What an import reports while it runs.
 #[derive(Debug)]
@@ -54,6 +58,12 @@ pub enum ImportEvent<'a> {
     Progress { copied: u64, kept: u64, total: u64 },
     /// A game was moved into the library.
     Imported(&'a Game),
+    /// The installer of a game waits for the player, for this reason; the report says
+    /// nothing of it.
+    Held {
+        candidate: &'a Candidate,
+        hold: Hold,
+    },
 }
 
 /// How an import ended.
@@ -81,6 +91,8 @@ pub struct ImportReport {
 pub(crate) enum Failure {
     /// The candidate cannot be imported; the import goes on.
     Skip(Reason),
+    /// The candidate cannot be imported without the player; the import goes on.
+    Hold(Hold),
     /// The import ends, with the candidate counted as not imported for `Reason`.
     End(ImportEnd, Option<Reason>),
     /// The console's own storage failed.
@@ -215,6 +227,7 @@ impl Library {
                 }
                 Ok(None) => report.already_on_console += 1,
                 Err(Failure::Skip(reason)) => report.not_imported.push(not_imported(reason)),
+                Err(Failure::Hold(hold)) => on_event(ImportEvent::Held { candidate, hold }),
                 Err(Failure::End(end, reason)) => {
                     report.not_imported.extend(reason.map(not_imported));
                     report.end = end;
@@ -272,8 +285,15 @@ impl Library {
         let is_installer = matches!(candidate.source, Source::Installer { .. });
         let several = !is_installer && !candidate.files.is_empty();
         let staged = match candidate.source {
-            Source::Installer { kind, .. } => {
-                self.stage_installer(candidate, kind, interrupt, &mut |bytes| progress(bytes, 0))?
+            Source::Installer { .. } => {
+                let runner = self.installers.as_deref();
+                self.stage_installer(
+                    candidate,
+                    runner.ok_or(Failure::Skip(Reason::NotInstalled))?,
+                    || Staging::create(&self.incoming_dir(), COPY_STAGING),
+                    interrupt,
+                    &mut |bytes| progress(bytes, 0),
+                )?
             }
             _ if several => self.stage_several(candidate, interrupt, progress)?,
             _ => self.stage_one(candidate, added, interrupt, &mut |bytes| progress(bytes, 0))?,
@@ -314,7 +334,7 @@ impl Library {
         let mut archive = candidate
             .open_archive()
             .map_err(|error| fail(error.into()))?;
-        let staging = Staging::create(&self.incoming_dir())?;
+        let staging = Staging::create(&self.incoming_dir(), COPY_STAGING)?;
         let cover = install_cover(candidate, archive.as_mut(), &staging.path).map_err(fail)?;
         let game_file = staging
             .path
@@ -355,7 +375,7 @@ impl Library {
     /// Moves a game copied into the library: the game, or `None` when it is already
     /// installed. A set of discs that completes a game takes its place. The caller holds
     /// `commit_lock`.
-    fn install(
+    pub(crate) fn install(
         &self,
         candidate: &Candidate,
         added: SystemTime,
@@ -470,7 +490,7 @@ impl Library {
     }
 }
 
-/// The staging directory of the import in progress, deleted unless committed.
+/// The staging directory of a game, deleted unless committed.
 pub(crate) struct Staging {
     path: PathBuf,
     committed: bool,
@@ -489,8 +509,9 @@ impl Staging {
         &self.path
     }
 
-    pub(crate) fn create(incoming: &Path) -> io::Result<Self> {
-        let path = incoming.join("copy");
+    /// An empty staging directory, in place of one of the same `name`.
+    pub(crate) fn create(incoming: &Path, name: &str) -> io::Result<Self> {
+        let path = incoming.join(name);
         if path.exists() {
             remove_tree(&path)?;
         }

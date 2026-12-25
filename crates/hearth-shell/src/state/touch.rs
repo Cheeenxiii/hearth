@@ -189,6 +189,7 @@ impl Shell {
             return Vec::new();
         }
         self.touch.focus_hidden = None;
+        self.keep_installer_behind();
         if element.list == List::LibraryTabs {
             self.stop_repeat();
             self.sound = self.move_sound(false);

@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game or an app: to open another one, to change profile, or from its options
-// or quick access.
+// Closing a game, an app or the questions of a game that installs: to open another one,
+// to change profile, or from its options or quick access.
 QuestionDialog {
     id: root
 
@@ -11,7 +11,10 @@ QuestionDialog {
     required property int kind
     required property int dialog
     readonly property int game: shell.sessionGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
+    // The transfer of the open installer, or empty.
+    readonly property var installer: shell.sessionInstaller
+    readonly property bool installs: installer.title !== undefined
+    readonly property string gameName: game >= 0 ? shell.titleName(game) : installer.title ?? ""
     readonly property bool app: shell.titleIsApp(game)
     // The game to play instead, over home; -1 for none.
     readonly property int target: shell.dialogTarget
@@ -30,6 +33,8 @@ QuestionDialog {
             //: A button: closes the open game, for another profile to play.
             return qsTr("Close and switch");
         default:
+            if (installs)
+                return Strings.stopInstalling;
             if (app)
                 //: A button: closes the open app.
                 return qsTr("Close app");
@@ -41,8 +46,13 @@ QuestionDialog {
     DialogHeader {
         width: parent.width
         metrics: root.metrics
-        //: %1 is the title of the open game.
-        title: qsTr("Close %1?").arg(root.gameName)
+        title: {
+            if (root.installs)
+                //: %1 is the title of a game that asks questions before it installs.
+                return qsTr("Stop installing %1?").arg(root.gameName);
+            //: %1 is the title of the open game.
+            return qsTr("Close %1?").arg(root.gameName);
+        }
         subtitle: {
             switch (root.kind) {
             case Shell.SwitchDialog:
@@ -81,6 +91,7 @@ QuestionDialog {
             metrics: root.metrics
             shell: root.shell
             game: root.game
+            cover: root.installs ? root.installer.cover : root.game >= 0 ? root.shell.titleCover(root.game) : ""
         }
     }
 
@@ -91,6 +102,6 @@ QuestionDialog {
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         visible: text !== ""
-        text: Strings.lostByClosing(root.shell.saveError, root.gameName, root.app)
+        text: root.installs ? Strings.lostInstallation : Strings.lostByClosing(root.shell.saveError, root.gameName, root.app)
     }
 }
