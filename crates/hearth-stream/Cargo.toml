@@ -21,10 +21,6 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 serde_json.workspace = true
 
 [[test]]
-name = "session"
-path = "tests/session/main.rs"
-
-[[test]]
 name = "browser"
 path = "tests/browser/main.rs"
 # Needs node, Playwright and its Chromium: run with `--test browser`.

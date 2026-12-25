@@ -1,6 +1,10 @@
 //! A game in a real browser: Chromium, that Playwright drives. It needs `node` and Playwright,
 //! so it runs by name: `cargo test -p hearth-stream --test browser`.
 
+#[expect(
+    dead_code,
+    reason = "a browser needs no decoder, and here the rate stays"
+)]
 #[path = "../session/encoder.rs"]
 mod encoder;
 

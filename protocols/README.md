@@ -4,7 +4,8 @@ Hearth's processes talk through the interfaces in this directory. Each has
 one provider; every change to one is reviewed as an interface change. All
 binaries of an image ship together, so there is no version negotiation: a
 version number changes only when an interface is replaced, and contract
-tests on both sides keep provider and consumers in agreement.
+tests on both sides keep provider and consumers in agreement. The exception
+is `remote-play.md`, whose two ends can be of different releases.
 
 | Interface | Provider | Consumers | Transport | Milestone |
 |---|---|---|---|---|
@@ -15,6 +16,7 @@ tests on both sides keep provider and consumers in agreement.
 | [`recipe.md`](recipe.md) | authors of recipes | `hearth-library` | `.hearth-recipe` files | Developer mode and polish |
 | [`recipe-index.md`](recipe-index.md) | publishers of recipes | `hearth-recipe` | `index.toml` files | Developer mode and polish |
 | [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image; `hearth-compositor` for touch | engines | evdev, Wayland (`wl_touch`) | One game |
+| [`remote-play.md`](remote-play.md) | `hearth-stream`, in the console that runs the game | the page of a browser, another Hearth | WebRTC on the local network | Play on another screen |
 
 Standard interfaces used instead of private ones:
 
