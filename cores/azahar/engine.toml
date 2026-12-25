@@ -25,12 +25,12 @@ exec = [
     "--screen", "0,0,400x240",
     "--screen", "40,240,320x240",
     # The left stick's button, for the right stick to aim: the New 3DS has the
-    # triggers and a stick of its own there. It must stay the host's: the core
-    # swaps the screens and presses the console's HOME button with it.
+    # triggers and a stick of its own there. A click of the
+    # right stick also takes the stylus out, and puts it away. L3 must stay the
+    # host's: the core swaps the screens and presses the console's HOME button
+    # with it.
     "--stylus", "l3",
     "--stylus-shares-stick", "true",
-    # The console has no such button.
-    "--button", "r3=none",
     "--option", "citra_graphics_api=OpenGL",
     "--option", "citra_frontend_layout=off",
     "--option", "citra_layout_option=default",

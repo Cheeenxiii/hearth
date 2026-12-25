@@ -162,7 +162,8 @@ struct Cli {
     stylus: Option<Position>,
 
     /// The console has a stick of its own at the right: the game has it until
-    /// the player takes out the stylus with its button.
+    /// the player takes out the stylus, with its button or a click of the
+    /// stick, which puts it away too and does nothing else.
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL", requires = "stylus")]
     stylus_shares_stick: bool,
 
@@ -347,7 +348,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
     let mut buttons = cli.buttons.clone();
-    buttons.extend(cli.stylus.map(Button::unused));
+    if let Some(button) = cli.stylus {
+        buttons.extend(Stylus::buttons(button, cli.stylus_shares_stick));
+    }
     let gamepads = Gamepads::open(cli.vibration, Layout::new(&buttons, cli.dpad_stick))
         .status(STATUS_FAILURE)?;
     let touch_screen = split.map(|split| {
