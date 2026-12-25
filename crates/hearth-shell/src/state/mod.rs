@@ -20,6 +20,7 @@
 //! The notice layer is mapped while notices or the level indicator show.
 
 mod add;
+mod additions;
 mod airplane;
 mod battery;
 mod clock;
@@ -27,6 +28,7 @@ mod clock;
 mod conformance;
 mod controller_test;
 mod controllers;
+mod destination;
 mod devices;
 mod displays;
 mod first_boot;
@@ -55,7 +57,7 @@ mod touch;
 pub mod transfers;
 mod update;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -69,12 +71,12 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
     ProfileId, ProgramSettings, SaveError, SeenButtons, SystemId,
 };
-use hearth_library::{Game, GamesDriveId, Play, Profile, Transfer, TransferId};
+use hearth_library::{Additions, Game, GamesDriveId, Play, Profile, Transfer, TransferId};
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId, GamesDrives};
-use crate::importer::Report;
+use crate::importer::{Report, VersionCommand};
 use crate::installation::{self, Disk};
 use crate::language::Language;
 use crate::library::Library;
@@ -111,6 +113,7 @@ pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
 pub use controllers::{Connection, Controller, ControllerBattery, ControllerEvent, Controllers};
+pub use destination::DestinationPage;
 pub use devices::{Pairable, PairingHint};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
@@ -129,7 +132,10 @@ pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, NoticeTone, Notices,
     SAVE_ERROR_EVERY_MS, Subject,
 };
-pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
+pub use options::{
+    AdditionsPage, ButtonChoice, ButtonsFocus, ButtonsPage, DetailsRow, GameOption, GamePage,
+    Options, PreviousRow, Side,
+};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use recipe::{RecipePage, RecipeRefusal, RecipeRow, Supply, SupplyFrom};
 pub use settings::{
@@ -487,6 +493,8 @@ pub enum Input {
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
+    /// The same for the list of what was added to a game.
+    AdditionLines(usize),
     /// What an update of the system comes to.
     Update(updates::Report),
 }
@@ -640,6 +648,8 @@ pub enum Effect {
     /// Deletes a game from the console, but for its saves and its history.
     /// `Report::Removed` answers it.
     RemoveGame(GameId),
+    /// `Report::Additions`, `Report::WentBack` or `Report::PreviousDeleted` answers it.
+    Version(VersionCommand),
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
     /// `Input::Storage` answers it.
@@ -740,6 +750,10 @@ pub enum Confirm {
     Close,
     /// Remove a game from the console; over its options panel or its details.
     RemoveGame { game: usize },
+    /// Give a game the files of its previous version; over what was added to it.
+    GoBack { game: usize },
+    /// Delete the previous version of a game; over the same.
+    DeletePrevious { game: usize },
     /// Forget a drive for games that is not connected; over its page.
     ForgetDrive { id: GamesDriveId },
     /// Erase the disk chosen to keep games on it; over Settings.
@@ -790,6 +804,8 @@ impl Confirm {
             | Self::RemoveProfile
             | Self::Close
             | Self::RemoveGame { .. }
+            | Self::GoBack { .. }
+            | Self::DeletePrevious { .. }
             | Self::DeleteSave
             | Self::ForgetDrive { .. }
             | Self::PrepareDrive
@@ -1261,6 +1277,9 @@ enum Accepts {
         game: usize,
     },
     RemoveGame(usize),
+    /// Shows what was added to the game of the details.
+    ShowAdditions,
+    Previous(PreviousRow),
     StorageGame {
         game: usize,
         removable: bool,
@@ -1392,6 +1411,12 @@ pub struct Shell {
     transfer_runs: HashMap<TransferId, Run>,
     next_run: RunId,
     import: Import,
+    /// The games whose files change, which cannot start meanwhile.
+    changing: HashSet<GameId>,
+    /// What was added to the game whose details were opened last, once it was read.
+    additions: Option<(GameId, Additions)>,
+    /// The lines of the list of it that the view shows at once.
+    addition_lines: usize,
     storage: Storage,
     drives: Drives,
     profiles: Profiles,
@@ -1525,6 +1550,9 @@ impl Shell {
             transfer_runs: HashMap::new(),
             next_run: RunId::FIRST,
             import: Import::default(),
+            changing: HashSet::new(),
+            additions: None,
+            addition_lines: 0,
             storage: Storage::default(),
             drives: Drives::default(),
             profiles: Profiles::default(),
@@ -3313,6 +3341,10 @@ impl Shell {
                 self.import.set_visible_lines(lines);
                 Vec::new()
             }
+            Input::AdditionLines(lines) => {
+                self.set_addition_lines(lines);
+                Vec::new()
+            }
             Input::Update(report) => {
                 self.update_reported(report);
                 Vec::new()
@@ -3683,6 +3715,9 @@ impl Shell {
                 Action::Option => {
                     let before = self.scene();
                     self.toggle_options();
+                    if matches!(self.screen, Screen::Import { dialog: None }) {
+                        self.open_destinations();
+                    }
                     self.sound = self.options_answer(&before);
                     Vec::new()
                 }
@@ -3821,8 +3856,17 @@ impl Shell {
                     })) => choice.map_or(Accepts::ChooseFor(position), |choice| {
                         Accepts::Choose(position, choice.focus)
                     }),
-                    Some(GamePage::Details) if self.is_removable(options.game) => {
-                        Accepts::RemoveGame(options.game)
+                    Some(GamePage::Details(focus)) => {
+                        match self.details_focus(options.game, focus) {
+                            Some(DetailsRow::Additions) => Accepts::ShowAdditions,
+                            Some(DetailsRow::Remove) => Accepts::RemoveGame(options.game),
+                            None => Accepts::Nothing,
+                        }
+                    }
+                    Some(GamePage::Additions(page))
+                        if self.previous_rows(options.game).contains(&page.focus) =>
+                    {
+                        Accepts::Previous(page.focus)
                     }
                     _ => Accepts::Nothing,
                 },
@@ -4901,11 +4945,7 @@ impl Shell {
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Accept => match options.focus {
                 GameOption::Play => self.activate(options.game),
-                GameOption::Details => {
-                    options.page = Some(GamePage::Details);
-                    self.screen = Screen::home(Some(options));
-                    Vec::new()
-                }
+                GameOption::Details => self.open_details(options),
                 GameOption::Buttons => {
                     options.page = Some(GamePage::Buttons(ButtonsPage::OPENED));
                     self.screen = Screen::home(Some(options));
@@ -4939,12 +4979,15 @@ impl Shell {
                     choice: Some(choice),
                 }),
             ) => return self.act_button_choice(position, choice, action, repeat),
+            (_, GamePage::Details(focus)) => {
+                return self.act_details(options, focus, action, repeat);
+            }
+            (_, GamePage::Additions(page)) => {
+                return self.act_additions(options, page, action, repeat);
+            }
             (Act::Back, _) => options.page = None,
             (Act::Move(direction), GamePage::Buttons(page)) => {
                 return self.move_on_buttons(options, page, direction, repeat);
-            }
-            (Act::Move(direction), GamePage::Details) => {
-                return self.boundary(Some(direction), repeat);
             }
             (Act::Accept, GamePage::Buttons(page)) => {
                 let ButtonsFocus::Button(position) = page.focus else {
@@ -4961,12 +5004,6 @@ impl Shell {
                         marks: self.marks,
                     });
                 options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
-            }
-            (Act::Accept, GamePage::Details) => {
-                if self.is_removable(options.game) {
-                    self.ask(Confirm::RemoveGame { game: options.game });
-                }
-                return Vec::new();
             }
         }
         self.screen = Screen::home(Some(options));
@@ -6020,6 +6057,8 @@ impl Shell {
             (Confirm::Close, Screen::QuickAccess { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::RemoveGame { game }, _) => self.remove_game(game),
+            (Confirm::GoBack { game }, _) => self.go_back(game),
+            (Confirm::DeletePrevious { game }, _) => self.delete_previous(game),
             (Confirm::DeleteSave, _) => self.delete_save(),
             (Confirm::ForgetDrive { id }, _) => self.forget_drive(id),
             (Confirm::PrepareDrive, _) => self.prepare_drive(),

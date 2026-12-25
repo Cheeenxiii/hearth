@@ -47,8 +47,43 @@ pub(super) struct GameConditions {
 /// A page over the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GamePage {
-    Details,
+    /// With the row that the player moved the focus to, if they did.
+    Details(Option<DetailsRow>),
+    /// What was added to the game, over its details.
+    Additions(AdditionsPage),
     Buttons(ButtonsPage),
+}
+
+/// A row of the details that opens something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DetailsRow {
+    /// Shows for a game that something was added to.
+    Additions,
+    /// Shows while the game has no unit.
+    Remove,
+}
+
+/// The page of what was added to a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AdditionsPage {
+    /// Has the focus while there is a previous version.
+    pub focus: PreviousRow,
+    /// The first line that shows of the list of what was added.
+    pub first_line: usize,
+}
+
+impl AdditionsPage {
+    pub(super) const OPENED: Self = Self {
+        focus: PreviousRow::GoBack,
+        first_line: 0,
+    };
+}
+
+/// What can be done with the previous version of a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PreviousRow {
+    GoBack,
+    Delete,
 }
 
 /// The page of the buttons of a game.

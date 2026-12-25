@@ -19,7 +19,7 @@ const PROTOCOLS: [&str; 4] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 109] = [
+const QML_FILES: [&str; 113] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -29,6 +29,9 @@ const QML_FILES: [&str; 109] = [
     "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
+    "qml/Hearth/Shell/GameAdditions.qml",
+    "qml/Hearth/Shell/GoBackDialog.qml",
+    "qml/Hearth/Shell/DeletePreviousDialog.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/NoController.qml",
@@ -48,6 +51,7 @@ const QML_FILES: [&str; 109] = [
     "qml/Hearth/Shell/ImportView.qml",
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
+    "qml/Hearth/Shell/DestinationPage.qml",
     "qml/Hearth/Shell/RecipePage.qml",
     "qml/Hearth/Shell/ReplaceProgramDialog.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",

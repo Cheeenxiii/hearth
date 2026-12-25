@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -17,6 +17,7 @@ use rusqlite::{Row, params};
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
+use crate::additions::WindowsGame;
 use crate::files::{At, GameFile};
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Staged};
 use crate::interrupt::{Interrupt, Interruption};
@@ -85,6 +86,7 @@ impl Library {
     pub(crate) fn stage_several(
         &self,
         candidate: &Candidate,
+        over: Option<&WindowsGame>,
         root: &Root,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64, u64),
@@ -94,6 +96,7 @@ impl Library {
             key: copy_key(&candidate.files),
             root,
             content: several_dir(root).join(CONTENT_DIR),
+            before: over.and_then(|game| game.files.content_dir.as_deref()),
             finished: Vec::new(),
         };
         copy.run(candidate, interrupt, progress)
@@ -169,8 +172,10 @@ struct Copy<'a> {
     /// Of the copy, as [`copy_key`] gives it.
     key: String,
     content: PathBuf,
-    /// Copied since the last checkpoint.
-    finished: Vec<(&'a GameFile, Copied)>,
+    /// The files of the game that they take the place of: one that is the same is linked.
+    before: Option<&'a Path>,
+    /// Copied since the last checkpoint, with the bytes each takes.
+    finished: Vec<(&'a GameFile, Copied, u64)>,
 }
 
 impl<'a> Copy<'a> {
@@ -206,13 +211,14 @@ impl<'a> Copy<'a> {
         let space = import::space(&self.root.path)?;
         let promised = self.library.promised(self.root.place)?;
         let reserved = self.root.place.reserve().saturating_add(promised);
-        let needed = candidate
+        // What is still to be written, but for the files that may be links to others.
+        let mut to_write = candidate
             .files
             .iter()
-            .filter(|file| !kept.contains_key(&file.path))
+            .filter(|file| !kept.contains_key(&file.path) && self.like(file).is_none())
             .map(|file| space.taken_by(file.found.size))
-            .fold(reserved, u64::saturating_add);
-        if space.free < needed {
+            .fold(0, u64::saturating_add);
+        if space.free < reserved.saturating_add(to_write) {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }
         fs::create_dir_all(&self.content)?;
@@ -239,14 +245,18 @@ impl<'a> Copy<'a> {
             let copied = match kept.remove(&file.path) {
                 Some(copied) => copied,
                 None => {
-                    let copied = self
-                        .copy_file(file, archive.as_mut(), interrupt, &mut |copied| {
+                    if self.like(file).is_none() {
+                        to_write = to_write.saturating_sub(space.taken_by(file.found.size));
+                    }
+                    let left = reserved.saturating_add(to_write);
+                    let (copied, taken) = self
+                        .copy_file(file, archive.as_mut(), left, interrupt, &mut |copied| {
                             progress(bytes + copied, there);
                         })
                         .map_err(fail)?;
-                    self.finished.push((file, copied));
+                    self.finished.push((file, copied, taken));
                     bytes += file.found.size;
-                    unsynced += file.found.size;
+                    unsynced += taken;
                     if unsynced >= CHECKPOINT {
                         self.checkpoint().map_err(fail)?;
                         unsynced = 0;
@@ -294,20 +304,36 @@ impl<'a> Copy<'a> {
         Ok(kept)
     }
 
+    /// The file at the same place in the game before, if it has the same size.
+    fn like(&self, file: &GameFile) -> Option<PathBuf> {
+        let path = self.before?.join(&file.path);
+        let metadata = fs::symlink_metadata(&path).ok()?;
+        (metadata.is_file() && metadata.len() == file.found.size).then_some(path)
+    }
+
+    /// Copies a file, and leaves `reserved` bytes free when it takes some that were not
+    /// counted. Returns the bytes it takes.
     fn copy_file(
         &self,
         file: &GameFile,
         archive: Option<&mut Archive>,
+        reserved: u64,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
-    ) -> Result<Copied, CopyFailure> {
+    ) -> Result<(Copied, u64), CopyFailure> {
         let destination = self.content.join(&file.path);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(CopyFailure::Write)?;
         }
-        let mut destination = File::create(destination).map_err(CopyFailure::Write)?;
+        // One that is there may be a link to a file of the game, which must not change.
+        remove_file(&destination).map_err(CopyFailure::Write)?;
         let size = file.found.size;
-        match (&file.found.at, archive) {
+        let mut destination = match self.like(file) {
+            Some(like) => Copying::like(like, destination, size.saturating_add(reserved)),
+            None => Copying::new(destination),
+        }
+        .map_err(CopyFailure::Write)?;
+        let copied = match (&file.found.at, archive) {
             (At::File(path), _) => {
                 let mut source = File::open(path).map_err(CopyFailure::Read)?;
                 import::copy(&mut source, &mut destination, size, interrupt, progress)
@@ -324,7 +350,9 @@ impl<'a> Copy<'a> {
                 interrupt,
                 progress,
             ),
-        }
+        }?;
+        let is_linked = destination.finish().map_err(CopyFailure::Write)?;
+        Ok((copied, if is_linked { 0 } else { size }))
     }
 
     /// Makes the files finished durable, then records them.
@@ -340,14 +368,14 @@ impl<'a> Copy<'a> {
     fn record(&self) -> Result<()> {
         let mut db = self.library.db();
         let transaction = db.transaction()?;
-        for (file, copied) in &self.finished {
+        for (file, copied, taken) in &self.finished {
             transaction.execute(
                 "INSERT OR REPLACE INTO kept_files (copy, path, size, sha256, sha1)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
                     self.key,
                     file.path,
-                    sql_size(file.found.size),
+                    sql_size(*taken),
                     copied.sha256,
                     copied.sha1
                 ],
@@ -361,6 +389,90 @@ impl<'a> Copy<'a> {
 /// The staging directory of a game of several files.
 fn several_dir(root: &Root) -> PathBuf {
     root.incoming_dir().join("several")
+}
+
+/// A file being copied, which is not written as long as it is the same as another.
+enum Copying {
+    Same {
+        like: File,
+        /// How many bytes were the same.
+        length: u64,
+        paths: [PathBuf; 2],
+        /// Bytes that must be free to write it.
+        needed: u64,
+    },
+    Written(File),
+}
+
+impl Copying {
+    fn new(path: PathBuf) -> io::Result<Self> {
+        Ok(Self::Written(File::create_new(path)?))
+    }
+
+    /// The copy at `path` of a file that may be the same as `like`.
+    fn like(like: PathBuf, path: PathBuf, needed: u64) -> io::Result<Self> {
+        Ok(Self::Same {
+            like: File::open(&like)?,
+            length: 0,
+            paths: [like, path],
+            needed,
+        })
+    }
+
+    /// Whether the copy is a link to the other file, which it is the same as.
+    fn finish(self) -> io::Result<bool> {
+        match self {
+            Self::Same {
+                paths: [like, path],
+                ..
+            } => fs::hard_link(like, path).map(|()| true),
+            Self::Written(_) => Ok(false),
+        }
+    }
+}
+
+impl Write for Copying {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if let Self::Same {
+            like,
+            length,
+            paths: [_, path],
+            needed,
+        } = self
+        {
+            let mut same = vec![0; bytes.len()];
+            let is_same = match like.read_exact(&mut same) {
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => false,
+                read => read.map(|()| same == bytes)?,
+            };
+            if is_same {
+                *length += bytes.len() as u64;
+                return Ok(bytes.len());
+            }
+            if import::space(path.parent().unwrap_or(path))?.free < *needed {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            let mut written = File::create_new(path)?;
+            like.seek(SeekFrom::Start(0))?;
+            io::copy(&mut like.take(*length), &mut written)?;
+            *self = Self::Written(written);
+        }
+        match self {
+            Self::Written(file) => file.write(bytes),
+            Self::Same { .. } => Ok(0),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// What tells the copy of a game from that of another: the paths, sizes and versions of its

@@ -349,6 +349,8 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
                 ImportEvent::Progress { copied, total, .. } => format!("{copied}/{total}"),
                 ImportEvent::Imported(game) => format!("imported {}", game.id),
                 ImportEvent::Held { hold, .. } => format!("held {hold:?}"),
+                ImportEvent::Updating(id) | ImportEvent::Left(id) => format!("changes {id}"),
+                ImportEvent::Updated(game) => format!("updated {}", game.title),
             });
         },
     );

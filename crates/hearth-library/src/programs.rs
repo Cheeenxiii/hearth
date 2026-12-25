@@ -948,9 +948,7 @@ impl Library {
         if known.is_some() {
             info!(game = %id, revision = recipe.revision, "a program takes the place of another version");
         }
-        if let (Place::Drive(_), Some(art)) = (root.place, cover) {
-            staging.move_cover(art, &self.cover_path(&id, art))?;
-        }
+        self.place_cover(&id, cover, root, &staging)?;
         let installed = self.put_in_place(&game, None, root, staging, known.as_ref())?;
         if let Place::Drive(_) = root.place {
             self.delete_other_covers(&id, cover);

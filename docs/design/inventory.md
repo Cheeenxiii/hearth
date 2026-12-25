@@ -39,6 +39,8 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, quick access (volume, screen, brightness, game, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | One game; Library and import |
 | Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | One game; Library and import |
 | Game details | T3 List | [content.md](content.md#game-details) | Library and import |
+| Updates and add-ons of a game: the list, going back, deleting the previous version | T3 List, T6 Dialog | [content.md](content.md#updates-and-add-ons-of-a-game) | Developer mode and polish |
+| Which game an update is for | T4 Stage | [content.md](content.md#which-game-it-is-for) | Developer mode and polish |
 | Buttons of a game, choice of a button | T9 Controller, T6 Dialog | [content.md](content.md#buttons-of-a-game) | Library and import |
 | Favourites | T5 Panel action | [content.md](content.md#game-options) | Library and import |
 | Profile button on Home | T1 | [experience.md](experience.md#home) | Profiles, keyboard and touch |

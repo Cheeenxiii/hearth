@@ -31,7 +31,7 @@ One grammar, on every screen, in every state where the shell has input.
 | B | `back` | Goes back exactly one level: closes the top layer, returns to the screen that opened this one, or returns to the previous step of a flow. During play the game receives it | Confirms, destroys, powers off or opens anything. Where it does nothing: [Exceptions to B](#exceptions-to-b) |
 | HOME, pressed | `guide`, released before 500 ms | Goes to Home from every place of the shell and from a game, which stays suspended ([HOME](#home)). Where it does otherwise: [Exceptions to HOME](#exceptions-to-home) | Confirms, destroys or opens a menu |
 | HOME, held; `quick` | `guide`, still held at 500 ms; `quick` | Opens [quick access](experience.md#quick-access) over the place; in quick access it closes it. Where it does otherwise: [Exceptions to quick access](#exceptions-to-quick-access) | Anything else |
-| ≡ | `option` | Opens the game options panel of the focused game, and closes it while it is open | Does anything where focus is not on a game, and shows no hint there |
+| ≡ | `option` | Opens the game options panel of the focused game, and closes it while it is open. On a game found on a USB drive, opens the list of [the games it may go into](content.md#which-game-it-is-for) | Does anything where focus is not on a game, and shows no hint there |
 | Y | `action` | The screen's single action (the library: sort and filter; Profiles: edit the focused profile), which closes the panel it opened | Does anything on a screen without one, and shows no hint there |
 | L1, R1 | `l1`, `r1` | Previous, next tab of the current screen; they stop at the first and last tab | Change screen |
 | L2, R2 | `l2`, `r2` | Jump: by letter in a long grid or list sorted by name, such as the library, the city lists and the licences (by page in the library under another sort; the language list only when it is longer than one screen); by page on a text page and on a [read-only list](#within-a-screen) | Anything else |
@@ -397,6 +397,9 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `selection-fits` | The games selected for import fit in the free space |
 | `nothing-selected` | No game is selected for import |
 | `read-network` | The update that the node's state offers comes from the network |
+| `destinations-offered` | The focused game of the drive may go into a game of the console ([Which game it is for](content.md#which-game-it-is-for)) |
+| `additions-listed` | Something was added to the game, or it has a previous version ([Updates and add-ons of a game](content.md#updates-and-add-ons-of-a-game)) |
+| `previous-version` | The game has a previous version, and is neither open, closing nor changing |
 | `games-found` | The drive that Import reads holds games, and not recipes alone |
 | `recipes-found` | The drive that Import reads holds recipes |
 | `recipe-installable` | Nothing keeps the program of the page from being installed ([The page of a recipe](content.md#the-page-of-a-recipe)) |

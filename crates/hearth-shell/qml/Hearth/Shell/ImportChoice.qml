@@ -40,9 +40,11 @@ Item {
                 value: scan > 0 ? standing(program) : ""
             };
         }
+        const into = scan > 0 ? shell.importGoesInto[index] ?? -1 : -1;
         return {
             text: scan > 0 ? shell.foundTitle(index) : "",
-            value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : !shell.foundRuns(index) ? qsTr("Can't run on this console") : Strings.size(shell.foundBytes(index))
+            //: Of an update or an add-on on a USB drive: %1 is the title of the game that it goes into.
+            value: scan <= 0 ? "" : into >= 0 && !shell.foundOnConsole(index) ? qsTr("For %1").arg(shell.titleName(into)) : shell.foundOnConsole(index) ? qsTr("Already on the console") : !shell.foundRuns(index) ? qsTr("Can't run on this console") : Strings.size(shell.foundBytes(index))
         };
     }
 
@@ -66,6 +68,7 @@ Item {
         leadingWidth: root.metrics.rowArt
         toggles: root.games > 0
         opensPage: root.games === 0
+        valueLines: 2
         count: root.count
 
         // Read again when another scan replaces this one.
@@ -201,6 +204,7 @@ Item {
                 leadingWidth: root.metrics.rowArt
                 text: entry.text
                 value: entry.value
+                valueLines: 2
                 toggles: program < 0
                 on: root.shell.importIncluded[place] ?? false
                 opensPage: program >= 0
@@ -219,6 +223,9 @@ Item {
                             return "";
                         if (row.program >= 0)
                             return root.shell.programCover(row.program);
+                        const into = root.shell.importGoesInto[row.place] ?? -1;
+                        if (into >= 0)
+                            return root.shell.titleCover(into);
                         return root.shell.foundCover(row.place);
                     }
                     // A cover on a drive is read to fill this size, not to fit in it.

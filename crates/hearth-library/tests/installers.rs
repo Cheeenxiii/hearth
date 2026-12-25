@@ -16,8 +16,10 @@ use rustix::fs::{CWD, FileType, Mode};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
+mod installer;
 mod program;
 
+use installer::{inno_setup, nsis, shortcut, write_in};
 use program::program;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -26,48 +28,6 @@ const SYSTEMS: &[SystemId] = &[SystemId::Gba, SystemId::Pc];
 
 /// The first bytes of a package of Windows Installer.
 const PACKAGE: &[u8] = &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0];
-
-/// A program whose manifest names `tool`, which made it, as small as Windows allows.
-fn made_with(tool: &str) -> Vec<u8> {
-    const OPTIONAL: usize = 0x58;
-    const SECTION: usize = OPTIONAL + 0xe0;
-    const RESOURCES: usize = 0x200;
-    const ADDRESS: u32 = 0x1000;
-    const MANIFEST: usize = 0x58;
-    let manifest = format!(r#"<assembly><assemblyIdentity name="{tool}"/></assembly>"#);
-    let size = u32::try_from(MANIFEST + manifest.len()).unwrap_or(0);
-    let mut bytes = program(RESOURCES);
-    let mut put = |at: usize, values: &[u32]| {
-        for (index, value) in values.iter().enumerate() {
-            let at = at + 4 * index;
-            bytes.resize(bytes.len().max(at + 4), 0);
-            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        }
-    };
-    let resources = u32::try_from(RESOURCES).unwrap_or(0);
-    put(0x44, &[0x0001_014c]);
-    put(0x54, &[0xe0]);
-    put(OPTIONAL, &[0x10b]);
-    put(OPTIONAL + 112, &[ADDRESS, size]);
-    put(SECTION + 8, &[size, ADDRESS, size, resources]);
-    // Each directory has one entry, of an id: the manifests, their names, their languages.
-    let directory = 1 << 31;
-    put(RESOURCES + 0x0c, &[1 << 16, 24, directory | 0x18]);
-    put(RESOURCES + 0x18 + 0x0c, &[1 << 16, 1, directory | 0x30]);
-    put(RESOURCES + 0x30 + 0x0c, &[1 << 16, 1033, 0x48]);
-    let length = u32::try_from(manifest.len()).unwrap_or(0);
-    put(RESOURCES + 0x48, &[ADDRESS + 0x58, length, 0, 0]);
-    bytes.extend_from_slice(manifest.as_bytes());
-    bytes
-}
-
-fn inno_setup() -> Vec<u8> {
-    made_with("JR.Inno.Setup")
-}
-
-fn nsis() -> Vec<u8> {
-    made_with("Nullsoft.NSIS.exehead")
-}
 
 type Run = dyn Fn(&InstallerRun<'_>, &dyn Fn() -> bool) -> TestResult<bool> + Send + Sync;
 
@@ -202,23 +162,6 @@ impl Console {
         let incoming = self.dir.path().join("hearth/library/incoming");
         Ok(fs::read_dir(incoming)?.count())
     }
-}
-
-fn write_in(dir: &Path, files: &[(&str, &[u8])]) -> TestResult {
-    for (path, bytes) in files {
-        let path = dir.join(path);
-        fs::create_dir_all(path.parent().ok_or("no parent")?)?;
-        fs::write(path, bytes)?;
-    }
-    Ok(())
-}
-
-/// A shortcut to `program` in `folder`, as Proton notes it.
-fn shortcut(name: &str, folder: &str, program: &str) -> String {
-    format!(
-        "[Desktop Entry]\nName={name}\nType=Application\n\
-         Path=/tmp/hearth-pc/pfx/drive_c/{folder}\nStartupWMClass={program}\n"
-    )
 }
 
 const QUEST: &str = "drive_c/Program Files/Star Quest";

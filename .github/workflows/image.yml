@@ -316,7 +316,7 @@ jobs:
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
           cargo --locked xtask test-windows-game
           install -D --mode=0644 out/windows/hearth-test.exe "out/payload/windows/Hearth Test/hearth-test.exe"
-          install -D --mode=0644 --target-directory=out/payload/windows-installer "out/windows/Hearth Test Setup.msi" "out/windows/Hearth Asking Setup.msi"
+          install -D --mode=0644 --target-directory=out/payload/windows-installer "out/windows/Hearth Test Setup.msi" "out/windows/Hearth Test Patch.msi" "out/windows/Hearth Asking Setup.msi"
           cargo --locked xtask test-program
           install -D --mode=0644 --target-directory=out/payload/native-game out/program/drive/*
           # Direct3D needs Vulkan, for which the image has drivers for graphics processors only.

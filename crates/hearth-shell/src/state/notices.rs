@@ -70,6 +70,10 @@ pub enum NoticeKind {
     CloseFailed,
     /// The game could not be deleted from the console.
     NotRemoved,
+    /// The game could not go back to its previous version: it is as it was.
+    NotWentBack,
+    /// The previous version of the game could not be deleted.
+    PreviousNotDeleted,
     /// A save could not be deleted.
     SaveNotDeleted,
     /// The game was closed because its drive was removed.
@@ -128,6 +132,11 @@ pub enum NoticeKind {
     },
     ImportFinished {
         imported: usize,
+        not_imported: usize,
+    },
+    /// An import ended that only added to games of the console.
+    GamesUpdated {
+        updated: usize,
         not_imported: usize,
     },
     /// The games chosen do not fit on the console.
@@ -221,7 +230,9 @@ impl NoticeKind {
     fn is_import_result(&self) -> bool {
         matches!(
             self,
-            Self::ImportFinished { .. } | Self::RemovedDuringImport { .. }
+            Self::ImportFinished { .. }
+                | Self::GamesUpdated { .. }
+                | Self::RemovedDuringImport { .. }
         )
     }
 
@@ -236,6 +247,7 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::RemovedDuringImport { .. }
             | Self::ImportFinished { .. }
+            | Self::GamesUpdated { .. }
             | Self::TransferAdded(_)
             | Self::NotEnoughSpace
             | Self::NothingSelected
@@ -292,6 +304,8 @@ impl NoticeKind {
             | Self::Unresponsive
             | Self::CloseFailed
             | Self::NotRemoved
+            | Self::NotWentBack
+            | Self::PreviousNotDeleted
             | Self::SaveNotDeleted
             | Self::DriveRemovedInGame
             | Self::DriveNotPrepared

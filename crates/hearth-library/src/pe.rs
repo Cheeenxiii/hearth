@@ -1,7 +1,10 @@
-//! The manifest that a Windows program holds among its resources, in the
+//! The manifest and the product that a Windows program names among its resources, in the
 //! [PE format](https://learn.microsoft.com/windows/win32/debug/pe-format).
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::iter;
+
+use crate::title;
 
 const HEADER_OFFSET: u64 = 0x3c;
 /// The file header, its signature before it.
@@ -13,22 +16,115 @@ const DIRECTORY_HEADER: u32 = 16;
 const DIRECTORY_ENTRY: u32 = 8;
 /// Set in the offset of an entry that leads to another directory.
 const SUBDIRECTORY: u32 = 1 << 31;
+const VERSION: u32 = 16;
 const MANIFEST: u32 = 24;
 
 /// The optional header of a 32-bit program, and what its number is otherwise.
 const PE32: u16 = 0x10b;
 const PE32_PLUS: u16 = 0x20b;
 
-/// Most of a manifest that is read. Those of Windows programs take one or two kilobytes.
-const MANIFEST_LIMIT: u32 = 1 << 16;
+/// Most of a resource that is read. Those wanted take one or two kilobytes.
+const RESOURCE_LIMIT: u32 = 1 << 16;
 
 /// The manifest of the program in `file`; `None` for a program without one, or a file that is
 /// no program.
 pub(crate) fn manifest(file: &mut (impl Read + Seek)) -> io::Result<Option<String>> {
-    match Program::open(file).and_then(|program| program.map_or(Ok(None), Program::manifest)) {
+    let manifest = resource(file, MANIFEST)?;
+    Ok(manifest.map(|manifest| String::from_utf8_lossy(&manifest).into_owned()))
+}
+
+/// What a program says it is, or belongs to.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Product {
+    pub name: Option<String>,
+    pub version: Option<String>,
+}
+
+/// The product of the program in `file`.
+pub(crate) fn product(file: &mut (impl Read + Seek)) -> io::Result<Product> {
+    let version = resource(file, VERSION)?.unwrap_or_default();
+    // The texts of the first language.
+    let texts = Block::first(&version)
+        .and_then(|root| root.children().find(|block| block.key == "StringFileInfo"))
+        .and_then(|languages| languages.children().next());
+    let text = |key: &str| {
+        let text = texts.as_ref()?.children().find(|block| block.key == key)?;
+        let text = title::sanitize(&text_of(text.value));
+        (!text.is_empty()).then_some(text)
+    };
+    Ok(Product {
+        name: text("ProductName"),
+        version: text("ProductVersion"),
+    })
+}
+
+/// The first resource of a kind: that of the first name, in its first language.
+fn resource(file: &mut (impl Read + Seek), kind: u32) -> io::Result<Option<Vec<u8>>> {
+    let resource = Program::open(file)
+        .and_then(|program| program.map_or(Ok(None), |program| program.resource(kind)));
+    match resource {
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
-        manifest => manifest,
+        resource => resource,
     }
+}
+
+/// A part of the resource that names the product, which holds others.
+struct Block<'a> {
+    key: String,
+    value: &'a [u8],
+    children: &'a [u8],
+}
+
+impl<'a> Block<'a> {
+    /// The length of the block, that of its value and whether it is a text, before its key.
+    const HEADER: usize = 6;
+
+    fn first(bytes: &'a [u8]) -> Option<Self> {
+        Self::split(bytes).map(|(block, _)| block)
+    }
+
+    /// The first block of `bytes`, and what follows it.
+    fn split(bytes: &'a [u8]) -> Option<(Self, &'a [u8])> {
+        let number = |at| Some(usize::from(u16::from_le_bytes(*bytes[at..].first_chunk()?)));
+        bytes.get(..Self::HEADER)?;
+        let (length, value_length, is_text) = (number(0)?, number(2)?, number(4)? == 1);
+        let block = bytes.get(..length)?;
+        let name = block.get(Self::HEADER..)?;
+        let key_length = 2 * name.as_chunks::<2>().0.iter().position(|c| *c == [0; 2])?;
+        let value_start = (Self::HEADER + key_length + 2).next_multiple_of(4);
+        let value_length = value_length * if is_text { 2 } else { 1 };
+        let value_end = (value_start + value_length).min(length);
+        let after = |at: usize, bytes: &'a [u8]| bytes.get(at.next_multiple_of(4)..);
+        Some((
+            Self {
+                key: text_of(&name[..key_length]),
+                value: block.get(value_start..value_end).unwrap_or_default(),
+                children: after(value_end, block).unwrap_or_default(),
+            },
+            after(length, bytes).unwrap_or_default(),
+        ))
+    }
+
+    fn children(&self) -> impl Iterator<Item = Block<'a>> + use<'a> {
+        let mut left = self.children;
+        iter::from_fn(move || {
+            let (block, next) = Block::split(left)?;
+            left = next;
+            Some(block)
+        })
+    }
+}
+
+/// The text in `bytes`, up to its end mark.
+fn text_of(bytes: &[u8]) -> String {
+    let units = bytes
+        .as_chunks()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit));
+    char::decode_utf16(units.take_while(|unit| *unit != 0))
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
 }
 
 struct Program<'a, F> {
@@ -84,9 +180,8 @@ impl<'a, F: Read + Seek> Program<'a, F> {
         }))
     }
 
-    /// The first manifest: that of the first name, in its first language.
-    fn manifest(mut self) -> io::Result<Option<String>> {
-        let Some(names) = self.entry(0, |id| id == MANIFEST)? else {
+    fn resource(mut self, kind: u32) -> io::Result<Option<Vec<u8>>> {
+        let Some(names) = self.entry(0, |id| id == kind)? else {
             return Ok(None);
         };
         let Some(languages) = self.entry(names, |_| true)? else {
@@ -98,12 +193,12 @@ impl<'a, F: Read + Seek> Program<'a, F> {
         let [address, size] = words(&self.read::<8>(self.resources.saturating_add(data))?);
         let start = self.offset(address)?;
         self.file.seek(SeekFrom::Start(start))?;
-        let mut manifest = Vec::new();
+        let mut resource = Vec::new();
         self.file
             .by_ref()
-            .take(size.min(MANIFEST_LIMIT).into())
-            .read_to_end(&mut manifest)?;
-        Ok(Some(String::from_utf8_lossy(&manifest).into_owned()))
+            .take(size.min(RESOURCE_LIMIT).into())
+            .read_to_end(&mut resource)?;
+        Ok(Some(resource))
     }
 
     /// Where the first entry that `is_wanted` leads, in the directory at `directory`. All
@@ -159,4 +254,82 @@ fn words<const N: usize>(bytes: &[u8]) -> [u32; N] {
             .get(index)
             .map_or(0, |&chunk| u32::from_le_bytes(chunk))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block of the resource, with a text or with other blocks.
+    fn block(key: &str, text: &str, children: &[Vec<u8>]) -> Vec<u8> {
+        let wide = |text: &str| -> Vec<u8> {
+            let units = text.encode_utf16().chain([0]);
+            units.flat_map(u16::to_le_bytes).collect()
+        };
+        let pad = |bytes: &mut Vec<u8>| bytes.resize(bytes.len().next_multiple_of(4), 0);
+        let mut bytes = vec![0; Block::HEADER];
+        bytes.extend(wide(key));
+        pad(&mut bytes);
+        if !text.is_empty() {
+            bytes[2] = u8::try_from(text.encode_utf16().count() + 1).unwrap_or(0);
+            bytes.extend(wide(text));
+        }
+        for child in children {
+            pad(&mut bytes);
+            bytes.extend(child);
+        }
+        bytes[4] = 1;
+        let length = u16::try_from(bytes.len()).unwrap_or(0).to_le_bytes();
+        bytes[..2].copy_from_slice(&length);
+        bytes
+    }
+
+    #[test]
+    fn the_texts_of_a_product_are_found_among_the_others() {
+        let texts = [
+            block("CompanyName", "Us", &[]),
+            block("ProductName", "Été ", &[]),
+            block("ProductVersion", "1.2", &[]),
+        ];
+        let language = block("040904b0", "", &texts);
+        let info = block("StringFileInfo", "", &[language]);
+        let bytes = block(
+            "VS_VERSION_INFO",
+            "",
+            &[block("VarFileInfo", "", &[]), info],
+        );
+        let root = Block::first(&bytes);
+        let found = root.map(|root| {
+            let info = root.children().nth(1);
+            let language = info.and_then(|info| info.children().next());
+            let texts = language
+                .into_iter()
+                .flat_map(|language| language.children());
+            texts
+                .map(|text| (text.key.clone(), text_of(text.value)))
+                .collect::<Vec<_>>()
+        });
+        let expected = [
+            ("CompanyName", "Us"),
+            ("ProductName", "Été "),
+            ("ProductVersion", "1.2"),
+        ];
+        assert_eq!(
+            found,
+            Some(
+                expected
+                    .map(|(key, text)| (key.into(), text.into()))
+                    .to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn a_damaged_block_ends_the_search() {
+        assert!(Block::first(&[]).is_none());
+        assert!(Block::first(&[200, 0, 0, 0, 1, 0, 65, 0]).is_none());
+        // Its length would lead back to itself.
+        let empty = [0; 16];
+        assert!(Block::first(&empty).is_none());
+    }
 }

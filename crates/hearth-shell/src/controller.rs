@@ -31,8 +31,8 @@ use hearth_games::{
     Position, SaveError, SeenButtons, Surround, SystemId,
 };
 use hearth_library::{
-    Candidate, Carrier, FoundRecipe, Game, Hold, Need, NotImported, Play, Profile, ProfileName,
-    Reason, TransferFailure,
+    Addition, Candidate, Carrier, FoundRecipe, Game, Hold, Need, NotImported, Play, Profile,
+    ProfileName, Reason, TransferFailure,
 };
 use hearth_recipe::{Build, Kind, Recipe};
 use hearth_wireless::{bluetooth, network};
@@ -62,14 +62,14 @@ use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, Element, Entry, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep,
-    Input, KeyboardEvent, Level, LibraryTab, Light, LightChange, List, Listed, MenuEntry, MenuOver,
-    Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
-    Phase, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, RecipeRefusal,
-    RecipeRow, ResetButton, Screen, Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop,
-    Subject, Supply, SupplyFrom, SystemButton, TestEvent, TextSubject, Touch, TransferAction,
-    TransferOrder, UpdateStep, Warning,
+    ControllerEvent, ControllerTest, Copying, DestinationPage, DetailsRow, Dialog, Display,
+    DisplayEvent, DisplayName, Edited, Effect, Element, Entry, GameButtons, GameOption, GamePage,
+    HomeView, Identity, ImportStep, Input, KeyboardEvent, Level, LibraryTab, Light, LightChange,
+    List, Listed, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone,
+    OnlineSearch, Origin, Outcome, Phase, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress,
+    Prompt, RecipeRefusal, RecipeRow, ResetButton, Screen, Section, SettingsRow, Shell, Side,
+    SoundOutput, Step, Stop, Subject, Supply, SupplyFrom, SystemButton, TestEvent, TextSubject,
+    Touch, TransferAction, TransferOrder, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -112,6 +112,8 @@ pub struct ShellControllerRust {
     /// The game at each row of the title list, as Qt's views know it.
     rows: Vec<usize>,
     services: Services,
+    /// The open games that the library was last told of.
+    open_games: Option<Vec<GameId>>,
     /// Read once: none of it changes while the shell runs.
     about: About,
     /// Where the files of the pictures of profiles are.
@@ -121,6 +123,18 @@ pub struct ShellControllerRust {
 }
 
 impl ShellControllerRust {
+    /// Tells the library which games are open: it changes nothing of them.
+    fn tell_open_games(&mut self) {
+        let open = self.shell.transfers().open();
+        if open != self.open_games.as_deref() {
+            self.open_games = open.map(<[_]>::to_vec);
+            let command = importer::Command::GamesOpen(self.open_games.clone());
+            if self.services.importer.try_send(command).is_err() {
+                error!("nothing changes the games any more");
+            }
+        }
+    }
+
     fn publish_text_entry(&mut self) {
         if let Some(view) = self.text_entry.as_mut() {
             view.publish(self.shell.text_entry().map(|(_, entry)| entry));
@@ -160,6 +174,7 @@ impl ShellController {
                 rows: shell.titles(),
                 shell,
                 services,
+                open_games: Some(Vec::new()),
                 about: About::read(),
                 text_entry: TextEntryView::create(),
                 program_keyboard: TextEntryView::create(),
@@ -186,6 +201,7 @@ impl ShellController {
         {
             error!("nothing plays the interface sounds any more");
         }
+        self.as_mut().rust_mut().tell_open_games();
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -388,6 +404,7 @@ impl ShellController {
                 before.option_title != after.option_title,
                 Self::option_title_changed,
             ),
+            (before.additions != after.additions, Self::additions_changed),
             (
                 before.buttons_page != after.buttons_page,
                 Self::buttons_page_changed,
@@ -790,8 +807,7 @@ impl ShellController {
                 if let Some(copying) = self.shell.import().copying() {
                     self.ask_importer(importer::Command::Import {
                         drive: copying.drive(),
-                        found: Arc::clone(copying.found()),
-                        games: copying.games().to_vec(),
+                        games: Arc::clone(copying.candidates()),
                         place: copying.place(),
                         label: copying.label().unwrap_or_default().to_owned(),
                     });
@@ -811,6 +827,9 @@ impl ShellController {
             }
             Effect::RemoveGame(game) => {
                 return self.ask_importer(importer::Command::Remove(game));
+            }
+            Effect::Version(command) => {
+                return self.ask_importer(importer::Command::Version(command));
             }
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
@@ -897,7 +916,7 @@ impl ShellController {
                     self.ask_supervisor(Command::OpenInstaller {
                         id,
                         run,
-                        candidate: candidate.clone(),
+                        candidate,
                         place: entry.transfer.place,
                     });
                 }
@@ -1582,6 +1601,66 @@ impl ShellController {
         title
     }
 
+    pub(crate) fn details_rows(&self) -> QList<i32> {
+        let rows = self.view.additions.rows.iter();
+        rows.map(|row| row.repr).collect()
+    }
+
+    pub(crate) fn details_focus(&self) -> i32 {
+        self.view.additions.details_focus
+    }
+
+    pub(crate) fn additions_open(&self) -> bool {
+        self.view.additions.open
+    }
+
+    pub(crate) fn game_version(&self) -> QString {
+        QString::from(self.view.additions.version.as_str())
+    }
+
+    pub(crate) fn additions(&self) -> QList<QVariant> {
+        maps(self.view.additions.added.iter().map(|addition| {
+            [
+                (
+                    "name",
+                    QVariant::from(&QString::from(addition.name.as_str())),
+                ),
+                (
+                    "version",
+                    QVariant::from(&QString::from(
+                        addition.version.as_deref().unwrap_or_default(),
+                    )),
+                ),
+                ("added", QVariant::from(&unix_ms(addition.added))),
+            ]
+        }))
+    }
+
+    pub(crate) fn additions_first_line(&self) -> i32 {
+        self.view.additions.first_line
+    }
+
+    pub(crate) fn has_previous(&self) -> bool {
+        self.view.additions.has_previous
+    }
+
+    pub(crate) fn previous_version(&self) -> QString {
+        QString::from(self.view.additions.previous_version.as_str())
+    }
+
+    pub(crate) fn previous_bytes(&self) -> f64 {
+        self.view.additions.previous_bytes
+    }
+
+    pub(crate) fn previous_focus(&self) -> i32 {
+        self.view.additions.previous_focus
+    }
+
+    pub(crate) fn set_addition_lines(self: Pin<&mut Self>, lines: i32) {
+        let lines = usize::try_from(lines).unwrap_or_default();
+        self.handle_now(Input::AdditionLines(lines));
+    }
+
     pub(crate) fn buttons_open(&self) -> bool {
         self.view.buttons_page.open
     }
@@ -2019,6 +2098,10 @@ impl ShellController {
         self.view.import.selected_bytes
     }
 
+    pub(crate) fn import_needed_bytes(&self) -> f64 {
+        self.view.import.needed_bytes
+    }
+
     pub(crate) fn import_free_bytes(&self) -> f64 {
         self.view.import.free_bytes
     }
@@ -2062,6 +2145,10 @@ impl ShellController {
 
     pub(crate) fn import_imported(&self) -> i32 {
         self.view.import.imported
+    }
+
+    pub(crate) fn import_updated(&self) -> i32 {
+        self.view.import.updated
     }
 
     pub(crate) fn import_already(&self) -> i32 {
@@ -2144,6 +2231,26 @@ impl ShellController {
     pub(crate) fn found_runs(&self, found: i32) -> bool {
         self.found_game(found)
             .is_none_or(|game| !self.view.import.beyond.contains(&game.system()))
+    }
+
+    pub(crate) fn import_goes_into(&self) -> QList<i32> {
+        self.view.import.goes_into.iter().copied().collect()
+    }
+
+    pub(crate) fn found_may_go_into_a_game(&self) -> bool {
+        self.view.import.offers_destinations
+    }
+
+    pub(crate) fn destination_find(&self) -> i32 {
+        self.view.import.destination_find
+    }
+
+    pub(crate) fn destinations(&self) -> QList<i32> {
+        self.view.import.destinations.iter().copied().collect()
+    }
+
+    pub(crate) fn destination_focus(&self) -> i32 {
+        self.view.import.destination_focus
     }
 
     pub(crate) fn found_cover(&self, found: i32) -> QString {
@@ -2240,6 +2347,13 @@ impl ShellController {
             .map_or(ffi::ImportFailure::NotRecognised, |failure| {
                 import_failure(failure.reason)
             })
+    }
+
+    pub(crate) fn failure_game(&self, failure: i32) -> QString {
+        self.failure(failure)
+            .and_then(|failure| failure.game.as_deref())
+            .map(QString::from)
+            .unwrap_or_default()
     }
 
     pub(crate) fn set_import_lines(self: Pin<&mut Self>, lines: i32) {
@@ -2500,6 +2614,7 @@ struct View {
     option_entries: Vec<ffi::GameOption>,
     option_focus: i32,
     option_title: Option<TitleView>,
+    additions: AdditionsView,
     buttons_page: ButtonsPageView,
     button_labels: ffi::ButtonLabels,
     confirms_right: bool,
@@ -2948,12 +3063,23 @@ struct ImportView {
     beyond: Vec<SystemId>,
     /// Whether each game found is chosen.
     included: Vec<bool>,
+    /// The game of the library that each one goes into; -1 for a new game.
+    goes_into: Vec<i32>,
+    /// Whether the player may say which game the focused one is for.
+    offers_destinations: bool,
+    /// The game found whose list of destinations is open, or was last; -1 before the first.
+    destination_find: i32,
+    /// The games of the library that it lists; -1 for a new game.
+    destinations: Vec<i32>,
+    destination_focus: i32,
     /// The focused drive or game found, or recipe after the games; -1 for the
     /// button.
     focus: i32,
     selected: i32,
     selected_bytes: f64,
-    /// What games may still take on the console; negative while unknown.
+    /// What those take at the place that `free_bytes` is about.
+    needed_bytes: f64,
+    /// What games may still take where they go; negative while unknown.
     free_bytes: f64,
     fits: bool,
     /// The games of the import that copies or ended.
@@ -2967,6 +3093,8 @@ struct ImportView {
     /// -1 until the rate is steady.
     remaining_seconds: i32,
     imported: i32,
+    /// The games of the console that changed, when nothing else was imported.
+    updated: i32,
     already: i32,
     held: i32,
     failures: Arc<[NotImported]>,
@@ -2996,7 +3124,22 @@ impl ImportView {
                 .map(|found| program_standing(shell, &found.recipe))
                 .collect()
         });
+        let place = |game: Option<GameId>| {
+            optional_index(game.and_then(|game| shell.library().position(&game)))
+        };
+        let mut goes_into: Vec<_> = (0..games)
+            .map(|game| place(import.goes_into(game)))
+            .collect();
+        if let Some(copying) = copying {
+            for (&game, candidate) in copying.games().iter().zip(copying.candidates().iter()) {
+                if let Some(into) = goes_into.get_mut(game) {
+                    *into = place(candidate.goes_into().copied());
+                }
+            }
+        }
+        let destination = import.destination();
         let (selected, selected_bytes) = import.selection();
+        let (needed, free) = shell.selection_room();
         let (copied, total) = copying.map_or((0, 0), Copying::progress);
         Self {
             open: shell.import_open(),
@@ -3012,6 +3155,13 @@ impl ImportView {
             checked: i32::try_from(import.files_checked()).unwrap_or(i32::MAX),
             beyond: shell.library().beyond().to_vec(),
             included: (0..games).map(|game| import.is_included(game)).collect(),
+            goes_into,
+            offers_destinations: shell.offers_destinations(),
+            destination_find: optional_index(destination.map(DestinationPage::find)),
+            destinations: destination.map_or_else(Vec::new, |page| {
+                page.games().iter().map(|&game| place(game)).collect()
+            }),
+            destination_focus: optional_index(destination.map(DestinationPage::focus)),
             found,
             focus: optional_index(
                 import
@@ -3021,7 +3171,8 @@ impl ImportView {
             ),
             selected: index(selected),
             selected_bytes: bytes(selected_bytes),
-            free_bytes: shell.free_for_games().map_or(-1.0, bytes),
+            needed_bytes: bytes(needed),
+            free_bytes: free.map_or(-1.0, bytes),
             fits: shell.selection_fits(),
             games: index(
                 copying
@@ -3035,6 +3186,7 @@ impl ImportView {
             total_bytes: bytes(total),
             remaining_seconds: import_remaining(shell),
             imported: index(outcome.map_or(0, Outcome::imported)),
+            updated: index(outcome.map_or(0, Outcome::updated)),
             already: index(outcome.map_or(0, Outcome::already_on_console)),
             held: index(outcome.map_or(0, Outcome::held)),
             failures: outcome.map_or_else(
@@ -3050,7 +3202,7 @@ impl ImportView {
         }
     }
 
-    /// What a page of a recipe that closes shows stands, for its dialog that
+    /// What a page of a recipe, or a list of games, that closes shows stands, for its dialog that
     /// fades out.
     fn after(self, before: &Self) -> Self {
         if !self.open {
@@ -3059,10 +3211,16 @@ impl ImportView {
                 ..before.clone()
             };
         }
-        Self {
+        let mut view = Self {
             recipe: self.recipe.or_else(|| before.recipe.clone()),
             ..self
+        };
+        if view.destination_find < 0 {
+            view.destination_find = before.destination_find;
+            view.destinations.clone_from(&before.destinations);
+            view.destination_focus = before.destination_focus;
         }
+        view
     }
 }
 
@@ -3402,6 +3560,73 @@ impl TitleView {
     }
 }
 
+/// The version of the game of the options panel, and what was added to it.
+#[derive(Clone, PartialEq)]
+struct AdditionsView {
+    /// The page of what was added is open.
+    open: bool,
+    /// The rows of the details that open something.
+    rows: Vec<ffi::DetailsRow>,
+    /// The place of the focused one; -1 without any.
+    details_focus: i32,
+    /// Empty when it is not known.
+    version: String,
+    added: Vec<Addition>,
+    first_line: i32,
+    /// The rows of the previous version show.
+    has_previous: bool,
+    previous_version: String,
+    previous_bytes: f64,
+    /// 0 to go back to it and 1 to delete it; -1 without these rows.
+    previous_focus: i32,
+}
+
+impl AdditionsView {
+    fn of(shell: &Shell) -> Self {
+        let options = shell.options();
+        let game = options.map(|options| options.game);
+        let additions = game.and_then(|game| shell.additions(game));
+        let rows = game.map_or_else(Vec::new, |game| shell.details_rows(game));
+        let moved = match options.and_then(|options| options.page) {
+            Some(GamePage::Details(focus)) => focus,
+            _ => None,
+        };
+        let focus = game.and_then(|game| shell.details_focus(game, moved));
+        let page = match options.and_then(|options| options.page) {
+            Some(GamePage::Additions(page)) => Some(page),
+            _ => None,
+        };
+        let previous_rows = game.map_or(&[][..], |game| shell.previous_rows(game));
+        let previous = additions.and_then(|additions| additions.previous.as_ref());
+        Self {
+            open: page.is_some(),
+            details_focus: optional_index(
+                focus.and_then(|focus| rows.iter().position(|&row| row == focus)),
+            ),
+            rows: rows
+                .into_iter()
+                .map(|row| match row {
+                    DetailsRow::Additions => ffi::DetailsRow::AdditionsRow,
+                    DetailsRow::Remove => ffi::DetailsRow::RemoveRow,
+                })
+                .collect(),
+            version: additions
+                .and_then(|additions| additions.version.clone())
+                .unwrap_or_default(),
+            added: additions.map_or_else(Vec::new, |additions| additions.added.clone()),
+            first_line: index(page.map_or(0, |page| page.first_line)),
+            has_previous: !previous_rows.is_empty(),
+            previous_version: previous
+                .and_then(|previous| previous.version.clone())
+                .unwrap_or_default(),
+            previous_bytes: previous.map_or(0.0, |previous| bytes(previous.size)),
+            previous_focus: optional_index(
+                page.and_then(|page| previous_rows.iter().position(|&row| row == page.focus)),
+            ),
+        }
+    }
+}
+
 /// The update of the system.
 #[derive(Clone, PartialEq)]
 struct UpdateView {
@@ -3537,6 +3762,10 @@ impl NoticeView {
                 imported,
                 not_imported,
             } => (imported, not_imported),
+            NoticeKind::GamesUpdated {
+                updated,
+                not_imported,
+            } => (updated, not_imported),
             _ => (0, 0),
         };
         Self {
@@ -3669,11 +3898,17 @@ impl View {
             menu_dialog: dialog_kind(menu_dialog),
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
-                Some(Confirm::Switch { to: game } | Confirm::RemoveGame { game }) => index(game),
+                Some(
+                    Confirm::Switch { to: game }
+                    | Confirm::RemoveGame { game }
+                    | Confirm::GoBack { game }
+                    | Confirm::DeletePrevious { game },
+                ) => index(game),
                 _ => optional_index(shell.who_plays().map(|(game, _)| game)),
             },
             options_open: options.is_some(),
-            details_open: options.is_some_and(|options| options.page == Some(GamePage::Details)),
+            details_open: options
+                .is_some_and(|options| matches!(options.page, Some(GamePage::Details(_)))),
             options_game: optional_index(options.map(|options| options.game)),
             option_focus: optional_index(options.and_then(|options| {
                 option_entries
@@ -3689,6 +3924,7 @@ impl View {
                     shell.runs(game),
                 ))
             }),
+            additions: AdditionsView::of(shell),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
             confirms_right: shell.confirms_right(),
@@ -3859,6 +4095,14 @@ impl View {
             self.option_entries.clone_from(&before.option_entries);
             self.option_focus = before.option_focus;
             self.option_title.clone_from(&before.option_title);
+            self.additions.clone_from(&before.additions);
+            self.additions.open = false;
+        }
+        if !self.additions.has_previous {
+            self.additions
+                .previous_version
+                .clone_from(&before.additions.previous_version);
+            self.additions.previous_bytes = before.additions.previous_bytes;
         }
         if !self.indicator_shown {
             self.indicator_level = before.indicator_level;
@@ -3947,6 +4191,8 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
+        Some(Confirm::GoBack { .. }) => ffi::Dialog::GoBackDialog,
+        Some(Confirm::DeletePrevious { .. }) => ffi::Dialog::DeletePreviousDialog,
         Some(Confirm::DeleteSave) => ffi::Dialog::DeleteSaveDialog,
         Some(Confirm::ForgetDrive { .. }) => ffi::Dialog::ForgetDriveDialog,
         Some(Confirm::PrepareDrive) => ffi::Dialog::PrepareDriveDialog,
@@ -4356,6 +4602,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
+        NoticeKind::NotWentBack => ffi::NoticeKind::NotWentBack,
+        NoticeKind::PreviousNotDeleted => ffi::NoticeKind::PreviousNotDeleted,
         NoticeKind::SaveNotDeleted => ffi::NoticeKind::SaveNotDeleted,
         NoticeKind::DriveRemovedInGame => ffi::NoticeKind::DriveRemovedInGame,
         NoticeKind::ConnectDrive(_) => ffi::NoticeKind::ConnectDrive,
@@ -4391,6 +4639,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DriveRemoved => ffi::NoticeKind::DriveRemoved,
         NoticeKind::RemovedDuringImport { .. } => ffi::NoticeKind::RemovedDuringImport,
         NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
+        NoticeKind::GamesUpdated { .. } => ffi::NoticeKind::GamesUpdated,
         NoticeKind::TransferAdded(_) => ffi::NoticeKind::TransferAdded,
         NoticeKind::TransferNeedsPlayer(_) => ffi::NoticeKind::TransferNeedsPlayer,
         NoticeKind::TransferFailed(_) => ffi::NoticeKind::TransferFailed,
@@ -4452,6 +4701,7 @@ fn import_step(step: ImportStep) -> ffi::ImportStep {
         ImportStep::Help => ffi::ImportStep::ImportHelp,
         ImportStep::Recipe => ffi::ImportStep::ImportRecipe,
         ImportStep::RecipeFile => ffi::ImportStep::ImportRecipeFile,
+        ImportStep::Destination => ffi::ImportStep::ImportDestination,
     }
 }
 
@@ -4502,6 +4752,10 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
         Reason::NeedsNewerHearth => ffi::ImportFailure::NeedsNewerHearth,
         Reason::NotRecognised => ffi::ImportFailure::NotRecognised,
         Reason::Encrypted => ffi::ImportFailure::EncryptedGame,
+        Reason::DoesNotGoWith => ffi::ImportFailure::DoesNotGoWith,
+        Reason::AfterAnother => ffi::ImportFailure::AfterAnother,
+        Reason::GameOpen => ffi::ImportFailure::GameOpen,
+        Reason::ForWhichGame => ffi::ImportFailure::ForWhichGame,
         Reason::NotInstalled => ffi::ImportFailure::NotInstalled,
         Reason::Unreadable => ffi::ImportFailure::UnreadableFile,
         Reason::NotEnoughSpace => ffi::ImportFailure::NoSpace,

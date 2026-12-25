@@ -14,8 +14,8 @@ use std::thread;
 
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
-    DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
-    NotImported, Place, Reason, Transfer,
+    Additions, Candidate, DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt,
+    Interruption, Library, NotImported, Place, Reason, Transfer,
 };
 use tracing::{error, info, warn};
 
@@ -49,12 +49,11 @@ pub enum Command {
     },
     /// The drive is gone.
     Forget(DriveId),
-    /// Imports the games of `found` at the positions `games`.
+    /// Imports `games`, in their order.
     Import {
         drive: DriveId,
-        found: Arc<Found>,
-        games: Vec<usize>,
-        /// Where they go.
+        games: Arc<[Candidate]>,
+        /// Where the new ones go.
         place: Place,
         /// The label of the drive; empty without one.
         label: String,
@@ -65,7 +64,21 @@ pub enum Command {
     Stop,
     /// Removes a game that has no unit from the console.
     Remove(GameId),
+    Version(VersionCommand),
+    /// The games that are open now; none while that is not known.
+    GamesOpen(Option<Vec<GameId>>),
     ReadFreeSpace,
+}
+
+/// What the player asks of the versions of a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VersionCommand {
+    /// Tells what was added to it. `Report::Additions` answers it.
+    Read(GameId),
+    /// Gives it the files of its previous version. `Report::WentBack` answers it.
+    GoBack(GameId),
+    /// `Report::PreviousDeleted` answers it.
+    DeletePrevious(GameId),
 }
 
 /// What the importer reports.
@@ -98,6 +111,12 @@ pub enum Report {
     },
     /// A game is in the library.
     Imported(Game),
+    /// Something goes into this game, whose files change until `Updated` or `Left`.
+    Updating(GameId),
+    /// The game has what the import added to it.
+    Updated(Game),
+    /// Nothing was added to the game after all.
+    Left(GameId),
     /// The installer of a game of the import waits for the player, in the transfers.
     Held(Transfer),
     Finished(ImportReport),
@@ -107,6 +126,20 @@ pub enum Report {
         id: GameId,
         /// The game, when it could not be removed.
         kept: Option<Game>,
+    },
+    /// What was added to a game; none when that cannot be read.
+    Additions {
+        id: GameId,
+        additions: Option<Additions>,
+    },
+    /// The game as it is in its previous version; none when it could not go back.
+    WentBack {
+        id: GameId,
+        game: Option<Game>,
+    },
+    PreviousDeleted {
+        id: GameId,
+        deleted: bool,
     },
 }
 
@@ -250,11 +283,10 @@ where
             }
             Command::Import {
                 drive,
-                found,
                 games,
                 label,
                 place,
-            } => self.import(drive, found, games, label, place),
+            } => self.import(drive, games, label, place),
             Command::PlaceGone => {
                 if let Some((_, import)) = &self.import {
                     import.drive_removed();
@@ -285,6 +317,20 @@ where
                     }
                     clear_caches(&library, &engines_cache);
                     report_free_space(&library, &report);
+                })
+                .detach();
+            }
+            Command::GamesOpen(open) => {
+                self.library
+                    .set_open_games(open.map(|open| open.into_iter().collect()));
+            }
+            Command::Version(command) => {
+                let (library, report) = (Arc::clone(&self.library), self.report.clone());
+                blocking::unblock(move || {
+                    report(Input::Import(answer(&library, command)));
+                    if !matches!(command, VersionCommand::Read(_)) {
+                        report_free_space(&library, &report);
+                    }
                 })
                 .detach();
             }
@@ -350,14 +396,7 @@ where
         }
     }
 
-    fn import(
-        &mut self,
-        drive: DriveId,
-        found: Arc<Found>,
-        games: Vec<usize>,
-        label: String,
-        place: Place,
-    ) {
+    fn import(&mut self, drive: DriveId, games: Arc<[Candidate]>, label: String, place: Place) {
         let interrupt = Arc::new(Interrupt::new());
         // The drive may have gone since the state asked.
         if !self.scans.contains_key(&drive) {
@@ -373,13 +412,9 @@ where
                 warn!(%error, "the import runs at the normal I/O priority");
             }
             let awake = stay_awake();
-            let candidates: Vec<_> = games
-                .into_iter()
-                .filter_map(|game| found.contents.games.get(game).cloned())
-                .collect();
             let mut throttle = Throttle::new(PROGRESS_INTERVAL);
             let mut not_held = Vec::new();
-            let mut finished = library.import(&candidates, place, &interrupt, |event| {
+            let mut finished = library.import(&games, place, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
                     ImportEvent::Progress {
@@ -397,6 +432,9 @@ where
                         }
                     }
                     ImportEvent::Imported(game) => Report::Imported(game.clone()),
+                    ImportEvent::Updating(game) => Report::Updating(game),
+                    ImportEvent::Updated(game) => Report::Updated(game.clone()),
+                    ImportEvent::Left(game) => Report::Left(game),
                     ImportEvent::Held { candidate, hold } => {
                         match installers::hold(&library, candidate, hold, &label, place) {
                             Ok(Some(transfer)) => Report::Held(transfer),
@@ -405,6 +443,7 @@ where
                                 not_held.push(NotImported {
                                     file: candidate.file_name(),
                                     reason: Reason::NotInstalled,
+                                    game: None,
                                 });
                                 return;
                             }
@@ -422,6 +461,7 @@ where
             failed(Input::Import(Report::Finished(ImportReport {
                 end: hearth_library::ImportEnd::Interrupted(Interruption::Stopped),
                 imported: Vec::new(),
+                updated: Vec::new(),
                 already_on_console: 0,
                 not_imported: Vec::new(),
             })));
@@ -434,6 +474,33 @@ where
 pub(crate) fn clear_caches(library: &Library, engines_cache: &Path) {
     if let Err(error) = library.clear_caches(engines_cache) {
         error!(%error, "cannot clear the caches of the engines");
+    }
+}
+
+/// Does what the player asks of the versions of a game, and tells what came of it.
+fn answer(library: &Library, command: VersionCommand) -> Report {
+    match command {
+        VersionCommand::Read(id) => Report::Additions {
+            id,
+            additions: library
+                .additions(&id)
+                .inspect_err(|error| error!(game = %id, %error, "cannot tell what was added"))
+                .ok(),
+        },
+        VersionCommand::GoBack(id) => Report::WentBack {
+            id,
+            game: library
+                .go_back(&id)
+                .inspect_err(|error| error!(game = %id, %error, "a game cannot go back"))
+                .ok(),
+        },
+        VersionCommand::DeletePrevious(id) => Report::PreviousDeleted {
+            id,
+            deleted: library
+                .delete_previous(&id)
+                .inspect_err(|error| error!(game = %id, %error, "cannot delete a version"))
+                .is_ok(),
+        },
     }
 }
 
@@ -522,6 +589,46 @@ pub(crate) mod tests {
         }))
     }
 
+    /// The least of a program with windows.
+    fn program() -> Vec<u8> {
+        let mut program = vec![0; 0x100];
+        program[..2].copy_from_slice(b"MZ");
+        program[0x3c] = 0x40;
+        program[0x40..0x46].copy_from_slice(b"PE\0\0\x64\x86");
+        program[0x40 + 92] = 2;
+        program
+    }
+
+    /// What the scan of a drive finds that holds a folder of a Windows game under each of
+    /// these names, each with the game of the console that it goes into.
+    pub(crate) fn found_folders(folders: &[(&str, Option<GameId>)]) -> Result<Arc<Found>, Error> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            &dir.path().join("library"),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let drive = dir.path().join("drive");
+        for (name, _) in folders {
+            let folder = drive.join(name);
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("game.exe"), program())?;
+            fs::write(folder.join("data"), name)?;
+        }
+        let interrupt = Interrupt::new();
+        let scanned = library.scan(&[drive], &[SystemId::Pc], &interrupt, |_| {})?;
+        let mut contents = scanned.ok_or("the scan was interrupted")?;
+        for game in &mut contents.games {
+            let folder = folders.iter().find(|(name, _)| *name == game.title());
+            let (_, into) = folder.ok_or("a game that no folder holds")?;
+            game.send_to(*into);
+        }
+        Ok(Arc::new(Found {
+            scan: ScanId(1),
+            contents,
+        }))
+    }
+
     /// Keeps the console awake while it lives.
     struct Awake(Arc<AtomicBool>);
 
@@ -555,7 +662,12 @@ pub(crate) mod tests {
             if let Input::Import(report) = input {
                 let copies = matches!(
                     report,
-                    Report::Copying { .. } | Report::Progress { .. } | Report::Imported(_)
+                    Report::Copying { .. }
+                        | Report::Progress { .. }
+                        | Report::Imported(_)
+                        | Report::Updating(_)
+                        | Report::Updated(_)
+                        | Report::Left(_)
                 );
                 assert_eq!(awake.load(Ordering::SeqCst), copies, "{report:?}");
                 // The test may have ended.
@@ -577,7 +689,12 @@ pub(crate) mod tests {
                 let report = reports.recv_timeout(Duration::from_secs(10))?;
                 let ended = matches!(
                     report,
-                    Report::Scanned { .. } | Report::Finished(_) | Report::Removed { .. }
+                    Report::Scanned { .. }
+                        | Report::Finished(_)
+                        | Report::Removed { .. }
+                        | Report::Additions { .. }
+                        | Report::WentBack { .. }
+                        | Report::PreviousDeleted { .. }
                 );
                 if !matches!(report, Report::Checked { .. } | Report::Progress { .. }) {
                     all.push(report);
@@ -618,16 +735,12 @@ pub(crate) mod tests {
                 Box::new(|reports| Command::Import {
                     drive: DRIVE,
                     label: String::new(),
-                    found: match reports.last() {
+                    games: match reports.last() {
                         Some(Report::Scanned {
                             found: Some(found), ..
-                        }) => Arc::clone(found),
-                        _ => Arc::new(Found {
-                            scan: ScanId(0),
-                            contents: DriveContents::default(),
-                        }),
+                        }) => found.contents.games[1..].into(),
+                        _ => Arc::from([]),
                     },
-                    games: vec![1],
                     place: Place::Console,
                 }),
             ],
@@ -683,6 +796,102 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_game_takes_a_newer_version_once_closed_and_goes_back() -> Result<(), Error> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            &dir.path().join("library"),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let drive = [dir.path().join("drive")];
+        let folder = drive[0].join("Quest");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("quest.exe"), program())?;
+        let find = |version: &str| -> Result<Arc<[Candidate]>, Error> {
+            fs::write(folder.join("data"), version)?;
+            let scanned = library.scan(&drive, &[SystemId::Pc], &Interrupt::new(), |_| {})?;
+            Ok(scanned.ok_or("the scan was interrupted")?.games.into())
+        };
+        let imported = library.import(&find("one")?, Place::Console, &Interrupt::new(), |_| {});
+        let [game] = imported.imported[..] else {
+            return Err(format!("{imported:?}").into());
+        };
+        let newer = find("version two")?;
+        assert_eq!(newer[0].goes_into(), Some(&game));
+
+        let library = Arc::new(library);
+        library.set_open_games(Some([game].into()));
+        let command = |command: Command| {
+            Box::new(move |_: &[Report]| command) as Box<dyn FnOnce(&[Report]) -> Command>
+        };
+        let import = || {
+            command(Command::Import {
+                drive: DriveId(1),
+                games: Arc::clone(&newer),
+                label: String::new(),
+                place: Place::Console,
+            })
+        };
+        let scan = || {
+            command(Command::Scan {
+                drive: DriveId(1),
+                scan: ScanId(1),
+                mounts: drive.to_vec(),
+            })
+        };
+        let finds = Finds::default();
+        let reports = run(&library, &finds, [scan(), import()])?;
+        let Some(Report::Finished(finished)) = reports.last() else {
+            return Err(format!("{reports:?}").into());
+        };
+        assert_eq!(finished.not_imported[0].reason, Reason::GameOpen);
+
+        library.set_open_games(Some([].into()));
+        let version = |of: fn(GameId) -> VersionCommand| command(Command::Version(of(game)));
+        let reports = run(
+            &library,
+            &finds,
+            [
+                scan(),
+                import(),
+                version(VersionCommand::Read),
+                version(VersionCommand::GoBack),
+                version(VersionCommand::DeletePrevious),
+            ],
+        )?;
+        let reports: Vec<_> = reports
+            .into_iter()
+            .filter(|report| !matches!(report, Report::FreeSpace(_)))
+            .collect();
+        let [
+            Report::Scanned { .. },
+            Report::Copying { index: 0 },
+            Report::Updating(updating),
+            Report::Updated(updated),
+            Report::Finished(finished),
+            Report::Additions {
+                additions: Some(additions),
+                ..
+            },
+            Report::WentBack {
+                game: Some(back), ..
+            },
+            Report::PreviousDeleted { deleted: true, .. },
+        ] = reports.as_slice()
+        else {
+            return Err(format!("{reports:?}").into());
+        };
+        assert_eq!((*updating, updated.id, back.id), (game, game, game));
+        assert_eq!(finished.updated, [game]);
+        assert!(additions.previous.is_some());
+        assert_eq!(
+            fs::read(back.reachable_files()?.content.with_file_name("data"))?,
+            b"one"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn an_import_from_a_drive_that_went_ends_at_once() -> Result<(), Error> {
         let dir = tempfile::tempdir()?;
         let library = Library::open(
@@ -694,8 +903,7 @@ pub(crate) mod tests {
         let import = Box::new(move |_: &[Report]| Command::Import {
             drive: DriveId(1),
             label: String::new(),
-            found,
-            games: vec![0],
+            games: found.contents.games.as_slice().into(),
             place: Place::Console,
         }) as Box<dyn FnOnce(&[Report]) -> Command>;
         let reports = run(&Arc::new(library), &Finds::default(), [import])?;

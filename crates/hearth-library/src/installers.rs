@@ -12,6 +12,7 @@ use std::time::SystemTime;
 use hearth_games::InstallerKind;
 use tracing::{debug, info, warn};
 
+use crate::additions::WindowsGame;
 use crate::catalog::Catalog;
 use crate::cover::Cover;
 use crate::files::{self, At, Found, GameFile};
@@ -20,12 +21,13 @@ use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Setup, Staged
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Library, SETUP_DIR, lock};
 use crate::package::{self, PackageError};
-use crate::pe;
+use crate::pe::{self, Product};
 use crate::places::{Place, Root};
 use crate::programs::NotInstalled;
 use crate::scan::{Candidate, Reason, Source, size_of};
 use crate::title;
 use crate::transfers::{Hold, Need, TransferFailure};
+use crate::updates::{Destination, Steps};
 use crate::windows::{self, Program};
 
 /// Extension of the packages of Windows Installer.
@@ -77,6 +79,9 @@ pub struct InstallerRun<'a> {
     pub files: &'a [PathBuf],
     /// Receives `setup/`, with everything the installer writes.
     pub staging_dir: &'a Path,
+    /// The `setup/` of the game that it adds to, if it does: the one it writes is then a layer
+    /// over it.
+    pub content_dir: Option<&'a Path>,
 }
 
 /// Why the installer did not install. What it left is worth nothing.
@@ -151,6 +156,12 @@ pub(crate) fn examine(
     }
     files.sort_by(|a, b| (a.path != name, &a.path).cmp(&(b.path != name, &b.path)));
     let files = files::distinct(files)?;
+    let product = match kind {
+        InstallerKind::Msi => Product::default(),
+        InstallerKind::InnoSetup | InstallerKind::Nsis => File::open(&path)
+            .and_then(|mut file| pe::product(&mut file))
+            .map_err(package::from_io)?,
+    };
     Ok(Some(Candidate {
         title: title::of_installer(stem),
         size: size_of(0, &files),
@@ -158,7 +169,12 @@ pub(crate) fn examine(
         format: windows::FORMAT,
         files,
         cover,
-        source: Source::Installer { path, kind },
+        destination: Destination::default(),
+        source: Source::Installer {
+            path,
+            kind,
+            product,
+        },
     }))
 }
 
@@ -180,8 +196,9 @@ fn is_part(name: &str, stem: &str, kind: InstallerKind) -> bool {
 
 impl Library {
     /// Installs at `place` the game of an installer that the player answers, which `runner`
-    /// runs: the game, or `None` when it is already there. An import may run meanwhile.
-    /// Blocks for as long as the player takes: call it off the UI thread.
+    /// runs, or adds it to the game that it goes into, where that game is: the game, or
+    /// `None` when it is already there. An import may run meanwhile. Blocks for as long as
+    /// the player takes: call it off the UI thread.
     pub fn install_answered(
         &self,
         candidate: &Candidate,
@@ -189,7 +206,14 @@ impl Library {
         runner: &dyn InstallerRunner,
         interrupt: &Interrupt,
     ) -> Result<Option<Game>, NotInstalled> {
-        let root = &self.root_of(place).ok_or(Error::DriveAway)?;
+        let over = candidate
+            .goes_into()
+            .map(|game| self.to_change(game))
+            .transpose()?;
+        let root = match &over {
+            Some(game) => &game.root,
+            None => &self.root_of(place).ok_or(Error::DriveAway)?,
+        };
         let create_staging = || {
             // What a crash left goes under this lock, all of it.
             let _commit = lock(&self.commit_lock);
@@ -199,29 +223,45 @@ impl Library {
         };
         let staged = self.stage_installer(
             candidate,
+            over.as_ref(),
             runner,
             root,
             create_staging,
             interrupt,
             &mut |_| {},
         )?;
-        let mut catalog = Catalog::new(self.catalog_dir());
+        let added = SystemTime::now();
         let _commit = lock(&self.commit_lock);
-        Ok(self.install(candidate, root, SystemTime::now(), &mut catalog, staged)?)
+        Ok(match &over {
+            Some(game) => self.add_to(game, candidate, added, &staged, &Steps::default())?,
+            None => {
+                let mut catalog = Catalog::new(self.catalog_dir());
+                self.install(candidate, root, added, &mut catalog, staged)?
+            }
+        })
     }
 
-    /// Runs the installer of a game into a staging directory, and finds the game there.
-    /// `progress` gets how many bytes of the installer are done.
+    /// Runs the installer of a game into a staging directory, and finds the game there, or
+    /// runs it over the game `over` that it adds to. `progress` gets how many bytes of the
+    /// installer are done.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is a part of one installation"
+    )]
     pub(crate) fn stage_installer(
         &self,
         candidate: &Candidate,
+        over: Option<&WindowsGame>,
         runner: &dyn InstallerRunner,
         root: &Root,
         create_staging: impl FnOnce() -> io::Result<Staging>,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
-        let Source::Installer { path: source, kind } = &candidate.source else {
+        let Source::Installer {
+            path: source, kind, ..
+        } = &candidate.source
+        else {
             return Err(Failure::Skip(Reason::NotInstalled));
         };
         self.make_room(
@@ -264,6 +304,7 @@ impl Library {
                 installer: source,
                 files: &paths,
                 staging_dir: staging.path(),
+                content_dir: over.and_then(|game| game.files.content_dir.as_deref()),
             };
             let size = candidate.size();
             let installed = runner.run(
@@ -292,29 +333,46 @@ impl Library {
                 return Err(Failure::Hold(Hold::Needs(Need::Answer)));
             }
             (Ok(_) | Err(CopyFailure::Interrupted(_)), Err(InstallerFailed::Failed)) => {
-                return Err(Failure::Hold(Hold::Failed(TransferFailure::NotInstalled)));
+                return Err(if over.is_some() {
+                    Failure::Skip(Reason::DoesNotGoWith)
+                } else if candidate.adds() && self.has_game_for(candidate)? {
+                    Failure::Skip(Reason::ForWhichGame)
+                } else {
+                    Failure::Hold(Hold::Failed(TransferFailure::NotInstalled))
+                });
             }
             (Ok(_) | Err(CopyFailure::Interrupted(_)), _) => {
                 return Err(Failure::Skip(Reason::NotInstalled));
             }
             (Err(failure), _) => return Err(failure.at(source)),
         };
-        let Some(setup) = game_in(&staging.path().join(SETUP_DIR))? else {
-            warn!(path = %source.display(), "an installer left no game");
-            return Err(Failure::Skip(Reason::NotInstalled));
+        let setup = if over.is_some() {
+            None
+        } else {
+            let Some(setup) = game_in(&staging.path().join(SETUP_DIR))? else {
+                warn!(path = %source.display(), "an installer left no game");
+                return Err(Failure::Skip(
+                    if candidate.adds() && self.has_game_for(candidate)? {
+                        Reason::ForWhichGame
+                    } else {
+                        Reason::NotInstalled
+                    },
+                ));
+            };
+            info!(
+                program = setup.program,
+                title = setup.title,
+                "game installed"
+            );
+            Some(setup)
         };
-        info!(
-            program = setup.program,
-            title = setup.title,
-            "game installed"
-        );
         progress(candidate.size());
         Ok(Staged {
             sha1: digests.first().map(|file| file.sha1).unwrap_or_default(),
             data: digests.iter().map(|file| file.sha256).collect(),
             cover,
             staging,
-            setup: Some(setup),
+            setup,
         })
     }
 }
@@ -346,55 +404,125 @@ fn digests_of(
         .collect()
 }
 
-/// The game in the directory `setup` that an installer wrote; `None` if there is none. Its
-/// program is one that a shortcut starts, or else the one of the first folder that holds a
-/// game, the folders nearest to the root first.
+/// The game in the directory `setup` that an installer wrote; `None` if there is none.
 fn game_in(setup: &Path) -> io::Result<Option<Setup>> {
     let contents = Contents::read(setup)?;
-    let started: Vec<_> = contents
+    let programs: Vec<_> = contents.programs.iter().collect();
+    Ok(
+        main_program(&programs, &contents.shortcuts).map(|(program, title)| Setup {
+            program,
+            title,
+            size: contents.size,
+        }),
+    )
+}
+
+/// What an installer did over a game.
+pub(crate) struct Over<'a> {
+    /// The layer it wrote.
+    pub written: &'a Path,
+    /// The game's own folder, below all that installers wrote.
+    pub folder: &'a str,
+    /// The program that started the game.
+    pub program: &'a str,
+}
+
+/// The program that starts the game in the directory `setup`, which an installer changed, and
+/// the size of all there; `None` when that installer is not one for this game: it changed
+/// nothing of the game's own folder, or made a shortcut to a program elsewhere.
+pub(crate) fn game_with(setup: &Path, over: &Over<'_>) -> io::Result<Option<(String, u64)>> {
+    if !changes(over.written, over.folder)? {
+        return Ok(None);
+    }
+    let contents = Contents::read(setup)?;
+    let (own, others): (Vec<_>, Vec<_>) = contents
         .programs
         .iter()
-        .filter_map(|program| {
-            let shortcut = contents
-                .shortcuts
+        .partition(|program| Path::new(&program.path).starts_with(over.folder));
+    let mut is_another_started = false;
+    for shortcut in Contents::read(over.written)?.shortcuts {
+        let starts = |program: &&Program| shortcut.starts(program);
+        if own.iter().any(starts) {
+            is_another_started |= !own
                 .iter()
-                .find(|shortcut| shortcut.starts(program))?;
-            Some((program, shortcut))
+                .any(|program| program.path == over.program && starts(program));
+        } else if others.iter().any(starts) {
+            return Ok(None);
+        }
+    }
+    let is_there = own.iter().any(|program| program.path == over.program);
+    let program = if is_there && !is_another_started {
+        Some(over.program.to_owned())
+    } else {
+        main_program(&own, &contents.shortcuts).map(|(program, _)| program)
+    };
+    Ok(program.map(|program| (program, contents.size)))
+}
+
+/// Whether the layer `written` holds or hides something in `folder`.
+fn changes(written: &Path, folder: &str) -> io::Result<bool> {
+    let mut pending = vec![written.join(folder)];
+    while let Some(path) = pending.pop() {
+        let entries = match fs::read_dir(&path) {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            // The folder itself is hidden.
+            Err(error) if error.kind() == io::ErrorKind::NotADirectory => return Ok(true),
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                return Ok(true);
+            }
+            pending.push(entry.path());
+        }
+    }
+    Ok(false)
+}
+
+/// The program that starts the game made of `programs`, and the name of its shortcut: one that
+/// a shortcut starts, or else the one of the first folder that holds a game, the folders
+/// nearest to the root first.
+fn main_program(programs: &[&Program], shortcuts: &[Shortcut]) -> Option<(String, Option<String>)> {
+    let started: Vec<_> = programs
+        .iter()
+        .filter_map(|program| {
+            let shortcut = shortcuts.iter().find(|shortcut| shortcut.starts(program))?;
+            Some((*program, shortcut))
         })
         .collect();
-    let found = if started.is_empty() {
-        let nearest = contents
-            .programs
+    if started.is_empty() {
+        let nearest = programs
             .iter()
-            .min_by_key(|program| (program.depth(), &program.path));
-        nearest.and_then(|nearest| {
-            let folder = nearest.folder();
-            let beside = contents.programs.iter();
-            let beside = beside.filter(|program| program.folder() == folder).cloned();
-            let program = windows::main_program(beside.collect(), format::base_name(folder))?;
-            Some((program.path, None))
-        })
-    } else {
-        // Each by the name of its own shortcut, which is that of the game for one of them.
-        let programs = started.iter().map(|(program, _)| (*program).clone());
-        let folder = started
-            .iter()
-            .map(|(program, _)| format::base_name(program.folder()))
-            .next()
-            .unwrap_or_default();
-        windows::main_program(programs.collect(), folder).map(|main| {
-            let title = started
-                .iter()
-                .find(|(program, _)| program.path == main.path)
-                .map(|(_, shortcut)| shortcut.name.clone());
-            (main.path, title)
-        })
-    };
-    Ok(found.map(|(program, title)| Setup {
-        program,
-        title,
-        size: contents.size,
-    }))
+            .min_by_key(|program| (program.depth(), &program.path))?;
+        let folder = nearest.folder();
+        let beside = programs.iter().filter(|program| program.folder() == folder);
+        let program = windows::main_program(
+            beside.copied().cloned().collect(),
+            format::base_name(folder),
+        )?;
+        return Some((program.path, None));
+    }
+    // Each by the name of its own shortcut, which is that of the game for one of them.
+    let folder = started
+        .iter()
+        .map(|(program, _)| format::base_name(program.folder()))
+        .next()
+        .unwrap_or_default();
+    let candidates = started.iter().map(|(program, _)| (*program).clone());
+    let main = windows::main_program(candidates.collect(), folder)?;
+    let title = started
+        .iter()
+        .find(|(program, _)| program.path == main.path)
+        .map(|(_, shortcut)| shortcut.name.clone());
+    Some((main.path, title))
 }
 
 /// What an installer wrote.

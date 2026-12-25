@@ -14,6 +14,8 @@ RowFrame {
     // Empty for a row without a value.
     property string value: ""
     property real valueMaxWidth: Infinity
+    // The lines that a value takes at most under the label, elided past them.
+    property alias valueLines: valueText.maximumLineCount
     property bool toggles: false
     // Whether the toggle is on.
     property bool on: false

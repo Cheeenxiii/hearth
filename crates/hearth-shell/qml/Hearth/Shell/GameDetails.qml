@@ -18,16 +18,14 @@ Item {
     readonly property bool app: shell.titleIsApp(game)
     readonly property bool played: title.lastPlayed !== undefined
     // The height that the rows, and what is under the name, leave to it.
-    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space4 - rows.height - (remove.visible ? remove.height + metrics.space4 : 0) - (slow.visible ? slow.height + metrics.space1 : 0)
+    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space3 - rows.height - (manage.visible ? manage.height + metrics.space3 : 0) - (slow.visible ? slow.height + metrics.space1 : 0)
     readonly property int nameLines: Math.max(1, Math.min(3, Math.floor(nameRoom / metrics.titleLine)))
-    // Its row is the only one that takes focus.
-    readonly property bool removable: shell.optionEntries.includes(Shell.RemoveOption)
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
             label: qsTr("Back")
         };
-        return removable ? [back,
+        return shell.detailsRows.length > 0 ? [back,
             {
                 button: HintBar.Accept,
                 label: qsTr("Choose")
@@ -45,7 +43,7 @@ Item {
         x: root.metrics.marginX
         y: root.metrics.contentTop
         width: root.width / 2 - x
-        spacing: root.metrics.space4
+        spacing: root.metrics.space3
 
         Column {
             x: root.metrics.rowPadding
@@ -81,7 +79,12 @@ Item {
 
             Repeater {
                 model: root.game < 0 ? [] : [
-                    {
+                    // Only Windows games have a version.
+                    root.shell.gameVersion !== "" ? {
+                        //: Above the version of a game, as its makers write it.
+                        label: qsTr("Version"),
+                        value: root.shell.gameVersion
+                    } : {
                         label: qsTr("Original platform"),
                         value: Strings.platform(root.title.system)
                     },
@@ -110,6 +113,7 @@ Item {
                     required property var modelData
 
                     width: rows.width
+                    height: textHeight + 2 * root.metrics.space2
                     metrics: root.metrics
                     text: modelData.label
                     value: modelData.value
@@ -117,15 +121,33 @@ Item {
             }
         }
 
-        MenuRow {
-            id: remove
+        Column {
+            id: manage
 
-            visible: root.removable
+            visible: root.shell.detailsRows.length > 0
             width: parent.width
-            metrics: root.metrics
-            text: root.app ? qsTr("Remove app") : qsTr("Remove game")
-            icon: "trash"
-            focused: root.active
+
+            Repeater {
+                model: root.shell.detailsRows
+
+                delegate: MenuRow {
+                    required property int index
+                    required property int modelData
+                    readonly property bool opensAdditions: modelData === Shell.AdditionsRow
+
+                    width: manage.width
+                    metrics: root.metrics
+                    text: {
+                        if (opensAdditions)
+                            //: Opens the list of the updates and add-ons that a game got since it was imported.
+                            return qsTr("Updates");
+                        return root.app ? qsTr("Remove app") : qsTr("Remove game");
+                    }
+                    icon: opensAdditions ? "plus" : "trash"
+                    opensPage: opensAdditions
+                    focused: root.active && index === root.shell.detailsFocus
+                }
+            }
         }
     }
 

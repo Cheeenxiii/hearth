@@ -10,8 +10,9 @@ use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_IN
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
-    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, KnownProgram,
-    MAX_PROFILES, NotImported, Place as GamesPlace, Prospect, STORAGE_RESERVE, Save, Usage,
+    Addition, Additions, Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption,
+    KnownProgram, MAX_PROFILES, NotImported, Place as GamesPlace, PreviousVersion, Prospect,
+    STORAGE_RESERVE, Save, Usage,
 };
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
@@ -21,15 +22,19 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::options::{AdditionsPage, DetailsRow, PreviousRow};
 use super::recipe::{RecipePage, RecipeRefusal};
 use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
-use crate::importer::tests::{Finding, found};
-use crate::importer::{Found, Report};
+use crate::importer::tests::{Finding, found, found_folders};
+use crate::importer::{Found, Report, VersionCommand};
 use crate::installers;
 use crate::library::Library;
-use crate::library::tests::{added, game, library, library_of_apps, library_with_buttons, played};
+use crate::library::tests::{
+    added, game, library, library_for_windows, library_of_apps, library_with_buttons, played,
+    windows_game,
+};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::recipes::{self, Find};
@@ -4495,7 +4500,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     let details = Some(Options {
         game: 0,
         focus: GameOption::Details,
-        page: Some(GamePage::Details),
+        page: Some(GamePage::Details(None)),
     });
     assert_eq!(console.shell.options(), details);
     console.press(Action::Option);
@@ -4777,6 +4782,7 @@ fn report_of(end: ImportEnd, imported: usize) -> Result<ImportReport, InvalidGam
         imported: (0..imported)
             .map(|index| Ok(game(index)?.id))
             .collect::<Result<_, InvalidGameId>>()?,
+        updated: Vec::new(),
         already_on_console: 0,
         not_imported: Vec::new(),
     })
@@ -6397,6 +6403,7 @@ fn the_files_not_imported_scroll_line_by_line() -> ImportResult {
             file: file.into(),
             entry: None,
         },
+        game: None,
         reason: hearth_library::Reason::Damaged,
     };
     console.import(Report::Finished(ImportReport {
@@ -6416,6 +6423,344 @@ fn the_files_not_imported_scroll_line_by_line() -> ImportResult {
     );
     console.input(Input::ImportLines(3));
     assert_eq!(first_line(&console), Some(0));
+    Ok(())
+}
+
+impl Console {
+    /// A console with `len` Windows games.
+    fn for_windows(len: usize) -> Result<Self, InvalidGameId> {
+        let library = library_for_windows(len)?;
+        Ok(Self::with(ready(
+            Shell::new(attended()),
+            library,
+            players(1),
+        )))
+    }
+
+    /// Opens the details of the focused game, whose additions are `additions`.
+    fn open_details(&mut self, id: GameId, additions: Additions) {
+        self.press(Action::Option);
+        self.press(Action::Down);
+        assert_eq!(
+            self.press(Action::Accept),
+            [Effect::Version(VersionCommand::Read(id))]
+        );
+        self.import(Report::Additions {
+            id,
+            additions: Some(additions),
+        });
+        self.settle();
+    }
+
+    fn page(&self) -> Option<GamePage> {
+        self.shell.options()?.page
+    }
+}
+
+/// `count` updates of a game, which has a previous version.
+fn updates_of_a_game(count: usize) -> Additions {
+    let update = |index| Addition {
+        name: format!("Update {index}"),
+        version: None,
+        added: SystemTime::UNIX_EPOCH,
+    };
+    Additions {
+        version: Some("1.1".into()),
+        added: (0..count).map(update).collect(),
+        previous: Some(PreviousVersion {
+            version: Some("1.0".into()),
+            size: 1,
+        }),
+    }
+}
+
+#[test]
+fn the_player_corrects_which_game_a_find_is_for() -> ImportResult {
+    let mut console = Console::for_windows(3)?;
+    let ids = [game(0)?.id, game(1)?.id, game(2)?.id];
+    let found = found_folders(&[("New", None), ("Update", Some(ids[1]))])?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&found));
+    console.press(Action::Option);
+    assert_eq!(console.step(), Some(ImportStep::Choose), "on the button");
+    console.presses(Action::Down, 2);
+    assert_eq!(console.shell.import().goes_into(1), Some(ids[1]));
+
+    console.press(Action::Option);
+    assert_eq!(console.step(), Some(ImportStep::Destination));
+    let page = console.shell.import().destination().ok_or("no list")?;
+    let all = [None, Some(ids[0]), Some(ids[1]), Some(ids[2])];
+    assert_eq!((page.games(), page.focus()), (&all[..], 2));
+    console.press(Action::Up);
+    console.press(Action::Option);
+    assert_eq!(console.step(), Some(ImportStep::Destination));
+    console.press(Action::Back);
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    assert_eq!(
+        console.shell.import().goes_into(1),
+        Some(ids[1]),
+        "unchanged"
+    );
+
+    console.press(Action::Option);
+    console.press(Action::Up);
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    assert_eq!(console.shell.import().focused_game(), Some(1));
+    assert_eq!(console.shell.import().goes_into(1), Some(ids[0]));
+
+    console.presses(Action::Up, 2);
+    console.press(Action::Accept);
+    let copying = console.shell.import().copying().ok_or("no copy")?;
+    let candidates = copying.candidates().iter();
+    let into: Vec<_> = candidates.map(|it| it.goes_into().copied()).collect();
+    assert_eq!(into, [None, Some(ids[0])]);
+    Ok(())
+}
+
+#[test]
+fn an_emulated_game_goes_into_no_other() -> ImportResult {
+    let mut console = Console::for_windows(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&three_games()?));
+    console.press(Action::Down);
+    assert!(!console.shell.offers_destinations());
+    console.press(Action::Option);
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_game_that_changes_cannot_start_and_keeps_its_tile() -> ImportResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.copy(&found_folders(&[("Update", Some(id))])?);
+    console.leave_import();
+    console.import(Report::Updating(id));
+    console.press(Action::Up);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(console.shell.session_game(), None);
+    assert_eq!(console.notices(), [(NoticeKind::BeingInstalled, 0)]);
+
+    console.import(Report::Updated(Game {
+        size: 7,
+        ..windows_game(0)?
+    }));
+    assert_eq!(console.shell.library().rows().len(), 3);
+    assert_eq!(
+        console.shell.library().get(0).map(|game| game.size),
+        Some(7)
+    );
+    console.wait(FAILURE_MS);
+    console.import(Report::Finished(ImportReport {
+        updated: vec![id],
+        ..report_of(ImportEnd::Completed, 0)?
+    }));
+    let updated = NoticeKind::GamesUpdated {
+        updated: 1,
+        not_imported: 0,
+    };
+    assert_eq!(console.kinds(), [updated]);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_left_as_it_was_can_start_again() -> ImportResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.import(Report::Updating(id));
+    console.import(Report::Left(id));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_import_of_games_and_updates_counts_them_together() -> ImportResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.copy(&found_folders(&[("New", None), ("Update", Some(id))])?);
+    console.import(Report::Imported(windows_game(7)?));
+    console.import(Report::Updated(windows_game(0)?));
+    console.import(Report::Finished(ImportReport {
+        imported: vec![game(7)?.id],
+        updated: vec![id],
+        ..report_of(ImportEnd::Completed, 0)?
+    }));
+    let outcome = console.shell.import().outcome().ok_or("no outcome")?;
+    assert_eq!((outcome.imported(), outcome.updated()), (2, 0));
+    Ok(())
+}
+
+#[test]
+fn the_details_lead_to_what_was_added_to_a_game() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    console.input(Input::AdditionLines(2));
+    let id = game(0)?.id;
+    console.open_details(id, updates_of_a_game(4));
+    assert_eq!(
+        console.shell.details_rows(0),
+        [DetailsRow::Additions, DetailsRow::Remove]
+    );
+    console.press(Action::Accept);
+    let page = |focus, first_line| Some(GamePage::Additions(AdditionsPage { focus, first_line }));
+    assert_eq!(console.page(), page(PreviousRow::GoBack, 0));
+    console.presses(Action::Down, 2);
+    assert_eq!(console.page(), page(PreviousRow::Delete, 1));
+    console.press(Action::Down);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    assert_eq!(console.page(), page(PreviousRow::Delete, 2));
+    console.presses(Action::Up, 3);
+    assert_eq!(console.page(), page(PreviousRow::GoBack, 0));
+    console.press(Action::Back);
+    assert_eq!(
+        console.page(),
+        Some(GamePage::Details(Some(DetailsRow::Additions)))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_without_additions_has_no_row_for_them() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    console.open_details(game(0)?.id, Additions::default());
+    assert_eq!(console.shell.details_rows(0), [DetailsRow::Remove]);
+    console.press(Action::Back);
+    console.press(Action::Back);
+    console.press(Action::Right);
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.import(Report::Additions {
+        id: game(0)?.id,
+        additions: Some(updates_of_a_game(1)),
+    });
+    assert_eq!(
+        console.shell.details_rows(1),
+        [DetailsRow::Remove],
+        "they are of another game"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_goes_back_to_its_previous_version() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.open_details(id, updates_of_a_game(1));
+    console.presses(Action::Accept, 2);
+    let dialog = home_dialog(&console).map(|dialog| (dialog.confirm, dialog.focus));
+    assert_eq!(
+        dialog,
+        Some((Confirm::GoBack { game: 0 }, DialogButton::Cancel))
+    );
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Version(VersionCommand::GoBack(id))]
+    );
+    assert_eq!(home_dialog(&console), None);
+    assert_eq!(console.page(), Some(GamePage::Details(None)));
+
+    let effects = console.import(Report::WentBack {
+        id,
+        game: Some(Game {
+            size: 3,
+            ..windows_game(0)?
+        }),
+    });
+    assert!(effects.contains(&Effect::Version(VersionCommand::Read(id))));
+    assert_eq!(
+        console.shell.library().get(0).map(|game| game.size),
+        Some(3)
+    );
+    assert_eq!(console.notices(), []);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_could_not_go_back_says_so_and_plays() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.open_details(id, updates_of_a_game(1));
+    console.presses(Action::Accept, 2);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    console.import(Report::WentBack { id, game: None });
+    assert_eq!(console.notices(), [(NoticeKind::NotWentBack, 0)]);
+    console.presses(Action::Back, 2);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_previous_version_of_a_game_is_deleted() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    let id = game(0)?.id;
+    console.open_details(id, updates_of_a_game(1));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Version(VersionCommand::DeletePrevious(id))]
+    );
+    assert_eq!(console.shell.previous_rows(0), []);
+    assert!(matches!(console.page(), Some(GamePage::Additions(_))));
+    console.import(Report::PreviousDeleted { id, deleted: false });
+    assert_eq!(console.notices(), [(NoticeKind::PreviousNotDeleted, 0)]);
+    Ok(())
+}
+
+#[test]
+fn the_page_closes_once_nothing_is_left_on_it() -> TestResult {
+    let mut console = Console::for_windows(3)?;
+    let newer = Additions {
+        added: Vec::new(),
+        ..updates_of_a_game(0)
+    };
+    console.open_details(game(0)?.id, newer);
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(console.page(), Some(GamePage::Details(None)));
+    assert_eq!(console.shell.details_rows(0), [DetailsRow::Remove]);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_is_open_offers_no_way_back() -> TestResult {
+    let mut console = Console::for_windows(20)?;
+    console.suspend(0, UNIT);
+    console.open_details(game(0)?.id, updates_of_a_game(1));
+    assert_eq!(console.shell.details_rows(0), [DetailsRow::Additions]);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.previous_rows(0), []);
+    console.press(Action::Accept);
+    assert_eq!(home_dialog(&console), None);
+    console.end(Exit::Normal);
+    assert_eq!(
+        console.shell.previous_rows(0),
+        [PreviousRow::GoBack, PreviousRow::Delete]
+    );
     Ok(())
 }
 
@@ -15508,6 +15853,49 @@ fn a_drive_whose_game_is_open_is_not_ejected() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Accept);
     assert_eq!(console.notices(), [(NoticeKind::CloseFirst, ON_DRIVE)]);
+    assert!(console.shell.drive_connected(DRIVE));
+    Ok(())
+}
+
+#[test]
+fn an_update_takes_room_on_the_drive_of_its_game_which_then_stays() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let id = game(ON_DRIVE)?.id;
+    let found = found_folders(&[("New", None), ("Update", Some(id))])?;
+    let [new, update] = [0, 1].map(|at| found.contents.games[at].size());
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&found));
+    let on_drive = GamesPlace::Drive(DRIVE);
+    let console_has = STORAGE_RESERVE + new;
+    let mut room = |on_console, there| {
+        console.import(Report::FreeSpace(vec![
+            (GamesPlace::Console, on_console),
+            (on_drive, there),
+        ]));
+        (
+            console.shell.selection_room(),
+            console.shell.selection_fits(),
+        )
+    };
+    assert_eq!(
+        room(console_has, update - 1),
+        ((update, Some(update - 1)), false)
+    );
+    assert_eq!(room(console_has - 1, update), ((new, Some(new - 1)), false));
+    assert_eq!(room(console_has, update), ((new, Some(new)), true));
+
+    // The button has just come back.
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Copy));
+    console.leave_import();
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
     assert!(console.shell.drive_connected(DRIVE));
     Ok(())
 }

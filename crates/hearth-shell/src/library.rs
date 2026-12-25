@@ -277,6 +277,20 @@ pub(crate) mod tests {
         Ok(Library::new(apps, HashMap::new()))
     }
 
+    /// Windows game `index`, a folder of files.
+    pub(crate) fn windows_game(index: usize) -> Result<Game, InvalidGameId> {
+        Ok(Game {
+            system: SystemId::Pc,
+            ..game(index)?
+        })
+    }
+
+    /// A library of `len` of them.
+    pub(crate) fn library_for_windows(len: usize) -> Result<Library, InvalidGameId> {
+        let games = (0..len).map(windows_game).collect::<Result<_, _>>()?;
+        Ok(Library::new(games, HashMap::new()))
+    }
+
     /// The history of a game last played `seconds` after the epoch.
     pub(crate) fn played(seconds: u64) -> Play {
         Play {

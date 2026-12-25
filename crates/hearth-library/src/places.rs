@@ -304,6 +304,11 @@ impl Library {
     /// left as it is.
     fn reconcile_drive(&self, id: &GamesDriveId, root: &Root) -> Result<()> {
         for game in self.games_of_drive(id)? {
+            if let Some(recorded) = self.game(&game)?
+                && let Err(error) = self.record_state(&recorded, root)
+            {
+                warn!(%game, %error, "cannot complete an interrupted change");
+            }
             if !self.is_whole(&game, root)? {
                 info!(%game, drive = %id, "the files of a game are gone from its drive");
                 self.set_place(&game, None)?;

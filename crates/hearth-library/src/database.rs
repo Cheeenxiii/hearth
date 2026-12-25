@@ -16,7 +16,7 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 6;
 
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
@@ -25,6 +25,7 @@ const SCHEMA: i64 = 5;
 /// installed, with what each is, where its recipe came from and which revision it was, and
 /// `slow_games` those that the console did not keep up with the last times they were played.
 ///
+/// `additions` has the digest of all that was ever added to a game, itself told by its id.
 /// `installed` is about the console's own storage. A game on a drive is in `drive_games`
 /// instead, and a version that knows no drive sees one that was removed.
 ///
@@ -64,6 +65,10 @@ CREATE TABLE IF NOT EXISTS programs (
     kind TEXT NOT NULL,
     origin TEXT NOT NULL,
     revision INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS additions (
+    digest TEXT PRIMARY KEY,
+    game TEXT NOT NULL REFERENCES games (id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS slow_games (
     game TEXT PRIMARY KEY REFERENCES games (id)
@@ -147,6 +152,10 @@ const TABLES: &[Table] = &[
     Table {
         name: "programs",
         columns: "game, kind, origin, revision",
+    },
+    Table {
+        name: "additions",
+        columns: "digest, game",
     },
     Table {
         name: "slow_games",

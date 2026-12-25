@@ -10,7 +10,8 @@ use std::time::Duration;
 use async_channel::Sender;
 use futures_util::future::{self, Either};
 use hearth_games::{
-    Engine, Engines, Error, Games, Installation, OpenInstaller, Preparation, SystemId, Unpacking,
+    Engine, Engines, Error, GameId, Games, Installation, OpenInstaller, Preparation, SystemId,
+    Unpacking,
 };
 use hearth_library::{
     Candidate, Carrier, Hold, InstallerFailed, InstallerRun, InstallerRunner, Library,
@@ -114,6 +115,7 @@ fn installation<'a>(engine: &'a Engine, run: InstallerRun<'a>) -> Installation<'
         installer: run.installer,
         files: run.files,
         staging_dir: run.staging_dir,
+        content_dir: run.content_dir,
     }
 }
 
@@ -211,6 +213,9 @@ pub struct Subject {
     installer: String,
     /// Bytes of all its files.
     size: u64,
+    /// The id of the game of the console that it goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game: Option<String>,
 }
 
 impl Subject {
@@ -223,15 +228,22 @@ impl Subject {
         Self {
             installer: candidate.file_name().file,
             size: candidate.size(),
+            game: candidate.goes_into().map(GameId::to_string),
         }
     }
 
+    /// The game of the console that it goes into.
+    pub fn game(&self) -> Option<GameId> {
+        self.game.as_ref()?.parse().ok()
+    }
+
     pub fn is_of(&self, candidate: &Candidate) -> bool {
-        *self == Self::of_candidate(candidate)
+        self.installer == candidate.file_name().file && self.size == candidate.size()
     }
 }
 
-/// Puts the installer `candidate` of the drive `drive`, whose game goes to `place`, in the
+/// Puts the installer `candidate` of the drive `drive`, whose game goes to `place` if it is
+/// a new one, in the
 /// transfers, held back until the player opens it. One that is there already keeps its place.
 pub fn hold(
     library: &Library,
@@ -240,21 +252,23 @@ pub fn hold(
     drive: &str,
     place: Place,
 ) -> Result<Option<Transfer>, hearth_library::Error> {
-    let subject = Subject::of_candidate(candidate);
-    let transfers = library.transfers()?;
-    let there = transfers
+    let subject = serde_json::to_string(&Subject::of_candidate(candidate))
+        .map_err(|error| hearth_library::Error::Io(error.into()))?;
+    let there = library
+        .transfers()?
         .into_iter()
-        .find(|transfer| Subject::of(transfer).as_ref() == Some(&subject));
+        .find(|transfer| Subject::of(transfer).is_some_and(|installer| installer.is_of(candidate)));
     if let Some(there) = there {
-        library.record_transfer(there.id, there.carrier, Some(hold))?;
+        library.hold_again(there.id, &subject, hold)?;
         return library.transfer(there.id);
     }
+    let into = candidate.goes_into().map(|game| library.game(game));
+    let place = into.transpose()?.flatten().map_or(place, |game| game.place);
     let request = TransferRequest {
         title: candidate.title().to_owned(),
         cover: candidate.read_cover(),
         origin: drive.to_owned(),
-        subject: serde_json::to_string(&subject)
-            .map_err(|error| hearth_library::Error::Io(error.into()))?,
+        subject,
         carrier: Carrier::Drive,
         resumable: false,
         place,

@@ -20,7 +20,8 @@ use std::sync::MutexGuard;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
-use hearth_games::GameId;
+use hearth_games::{GameId, SystemId};
+use rusqlite::Connection;
 use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -31,11 +32,14 @@ use crate::cover::{ArtFormat, PARTIAL_COVER};
 use crate::discs;
 use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
-use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
+use crate::library::{
+    Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir, write_source,
+};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::places::{Place, Root};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 use crate::transfers::Hold;
+use crate::updates::Steps;
 
 /// Space an import always leaves free on the console's storage, in bytes, so that games
 /// can still save ([feedback.md](../../../docs/design/feedback.md#storage)).
@@ -56,11 +60,21 @@ pub enum ImportEvent<'a> {
     },
     /// `copied` of `total` bytes of the whole import are copied, `kept` of which by an
     /// earlier import that was cut short.
-    Progress { copied: u64, kept: u64, total: u64 },
+    Progress {
+        copied: u64,
+        kept: u64,
+        total: u64,
+    },
     /// A game was moved into the library.
     Imported(&'a Game),
+    /// The candidate goes into a game of the console, which cannot be played until it is
+    /// [`Updated`](Self::Updated), or [`Left`](Self::Left) as it is.
+    Updating(GameId),
+    /// A game of the console has what a candidate added to it.
+    Updated(&'a Game),
+    Left(GameId),
     /// The installer of a game waits for the player, for this reason; the report says
-    /// nothing of it.
+    /// nothing of it. The candidate goes into the game that it was for here.
     Held {
         candidate: &'a Candidate,
         hold: Hold,
@@ -83,6 +97,8 @@ pub enum ImportEnd {
 pub struct ImportReport {
     pub end: ImportEnd,
     pub imported: Vec<GameId>,
+    /// The games of the console that something was added to, by game id.
+    pub updated: Vec<GameId>,
     /// Candidates found identical to an installed game, by game id.
     pub already_on_console: usize,
     pub not_imported: Vec<NotImported>,
@@ -98,6 +114,20 @@ pub(crate) enum Failure {
     End(ImportEnd, Option<Reason>),
     /// The console's own storage failed.
     Library(Error),
+}
+
+impl Failure {
+    /// The same when it is about a storage that only one game of an import is on.
+    fn of_one_game(self) -> Self {
+        match self {
+            Self::End(ImportEnd::StorageFull, _) => Self::Skip(Reason::NotEnoughSpace),
+            Self::Library(error) => {
+                warn!(%error, "the storage of a game failed");
+                Self::Skip(Reason::NotCopied)
+            }
+            failure => failure,
+        }
+    }
 }
 
 impl From<io::Error> for Failure {
@@ -142,13 +172,16 @@ pub(crate) struct Setup {
 }
 
 impl Library {
-    /// Imports `candidates`, found by [`Library::scan`], to `place`, until done or until
-    /// `interrupt` is set, calling `on_event` as it goes. Another import waits for this one to end;
-    /// reads, updates and removals do not, but for the report of a game imported, which a
-    /// removal waits for: it must not call [`Library::remove`].
+    /// Imports `candidates`, found by [`Library::scan`], new games to `place`, until done or
+    /// until `interrupt` is set, calling `on_event` as it goes. They are taken as they come:
+    /// [`arrange`](crate::arrange) gives the order in which several for one game go
+    /// together. Another import waits for this one to end; reads, updates and removals do
+    /// not, but for the report of a game imported, which a removal waits for: it must not
+    /// call [`Library::remove`].
     /// When the storage it writes to fails, the import ends there, and the candidates left
     /// are not imported for [`Reason::NotCopied`]; when that is a drive that went, it ends
-    /// as when the one it reads does.
+    /// as when the one it reads does. The storage of a game that is elsewhere stops only
+    /// what goes into that game.
     pub fn import(
         &self,
         candidates: &[Candidate],
@@ -171,6 +204,7 @@ impl Library {
         let mut report = ImportReport {
             end: ImportEnd::Completed,
             imported: Vec::new(),
+            updated: Vec::new(),
             already_on_console: 0,
             not_imported: Vec::new(),
         };
@@ -179,6 +213,7 @@ impl Library {
             report.end = ImportEnd::Interrupted(Interruption::DriveRemoved);
             return report;
         };
+        let mut steps = Steps::default();
         // Since a read last succeeded.
         let mut waited_for_removal = false;
         for (index, candidate) in candidates.iter().enumerate() {
@@ -189,9 +224,26 @@ impl Library {
             on_event(ImportEvent::Copying { index, candidate });
             let start = copied;
             let mut kept_here = 0;
+            // What it is for may have come with this import.
+            let into = match self.windows_games() {
+                Ok(there) => {
+                    let known = candidate.goes_into().filter(|game| self.is_away(game));
+                    Self::destination(candidate, &there).or(known.copied())
+                }
+                Err(error) => {
+                    warn!(%error, "cannot tell which game something is for");
+                    candidate.goes_into().copied()
+                }
+            };
+            if let Some(game) = into {
+                on_event(ImportEvent::Updating(game));
+            }
+            let place_of_game = into.and_then(|game| self.place_of(&game).ok().flatten());
             let outcome = self.import_one(
                 candidate,
+                into.as_ref(),
                 &root,
+                &steps,
                 added,
                 &mut catalog,
                 interrupt,
@@ -208,13 +260,23 @@ impl Library {
                     });
                 },
             );
+            let outcome = outcome.map_err(|failure| match place_of_game {
+                Some(there) if there != place => failure.of_one_game(),
+                _ => failure,
+            });
+            if let Some(game) = into
+                && !matches!(outcome, Ok(Some(_)))
+            {
+                on_event(ImportEvent::Left(game));
+            }
             kept += kept_here;
             copied = start.saturating_add(candidate.size());
             let not_imported = |reason| {
                 warn!(?reason, "a game was not imported");
+                let game = into.and_then(|id| self.game(&id).ok().flatten());
                 NotImported {
-                    file: candidate.file_name(),
-                    reason,
+                    game: game.map(|game| game.title),
+                    ..NotImported::new(candidate.file_name(), reason)
                 }
             };
             // A read error does not tell a damaged file from a drive that went: the shell
@@ -230,13 +292,39 @@ impl Library {
             waited_for_removal = unreadable;
             match outcome {
                 Ok(Some((game, commit))) => {
-                    on_event(ImportEvent::Imported(&game));
+                    on_event(if into.is_some() {
+                        ImportEvent::Updated(&game)
+                    } else {
+                        ImportEvent::Imported(&game)
+                    });
                     drop(commit);
-                    report.imported.push(game.id);
+                    if into.is_some() {
+                        steps.note(game.id, true);
+                        if !report.updated.contains(&game.id) {
+                            report.updated.push(game.id);
+                        }
+                    } else {
+                        report.imported.push(game.id);
+                    }
                 }
                 Ok(None) => report.already_on_console += 1,
-                Err(Failure::Skip(reason)) => report.not_imported.push(not_imported(reason)),
-                Err(Failure::Hold(hold)) => on_event(ImportEvent::Held { candidate, hold }),
+                Err(Failure::Skip(reason)) => {
+                    if let Some(game) = into {
+                        steps.note(game, false);
+                    }
+                    report.not_imported.push(not_imported(reason));
+                }
+                Err(Failure::Hold(hold)) => {
+                    if let Some(game) = into {
+                        steps.note(game, false);
+                    }
+                    let mut candidate = candidate.clone();
+                    candidate.send_to(into);
+                    on_event(ImportEvent::Held {
+                        candidate: &candidate,
+                        hold,
+                    });
+                }
                 Err(Failure::End(end, reason)) => {
                     report.not_imported.extend(reason.map(not_imported));
                     report.end = end;
@@ -250,9 +338,8 @@ impl Library {
                         break;
                     }
                     error!(%error, "the storage of the games failed: the import ends");
-                    let left = candidates[index..].iter().map(|candidate| NotImported {
-                        file: candidate.file_name(),
-                        reason: Reason::NotCopied,
+                    let left = candidates[index..].iter().map(|candidate| {
+                        NotImported::new(candidate.file_name(), Reason::NotCopied)
                     });
                     report.not_imported.extend(left);
                     break;
@@ -264,6 +351,7 @@ impl Library {
         info!(
             end = ?report.end,
             imported = report.imported.len(),
+            updated = report.updated.len(),
             already = report.already_on_console,
             failed = report.not_imported.len(),
             "import finished"
@@ -299,13 +387,21 @@ impl Library {
         })
     }
 
-    /// Imports one candidate: its game, with the lock that keeps a removal from it, or
-    /// `None` when it is already installed. `progress` gets the bytes copied, and how many
-    /// of them an earlier copy left.
+    /// Whether a game of the library is on a drive that is away.
+    fn is_away(&self, id: &GameId) -> bool {
+        matches!(self.game(id), Ok(Some(game)) if game.files.is_none())
+    }
+
+    /// Imports one candidate, as a game or `into` one of the console: that game, with the lock
+    /// that keeps a removal from it, or `None` when the console has it already. `progress`
+    /// gets the bytes copied, and how many of them an earlier copy left.
+    #[expect(clippy::too_many_arguments, reason = "each is a part of one import")]
     fn import_one(
         &self,
         candidate: &Candidate,
-        root: &Root,
+        into: Option<&GameId>,
+        new_games: &Root,
+        steps: &Steps,
         added: SystemTime,
         catalog: &mut Catalog,
         interrupt: &Interrupt,
@@ -313,11 +409,20 @@ impl Library {
     ) -> Result<Option<(Game, MutexGuard<'_, ()>)>, Failure> {
         let is_installer = matches!(candidate.source, Source::Installer { .. });
         let several = !is_installer && !candidate.files.is_empty();
+        if into.is_some_and(|game| steps.has_failed(game)) {
+            return Err(Failure::Skip(Reason::AfterAnother));
+        }
+        let over = into.map(|game| self.to_change(game)).transpose()?;
+        let root = over.as_ref().map_or(new_games, |game| &game.root);
+        if into.is_some_and(|game| self.is_open(game)) {
+            return Err(Failure::Skip(Reason::GameOpen));
+        }
         let staged = match candidate.source {
             Source::Installer { .. } => {
                 let runner = self.installers.as_deref();
                 self.stage_installer(
                     candidate,
+                    over.as_ref(),
                     runner.ok_or(Failure::Skip(Reason::NotInstalled))?,
                     root,
                     || Staging::create(&root.incoming_dir(), COPY_STAGING),
@@ -325,13 +430,18 @@ impl Library {
                     &mut |bytes| progress(bytes, 0),
                 )?
             }
-            _ if several => self.stage_several(candidate, root, interrupt, progress)?,
+            _ if several => {
+                self.stage_several(candidate, over.as_ref(), root, interrupt, progress)?
+            }
             _ => self.stage_one(candidate, root, added, interrupt, &mut |bytes| {
                 progress(bytes, 0)
             })?,
         };
         let commit = lock(&self.commit_lock);
-        let game = self.install(candidate, root, added, catalog, staged);
+        let game = match &over {
+            Some(game) => self.add_to(game, candidate, added, &staged, steps),
+            None => self.install(candidate, root, added, catalog, staged),
+        };
         // The copy left its staging directory, whatever the outcome.
         if several && let Err(error) = self.forget_kept() {
             warn!(%error, "the record of a copy that ended stays until the next start");
@@ -439,7 +549,13 @@ impl Library {
         } else {
             None
         };
-        let (id, complete) = known.unwrap_or_else(|| (GameId::of_files(data.clone()), true));
+        let digest = GameId::of_files(data.clone());
+        // What once changed a game that is gone is that game.
+        let changed = match format.system {
+            SystemId::Pc => self.once_added_to(&digest)?,
+            _ => None,
+        };
+        let (id, complete) = known.unwrap_or((changed.unwrap_or(digest), true));
         let recorded = self.game(&id)?;
         let is_there = recorded.as_ref().is_some_and(|game| game.files.is_some());
         if is_there && complete {
@@ -457,9 +573,7 @@ impl Library {
             Some(kept) => staging.keep_cover(kept, cover)?,
             None => cover,
         };
-        if let (Place::Drive(_), Some(art)) = (root.place, cover) {
-            staging.move_cover(art, &self.cover_path(&id, art))?;
-        }
+        self.place_cover(&id, cover, root, &staging)?;
         let game = Installed {
             id,
             system: format.system,
@@ -480,7 +594,6 @@ impl Library {
             },
             program: None,
         };
-        let source = Some((source_name.as_str(), source_size));
         if recorded
             .as_ref()
             .is_some_and(|recorded| recorded.place == root.place)
@@ -489,6 +602,20 @@ impl Library {
             // Staged under the same names, the old content must not pass for this copy.
             self.forget_kept()?;
         }
+        if setup.is_some() || changed.is_some() {
+            let entry = game.entry.unwrap_or_default().to_owned();
+            let mut state =
+                Self::state_of_import(staging.path(), &title, entry, game.size, setup.is_some())?;
+            if changed.is_some() {
+                state.origin = Some(digest.to_string());
+                state.additions.push(candidate.added(&digest, added));
+            }
+            state.write(staging.path())?;
+        }
+        // The name of its file is with what was added.
+        let source = changed
+            .is_none()
+            .then_some((source_name.as_str(), source_size));
         Ok(Some(self.put_in_place(
             &game,
             source,
@@ -496,6 +623,21 @@ impl Library {
             staging,
             recorded.as_ref(),
         )?))
+    }
+
+    /// Moves the cover of a game staged for `root` to where the library keeps it, if that is
+    /// not beside its files.
+    pub(crate) fn place_cover(
+        &self,
+        id: &GameId,
+        cover: Option<ArtFormat>,
+        root: &Root,
+        staging: &Staging,
+    ) -> io::Result<()> {
+        match (root.place, cover) {
+            (Place::Drive(_), Some(art)) => staging.move_cover(art, &self.cover_path(id, art)),
+            _ => Ok(()),
+        }
     }
 
     /// Moves a game staged under `root` into the library and records it, with the file it
@@ -514,7 +656,11 @@ impl Library {
         let old = match recorded {
             Some(recorded) if recorded.place == root.place => {
                 staging.sync()?;
-                return self.replace(game, source, root, || staging.exchange(&dir));
+                let note = |db: &Connection| match source {
+                    Some(source) => write_source(db, &id, source),
+                    None => Ok(()),
+                };
+                return self.replace(game, note, root, || staging.exchange(&dir));
             }
             Some(recorded) => self.root_of(recorded.place),
             None => {
@@ -633,7 +779,7 @@ impl Staging {
     }
 
     /// Moves the cover staged to `destination`, on another file system.
-    pub(crate) fn move_cover(&self, art: ArtFormat, destination: &Path) -> io::Result<()> {
+    fn move_cover(&self, art: ArtFormat, destination: &Path) -> io::Result<()> {
         let staged = self.path.join(art.file_name());
         let partial = destination.with_extension(PARTIAL_COVER);
         fs::copy(&staged, &partial)?;
@@ -842,8 +988,6 @@ pub(crate) fn space(path: &Path) -> io::Result<Space> {
 mod tests {
     use std::cell::Cell;
 
-    use hearth_games::SystemId;
-
     use super::*;
 
     #[test]
@@ -876,12 +1020,16 @@ mod tests {
                 fs::rename(&games, &aside)
             }
         };
-        let new = Some(("new.chd", 2));
-        let replaced = library.replace(&game("New"), new, &library.console(), exchange);
+        let replaced = library.replace(
+            &game("New"),
+            |db| write_source(db, &old.id, ("new.chd", 2)),
+            &library.console(),
+            exchange,
+        );
         assert!(replaced.is_err());
         assert!(!swapped.get());
         assert_eq!(library.game(&old.id)?, Some(old));
-        assert!(!library.has_source("new.chd", 2)?);
+        assert!(!library.has_source("new.chd", 2, &[])?);
         Ok(())
     }
 

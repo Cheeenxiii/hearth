@@ -573,6 +573,8 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         RemoveGameDialog,
+        GoBackDialog,
+        DeletePreviousDialog,
         DeleteSaveDialog,
         ForgetDriveDialog,
         PrepareDriveDialog,
@@ -611,6 +613,16 @@ pub mod ffi {
         ImportRecipe,
         /// What can be supplied for one of its files.
         ImportRecipeFile,
+        /// The games of the console that a game found may go into.
+        ImportDestination,
+    }
+
+    /// A row of the details of a game that opens something.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DetailsRow {
+        AdditionsRow,
+        RemoveRow,
     }
 
     /// What the console has of the program of a recipe.
@@ -652,6 +664,10 @@ pub mod ffi {
         NeedsNewerHearth,
         NotRecognised,
         EncryptedGame,
+        DoesNotGoWith,
+        AfterAnother,
+        GameOpen,
+        ForWhichGame,
         NotInstalled,
         UnreadableFile,
         NoSpace,
@@ -687,6 +703,8 @@ pub mod ffi {
         Unresponsive,
         CloseFailed,
         NotRemoved,
+        NotWentBack,
+        PreviousNotDeleted,
         SaveNotDeleted,
         DriveRemovedInGame,
         /// The game is on the drive named, which is not connected.
@@ -729,6 +747,7 @@ pub mod ffi {
         DriveRemoved,
         RemovedDuringImport,
         ImportFinished,
+        GamesUpdated,
         TransferAdded,
         TransferNeedsPlayer,
         TransferFailed,
@@ -975,6 +994,16 @@ pub mod ffi {
         #[qproperty(QList_i32, option_entries, READ = option_entries, NOTIFY = option_entries_changed)]
         #[qproperty(i32, option_focus, READ = option_focus, NOTIFY = option_focus_changed)]
         #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
+        #[qproperty(QList_i32, details_rows, READ = details_rows, NOTIFY = additions_changed)]
+        #[qproperty(i32, details_focus, READ = details_focus, NOTIFY = additions_changed)]
+        #[qproperty(bool, additions_open, READ = additions_open, NOTIFY = additions_changed)]
+        #[qproperty(QString, game_version, READ = game_version, NOTIFY = additions_changed)]
+        #[qproperty(QList_QVariant, additions, READ = additions, NOTIFY = additions_changed)]
+        #[qproperty(i32, additions_first_line, READ = additions_first_line, NOTIFY = additions_changed)]
+        #[qproperty(bool, has_previous, READ = has_previous, NOTIFY = additions_changed)]
+        #[qproperty(QString, previous_version, READ = previous_version, NOTIFY = additions_changed)]
+        #[qproperty(f64, previous_bytes, READ = previous_bytes, NOTIFY = additions_changed)]
+        #[qproperty(i32, previous_focus, READ = previous_focus, NOTIFY = additions_changed)]
         #[qproperty(bool, buttons_open, READ = buttons_open, NOTIFY = buttons_page_changed)]
         #[qproperty(GameLayout, game_layout, READ = game_layout, NOTIFY = buttons_page_changed)]
         #[qproperty(QList_QVariant, controller_buttons, READ = controller_buttons, NOTIFY = buttons_page_changed)]
@@ -1093,6 +1122,7 @@ pub mod ffi {
         #[qproperty(i32, import_focus, READ = import_focus, NOTIFY = import_changed)]
         #[qproperty(i32, import_selected, READ = import_selected, NOTIFY = import_changed)]
         #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
+        #[qproperty(f64, import_needed_bytes, READ = import_needed_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
@@ -1104,11 +1134,17 @@ pub mod ffi {
         #[qproperty(bool, imports_to_drive, READ = imports_to_drive, NOTIFY = import_changed)]
         #[qproperty(bool, import_lost_drive, READ = import_lost_drive, NOTIFY = import_changed)]
         #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
+        #[qproperty(i32, import_updated, READ = import_updated, NOTIFY = import_changed)]
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_held, READ = import_held, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
         #[qproperty(QList_i32, import_programs, READ = import_programs, NOTIFY = import_changed)]
+        #[qproperty(QList_i32, import_goes_into, READ = import_goes_into, NOTIFY = import_changed)]
+        #[qproperty(bool, found_may_go_into_a_game, READ = found_may_go_into_a_game, NOTIFY = import_changed)]
+        #[qproperty(i32, destination_find, READ = destination_find, NOTIFY = import_changed)]
+        #[qproperty(QList_i32, destinations, READ = destinations, NOTIFY = import_changed)]
+        #[qproperty(i32, destination_focus, READ = destination_focus, NOTIFY = import_changed)]
         #[qproperty(QMap_QString_QVariant, recipe, READ = recipe, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, recipe_files, READ = recipe_files, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, recipe_supplies, READ = recipe_supplies, NOTIFY = import_changed)]
@@ -1262,6 +1298,29 @@ pub mod ffi {
         /// sizes in bytes and moments in milliseconds since the Unix epoch,
         /// without `lastPlayed` for a game never played.
         fn option_title(self: &ShellController) -> QMap_QString_QVariant;
+        /// The rows of the details that open something, as `DetailsRow` values.
+        fn details_rows(self: &ShellController) -> QList_i32;
+        /// The place of the focused one; -1 without any.
+        fn details_focus(self: &ShellController) -> i32;
+        /// Whether the page of what was added to the game is open over its details.
+        fn additions_open(self: &ShellController) -> bool;
+        /// The version of the game; empty when it is not known.
+        fn game_version(self: &ShellController) -> QString;
+        /// What was added to the game, the oldest first: `{ name: string, version:
+        /// string, added: int }` each, the version empty when it is not known, and the
+        /// moment in milliseconds since the Unix epoch.
+        fn additions(self: &ShellController) -> QList_QVariant;
+        /// The first of them that shows.
+        fn additions_first_line(self: &ShellController) -> i32;
+        /// Whether the game can go back to a previous version. Once it cannot, the rest
+        /// tells of the last one.
+        fn has_previous(self: &ShellController) -> bool;
+        /// Its version; empty when it is not known.
+        fn previous_version(self: &ShellController) -> QString;
+        /// The bytes that deleting it frees.
+        fn previous_bytes(self: &ShellController) -> f64;
+        /// 0 for the row that goes back to it, and 1 for the one that deletes it.
+        fn previous_focus(self: &ShellController) -> i32;
         /// Whether the page of the buttons of that game is open over the panel;
         /// once it has closed, the rest tells what it showed last.
         fn buttons_open(self: &ShellController) -> bool;
@@ -1495,6 +1554,7 @@ pub mod ffi {
         fn import_focus(self: &ShellController) -> i32;
         fn import_selected(self: &ShellController) -> i32;
         fn import_selected_bytes(self: &ShellController) -> f64;
+        fn import_needed_bytes(self: &ShellController) -> f64;
         fn import_free_bytes(self: &ShellController) -> f64;
         fn import_fits(self: &ShellController) -> bool;
         fn import_games(self: &ShellController) -> i32;
@@ -1506,6 +1566,8 @@ pub mod ffi {
         fn imports_to_drive(self: &ShellController) -> bool;
         fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;
+        /// The games of the console that changed, when nothing else was imported.
+        fn import_updated(self: &ShellController) -> i32;
         fn import_already(self: &ShellController) -> i32;
         /// The games that joined the transfers to wait for the player.
         fn import_held(self: &ShellController) -> i32;
@@ -1514,6 +1576,15 @@ pub mod ffi {
         /// What the console has of the program of each recipe found on the drive, as
         /// `ProgramStanding`.
         fn import_programs(self: &ShellController) -> QList_i32;
+        /// The game of the library that each game found goes into; -1 for a new game.
+        fn import_goes_into(self: &ShellController) -> QList_i32;
+        /// Whether the player may say which game the focused game found is for.
+        fn found_may_go_into_a_game(self: &ShellController) -> bool;
+        /// The game found that `destinations` is about.
+        fn destination_find(self: &ShellController) -> i32;
+        /// The games that it may go into, and -1 for a new one.
+        fn destinations(self: &ShellController) -> QList_i32;
+        fn destination_focus(self: &ShellController) -> i32;
         /// The recipe whose page is open, or was last: `{ title: string, app: bool,
         /// version: string, licence: string, build: ProgramBuild, builder: string,
         /// publishers: string, network: bool, drives: bool, playerName: bool, bytes:
@@ -1813,6 +1884,8 @@ pub mod ffi {
         fn option_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn option_title_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn additions_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn buttons_page_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -2144,6 +2217,12 @@ pub mod ffi {
         fn failure_entry(self: &ShellController, failure: i32) -> QString;
         #[qinvokable]
         fn failure_reason(self: &ShellController, failure: i32) -> ImportFailure;
+        /// The title of the game that it was for; empty for a game of its own.
+        #[qinvokable]
+        fn failure_game(self: &ShellController, failure: i32) -> QString;
+        /// The number of lines the view shows at once of what was added to a game.
+        #[qinvokable]
+        fn set_addition_lines(self: Pin<&mut ShellController>, lines: i32);
         /// The number of lines the view shows at once of the files that were
         /// not imported.
         #[qinvokable]

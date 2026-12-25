@@ -13,6 +13,7 @@
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
+mod additions;
 mod caches;
 mod catalog;
 mod chd;
@@ -32,6 +33,8 @@ mod interrupt;
 mod kept;
 mod library;
 mod limits;
+mod matching;
+mod overlay;
 mod package;
 mod pe;
 mod places;
@@ -45,8 +48,10 @@ mod title;
 mod transfers;
 mod tree;
 mod unpack;
+mod updates;
 mod windows;
 
+pub use additions::{Addition, Additions, PreviousVersion, Unchanged};
 pub use chd::{DISC_READER, read_disc};
 pub use fetch::{FetchFailed, Fetcher};
 pub use format::{PACKAGE_EXTENSION, extensions};
@@ -69,3 +74,4 @@ pub use transfers::{
     Carrier, Hold, Need, Transfer, TransferFailure, TransferId, TransferProgress, TransferRequest,
 };
 pub use unpack::{UnpackFailed, Unpacker};
+pub use updates::arrange;

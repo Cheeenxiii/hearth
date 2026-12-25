@@ -249,6 +249,7 @@ Item {
                 case Shell.DriveRemoved:
                 case Shell.RemovedDuringImport:
                 case Shell.ImportFinished:
+                case Shell.GamesUpdated:
                 case Shell.TransferAdded:
                 case Shell.NotEnoughSpace:
                 case Shell.NothingSelected:
