@@ -68,4 +68,4 @@ The same afternoon, PR 318 added packages to build with. Only runs of `main` sav
 
 From 13:40 to 16:20 that day, all 20 runners were busy, and `ARM` on ready PRs took 12 % of them, once for each push. It now runs once for each PR, when it is marked ready.
 
-Before it tests an entry again, the queue deletes the branch of its last test, but GitHub lets the runs of that branch go on. From 22:00 to 10:00 UTC on the night of 24 December, with all 20 runners busy, 14 % of the minutes of the queue went to such runs. The workflow `Queue` now stops them when their branch is deleted.
+Before it tests an entry again, the queue deletes the branch of its last test, but GitHub lets the runs of that branch go on. From 22:00 to 10:00 UTC on the night of 24 December, with all 20 runners busy, 14 % of the minutes of the queue went to such runs. The workflow `Queue` now stops them when their branch is deleted, which also cuts short the other tests of an entry that failed. It needs a runner itself, so it waits its turn when all are busy.
