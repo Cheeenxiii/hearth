@@ -3,7 +3,7 @@
 Status: accepted (2026-12-25), not built. "Local sync" and "Home service" deliver it. Amends:
 - [0046](0046-saves-and-profiles-across-consoles.md): players are matched once for a home, favourites are shared, and a console carries saves of games it does not have;
 - [0047](0047-a-phone-as-second-screen.md): its devices are shown with those of the home;
-- [0051](0051-one-place-to-add-games-and-apps.md): one page for the games of all the player's devices, in place of a row for each;
+- [0051](0051-one-place-to-add-games-and-apps.md): one page for the games of all the player's devices, in place of a row for each, which may put forward the player's own games and search them;
 - [0034](0034-button-layouts-of-games.md): the layout the player made for a game is shared between consoles;
 - [0041](0041-recipes.md): Hearth's own apps on one device share the sign-in to a media server;
 - [0020](0020-offline-first-and-player-engines.md): another service listens on the local network, only while a device is paired or being paired.
@@ -23,7 +23,7 @@ The plan was made for two consoles and an optional server. A home may have sever
 ### Each thing has one keeper
 | What | Kept by | Reaches the others |
 |---|---|---|
-| Saves, with earlier ones; profiles; favourite games; play time; the layout made for a game; from their milestones, themes and achievements | The consoles, and the home service | By itself |
+| Saves, with earlier ones; profiles; favourite games; play time, with the date a game was last played; the layout made for a game; from their milestones, themes and achievements | The consoles, and the home service | By itself |
 | Games | Each console, and the home service | When the player asks |
 | The list of which device has which game | Each device, for its own | By itself |
 | Place in a film, a book or a series; "My list"; playlists; what was watched | The media server | Each application speaks to its server |
@@ -76,18 +76,19 @@ The shell keeps the list, in its own database, and signs an entry only once the 
 - **A lost console holds the saves of the home.** This is accepted: it already held those of its own games, and profiles have no password (0029).
 
 ### All the player's games on one page
-- **"All my games" is a page of "Add"**, in place of a row for each paired console or server in 0051. It shows the games of the home that this console does not have. The library stays the place of those it has, so no game is in both.
+- **"All my games" is a page of "Add"**, in place of a row for each paired console or server in 0051. It shows the games of the home that this console does not have. The library stays the place of those it has, so no game is in both. With no device paired, it says so and leads to "My devices".
 - **It tells what is available now**, from a device that answers, and what is on a device that is off, with its name and when it was last seen: "On <console>, last seen yesterday".
 - **It holds hundreds of games**, with a controller and on a weak console, in two tabs that L1 and R1 switch:
-  - **"Selection"**, where it opens: one large game with A to download it, then short rows, "Started on another device", "Never played" and "Recently added". The large game is the one this player played last on another device, or else the last one added. A row with nothing in it is not shown.
-  - **"All games"**, with their count: the grid of the library, denser, with its sort, its filter and its jump by letter, so that both work the same. The filter gains a search, "Available now" and the device. A cover whose device is off carries a small mark, and the line at the bottom names the device.
-- **The rows come from what this console knows**: the list of games, and the saves and play time of the player who is signed in, which the devices already share. Covers load as they come into view.
+  - **"Selection"**, where it opens: one large game, then short rows, "Started on another device", "Never played" and "Recently added". The large game is one this console can run: the one this player played last on another device, or else the last one added. A row with nothing in it is not shown.
+  - **"All games"**, with their count: the grid of the library, denser, with the same sort, filter and jump by letter, on the same buttons. Here the filter also has a search, "Available now" and the device. A cover whose device is off carries a small mark. The line at the bottom has the title, then the device and the size in place of the play time.
+- **The rows come from what this console knows**: the list of games, and the saves and play time of the player who is signed in, which the devices already share. Dates only order the tiles: a wrong clock costs nothing else. Covers load as they come into view.
+- **≡ on a game opens its details**, with where it is and its size. What needs the game here, such as playing or removing it, is not offered.
 - **One tile for each game.** One game on several devices is one tile, and the console picks the one that answers fastest among those with identical digests. Where the digests differ, by an update or a disc (0055, [0031](0031-games-of-several-files.md)), the tile says so and the player picks a version. A transfer never changes source between two versions.
 - **A downloads the game**, as an entry of the list of transfers. For a device that is off, A asks for it: the entry says "Waiting for <console>", as 0051 has it, and starts when that device appears. If the home service meets it first, it takes the game, passes it on, and deletes it once it is delivered or the request is removed. Without room for it, the request goes on waiting for the console.
-- **Each device tells the list of its games**: id, digests, title, console, size, a small cover, and the format of its saves. The list has a revision and only its device changes it. Consoles and the home service keep the last one of every member, so it is there without a network. Taking games from it is refused if they have left since, and the entry says so.
+- **Each device tells the list of its games**: id, digests, title, system, size, date added, a small cover, and the format of its saves. The large game asks a device that answers for the full cover, and shows the small one meanwhile. The list has a revision and only its device changes it. Consoles and the home service keep the last one of every member, so it is there without a network. Taking games from it is refused if they have left since, and the entry says so.
 - **A game this console cannot run says why, and cannot be asked for** ([0048](0048-what-a-machine-can-run.md)). One that needs a player's engine shows only in developer mode.
-- **It is not the store front that 0051 rejects.** It holds only what the player already has on their own devices: what is put forward comes from the player's own play, nothing is for sale, and no stranger publishes there. Games owned in a store stay on the page of that store.
-- **What it tells of others.** Every player of a console already sees all its games. "My devices" has a switch for each console, "Show its games to the other devices", on by default. Who plays what is never part of the list.
+- **It is not the store front that 0051 rejects.** It holds only what the player already has on their own devices: what is put forward comes from their own games and play, nothing is for sale, and no stranger publishes there. Games owned in a store stay on the page of that store.
+- **What it tells of others.** Every player of a console already sees all its games; now the players of the other devices see them too. "My devices" has a switch for each console, "Show its games to the other devices", on by default. Who plays what is never part of the list.
 
 ### The home service keeps games
 - **It is a full keeper of games**, always optional. Whatever it holds is "Available now" for every console while it runs.
