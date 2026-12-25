@@ -47,7 +47,7 @@
       connected display with the events of its object, output_configuration,
       primary_output, confirm_button, button_labels, controller for every
       controller with the events of its object, then controllers_done, keyboard for every
-      keyboard, output_level for every output whose level is not settled at
+      keyboard, primary_touch, output_level for every output whose level is not settled at
       1, retained_frame for every output that holds one, game_mapped for
       every mapped game, foreground, then app_plays, so that a shell
       restarted while a game runs recovers the current state. An output the shell binds after
@@ -445,6 +445,15 @@
     <event name="keyboard_removed">
       <description summary="a keyboard is gone"/>
       <arg name="id" type="uint"/>
+    </event>
+
+    <event name="primary_touch">
+      <description summary="whether the primary output has a touch screen">
+        Sent on bind, and whenever it changes: as a touch screen comes or
+        goes, and as another output becomes the primary one. present is 1
+        when a touch screen covers the primary output, and 0 otherwise.
+      </description>
+      <arg name="present" type="uint"/>
     </event>
 
     <request name="set_player_order">

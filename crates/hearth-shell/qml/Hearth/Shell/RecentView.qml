@@ -16,6 +16,8 @@ Item {
     required property bool showsFocus
     // Whether the view has the focus, and its edges answer.
     property bool active: false
+    property bool takesTouch: false
+    required property FirstFinger finger
 
     // Whether a button has the focus, of the system row or the profile button,
     // rather than the recent row.
@@ -35,13 +37,17 @@ Item {
     // always starts at `marginX`; the margin, wider than the gap, shows the
     // edge of the tile beyond on each side the row can scroll to.
     property int first: 0
-    property real scroll: first * step
+    property real scroll: 0
+    property bool scrolled: false
+    readonly property real restScroll: first * step
     property int loadingCovers: 0
     // What stays behind fades while a game takes the screen.
     readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
+        if (shell.focusHidden)
+            return;
         let target = first;
         if (focusIndex < target)
             target = focusIndex;
@@ -50,11 +56,33 @@ Item {
         first = Math.max(0, Math.min(target, tiles - fit));
     }
 
+    // The finger moves the row from where it is.
+    function followFinger() {
+        keepScroll();
+        shell.touchScrolled(Shell.RecentRow, false);
+    }
+
+    function keepScroll() {
+        scrolled = true;
+        scroll = row.contentX;
+        scrolled = false;
+    }
+
+    // The row then stops at the nearest tile.
+    function settle() {
+        keepScroll();
+        first = Math.max(0, Math.min(Math.round(scroll / step), tiles - fit));
+        scroll = restScroll;
+        if (shell.touchActs)
+            shell.touchScrolled(Shell.RecentRow, inSystemRow || focusIndex >= first && focusIndex < first + fit);
+    }
+
+    onRestScrollChanged: scroll = restScroll
     onFocusIndexChanged: followFocus()
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
     Behavior on scroll {
-        enabled: !Motion.reduced
+        enabled: !Motion.reduced && !root.scrolled
 
         SpringAnimation {
             spring: Tokens.scrollSpring
@@ -62,95 +90,130 @@ Item {
         }
     }
 
-    Row {
-        x: root.metrics.marginX - root.scroll
+    Connections {
+        target: root.shell
+
+        // A press shows the focus again; a scroll that ends stays there.
+        function onFocusHiddenChanged() {
+            if (!root.shell.touchActs)
+                root.followFocus();
+        }
+    }
+
+    Flickable {
+        id: row
+
         y: root.rowTop
-        spacing: root.metrics.homeTileGap
+        width: parent.width
+        height: root.metrics.homeTile
+        contentX: root.scroll
+        contentWidth: width + Math.max(0, root.tiles - root.fit) * root.step
+        interactive: root.takesTouch && root.finger.scrolls(row)
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        onInteractiveChanged: if (!interactive)
+            cancelFlick()
+        onMovementStarted: root.followFinger()
+        onMovementEnded: root.settle()
         transform: Nudge {
             id: rowNudge
 
             metrics: root.metrics
         }
 
-        Repeater {
-            model: root.tiles
+        Row {
+            x: root.metrics.marginX
+            spacing: root.metrics.homeTileGap
 
-            delegate: Item {
-                id: slot
+            Repeater {
+                model: root.tiles
 
-                required property int index
-                readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
-                readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
-                readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
-                readonly property bool launched: game >= 0 && game === root.shell.launchedGame
+                delegate: Item {
+                    id: slot
 
-                z: focused || launched ? 1 : 0
-                opacity: launched ? 1 : root.restOpacity
-                width: root.metrics.homeTile
-                height: root.metrics.homeTile
+                    required property int index
+                    readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
+                    readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
+                    readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
+                    readonly property bool launched: game >= 0 && game === root.shell.launchedGame
 
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Tokens.durationSlow
-                        easing.type: Tokens.easingMove
+                    z: focused || launched ? 1 : 0
+                    opacity: launched ? 1 : root.restOpacity
+                    width: root.metrics.homeTile
+                    height: root.metrics.homeTile
+
+                    Tap {
+                        id: tap
+
+                        metrics: root.metrics
+                        enabled: root.takesTouch
+                        onTapped: point => root.shell.touchTapped(point.id, Shell.RecentRow, slot.index)
                     }
-                }
-
-                // The title, over the focused tile and clear of its ring; a
-                // tile without art shows it inside.
-                UiText {
-                    y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
-                    width: parent.width
-                    metrics: root.metrics
-                    textStyle: UiText.Label
-                    elide: Text.ElideRight
-                    text: slot.library ? qsTr("Library") : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
-                    opacity: slot.focused ? 1 : 0
 
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: Tokens.durationFast
+                            duration: Tokens.durationSlow
+                            easing.type: Tokens.easingMove
                         }
                     }
-                }
 
-                Item {
-                    anchors.fill: parent
-                    transform: Lift {
-                        id: lift
+                    // The title, over the focused tile and clear of its ring; a
+                    // tile without art shows it inside.
+                    UiText {
+                        y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
+                        width: parent.width
+                        metrics: root.metrics
+                        textStyle: UiText.Label
+                        elide: Text.ElideRight
+                        text: slot.library ? qsTr("Library") : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
+                        opacity: slot.focused ? 1 : 0
 
-                        target: slot
-                        focused: slot.focused
-                        launched: slot.launched
-                        focusScale: Tokens.tileFocusScale
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Tokens.durationFast
+                            }
+                        }
                     }
 
-                    GameTile {
+                    Item {
                         anchors.fill: parent
-                        visible: slot.game >= 0
-                        metrics: root.metrics
-                        name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                        cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                        paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
-                        away: root.shell.awayGames.includes(slot.game)
-                        spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
-                        focused: slot.focused
-                        onLoadingChanged: root.loadingCovers += loading ? 1 : -1
-                    }
+                        transform: Lift {
+                            id: lift
 
-                    LibraryTile {
-                        anchors.fill: parent
-                        visible: slot.library
-                        metrics: root.metrics
-                        count: root.shell.libraryGames
-                        focused: slot.focused
-                    }
+                            target: slot
+                            focused: slot.focused
+                            launched: slot.launched
+                            touched: tap.pressed
+                            focusScale: Tokens.tileFocusScale
+                        }
 
-                    EmptySlot {
-                        anchors.fill: parent
-                        visible: slot.game < 0 && !slot.library
-                        metrics: root.metrics
-                        focused: slot.focused
+                        GameTile {
+                            anchors.fill: parent
+                            visible: slot.game >= 0
+                            metrics: root.metrics
+                            name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                            cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
+                            paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
+                            away: root.shell.awayGames.includes(slot.game)
+                            spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
+                            focused: slot.focused
+                            onLoadingChanged: root.loadingCovers += loading ? 1 : -1
+                        }
+
+                        LibraryTile {
+                            anchors.fill: parent
+                            visible: slot.library
+                            metrics: root.metrics
+                            count: root.shell.libraryGames
+                            focused: slot.focused
+                        }
+
+                        EmptySlot {
+                            anchors.fill: parent
+                            visible: slot.game < 0 && !slot.library
+                            metrics: root.metrics
+                            focused: slot.focused
+                        }
                     }
                 }
             }
@@ -190,6 +253,15 @@ Item {
                 //: A button of home: opens the page that brings games to the console.
                 text: qsTr("Add")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.AddButton
+                touched: addTap.pressed
+
+                Tap {
+                    id: addTap
+
+                    metrics: root.metrics
+                    enabled: root.takesTouch
+                    onTapped: point => root.shell.touchTapped(point.id, Shell.HomeButtons, 1)
+                }
             }
 
             SystemButton {
@@ -197,6 +269,15 @@ Item {
                 icon: "gear-six"
                 text: qsTr("Settings")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+                touched: settingsTap.pressed
+
+                Tap {
+                    id: settingsTap
+
+                    metrics: root.metrics
+                    enabled: root.takesTouch
+                    onTapped: point => root.shell.touchTapped(point.id, Shell.HomeButtons, 2)
+                }
             }
 
             SystemButton {
@@ -206,6 +287,15 @@ Item {
                 text: qsTr("Power")
                 held: root.shell.writing
                 focused: root.showsFocus && root.shell.systemFocus === Shell.PowerButton
+                touched: powerTap.pressed
+
+                Tap {
+                    id: powerTap
+
+                    metrics: root.metrics
+                    enabled: root.takesTouch
+                    onTapped: point => root.shell.touchTapped(point.id, Shell.HomeButtons, 3)
+                }
             }
         }
     }

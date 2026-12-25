@@ -56,11 +56,12 @@ use crate::sounds::SoundSender;
 use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
-    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell, Side,
-    SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
+    Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
+    KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver, Milestone, Mode,
+    NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest,
+    ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell,
+    Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, Touch,
+    UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -227,6 +228,11 @@ impl ShellController {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
         let changes: &[(bool, Notify)] = &[
+            // First, which stops a scroll before the row follows its focus.
+            (
+                before.touch_acts != after.touch_acts,
+                Self::touch_acts_changed,
+            ),
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -419,6 +425,14 @@ impl ShellController {
             (
                 before.no_controller_open != after.no_controller_open,
                 Self::no_controller_open_changed,
+            ),
+            (
+                before.touch_dismisses != after.touch_dismisses,
+                Self::touch_dismisses_changed,
+            ),
+            (
+                before.focus_hidden != after.focus_hidden,
+                Self::focus_hidden_changed,
             ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
@@ -1032,6 +1046,40 @@ impl ShellController {
         self.handle_now(Input::Typing(text_entry::Input::Cancel));
     }
 
+    pub(crate) fn touch_landed(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Landed { finger }));
+    }
+
+    pub(crate) fn touch_moved(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Moved { finger }));
+    }
+
+    pub(crate) fn touch_tapped(
+        self: Pin<&mut Self>,
+        finger: i32,
+        list: ffi::TouchedList,
+        index: i32,
+    ) {
+        if let (Some(list), Ok(index)) = (touched_list(list), usize::try_from(index)) {
+            let element = Element { list, index };
+            self.handle_now(Input::Touch(Touch::Tapped { finger, element }));
+        }
+    }
+
+    pub(crate) fn touch_back(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Back { finger }));
+    }
+
+    pub(crate) fn touch_dismissed(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Dismissed { finger }));
+    }
+
+    pub(crate) fn touch_scrolled(self: Pin<&mut Self>, list: ffi::TouchedList, shows_focus: bool) {
+        if let Some(list) = touched_list(list) {
+            self.handle_now(Input::Touch(Touch::Scrolled { list, shows_focus }));
+        }
+    }
+
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
         let input = if pressed {
             Input::Pressed(action)
@@ -1178,6 +1226,10 @@ impl ShellController {
         self.handle_now(Input::Keyboard(KeyboardEvent::Removed { id }));
     }
 
+    pub(crate) fn primary_touch(self: Pin<&mut Self>, present: bool) {
+        self.handle_now(Input::TouchScreen(present));
+    }
+
     pub(crate) fn display_connected(self: Pin<&mut Self>, display: &DisplayInfo) {
         self.handle_now(Input::Display(DisplayEvent::Connected(Display {
             id: display.id,
@@ -1216,6 +1268,18 @@ impl ShellController {
 
     pub(crate) fn no_controller_open(&self) -> bool {
         self.view.no_controller_open
+    }
+
+    pub(crate) fn touch_dismisses(&self) -> bool {
+        self.view.touch_dismisses
+    }
+
+    pub(crate) fn touch_acts(&self) -> bool {
+        self.view.touch_acts
+    }
+
+    pub(crate) fn focus_hidden(&self) -> bool {
+        self.view.focus_hidden
     }
 
     pub(crate) fn controller_prompt(&self) -> ffi::ControllerPrompt {
@@ -2213,6 +2277,9 @@ struct View {
     indicator_shown: bool,
     players: Vec<i32>,
     no_controller_open: bool,
+    touch_dismisses: bool,
+    touch_acts: bool,
+    focus_hidden: bool,
     controller_prompt: ffi::ControllerPrompt,
     /// The name of the controller it is about, if one.
     prompted_controller: String,
@@ -3001,6 +3068,9 @@ impl View {
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
             no_controller_open: prompt.is_some(),
+            touch_dismisses: shell.touch_dismisses(),
+            touch_acts: shell.touch_acts(),
+            focus_hidden: shell.focus_hidden(),
             controller_prompt: match prompt {
                 Some(Prompt::Searching) => ffi::ControllerPrompt::SearchingController,
                 Some(Prompt::Connecting(_)) => ffi::ControllerPrompt::ConnectingController,
@@ -3775,6 +3845,20 @@ pub(crate) fn index(value: usize) -> i32 {
 
 pub fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
+}
+
+/// `None` for a value that C++ made up.
+fn touched_list(list: ffi::TouchedList) -> Option<List> {
+    Some(match list {
+        ffi::TouchedList::CriticalButtons => List::CriticalButtons,
+        ffi::TouchedList::PowerRows => List::PowerRows,
+        ffi::TouchedList::DialogButtons => List::DialogButtons,
+        ffi::TouchedList::WhoPlaysProfiles => List::WhoPlays,
+        ffi::TouchedList::RecentRow => List::RecentRow,
+        ffi::TouchedList::HomeButtons => List::HomeButtons,
+        ffi::TouchedList::LibraryGrid => List::Library,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

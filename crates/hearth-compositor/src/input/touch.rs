@@ -39,6 +39,14 @@ pub struct Touch {
     fingers: HashMap<TouchSlot, Finger>,
     /// The surfaces sent an event since the last frame.
     unframed: Vec<WlSurface>,
+    /// Whether a touch screen covers the primary output, as the shell was told.
+    on_primary: bool,
+}
+
+impl Touch {
+    pub fn on_primary(&self) -> bool {
+        self.on_primary
+    }
 }
 
 #[derive(Debug)]
@@ -87,6 +95,24 @@ impl Hearth {
     fn touched_output(&self, device: &str) -> Option<&Output> {
         let screen = self.touch.screens.iter().find(|s| s.device == device)?;
         self.output_of(self.displays.touched_by(screen.connector.as_deref())?)
+    }
+
+    /// Tells the shell whether a touch screen covers the primary output, once
+    /// that has changed.
+    pub fn follow_primary_touch(&mut self) {
+        let primary = self.primary_output();
+        let screens = &self.touch.screens;
+        let on_primary = primary.is_some()
+            && screens
+                .iter()
+                .any(|screen| self.touched_output(&screen.device) == primary);
+        if on_primary == self.touch.on_primary {
+            return;
+        }
+        self.touch.on_primary = on_primary;
+        if let Some(shell) = &self.shell {
+            shell.primary_touch(on_primary.into());
+        }
     }
 
     /// Whether `finger` holds a toplevel that no longer takes input where it
