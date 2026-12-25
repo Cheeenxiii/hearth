@@ -66,7 +66,7 @@ pub fn capture_all(
     capture("erase", &dialog(0))?;
     press(plumber, "ui_right")?;
     press(plumber, "ui_accept")?;
-    capture("reset", &Home::shows_boot_scene)?;
+    capture("reset", &Home::shows_flame_out)?;
     inhibitor.wait_release(TIMEOUT)?;
     drop(recovery);
     let mut failures = qml_warnings(&read_log(&log)?);
@@ -89,7 +89,7 @@ pub fn capture_all(
         "the recovery client does not wait for the shutdown it asked for"
     );
     logind.shut_down()?;
-    capture("restart", &Home::shows_boot_scene)?;
+    capture("restart", &Home::shows_flame_out)?;
     inhibitor.wait_release(TIMEOUT)?;
     drop(recovery);
     failures.extend(qml_warnings(&read_log(&log)?));

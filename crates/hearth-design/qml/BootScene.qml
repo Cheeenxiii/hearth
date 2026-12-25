@@ -59,16 +59,19 @@ Rectangle {
         };
     }
 
+    // The H alone. The screen goes dark about 0.8 s after the console begins
+    // to stop, sooner on some machines: the flame is out before, and a cut
+    // shows only a lower flame.
     function goesOut(time: real): var {
-        const falls = smooth(part(time, 0.35, 0.85));
+        const falls = smooth(part(time, 0.1, 0.45));
         // One last leap before it is out.
-        const leap = 0.3 * Math.exp(-Math.pow((time - 0.92) / 0.06, 2));
-        const out = part(time, 0.98, 1.08);
+        const leap = 0.3 * Math.exp(-Math.pow((time - 0.5) / 0.05, 2));
+        const out = part(time, 0.54, 0.64);
         return {
-            name: 1 - smooth(part(time, 0.2, 0.7)),
-            arch: mix(1.7, 0.43, smooth(part(time, 0.4, 0.95))),
-            letters: 9 * (1 - smooth(part(time, 0, 0.6))),
-            light: mix(1, 0.55, part(time, 0.5, 0.95)) * (1 - part(time, 1, 1.3)),
+            name: 0,
+            arch: mix(1.7, 0.43, falls),
+            letters: 0,
+            light: mix(1, 0.55, falls) * (1 - part(time, 0.54, 0.75)),
             flame: (1 + leap) * (1 - 0.6 * out),
             opacity: 1 - out,
             low: falls,

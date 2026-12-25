@@ -172,8 +172,8 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 **Sequence**, on `PrepareForShutdown(true)`:
 
 1. If a game is open: `Pause()` (writes its save; 2 s at most), then stop its unit.
-2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows. The light leaves the letters and gathers in the H, the flame falls to its embers, leaps once and goes out, in 1.3 s; then all is `bgBase`. With reduced motion, the logo stays, still.
-3. The shell releases its delay inhibitor as soon as the scene covers every output, without waiting for the flame. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows. The H of the logo shows alone, in the middle: its flame falls to its embers, leaps once and goes out, 0.65 s after logind's signal; then all is `bgBase`. With reduced motion, the logo stays, still.
+3. The shell releases its delay inhibitor as soon as the scene covers every output, without waiting for the flame. logind takes the display from the compositor as the session closes, 0.7 to 0.8 s after its signal in the test machine: the flame is out before, and where a machine stops faster, the screen goes dark over embers. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 4. The session stops and the kernel's screen shows: dark, or where the driver reused the firmware's framebuffer, possibly the firmware's logo (unverified). Power off: the machine powers off. Restart: the screen stays so until the firmware takes over, then [Boot](#boot) runs.
 
 **Given up**, on `PrepareForShutdown(false)`: the shell takes its delay inhibitor again and Home shows, or the step of a [first boot](#first-boot) that is not done. A game that was not stopped yet is suspended.

@@ -203,10 +203,11 @@ const TABBED_CONTENT_TOP: f64 = 224.0;
 const KEYBOARD_MAX_HEIGHT: f64 = 520.0;
 const TEXT_FIELD_WIDTH: f64 = 960.0;
 const TEXT_FIELD_ZONE: f64 = 220.0;
-/// Around the middle of the screen, room for the wordmark, set in
-/// `wordmarkSize`: half its width and half its height.
-const WORDMARK_ROOM_X: f64 = 160.0;
-const WORDMARK_ROOM_Y: f64 = 50.0;
+/// Around the middle of the screen, room for the logo of the boot scene, set in
+/// `bootLogoSize`: half the width of the name, and half the height of its H,
+/// larger while it is alone.
+const LOGO_ROOM_X: f64 = 360.0;
+const LOGO_ROOM_Y: f64 = 130.0;
 
 /// The stand-in controllers, each a player dot at the bottom left.
 pub const CONTROLLERS: usize = 2;
@@ -413,17 +414,23 @@ impl Home {
             && frame.is_background(self.px(MARGIN_X) + INSET, self.row_middle()) == Some(false)
     }
 
-    /// Whether the frame is the boot scene: the wordmark in the middle of the
-    /// background, and nothing else.
+    /// Whether the frame is the boot scene while its flame burns: the logo, or
+    /// what the flame lights of it, in the middle of the background, and
+    /// nothing else.
     pub fn shows_boot_scene(&self, frame: &Frame) -> bool {
         let (x, y) = (self.width / 2.0, self.height / 2.0);
-        let (left, right) = (x - self.px(WORDMARK_ROOM_X), x + self.px(WORDMARK_ROOM_X));
-        let (top, bottom) = (y - self.px(WORDMARK_ROOM_Y), y + self.px(WORDMARK_ROOM_Y));
+        let (left, right) = (x - self.px(LOGO_ROOM_X), x + self.px(LOGO_ROOM_X));
+        let (top, bottom) = (y - self.px(LOGO_ROOM_Y), y + self.px(LOGO_ROOM_Y));
         frame.draws_in(left, top, right, bottom)
             && !frame.draws_in(0.0, 0.0, self.width, top)
             && !frame.draws_in(0.0, bottom, self.width, self.height)
             && !frame.draws_in(0.0, top, left, bottom)
             && !frame.draws_in(right, top, self.width, bottom)
+    }
+
+    /// Whether the flame of the boot scene is out: the background alone.
+    pub fn shows_flame_out(&self, frame: &Frame) -> bool {
+        !frame.draws_in(0.0, 0.0, self.width, self.height)
     }
 
     /// Whether the failure screen shows with its row `focused`, of two: a frame
