@@ -1,6 +1,6 @@
 # 0064: Steam: Valve's own client, one program in front like a game
 
-Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-epic-games-through-legendary.md)). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (a store that listens on the console's own address) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
+Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-epic-games-through-legendary.md)). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (the network of a store), [0051](0051-one-place-to-add-games-and-apps.md) (its downloads are not in the list) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
 
 ## Context
 [0020](0020-offline-first-and-player-engines.md) chose Valve's official client, downloaded when the player turns Steam on. Left open: the terms, signing in with a controller, the sandbox, and how the client and its games fit Hearth.
@@ -8,7 +8,7 @@ Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-epic-game
 **The terms.** Valve's [agreement](https://store.steampowered.com/subscriber_agreement/), read on 2026-12-25:
 - It may require the client to run, and a connection.
 - It forbids imitating the protocols of Steam, and driving Steam with scripts or bots.
-- The packages of the client are under the same agreement, which gives no right to distribute them. The licence of SteamOS [forbids to preinstall it](https://store.steampowered.com/steamos/download/?ver=steamdeck) without Valve's.
+- The packages of the client are under the same agreement, which gives no right to distribute them. The licence of the image that restores a Steam Deck [forbids to preinstall that image](https://store.steampowered.com/steamos/download/?ver=steamdeck) without Valve's.
 
 So there is no other client than Valve's, and none in the image.
 
@@ -35,18 +35,19 @@ So there is no other client than Valve's, and none in the image.
 
 ### On the console
 - **First step: a tile "Steam" on Home.** It opens the client where the player left it. HOME, quick access and closing work as with any game.
-- **Second step: a tile for each installed game**, read from the files in which Steam lists what it installed. Opening one asks the client, with its own `-applaunch`, to start it. Steam's screens may show for a moment: how much of them is measured before this step is accepted, since the player must not feel that a second console is behind the first.
+- **Second step: a tile for each installed game**, read from the files in which Steam lists what it installed. Opening one asks the client, with its own `-applaunch`, to start it. Two things gate this step. Whether one start for one press of the player is the automation that the agreement forbids is to be settled first: it is the client's own command, and it replaces no act of the player, but the wording is broad. Steam's screens may also show for a moment: how much of them is measured before this step is accepted, since the player must not feel that a second console is behind the first.
 - **Buying, installing, updates, saves and friends stay in Steam.** Its downloads are not entries of [0051](0051-one-place-to-add-games-and-apps.md): nothing lets another program follow and pause them, and the agreement refuses to have it driven.
+- **Its room** is counted as used wherever Hearth checks what is left. Hearth cannot hold it to the 512 MB kept free: a quota on its directory is to be tried, and otherwise the storage page says how much it takes.
 - **When the player leaves for Home**, a game of Steam is paused with the client, as any game. Without a game it goes on, so that a download goes on, until another game starts or the console sleeps.
 - **An account of Steam is one for the console**, as in 0063. Steam's own accounts and family sharing are the player's to use inside it.
 
 ### How it is shown
 - **gamescope, inside the unit, between the client and Hearth's compositor.** The client speaks X11 and expects gamescope to place its screens, its overlay and its games. Hearth's compositor sees one ordinary window. gamescope is free (BSD), 4 MiB, and brings Xwayland. [0006](0006-in-house-smithay-compositor.md) excludes it as the compositor of the console, which it is not here.
-- **HOME stays Hearth's.** The client gets the virtual controller that every game gets, without its HOME button. Its own menu opens as it does for a controller without that button.
+- **HOME stays Hearth's.** The client gets the virtual controller that every game gets, without its HOME button. How its own menu opens without that button is unverified.
 
 ### The sandbox
 - **That of a game, with the network and user namespaces**, once the conditions of 0020 for a network are proven. It sees its own directory only.
-- **The rule that no store listens cannot hold.** The ports on the local address are how the parts of the client talk to each other. The unit gets a network namespace of its own if one can be made without privileges, such as with `pasta`; its ports then reach nobody. Otherwise the rule of 0020 has this exception, and the address filter keeps other games out.
+- **It listens in a network of its own.** The ports on the local address are how the parts of the client talk to each other, and the other serves to be found by devices. The unit gets a network namespace made without privileges, with `pasta`, which forwards nothing inwards: the client reaches the Internet, and nothing reaches the client. The rule of 0020 then holds for the console. Unverified. If it cannot be done, Steam waits for a design that can.
 
 ## Alternatives rejected
 - **SteamCMD, or a free client that speaks Steam's protocols**: the agreement forbids it, the player's password would go through it, and most games ask for the client anyway.
@@ -56,7 +57,7 @@ So there is no other client than Valve's, and none in the image.
 - **Steam's games run by `hearth-pc`**: most of them look for the client, and getting around that would circumvent a protection.
 
 ## Consequences
-- **It cannot be proven by the usual scenario.** No server can stand in for Valve's. CI can go as far as the sign-in screen, driven by a controller; what follows needs an account, a machine with a GPU, and a hand.
+- **It cannot be proven by the usual scenario.** No server can stand in for Valve's. The milestone closes for Steam with two parts: in CI, Steam turned on, its sign-in screen reached and left with a controller, no port open on the network, and Steam turned off with its room freed; then, by hand on a machine with a GPU and an account, a game installed, played, paused, and started again without a network.
 - `-applaunch` and the files that list the games are Valve's to change, and Hearth follows.
 - To prove, before anything is built, in this order: gamescope inside Hearth's compositor on a real GPU, as it stops on the software one ([0032](0032-windows-games-through-proton.md)); the client's container inside the sandbox of a unit; a controller in a game of Steam without access to its real device; freezing the client and its games, then waking them; a start without a network on an account that signed in before.
 - An ARM console has no Steam until Valve publishes its client for it.
