@@ -1,4 +1,5 @@
-//! Reading `recipe.toml`, and refusing one that breaks the format.
+//! Reading `recipe.toml`, and refusing one that breaks the format; its checks also serve
+//! [`crate::index`].
 
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU64;
@@ -13,7 +14,7 @@ use crate::{
     Offered, Place, PlayerFile, Publisher, RECIPE, Recipe, Shared, Text, Words,
 };
 
-/// The format this version reads.
+/// The format this version reads, of a recipe and of an index.
 const FORMAT: i64 = 1;
 
 const ID_LIMIT: usize = 64;
@@ -21,24 +22,24 @@ const ID_LIMIT: usize = 64;
 /// Most buttons that an action presses together.
 const COMBINATION_LIMIT: usize = 4;
 
-/// Why a recipe is refused. The sentences are for its author.
+/// Why a recipe, or an index of recipes, is refused. The sentences are for its author.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum RecipeError {
     #[error("format {0} needs a newer Hearth")]
     NewerFormat(i64),
-    #[error("{RECIPE} cannot be read: {0}")]
-    Syntax(String),
+    #[error("{0} cannot be read: {1}")]
+    Syntax(&'static str, String),
     #[error("{0}")]
     Invalid(String),
 }
 
-type Result<T> = std::result::Result<T, RecipeError>;
+pub(crate) type Result<T> = std::result::Result<T, RecipeError>;
 
-fn invalid(message: impl Into<String>) -> RecipeError {
+pub(crate) fn invalid(message: impl Into<String>) -> RecipeError {
     RecipeError::Invalid(message.into())
 }
 
-fn need(holds: bool, message: impl FnOnce() -> String) -> Result<()> {
+pub(crate) fn need(holds: bool, message: impl FnOnce() -> String) -> Result<()> {
     if holds {
         Ok(())
     } else {
@@ -84,9 +85,18 @@ struct Raw {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum RawKind {
+pub(crate) enum RawKind {
     Game,
     App,
+}
+
+impl From<RawKind> for Kind {
+    fn from(kind: RawKind) -> Self {
+        match kind {
+            RawKind::Game => Self::Game,
+            RawKind::App => Self::App,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,23 +185,26 @@ struct RawSaves {
 impl Recipe {
     /// Reads the text of a `recipe.toml`.
     pub fn parse(text: &str) -> Result<Self> {
-        let syntax = |error: toml::de::Error| RecipeError::Syntax(error.to_string());
-        let mut table: toml::Table = toml::from_str(text).map_err(syntax)?;
-        match table.remove("format").and_then(|value| value.as_integer()) {
-            Some(FORMAT) => {}
-            Some(format) if format > FORMAT => return Err(RecipeError::NewerFormat(format)),
-            _ => return Err(invalid(format!("the format is not {FORMAT}"))),
-        }
-        Raw::deserialize(table).map_err(syntax)?.check()
+        Raw::deserialize(table(RECIPE, text)?)
+            .map_err(|error| RecipeError::Syntax(RECIPE, error.to_string()))?
+            .check()
+    }
+}
+
+/// What the text of the file `name` says beside its format, which this version reads.
+pub(crate) fn table(name: &'static str, text: &str) -> Result<toml::Table> {
+    let mut table: toml::Table =
+        toml::from_str(text).map_err(|error| RecipeError::Syntax(name, error.to_string()))?;
+    match table.remove("format").and_then(|value| value.as_integer()) {
+        Some(FORMAT) => Ok(table),
+        Some(format) if format > FORMAT => Err(RecipeError::NewerFormat(format)),
+        _ => Err(invalid(format!("the format is not {FORMAT}"))),
     }
 }
 
 impl Raw {
     fn check(self) -> Result<Recipe> {
-        let kind = match self.kind {
-            RawKind::Game => Kind::Game,
-            RawKind::App => Kind::App,
-        };
+        let kind = self.kind.into();
         let is_app = kind == Kind::App;
         need(is_app || !self.drives, || "drives is for apps".into())?;
         need(is_app || self.keyboard.is_none(), || {
@@ -334,14 +347,18 @@ fn below(directory: Option<&str>, name: &str) -> String {
 }
 
 /// Checks each table of a list, naming it by its position in the messages.
-fn numbered<R, T>(name: &str, raw: Vec<R>, check: impl Fn(R, &str) -> Result<T>) -> Result<Vec<T>> {
+pub(crate) fn numbered<R, T>(
+    name: &str,
+    raw: Vec<R>,
+    check: impl Fn(R, &str) -> Result<T>,
+) -> Result<Vec<T>> {
     raw.into_iter()
         .zip(1..)
         .map(|(raw, number)| check(raw, &format!("{name} {number}")))
         .collect()
 }
 
-fn unique<T: Eq + std::hash::Hash + std::fmt::Debug>(
+pub(crate) fn unique<T: Eq + std::hash::Hash + std::fmt::Debug>(
     values: impl IntoIterator<Item = T>,
     message: &str,
 ) -> Result<()> {
@@ -368,7 +385,7 @@ fn apart(paths: impl IntoIterator<Item = String>, message: &str) -> Result<()> {
     })
 }
 
-fn id(at: &str, id: String) -> Result<String> {
+pub(crate) fn id(at: &str, id: String) -> Result<String> {
     let valid = (1..=ID_LIMIT).contains(&id.len())
         && id
             .bytes()
@@ -379,21 +396,21 @@ fn id(at: &str, id: String) -> Result<String> {
     Ok(id)
 }
 
-fn text(at: &str, text: Text) -> Result<Text> {
+pub(crate) fn text(at: &str, text: Text) -> Result<Text> {
     match text.fault() {
         None => Ok(text),
         Some(fault) => Err(invalid(format!("{at} {fault}"))),
     }
 }
 
-fn line(at: &str, line: String) -> Result<String> {
+pub(crate) fn line(at: &str, line: String) -> Result<String> {
     match line_fault(&line) {
         None => Ok(line),
         Some(fault) => Err(invalid(format!("{at} {fault}"))),
     }
 }
 
-fn path(at: &str, path: String) -> Result<String> {
+pub(crate) fn path(at: &str, path: String) -> Result<String> {
     need(is_storable(&path), || {
         format!("{at} is not a plain relative path: {path:?}")
     })?;
@@ -539,7 +556,7 @@ impl RawDownload {
     }
 }
 
-fn digest(text: &str) -> Option<[u8; 32]> {
+pub(crate) fn digest(text: &str) -> Option<[u8; 32]> {
     if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }

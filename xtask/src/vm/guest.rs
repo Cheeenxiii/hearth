@@ -159,10 +159,10 @@ const PAYLOAD_TWO_DISCS: &str = "two-discs";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
-/// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
-/// the library it runs on.
+/// settings: the checks, built like the gamepad, and for the host the Bluetooth devices with
+/// the library they run on.
 const RADIOS_BINARY: &str = "radios/hearth-test-radios";
-pub const RADIOS_GAMEPAD: &str = "radios/gamepad.py";
+pub const RADIOS_BLUETOOTH: &str = "radios/bluetooth.py";
 pub const RADIOS_BUMBLE: &str = "radios/bumble.whl";
 
 /// Seconds of play in the play scenario, and with both outputs in the two screens scenario.
@@ -183,10 +183,11 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Recovery => &[GAMEPAD_BINARY],
         Scenario::Wireless => &[
             RADIOS_BINARY,
-            RADIOS_GAMEPAD,
+            RADIOS_BLUETOOTH,
             RADIOS_BUMBLE,
             "radios/hostapd.conf",
             "radios/udhcpd.conf",
+            "radios/dnsd.conf",
             "radios/hostapd",
             "radios/iw",
             "radios/busybox",
@@ -571,7 +572,7 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda{verity} -a -e /sys/block/d
 
 /// System unit of the wireless scenario: an access point on the second of two simulated
 /// Wi-Fi radios, in a network namespace of its own, so that the console reaches it only
-/// over the air.
+/// over the air. It gives addresses, and the time under the name of the console's server.
 const ACCESS_POINT_SERVICE: &str = "hearth-vm-access-point.service";
 
 const ACCESS_POINT_SERVICE_UNIT: &str = "\
@@ -589,6 +590,9 @@ ExecStart=/run/payload/radios/iw phy phy1 set netns name hearth-vm-air
 ExecStart=/usr/bin/ip -n hearth-vm-air link add br0 type bridge
 ExecStart=/usr/bin/ip -n hearth-vm-air address add 10.90.0.1/24 dev br0
 ExecStart=/usr/bin/ip -n hearth-vm-air link set br0 up
+# It gives the time that the clock has now, an hour ahead, whatever the checks do to the
+# clock after.
+ExecStart=/usr/bin/sh -c 'ip netns exec hearth-vm-air /run/payload/radios/hearth-test-radios time-server &'
 # hostapd derives the addresses of its three networks from this one, which NetworkManager
 # may have changed.
 ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
@@ -596,6 +600,7 @@ ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
 ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.service && [ \"$$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)\" = \"b true\" ]; do sleep 0.2; done'
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox dnsd -d -c /run/payload/radios/dnsd.conf
 ";
 
 /// System units of the wireless scenario: restart NetworkManager when the player's session,
@@ -622,7 +627,7 @@ ExecStart=/usr/bin/systemctl restart NetworkManager.service
 ";
 
 /// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
-/// which `gamepad.py` emulates on the host.
+/// which `bluetooth.py` emulates on the host.
 const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
 
 const ADAPTER_SERVICE_UNIT: &str = "\
@@ -644,12 +649,12 @@ const LATE_NETWORK_DROPIN: &str = "\
 ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
 ";
 
-/// User unit of the wireless scenario: drives the networks as the shell does.
+/// User unit of the wireless scenario: drives the networks as the shell does, and pairs headphones.
 fn wireless_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Use a cable and Wi-Fi networks as the player's session (VM wireless scenario)
+Description=Use a cable, Wi-Fi networks and headphones as the player's session (VM wireless scenario)
 After=hearth-compositor.service
 Requisite=hearth-compositor.service
 

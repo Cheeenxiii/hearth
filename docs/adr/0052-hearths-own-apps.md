@@ -1,6 +1,6 @@
 # 0052: Hearth offers its own apps, from a signed list
 
-Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Nothing of it is built: it is part of "Developer mode and polish".
+Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Built: [the format](../../protocols/recipe-index.md) of the list, and the tool that writes it. The rest is part of "Developer mode and polish".
 
 ## Context
 The project makes apps of its own, in repositories of their own: a film client today, others later. Under 0041 a player would have to add a source to get them.
