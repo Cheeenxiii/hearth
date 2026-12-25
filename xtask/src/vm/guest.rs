@@ -55,8 +55,8 @@ ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/cored
 
 /// Guest unit that writes the state of the kernel to the journal each time the compositor
 /// reports a frame that did not reach its output: the interrupts and the time of each CPU, its
-/// timers, its blocked tasks and what it runs. The interrupts are read again a second after the
-/// rest, to tell which CPUs still take their timer interrupt.
+/// timers and what it runs, and the blocked tasks. The interrupts are read again a second after
+/// the rest: next to the timers due, they tell whether a CPU still takes its timer interrupt.
 pub const LATE_FRAMES_SERVICE: &str = "hearth-vm-late-frames.service";
 
 const LATE_FRAMES_SERVICE_UNIT: &str = "\

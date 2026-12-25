@@ -610,7 +610,7 @@ impl Hearth {
         if let Some(output) = self.stalled_output() {
             tracing::error!(
                 output = output.name(),
-                "a frame has not reached its output; withholding the watchdog ping"
+                "a frame has not reached its output in time; the watchdog ping waits for it"
             );
         }
         self.service.ping_due();

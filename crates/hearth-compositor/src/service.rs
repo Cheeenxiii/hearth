@@ -5,8 +5,8 @@
 //! Wayland socket listens, and pings the watchdog while the main loop runs and
 //! no output is stalled, so a stalled loop or a stuck display gets the
 //! compositor restarted. A ping due during a stall goes out as soon as the
-//! stall ends: a machine that stood still for a moment, or a display unplugged
-//! in the middle of a frame, does not cost the session.
+//! stall ends, so that a display that works again, or one unplugged in the
+//! middle of a frame, does not.
 
 use sd_notify::NotifyState;
 use smithay::reexports::calloop::LoopHandle;
