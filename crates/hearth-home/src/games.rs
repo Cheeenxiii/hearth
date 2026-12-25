@@ -276,6 +276,56 @@ impl Games {
         Ok(List { revision, games })
     }
 
+    /// Whether a version is here to stay.
+    pub fn keeps(&self, key: &GameKey) -> bool {
+        let state = self.state();
+        let stored = state.stored.get(key);
+        stored.is_some_and(|stored| !stored.record.is_passing)
+    }
+
+    /// Makes a game stay that only passed through. False when it is not here.
+    pub fn keep(&self, key: &GameKey) -> Result<bool> {
+        let claim = self.claim(&mut self.state(), key).ok_or(Error::Busy)?;
+        let Ok(stored) = self.stored(key) else {
+            return Ok(false);
+        };
+        if !stored.record.is_passing {
+            return Ok(true);
+        }
+        let mut record = GameRecord::clone(&stored.record);
+        record.is_passing = false;
+        record.write(&stored.root)?;
+        Ok(claim.update(&stored.root, record))
+    }
+
+    /// The games that only pass through, and what earlier transfers left of such ones.
+    pub fn passing(&self) -> Result<Vec<GameKey>> {
+        let mut passing: Vec<GameKey> = {
+            let state = self.state();
+            let stored = state.stored.iter();
+            let passing = stored.filter(|(_, stored)| stored.record.is_passing);
+            passing.map(|(key, _)| *key).collect()
+        };
+        for leftover in self.leftovers()? {
+            if GameRecord::read(&leftover.path).is_ok_and(|record| record.is_passing) {
+                passing.push(leftover.key);
+            }
+        }
+        Ok(passing)
+    }
+
+    /// Bytes that a game to come may take: those that the disk has left and that no transfer
+    /// needs, with what a transfer cut short would give up.
+    pub fn room(&self) -> Result<u64> {
+        let claims = self.state().claims.clone();
+        let owed = claims.values().map(|owed| owed.bytes(self.0.block));
+        let owed = owed.fold(0, u64::saturating_add);
+        let leftovers = self.leftovers()?;
+        let given_up = leftovers.iter().map(|leftover| leftover.taken).sum();
+        let there = disk::room(&self.0.incoming)?.saturating_add(given_up);
+        Ok(there.saturating_sub(owed))
+    }
+
     /// What a game holds, with the console's record of what was added to it.
     pub fn contents(&self, key: &GameKey) -> Result<(Contents, Map<String, Value>)> {
         let record = self.stored(key)?.record;
@@ -575,12 +625,16 @@ impl Games {
                 continue;
             }
             let path = entry.path();
+            // It may have become a game, or be deleted, since the directory was read.
+            let Ok(taken) = tree::taken(&path) else {
+                continue;
+            };
             leftovers.push(Leftover {
                 since: fs::symlink_metadata(path.join(RECORD))
                     .and_then(|record| record.modified())
                     .unwrap_or(UNIX_EPOCH),
                 key,
-                taken: tree::taken(&path)?,
+                taken,
                 path,
             });
         }
