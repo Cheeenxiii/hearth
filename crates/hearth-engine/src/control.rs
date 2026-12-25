@@ -14,6 +14,8 @@
 //! never waits for a D-Bus write and a client that stops reading stalls only
 //! its own connection. Every property change is announced that way and only
 //! that way: the picture setters leave the announcement to the queue.
+//! The lists of achievements grow, so they are kept beside the status, which
+//! is copied at every report, and only touched when one of them changes.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -27,7 +29,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use futures_channel::{mpsc as queue, oneshot};
@@ -37,6 +39,7 @@ use zbus::connection::Builder;
 use zbus::object_server::{Interface, InterfaceRef};
 use zbus::{Connection, Guid, Variant, fdo, interface};
 
+use crate::achievements::AchievementProgress;
 use crate::discs::DiscStatus;
 use crate::save_error::SaveError;
 use crate::settings::{Picture, PictureSettings, Surround};
@@ -180,10 +183,24 @@ impl Publisher {
     pub fn publish_speed(&self, speed: Option<Speed>) {
         self.shared.update(|stored| stored.speed = speed);
     }
+
+    /// Adds an achievement that the game has just unlocked, announced like the
+    /// save error. One that was added before changes nothing.
+    pub fn publish_unlocked(&self, achievement: u32, at: SystemTime) {
+        let at = at.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.shared.unlock(achievement, at);
+    }
+
+    /// Stores how far the player is in the achievements that count something,
+    /// without those whose count is 0. For a pause: called before
+    /// [`Request::reply`], it is announced before `Pause()` returns.
+    pub fn publish_progress(&self, progress: Vec<AchievementProgress>) {
+        self.shared.set_progress(progress);
+    }
 }
 
 /// The properties whose value changed.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Changes {
     state: bool,
     play_time: bool,
@@ -196,9 +213,12 @@ struct Changes {
     disc_error: bool,
     speed: bool,
     console_busy: bool,
+    unlocked: bool,
+    progress: bool,
 }
 
 impl Changes {
+    /// The achievements are not part of a status.
     fn between(old: Status, new: Status) -> Changes {
         Changes {
             state: old.state != new.state,
@@ -212,6 +232,8 @@ impl Changes {
             disc_error: old.discs.error != new.discs.error,
             speed: old.speed != new.speed,
             console_busy: old.console_busy != new.console_busy,
+            unlocked: false,
+            progress: false,
         }
     }
 
@@ -227,6 +249,8 @@ impl Changes {
             || self.disc_error
             || self.speed
             || self.console_busy
+            || self.unlocked
+            || self.progress
     }
 }
 
@@ -248,9 +272,23 @@ struct Shared {
 #[derive(Debug)]
 struct Inner {
     status: Status,
+    /// The achievements unlocked since the engine started, oldest first, each
+    /// with its time in seconds since 1 January 1970.
+    unlocked: Vec<(u32, u64)>,
+    progress: Vec<AchievementProgress>,
     /// One per connection; a connection whose announcer ended is dropped
     /// at the next change.
     queues: Vec<queue::UnboundedSender<Event>>,
+}
+
+impl Inner {
+    /// Queues what changed for every live connection.
+    fn announce(&mut self, changes: Changes) {
+        if changes.any() {
+            self.queues
+                .retain(|queue| queue.unbounded_send(Event::Changed(changes)).is_ok());
+        }
+    }
 }
 
 impl Shared {
@@ -278,11 +316,31 @@ impl Shared {
         let old = inner.status;
         change(&mut inner.status);
         let changes = Changes::between(old, inner.status);
-        if changes.any() {
-            inner
-                .queues
-                .retain(|queue| queue.unbounded_send(Event::Changed(changes)).is_ok());
+        inner.announce(changes);
+    }
+
+    fn unlock(&self, achievement: u32, at: u64) {
+        let mut inner = lock(&self.inner);
+        if inner.unlocked.iter().any(|&(id, _)| id == achievement) {
+            return;
         }
+        inner.unlocked.push((achievement, at));
+        inner.announce(Changes {
+            unlocked: true,
+            ..Changes::default()
+        });
+    }
+
+    fn set_progress(&self, progress: Vec<AchievementProgress>) {
+        let mut inner = lock(&self.inner);
+        if inner.progress == progress {
+            return;
+        }
+        inner.progress = progress;
+        inner.announce(Changes {
+            progress: true,
+            ..Changes::default()
+        });
     }
 }
 
@@ -356,6 +414,12 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     }
     if changes.console_busy {
         property_changed(&iface, "ConsoleBusy", game.shared.status().console_busy).await?;
+    }
+    if changes.unlocked {
+        game.unlocked_changed(iface.signal_emitter()).await?;
+    }
+    if changes.progress {
+        game.progress_changed(iface.signal_emitter()).await?;
     }
     Ok(())
 }
@@ -532,6 +596,20 @@ impl Game {
     async fn set_console_busy(&self, value: bool) {
         self.forward(Command::ConsoleBusy(value)).await;
     }
+
+    #[zbus(property)]
+    async fn unlocked(&self) -> Vec<(u32, u64)> {
+        lock(&self.shared.inner).unlocked.clone()
+    }
+
+    #[zbus(property)]
+    async fn progress(&self) -> Vec<(u32, u32, u32)> {
+        lock(&self.shared.inner)
+            .progress
+            .iter()
+            .map(|progress| (progress.id, progress.value, progress.target))
+            .collect()
+    }
 }
 
 fn invalid(property: &str, value: &(impl fmt::Debug + ?Sized)) -> fdo::Error {
@@ -571,6 +649,8 @@ impl Control {
         let shared = Arc::new(Shared {
             inner: Mutex::new(Inner {
                 status: initial,
+                unlocked: Vec::new(),
+                progress: Vec::new(),
                 queues: Vec::new(),
             }),
         });
@@ -737,6 +817,10 @@ mod tests {
         fn console_busy(&self) -> zbus::Result<bool>;
         #[zbus(property)]
         fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn unlocked(&self) -> zbus::Result<Vec<(u32, u64)>>;
+        #[zbus(property)]
+        fn progress(&self) -> zbus::Result<Vec<(u32, u32, u32)>>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -1097,6 +1181,68 @@ mod tests {
             publisher.publish_save_error(Some(SaveError::Failed));
             let change = errors.next().await.ok_or(zbus::Error::InvalidReply)?;
             assert_eq!(change.get().await?, "failed");
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn achievements_are_announced_as_they_are_unlocked() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let listener = client(&path).await?;
+            let mut heard = listener.receive_unlocked_changed().await;
+            let first = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(first.get().await?, []);
+
+            let at = |seconds| UNIX_EPOCH + Duration::from_secs(seconds);
+            publisher.publish_unlocked(7, at(1_800_000_000));
+            let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, [(7, 1_800_000_000)]);
+
+            // The first time counts, and announces nothing again.
+            publisher.publish_unlocked(7, at(1_800_000_001));
+            publisher.publish_unlocked(3, at(1_800_000_002));
+            let both = [(7, 1_800_000_000), (3, 1_800_000_002)];
+            let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, both);
+            assert!(heard.next().now_or_never().is_none());
+
+            // A shell that connects late misses nothing.
+            assert_eq!(client(&path).await?.unlocked().await?, both);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn progress_is_known_when_the_pause_returns() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("game.sock");
+        let (sender, requests) = calloop::channel::channel::<Request>();
+        let (_control, publisher) = Control::listen(&path, initial(), sender)?;
+        std::thread::spawn(move || {
+            while let Ok(request) = requests.recv() {
+                publisher.publish_progress(vec![AchievementProgress {
+                    id: 7,
+                    value: 37,
+                    target: 100,
+                }]);
+                request.reply(initial());
+            }
+        });
+        run(async move {
+            let game = client(&path).await?;
+            let mut heard = game.receive_progress_changed().await;
+            let first = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(first.get().await?, []);
+            game.pause().await?;
+            assert_eq!(game.progress().await?, [(7, 37, 100)]);
+            assert!(heard.next().now_or_never().is_some());
+            // The same progress announces nothing.
+            game.pause().await?;
+            assert!(heard.next().now_or_never().is_none());
             Ok(())
         });
         Ok(())
