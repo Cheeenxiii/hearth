@@ -1,6 +1,6 @@
 # 0047: A phone, a tablet or a laptop as the second screen
 
-Status: accepted (2026-12-24), to be delivered after the beta, as "Companion screen", amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
+Status: accepted (2026-12-24), to be delivered after the beta, as "Companion screen", amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue) and by [0070](0070-one-home-of-paired-devices.md) (its devices are shown with those of the home). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
 
 ## Context
 Games of two screens are played on one display side by side, or on two ([multi-screen.md](../design/multi-screen.md)). A console in a dock often has one display, the television, and no touch screen in reach. Its player usually has one in a pocket.
