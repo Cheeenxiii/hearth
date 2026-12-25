@@ -6,11 +6,10 @@
 
 use std::ffi::c_void;
 use std::os::fd::AsRawFd as _;
-use std::rc::Rc;
 
 use anyhow::{Context as _, bail, ensure};
 use glow::HasContext as _;
-use hearth_decoder::{GpuPlane, MemoryPlane, Picture, Planes};
+use hearth_decoder::{GpuLayer, MemoryPlane, Picture, Planes};
 use khronos_egl as egl;
 
 const VERTEX_SHADER: &str = r"#version 300 es
@@ -52,11 +51,13 @@ const CHROMA_APART: &str =
 /// `EGL_EXT_image_dma_buf_import`, and its modifiers.
 const LINUX_DMA_BUF: egl::Enum = 0x3270;
 const LINUX_DRM_FOURCC: egl::Attrib = 0x3271;
-const DMA_BUF_PLANE0_FD: egl::Attrib = 0x3272;
-const DMA_BUF_PLANE0_OFFSET: egl::Attrib = 0x3273;
-const DMA_BUF_PLANE0_PITCH: egl::Attrib = 0x3274;
-const DMA_BUF_PLANE0_MODIFIER_LOW: egl::Attrib = 0x3443;
-const DMA_BUF_PLANE0_MODIFIER_HIGH: egl::Attrib = 0x3444;
+/// For each plane of memory: its file, offset, pitch, and the halves of its modifier.
+const DMA_BUF_PLANES: [[egl::Attrib; 5]; 4] = [
+    [0x3272, 0x3273, 0x3274, 0x3443, 0x3444],
+    [0x3275, 0x3276, 0x3277, 0x3445, 0x3446],
+    [0x3278, 0x3279, 0x327A, 0x3447, 0x3448],
+    [0x3440, 0x3441, 0x3442, 0x3449, 0x344A],
+];
 /// `DRM_FORMAT_MOD_INVALID`: the driver knows the layout by itself.
 const NO_MODIFIER: u64 = 0x00ff_ffff_ffff_ffff;
 
@@ -64,13 +65,15 @@ type Egl = egl::Instance<egl::Static>;
 /// `glEGLImageTargetTexture2DOES`.
 type ImageToTexture = unsafe extern "system" fn(u32, *mut c_void);
 
-/// Draws one picture at a time with the OpenGL ES context that was current when it was made.
-/// The context has to be current whenever it is used or dropped.
+/// Draws one picture at a time, with an OpenGL ES context that nothing else draws with.
 pub struct Painter {
-    gl: Rc<glow::Context>,
+    gl: glow::Context,
     egl: Egl,
     display: egl::Display,
+    /// Where the driver draws from buffers.
     image_to_texture: Option<ImageToTexture>,
+    /// Whether it takes the modifiers of these buffers.
+    modifiers: bool,
     together: glow::Program,
     apart: glow::Program,
     vertices: glow::VertexArray,
@@ -81,22 +84,34 @@ pub struct Painter {
 struct Shown {
     size: (u32, u32),
     textures: Vec<glow::Texture>,
-    /// For what a GPU decoded: keeps the decoder from writing in the buffers that the textures are of.
+    /// For what a GPU decoded: keeps the decoder from writing in the buffers that the
+    /// textures are of.
     on_gpu: Option<Picture>,
 }
 
 impl Painter {
     /// # Safety
     /// An OpenGL ES 3 context of `display`, whose functions are `gl`, is current now and
-    /// whenever the value is used or dropped.
-    pub unsafe fn new(gl: Rc<glow::Context>, display: egl::Display) -> anyhow::Result<Self> {
+    /// whenever the value is used or dropped. Its state is what a new one has, but for what
+    /// the painter changes.
+    pub unsafe fn new(gl: glow::Context, display: egl::Display) -> anyhow::Result<Self> {
         let egl = egl::Instance::new(egl::Static);
-        // SAFETY: the function has this type in `GL_OES_EGL_image`.
-        let image_to_texture =
-            egl.get_proc_address("glEGLImageTargetTexture2DOES")
-                .map(|function| unsafe {
-                    std::mem::transmute::<extern "system" fn(), ImageToTexture>(function)
-                });
+        let extensions = egl
+            .query_string(Some(display), egl::EXTENSIONS)
+            .context("cannot read the extensions of EGL")?
+            .to_string_lossy();
+        let has = |name| extensions.split(' ').any(|extension| extension == name);
+        let image_to_texture = egl
+            .get_proc_address("glEGLImageTargetTexture2DOES")
+            .filter(|_| {
+                has("EGL_EXT_image_dma_buf_import")
+                    && gl.supported_extensions().contains("GL_OES_EGL_image")
+            })
+            // SAFETY: the function has this type in `GL_OES_EGL_image`.
+            .map(|function| unsafe {
+                std::mem::transmute::<extern "system" fn(), ImageToTexture>(function)
+            });
+        let modifiers = has("EGL_EXT_image_dma_buf_import_modifiers");
         // SAFETY: the context is current. What is made is deleted with it if a step fails,
         // which the engine does not survive.
         unsafe {
@@ -108,6 +123,7 @@ impl Painter {
                 egl,
                 display,
                 image_to_texture,
+                modifiers,
                 shown: None,
             })
         }
@@ -118,9 +134,9 @@ impl Painter {
         let size = picture.size();
         match picture.planes() {
             Planes::Memory(planes) => self.show_memory(size, &planes),
-            Planes::Gpu(planes) => {
-                let textures = self.import(size, &planes)?;
-                drop(planes);
+            Planes::Gpu(layers) => {
+                let textures = self.import(size, &layers)?;
+                drop(layers);
                 self.replace(Some(Shown {
                     size,
                     textures,
@@ -150,9 +166,13 @@ impl Painter {
         for (index, (plane, &texture)) in planes.iter().zip(textures).enumerate() {
             let (width, height) = plane_size(size, index);
             let length = plane.pitch * height.saturating_sub(1) as usize + width as usize;
-            ensure!(plane.samples.len() >= length, "a plane is too short");
-            // SAFETY: the context is current, the texture has this size, and the samples are
-            // as many as are read, by the check above.
+            ensure!(
+                plane.pitch >= width as usize && plane.samples.len() >= length,
+                "a plane is too short"
+            );
+            // SAFETY: the context is current, with no other way of reading samples than the two
+            // that are set here. The texture has this size, and the samples are as many as are
+            // read, by the check above.
             unsafe {
                 self.gl.bind_texture(glow::TEXTURE_2D, Some(texture));
                 self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
@@ -169,42 +189,42 @@ impl Painter {
                     glow::UNSIGNED_BYTE,
                     glow::PixelUnpackData::Slice(Some(plane.samples)),
                 );
-                self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
             }
         }
-        Ok(())
+        self.check("take the picture")
     }
 
     /// Makes textures of a decoder's buffers. Unverified: no GPU has decoded yet.
     fn import(
         &self,
         size: (u32, u32),
-        planes: &[GpuPlane<'_>],
+        layers: &[GpuLayer<'_>],
     ) -> anyhow::Result<Vec<glow::Texture>> {
         ensure!(
-            matches!(planes.len(), 2 | 3),
-            "a picture of {} planes",
-            planes.len()
+            matches!(layers.len(), 2 | 3),
+            "a picture of {} layers",
+            layers.len()
         );
         let image_to_texture = self
             .image_to_texture
             .context("the driver draws nothing from a buffer")?;
         let mut textures = Vec::new();
-        for (index, plane) in planes.iter().enumerate() {
+        for (index, layer) in layers.iter().enumerate() {
             let imported = self
-                .image(plane_size(size, index), plane)
+                .image(plane_size(size, index), layer)
                 .and_then(|image| {
                     let texture = self.texture(None);
-                    if texture.is_ok() {
+                    if let Ok(texture) = texture {
+                        textures.push(texture);
                         // SAFETY: the context is current, and the texture that is bound has no
                         // storage of its own.
                         unsafe { image_to_texture(glow::TEXTURE_2D, image.as_ptr()) };
                     }
                     // The texture keeps the buffer.
                     let destroyed = self.egl.destroy_image(self.display, image);
-                    let texture = texture?;
-                    textures.push(texture);
-                    destroyed.context("cannot let go of an image")
+                    texture?;
+                    destroyed.context("cannot let go of an image")?;
+                    self.check("draw from the decoder's buffer")
                 });
             if let Err(error) = imported {
                 self.delete(&textures);
@@ -214,28 +234,32 @@ impl Painter {
         Ok(textures)
     }
 
-    fn image(&self, size: (u32, u32), plane: &GpuPlane<'_>) -> anyhow::Result<egl::Image> {
+    fn image(&self, size: (u32, u32), layer: &GpuLayer<'_>) -> anyhow::Result<egl::Image> {
         let mut attributes = vec![
             egl::WIDTH as egl::Attrib,
             size.0 as egl::Attrib,
             egl::HEIGHT as egl::Attrib,
             size.1 as egl::Attrib,
             LINUX_DRM_FOURCC,
-            plane.format as egl::Attrib,
-            DMA_BUF_PLANE0_FD,
-            plane.buffer.as_raw_fd() as egl::Attrib,
-            DMA_BUF_PLANE0_OFFSET,
-            plane.offset as egl::Attrib,
-            DMA_BUF_PLANE0_PITCH,
-            plane.pitch as egl::Attrib,
+            layer.format as egl::Attrib,
         ];
-        if plane.modifier != NO_MODIFIER {
+        for (plane, [file, offset, pitch, low, high]) in layer.planes.iter().zip(DMA_BUF_PLANES) {
             attributes.extend([
-                DMA_BUF_PLANE0_MODIFIER_LOW,
-                (plane.modifier & 0xffff_ffff) as egl::Attrib,
-                DMA_BUF_PLANE0_MODIFIER_HIGH,
-                (plane.modifier >> 32) as egl::Attrib,
+                file,
+                plane.buffer.as_raw_fd() as egl::Attrib,
+                offset,
+                plane.offset as egl::Attrib,
+                pitch,
+                plane.pitch as egl::Attrib,
             ]);
+            if self.modifiers && plane.modifier != NO_MODIFIER {
+                attributes.extend([
+                    low,
+                    (plane.modifier & 0xffff_ffff) as egl::Attrib,
+                    high,
+                    (plane.modifier >> 32) as egl::Attrib,
+                ]);
+            }
         }
         attributes.push(egl::ATTRIB_NONE);
         // SAFETY: an image of a buffer is made without a context nor a client buffer.
@@ -249,6 +273,15 @@ impl Painter {
             )
         }
         .context("the driver cannot draw from the decoder's buffer")
+    }
+
+    /// Fails with the last error of OpenGL, if there is one.
+    fn check(&self, what: &str) -> anyhow::Result<()> {
+        // SAFETY: the context is current.
+        match unsafe { self.gl.get_error() } {
+            glow::NO_ERROR => Ok(()),
+            error => bail!("cannot {what}: OpenGL error {error:#x}"),
+        }
     }
 
     /// Makes a texture and binds it, with room for one sample a pixel if it has a `size`.
@@ -310,11 +343,8 @@ impl Painter {
             }
             gl.active_texture(glow::TEXTURE0);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
-            match gl.get_error() {
-                glow::NO_ERROR => Ok(()),
-                error => bail!("cannot draw the picture: OpenGL error {error:#x}"),
-            }
         }
+        self.check("draw the picture")
     }
 
     fn replace(&mut self, shown: Option<Shown>) {

@@ -78,10 +78,11 @@ jobs:
         uses: ./.github/actions/changes
         with:
           related: |-
-            ^\.github/actions/changes/
+            ^\.github/actions/(changes|packages|workspace)/
             ^\.github/workflows/tests\.yml$
             ^crates/hearth-(decoder|gamestream)/
             ^libraries/
+            ^rust-toolchain\.toml$
             ^xtask/src/(cores|licenses)/
       - uses: ./.github/actions/workspace
         with:

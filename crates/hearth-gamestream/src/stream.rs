@@ -129,7 +129,8 @@ pub struct ControllerState {
 /// Most controllers that Sunshine takes.
 pub const CONTROLLERS: u8 = 16;
 
-/// A game of a computer that is played here, opened and dropped on one thread. Dropping it leaves the game open there.
+/// A game of a computer that is played here, opened and dropped on one thread. Dropping it
+/// leaves the game open there.
 pub struct Stream {
     open: OpenStream,
     /// A bit for each controller that was announced.

@@ -1,6 +1,6 @@
 [package]
 name = "hearth-remote"
-description = "Plays a game of a paired computer: its picture, its sound and the controllers."
+description = "Draws the picture of a game of a paired computer."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

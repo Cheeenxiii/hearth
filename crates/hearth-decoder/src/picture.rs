@@ -55,7 +55,7 @@ pub enum Planes<'a> {
     /// Y, then U and V at half the width and height.
     Memory([MemoryPlane<'a>; 3]),
     /// Y, then U and V, together or apart, as the GPU lays them out.
-    Gpu(Vec<GpuPlane<'a>>),
+    Gpu(Vec<GpuLayer<'a>>),
 }
 
 pub struct MemoryPlane<'a> {
@@ -65,10 +65,16 @@ pub struct MemoryPlane<'a> {
     pub pitch: usize,
 }
 
-pub struct GpuPlane<'a> {
-    pub buffer: BorrowedFd<'a>,
+/// Samples in the memory of the GPU.
+pub struct GpuLayer<'a> {
     /// `DRM_FORMAT_*`.
     pub format: u32,
+    /// Up to four: the samples, and what the GPU needs to read them when it compressed them.
+    pub planes: Vec<GpuPlane<'a>>,
+}
+
+pub struct GpuPlane<'a> {
+    pub buffer: BorrowedFd<'a>,
     pub modifier: u64,
     pub offset: u32,
     pub pitch: u32,
@@ -114,7 +120,7 @@ impl Picture {
 
     pub fn planes(&self) -> Planes<'_> {
         if self.on_gpu {
-            Planes::Gpu(self.gpu_planes())
+            Planes::Gpu(self.gpu_layers())
         } else {
             Planes::Memory([0, 1, 2].map(|plane| self.memory_plane(plane)))
         }
@@ -139,26 +145,30 @@ impl Picture {
         MemoryPlane { samples, pitch }
     }
 
-    fn gpu_planes(&self) -> Vec<GpuPlane<'_>> {
+    fn gpu_layers(&self) -> Vec<GpuLayer<'_>> {
         // SAFETY: a frame mapped to `drm_prime` has its description there.
         let picture = unsafe { &*self.frame.fields().data[0].cast::<DrmFrame>() };
         let count = |count: i32| usize::try_from(count).unwrap_or(0);
+        let objects = &picture.objects[..count(picture.object_count).min(picture.objects.len())];
         let layers = picture.layers.iter().take(count(picture.layer_count));
         layers
-            .flat_map(|layer| {
-                let planes = layer.planes.iter().take(count(layer.plane_count));
-                planes.filter_map(|plane| {
-                    let object = &picture.objects[..count(picture.object_count)]
-                        .get(usize::try_from(plane.object).ok()?)?;
-                    Some(GpuPlane {
-                        // SAFETY: the descriptor is open for as long as the frame.
-                        buffer: unsafe { BorrowedFd::borrow_raw(object.fd) },
-                        format: layer.format,
-                        modifier: object.modifier,
-                        offset: plane.offset.try_into().ok()?,
-                        pitch: plane.pitch.try_into().ok()?,
+            .map(|layer| GpuLayer {
+                format: layer.format,
+                planes: layer
+                    .planes
+                    .iter()
+                    .take(count(layer.plane_count))
+                    .filter_map(|plane| {
+                        let object = objects.get(usize::try_from(plane.object).ok()?)?;
+                        Some(GpuPlane {
+                            // SAFETY: the descriptor is open for as long as the frame.
+                            buffer: unsafe { BorrowedFd::borrow_raw(object.fd) },
+                            modifier: object.modifier,
+                            offset: plane.offset.try_into().ok()?,
+                            pitch: plane.pitch.try_into().ok()?,
+                        })
                     })
-                })
+                    .collect(),
             })
             .collect()
     }

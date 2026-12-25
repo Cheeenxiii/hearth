@@ -16,6 +16,8 @@ const LIBVA: &str = "libva.so.2";
 
 /// `AVERROR(EAGAIN)`: the decoder needs more before it gives a picture.
 pub const AGAIN: c_int = -11;
+/// `AVERROR(ENOSYS)`: the GPU refuses a stream that the processor does not decode either.
+pub const NOT_IMPLEMENTED: c_int = -38;
 pub const MAP_READ: c_int = 1;
 /// `AV_NUM_DATA_POINTERS`.
 const PLANES: usize = 8;

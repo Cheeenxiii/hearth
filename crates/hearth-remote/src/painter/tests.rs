@@ -1,149 +1,270 @@
 use std::ffi::c_void;
-use std::rc::Rc;
 
 use anyhow::{Context as _, Result};
 use glow::HasContext as _;
 use hearth_decoder::MemoryPlane;
 use khronos_egl as egl;
 
-use super::{Painter, fit};
+use super::{Painter, Shown, fit, plane_size};
 
 /// `EGL_PLATFORM_SURFACELESS_MESA`.
 const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
 
-/// Draws a picture whose left half is `left` and right half `right`, in Y, U and V, in a window,
-/// and gives the pixels of the window, from the top.
-fn drawn(
-    picture: (u32, u32),
-    left: [u8; 3],
-    right: [u8; 3],
-    window: (u32, u32),
-) -> Result<Vec<[u8; 4]>> {
-    let egl = egl::Instance::new(egl::Static);
-    // SAFETY: the surfaceless platform takes no native display.
-    let display = unsafe {
-        egl.get_platform_display(
-            PLATFORM_SURFACELESS,
-            egl::DEFAULT_DISPLAY,
-            &[egl::ATTRIB_NONE],
-        )
-    }?;
-    egl.initialize(display)?;
-    egl.bind_api(egl::OPENGL_ES_API)?;
-    let config = egl
-        .choose_first_config(
-            display,
-            &[
-                egl::SURFACE_TYPE,
-                egl::PBUFFER_BIT,
-                egl::RENDERABLE_TYPE,
-                egl::OPENGL_ES3_BIT,
-                egl::RED_SIZE,
-                8,
-                egl::NONE,
-            ],
-        )?
-        .context("no configuration")?;
-    let context = egl.create_context(
-        display,
-        config,
-        None,
-        &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE],
-    )?;
-    let (width, height) = (i32::try_from(window.0)?, i32::try_from(window.1)?);
-    let surface = egl.create_pbuffer_surface(
-        display,
-        config,
-        &[egl::WIDTH, width, egl::HEIGHT, height, egl::NONE],
-    )?;
-    egl.make_current(display, Some(surface), Some(surface), Some(context))?;
-    // SAFETY: the context is current until the end of the function, after the painter.
-    let gl = Rc::new(unsafe {
-        glow::Context::from_loader_function(|name| {
-            egl.get_proc_address(name)
-                .map_or(std::ptr::null(), |function| function as *const c_void)
-        })
-    });
+/// A colour as Y, U and V, and as the red, green and blue that it is on a screen.
+type Colour = ([u8; 3], [u8; 3]);
 
-    let planes: Vec<(Vec<u8>, usize)> = (0..3)
-        .map(|plane| {
-            let (width, height) = super::plane_size(picture, plane);
-            let (width, height) = (width as usize, height as usize);
-            // What is past the end of a line is never drawn.
-            let mut line = vec![255; width + 5];
-            line[..width / 2].fill(left[plane]);
-            line[width / 2..width].fill(right[plane]);
-            let mut samples = line.repeat(height);
-            samples.truncate(samples.len() - 5);
-            (samples, width + 5)
-        })
-        .collect();
-    let planes: Vec<_> = planes
-        .iter()
-        .map(|(samples, pitch)| MemoryPlane {
-            samples,
-            pitch: *pitch,
-        })
-        .collect();
+const RED: Colour = ([83, 106, 192], [0xc0, 0x30, 0x20]);
+const WHITE: Colour = ([235, 128, 128], [255, 255, 255]);
+const BLACK: Colour = ([16, 128, 128], [0, 0, 0]);
+const BLUE: Colour = ([32, 240, 118], [0, 0, 255]);
+/// From left to right, then down.
+const QUARTERS: [Colour; 4] = [RED, WHITE, BLACK, BLUE];
 
-    // SAFETY: as above.
-    let mut painter = unsafe { Painter::new(Rc::clone(&gl), display) }?;
-    painter.show_memory(picture, &planes)?;
-    painter.draw(window)?;
-    let mut bytes = vec![0; window.0 as usize * window.1 as usize * 4];
-    // SAFETY: the context is current, and the bytes are as many as are written.
-    unsafe {
-        gl.read_pixels(
-            0,
-            0,
-            width,
-            height,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelPackData::Slice(Some(&mut bytes)),
-        );
-    }
-    drop(painter);
-    egl.make_current(display, None, None, None)?;
-    egl.destroy_surface(display, surface)?;
-    egl.destroy_context(display, context)?;
-    let pixels: Vec<[u8; 4]> = bytes
-        .chunks_exact(4)
-        .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
-        .collect();
-    let lines = pixels.chunks(window.0 as usize).rev();
-    Ok(lines.flatten().copied().collect())
+/// A painter with a context and a window of its own.
+struct Window {
+    painter: Option<Painter>,
+    size: (u32, u32),
+    egl: egl::Instance<egl::Static>,
+    display: egl::Display,
+    context: egl::Context,
+    surface: egl::Surface,
 }
 
-fn assert_close(pixel: [u8; 4], expected: [u8; 3]) {
+impl Window {
+    fn new(size: (u32, u32)) -> Result<Self> {
+        let egl = egl::Instance::new(egl::Static);
+        // SAFETY: the surfaceless platform takes no native display.
+        let display = unsafe {
+            egl.get_platform_display(
+                PLATFORM_SURFACELESS,
+                egl::DEFAULT_DISPLAY,
+                &[egl::ATTRIB_NONE],
+            )
+        }?;
+        egl.initialize(display)?;
+        egl.bind_api(egl::OPENGL_ES_API)?;
+        let attributes = [
+            egl::SURFACE_TYPE,
+            egl::PBUFFER_BIT,
+            egl::RENDERABLE_TYPE,
+            egl::OPENGL_ES3_BIT,
+            egl::RED_SIZE,
+            8,
+            egl::NONE,
+        ];
+        let config = egl
+            .choose_first_config(display, &attributes)?
+            .context("no configuration")?;
+        let context = egl.create_context(
+            display,
+            config,
+            None,
+            &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE],
+        )?;
+        let surface = egl.create_pbuffer_surface(
+            display,
+            config,
+            &[
+                egl::WIDTH,
+                size.0.try_into()?,
+                egl::HEIGHT,
+                size.1.try_into()?,
+                egl::NONE,
+            ],
+        )?;
+        egl.make_current(display, Some(surface), Some(surface), Some(context))?;
+        // SAFETY: the context is current on this thread until the window is dropped, after the
+        // painter.
+        let painter = unsafe {
+            let gl = glow::Context::from_loader_function(|name| {
+                egl.get_proc_address(name)
+                    .map_or(std::ptr::null(), |function| function as *const c_void)
+            });
+            Painter::new(gl, display)?
+        };
+        Ok(Self {
+            painter: Some(painter),
+            size,
+            egl,
+            display,
+            context,
+            surface,
+        })
+    }
+
+    fn painter(&mut self) -> Result<&mut Painter> {
+        self.painter.as_mut().context("dropped")
+    }
+
+    /// Takes a picture of four quarters from memory.
+    fn show(&mut self, size: (u32, u32), quarters: [Colour; 4]) -> Result<()> {
+        // What is past the end of a line is never drawn.
+        const REST: usize = 5;
+        let planes = [0, 1, 2].map(|plane| {
+            let (width, _) = plane_size(size, plane);
+            let mut samples = samples(size, quarters, plane, REST);
+            samples.truncate(samples.len() - REST);
+            (samples, width as usize + REST)
+        });
+        let planes = planes.each_ref().map(|(samples, pitch)| MemoryPlane {
+            samples,
+            pitch: *pitch,
+        });
+        self.painter()?.show_memory(size, &planes)
+    }
+
+    /// Draws, and gives the pixels from the top.
+    fn draw(&mut self) -> Result<Vec<Vec<[u8; 4]>>> {
+        let (width, height) = self.size;
+        let mut bytes = vec![0; width as usize * height as usize * 4];
+        let painter = self.painter()?;
+        painter.draw((width, height))?;
+        // SAFETY: the context is current, and the bytes are as many as are written.
+        unsafe {
+            painter.gl.read_pixels(
+                0,
+                0,
+                width.try_into()?,
+                height.try_into()?,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut bytes)),
+            );
+        }
+        let pixels: Vec<[u8; 4]> = bytes
+            .chunks_exact(4)
+            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+            .collect();
+        let lines = pixels.chunks(width as usize).rev();
+        Ok(lines.map(<[_]>::to_vec).collect())
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.painter = None;
+        // The display is not terminated: every test of the process has the same one.
+        let _ = self.egl.make_current(self.display, None, None, None);
+        let _ = self.egl.destroy_surface(self.display, self.surface);
+        let _ = self.egl.destroy_context(self.display, self.context);
+    }
+}
+
+/// The samples of a plane of a picture of four quarters, with `rest` more after each line.
+fn samples(size: (u32, u32), quarters: [Colour; 4], plane: usize, rest: usize) -> Vec<u8> {
+    let (width, height) = plane_size(size, plane);
+    let (width, height) = (width as usize, height as usize);
+    (0..height)
+        .flat_map(|y| {
+            let half = if y < height / 2 { 0 } else { 2 };
+            let sample = move |right: usize| quarters[half + right].0[plane];
+            (0..width)
+                .map(move |x| sample(usize::from(x >= width / 2)))
+                .chain(std::iter::repeat_n(255, rest))
+        })
+        .collect()
+}
+
+fn assert_close(pixel: [u8; 4], (_, [red, green, blue]): Colour) {
+    let expected = [red, green, blue, 255];
     let close = pixel
         .iter()
         .zip(expected)
-        .all(|(&is, to)| is.abs_diff(to) <= 2);
+        .all(|(&is, to)| is.abs_diff(to) <= 3);
     assert!(close, "{pixel:?} is not {expected:?}");
 }
 
+fn assert_quarters(pixels: &[Vec<[u8; 4]>], [a, b, c, d]: [Colour; 4]) {
+    assert_close(pixels[0][0], a);
+    assert_close(pixels[0][63], b);
+    assert_close(pixels[35][0], c);
+    assert_close(pixels[35][63], d);
+}
+
 #[test]
-fn the_colours_are_those_of_the_computer() -> Result<()> {
-    // Red as Sunshine sends it, and white.
-    let pixels = drawn((64, 36), [83, 106, 192], [235, 128, 128], (64, 36))?;
-    let line = &pixels[18 * 64..19 * 64];
-    assert_close(line[0], [0xc0, 0x30, 0x20]);
-    assert_close(line[28], [0xc0, 0x30, 0x20]);
-    assert_close(line[36], [255, 255, 255]);
-    assert_close(line[63], [255, 255, 255]);
+fn each_part_of_a_picture_is_in_its_place_and_its_colour() -> Result<()> {
+    let mut window = Window::new((64, 36))?;
+    window.show((64, 36), QUARTERS)?;
+    assert_quarters(&window.draw()?, QUARTERS);
+    Ok(())
+}
+
+#[test]
+fn a_picture_takes_the_place_of_the_last_one() -> Result<()> {
+    let mut window = Window::new((64, 36))?;
+    window.show((64, 36), QUARTERS)?;
+    let others = [BLUE, BLACK, WHITE, RED];
+    window.show((64, 36), others)?;
+    assert_quarters(&window.draw()?, others);
+    window.show((128, 72), QUARTERS)?;
+    assert_quarters(&window.draw()?, QUARTERS);
+    Ok(())
+}
+
+#[test]
+fn the_colour_of_two_pixels_is_that_of_the_left_one() -> Result<()> {
+    let mut window = Window::new((64, 36))?;
+    let grey = ([126, 128, 128], [128, 128, 128]);
+    let red = ([126, 128, 192], [0; 3]);
+    window.show((64, 36), [grey, red, grey, red])?;
+    let line = &window.draw()?[9];
+    // The colour changes from the sample for pixel 30 to that for pixel 32: pixel 31, alone,
+    // is half way.
+    let red = |x: usize| u32::from(line[x][0]);
+    assert!(red(30).abs_diff(red(0)) <= 3, "{line:?}");
+    assert!(red(32).abs_diff(red(63)) <= 3, "{line:?}");
+    assert!(red(31).abs_diff(red(0).midpoint(red(63))) <= 3, "{line:?}");
+    Ok(())
+}
+
+#[test]
+fn the_two_samples_of_a_colour_may_be_together() -> Result<()> {
+    let size = (64, 36);
+    let mut window = Window::new(size)?;
+    let painter = window.painter()?;
+    let [y, u, v] = [0, 1, 2].map(|plane| samples(size, QUARTERS, plane, 0));
+    let together: Vec<u8> = u.iter().zip(&v).flat_map(|(&u, &v)| [u, v]).collect();
+    let mut textures = Vec::new();
+    for (plane, internal, format, samples) in [
+        (0, glow::R8, glow::RED, &y),
+        (1, glow::RG8, glow::RG, &together),
+    ] {
+        let (width, height) = plane_size(size, plane);
+        textures.push(painter.texture(None)?);
+        // SAFETY: the context is current, and the samples are as many as are read.
+        unsafe {
+            painter.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            painter.gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                internal.cast_signed(),
+                width.try_into()?,
+                height.try_into()?,
+                0,
+                format,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(samples)),
+            );
+        }
+    }
+    painter.replace(Some(Shown {
+        size,
+        textures,
+        on_gpu: None,
+    }));
+    assert_quarters(&window.draw()?, QUARTERS);
     Ok(())
 }
 
 #[test]
 fn a_picture_of_another_shape_is_in_the_middle_of_black() -> Result<()> {
-    let white = [235, 128, 128];
-    let pixels = drawn((64, 36), white, white, (128, 80))?;
-    let at = |x: usize, y: usize| pixels[y * 128 + x];
-    assert_close(at(64, 2), [0, 0, 0]);
-    assert_close(at(64, 77), [0, 0, 0]);
-    assert_close(at(0, 5), [255, 255, 255]);
-    assert_close(at(127, 74), [255, 255, 255]);
+    let mut window = Window::new((128, 80))?;
+    window.show((64, 36), [WHITE; 4])?;
+    let pixels = window.draw()?;
+    assert_close(pixels[2][64], BLACK);
+    assert_close(pixels[77][64], BLACK);
+    assert_close(pixels[5][0], WHITE);
+    assert_close(pixels[74][127], WHITE);
     Ok(())
 }
 

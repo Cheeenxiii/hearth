@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 pub use gpu::Gpu;
 pub use library::{Library, PATH};
-pub use picture::{GpuPlane, MemoryPlane, Picture, Planes};
+pub use picture::{GpuLayer, GpuPlane, MemoryPlane, Picture, Planes};
 
-use library::{AGAIN, Context, Packet};
+use library::{AGAIN, Context, NOT_IMPLEMENTED, Packet};
 use picture::OwnedFrame;
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -32,6 +32,7 @@ pub enum Error {
     /// The stream leaves out what this one is drawn from.
     #[error("no picture came out of the decoder")]
     NoPicture,
+    /// It never will: only another decoder, or another stream, helps.
     #[error("the GPU does not decode this stream")]
     NotOnGpu,
     #[error("there is no memory left for a picture")]
@@ -83,7 +84,8 @@ impl Decoder {
             context,
             on_gpu: gpu.is_some(),
         };
-        // A damaged picture is an error where the decoder sees it, rather than a wrong one.
+        // Reports the damage that it finds. It finds none in a picture of H.264 in several
+        // slices: that pictures come whole is the work of the protocol.
         this.set(c"err_detect", c"+explode")?;
         // The processor shares out the slices of one picture rather than several pictures,
         // which would each wait for the next.
@@ -111,13 +113,13 @@ impl Decoder {
         })
     }
 
-    /// Decodes one picture as it was encoded. After an error, the next one has to be whole.
+    /// Decodes one picture as it was encoded. After an error, but for
+    /// [`Error::NotOnGpu`], the next one has to be whole.
     pub fn decode(&mut self, data: &[u8]) -> Result<Picture> {
         let packet = OwnedPacket::new(&self.library, data)?;
         let codecs = &self.library.codecs;
         // SAFETY: the context is open, and it takes a reference of its own to the packet.
-        self.library
-            .check(unsafe { (codecs.send)(self.context.as_ptr(), packet.packet.as_ptr()) })?;
+        self.check(unsafe { (codecs.send)(self.context.as_ptr(), packet.packet.as_ptr()) })?;
         let mut newest = None;
         loop {
             let frame = OwnedFrame::new(&self.library)?;
@@ -126,10 +128,17 @@ impl Decoder {
             if status == AGAIN {
                 break;
             }
-            self.library.check(status)?;
+            self.check(status)?;
             newest = Some(frame);
         }
         Picture::new(newest.ok_or(Error::NoPicture)?, self.on_gpu)
+    }
+
+    fn check(&self, status: c_int) -> Result<()> {
+        if status == NOT_IMPLEMENTED {
+            return Err(Error::NotOnGpu);
+        }
+        self.library.check(status)
     }
 }
 
