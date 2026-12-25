@@ -12,7 +12,7 @@ without it. It then shows a white window and plays until it is stopped. The
 - `picture`, beside the program: one more byte each time it starts, once its
   first picture is with the compositor;
 - `played`, in the home directory: one more byte every 100 ms;
-- `presses`, there too: one more byte each time a button of the first
+- `presses`, there too: one more byte each time a button of any
   controller goes down, as `/dev/input` reports it.
 
 It plays a tone of 440 Hz as long as it runs, for the harness to hear. Of the
