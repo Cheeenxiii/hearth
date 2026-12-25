@@ -158,12 +158,25 @@ fn display_gpu(seat: &str) -> anyhow::Result<PathBuf> {
 }
 
 fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
+    Ok(!connectors(gpu)?.is_empty())
+}
+
+/// Whether a display may be on `gpu`. The kernel does not know before it has first looked.
+fn may_have_display(gpu: &Path) -> std::io::Result<bool> {
+    Ok(connectors(gpu)?.iter().any(|connector| {
+        connector
+            .attribute_value("status")
+            .is_some_and(|status| status != "disconnected")
+    }))
+}
+
+fn connectors(gpu: &Path) -> std::io::Result<Vec<Device>> {
     let device = Device::from_devnum(DeviceType::Character, std::fs::metadata(gpu)?.rdev())?;
     let mut connectors = Enumerator::new()?;
     connectors.match_parent(&device)?;
     connectors.match_subsystem("drm")?;
     connectors.match_property("DEVTYPE", "drm_connector")?;
-    Ok(connectors.scan_devices()?.next().is_some())
+    Ok(connectors.scan_devices()?.collect())
 }
 
 impl Drm {
@@ -376,11 +389,13 @@ impl Drm {
         }
     }
 
-    /// The GPU that drives the displays, unless it is the open one.
+    /// The GPU that drives the displays, unless the open one is to stay: it is that
+    /// GPU, or that GPU has no display either.
     fn gpu_to_open(&self) -> anyhow::Result<Option<PathBuf>> {
         let path = display_gpu(&self.session.seat())?;
-        let is_open = self.gpu.is_some() && DrmNode::from_path(&path)? == self.node;
-        Ok((!is_open).then_some(path))
+        let stays = self.gpu.is_some()
+            && (DrmNode::from_path(&path)? == self.node || !may_have_display(&path)?);
+        Ok((!stays).then_some(path))
     }
 
     fn session_event(&mut self, hearth: &mut Hearth, event: SessionEvent) {
@@ -412,6 +427,7 @@ impl Drm {
                 gpu.retired.clear();
                 gpu.keep_dark_outputs_off();
                 self.scan_connectors(hearth);
+                self.leave_dark_gpu(hearth);
                 hearth.queue_redraw_all();
             }
         }

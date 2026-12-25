@@ -8,6 +8,7 @@ ENV{DEVTYPE}!="drm_connector", GOTO="hearth_gpu_end"
 
 # The firmware's framebuffer goes when the driver of the card that shows it loads. Until
 # then, neither it nor another card, as that of the processor, is the one to wait for.
+DRIVERS=="simple-framebuffer", GOTO="hearth_gpu_end"
 TEST=="/sys/bus/platform/drivers/simple-framebuffer/simple-framebuffer.0", GOTO="hearth_gpu_end"
 
 TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/hearth/gpu"
