@@ -17,7 +17,8 @@ options=(!strip !debug)
 source=("https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz")
 sha256sums=(59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6)
 
-# The commands that wake each panel, from ROCKNIX (GPL-2.0).
+# The commands that wake each panel, from ROCKNIX, whose own files are under the GPL-2.0.
+# It says nothing more of these: who made them, and from what, is unverified.
 _rocknix=https://raw.githubusercontent.com/ROCKNIX/distribution/39580f60ab8815971d4cdc4d7b3c742fa5ab6cf7
 _panels=(rg28xx rg34xx rg34xx-sp rg34xx-sp-v2 rg35xx-plus
          rg35xx-plus-rev6 rg35xx-sp-v2 rg40xx rg40xx-v2 rgcubexx)
@@ -70,4 +71,6 @@ package() {
     install -D --mode 0644 --target-directory "$modules/dtb/allwinner" \
         arch/arm64/boot/dts/allwinner/sun50i-h700-*.dtb
     install -D --mode 0644 --target-directory "$pkgdir/usr/lib/firmware/panels" "$srcdir"/*.panel
+    install -d "$pkgdir/usr/share/licenses/$pkgname"
+    cp --recursive COPYING LICENSES "$pkgdir/usr/share/licenses/$pkgname"
 }

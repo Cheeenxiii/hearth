@@ -6,7 +6,7 @@ Status: accepted (2026-12-24); what is not built yet is at the [end](#built). De
 Level 4 of the tests is "a self-test USB drive", for the day a real machine exists, and nothing said more. The first tries will be on machines that nobody working on Hearth can reach, and the first ARM ones are expected to fail early: a dark screen, no USB, no Wi-Fi. Their owner has a controller and perhaps a camera, neither a terminal nor a network. A failure that leaves no trace costs a session and teaches nothing.
 
 ## Decision
-**The drive starts the image itself**, through a profile of its kernel image, as the installation medium does. What is tested is the system that would be installed, byte for byte. `cargo xtask self-test` makes it from any image, for either processor.
+**The drive starts the image itself**, through a profile of its kernel image, as the installation medium does. What is tested is the system that would be installed, byte for byte. `cargo xtask self-test` makes it from any image, for either processor. For a machine that starts from a card with its own boot loader, `cargo xtask card --self-test` makes the card ([0069](0069-a-family-with-a-kernel-of-its-own.md)).
 
 **It changes nothing on the machine by itself.** The state is in memory, no partition is created or formatted, and the machine's own disks are mounted read-only at most. The units of systemd that leave something in the firmware or in the TPM are off: the token of the boot loader, the request of a factory reset, the record of a hibernated system, saved crash reports, keys. What the player asks for still applies: a time set in Settings goes to the machine's clock.
 

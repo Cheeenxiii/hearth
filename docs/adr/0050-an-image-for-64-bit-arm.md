@@ -1,6 +1,6 @@
 # 0050: One image for 64-bit ARM, built like the other
 
-Status: accepted (2026-12-24). Amends [0001](0001-mkosi-on-pinned-arch.md) (where the packages come from), [0005](0005-four-level-cloud-validation.md) (level 3 on ARM) and [0045](0045-one-kernel-with-a-tracked-series.md) (the kernel, until its series exists)
+Status: accepted (2026-12-24). Amended by [0069](0069-a-family-with-a-kernel-of-its-own.md) (a family whose kernel must differ has an image of its own). Amends [0001](0001-mkosi-on-pinned-arch.md) (where the packages come from), [0005](0005-four-level-cloud-validation.md) (level 3 on ARM) and [0045](0045-one-kernel-with-a-tracked-series.md) (the kernel, until its series exists)
 
 ## Context
 Hearth's code, its shell and its cores are compiled and tested on ARM, but there was no image to start. Three things were open: Arch has no official ARM port, most small ARM machines have no UEFI, and nobody had shown that the return to the previous version works without one.
@@ -19,7 +19,7 @@ Hearth's code, its shell and its cores are compiled and tested on ARM, but there
 | Machines with UEFI | As a PC | What their graphics allow |
 | Chromebooks with a Snapdragon 7c (`trogdor`) | ChromeOS firmware in developer mode, then U-Boot in a ChromeOS kernel partition ([0082](0082-how-a-chromebook-starts.md), not tried on a machine) | Every core: OpenGL ES 3.2 |
 | Raspberry Pi 4 | U-Boot, as a file of the boot partition | All but the Nintendo 3DS: OpenGL ES 3.1 |
-| Anbernic with an Allwinner H700 | U-Boot, 256 KiB into the card | All but the Nintendo 3DS. Its screen stays dark with the official kernel: the device trees of 7.4 still describe neither the display engine nor the panel ([#259](https://github.com/hearth-console/hearth/issues/259)) |
+| Anbernic with an Allwinner H700 | U-Boot, 128 KiB into the card, with a kernel and an image of its own, because its screen stays dark with the official kernel ([0069](0069-a-family-with-a-kernel-of-its-own.md), not tried on a machine) | All but the Nintendo 3DS |
 
 - **The Raspberry Pi 3 is not one of them.** Its graphics stop at [OpenGL ES 2.0](https://docs.mesa3d.org/drivers/vc4.html), and the game host needs 3.0: the interface may start, no game would. It can serve to try the start and the memory use on a small machine.
 - What each machine plays is read in the documentation of Mesa and in [0040](0040-cores-that-draw-with-the-gpu.md), not tried.
@@ -53,4 +53,3 @@ By hand, before the image was in the repository, in a VM of QEMU without KVM, wi
 
 ## What would change it
 - An official ARM port of Arch, or a complete Holo Core: its snapshots replace ours.
-- A family whose kernel needs more patches than 0045 allows gets the image of its own that #259 describes.

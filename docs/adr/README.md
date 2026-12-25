@@ -48,12 +48,12 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted, amended |
 | [0043](0043-cores-that-draw-with-vulkan.md) | Cores may draw with Vulkan, and the host copies their picture into its own texture | accepted |
 | [0044](0044-confirm-follows-the-controller.md) | Confirm is the button the controller's maker uses, unless the player keeps the bottom one | accepted |
-| [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted, amended by 0050 |
+| [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted, amended by 0050 and 0069 |
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted, amended by 0070 |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 and 0070 |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
 | [0049](0049-updates-over-the-network.md) | Updates over the network come from the latest release, by the path of the USB drive | accepted, extended by 0060 |
-| [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted, amended by 0059, completed by 0082 |
+| [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted, amended by 0059 and 0069, completed by 0082 |
 | [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted, amended by 0056 and 0070 |
 | [0052](0052-hearths-own-apps.md) | Hearth offers its own apps, from a signed list | accepted, amended |
 | [0053](0053-catalogues-for-every-player.md) | Catalogues are open to every player, player engines stay in developer mode | accepted |

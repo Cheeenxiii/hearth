@@ -1,13 +1,13 @@
 //! Families of machines whose image has packages of its own (ADR 0069), and the cards that
 //! start them.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 
-use crate::{image, recreate_dir, repo_root, run_command, spawn_error};
+use crate::{image, recreate_dir, repo_root, run_command, self_test, spawn_error};
 
 #[derive(clap::Args)]
 pub struct CardArgs {
@@ -18,6 +18,10 @@ pub struct CardArgs {
     /// Disk image to start [default: out/image/<family>/prod/hearth.raw]
     #[arg(long, value_name = "PATH")]
     image: Option<PathBuf>,
+    /// Make the card that tests the machine and holds its report (ADR 0061), rather than a
+    /// console's.
+    #[arg(long)]
+    self_test: bool,
 }
 
 /// `cargo xtask card`: makes the image to write to a card for one machine.
@@ -41,9 +45,14 @@ pub fn card(args: &CardArgs) -> Result<()> {
         .unwrap_or_else(|| image::output_dir(&root, Some(&args.family), "prod").join("hearth.raw"));
     let dir = root.join("out/card");
     fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
-    let card = dir.join(format!("hearth-{}.raw", args.machine));
-    fs::copy(&image, &card)
-        .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
+    let kind = if args.self_test { "self-test-" } else { "" };
+    let card = dir.join(format!("hearth-{kind}{}.raw", args.machine));
+    if args.self_test {
+        self_test::make(&image, &card)?;
+    } else {
+        fs::copy(&image, &card)
+            .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
+    }
     run_command(
         Command::new(family.sources.join("loaders/write.sh"))
             .arg(&loader)
@@ -93,7 +102,8 @@ impl Family {
         Ok(())
     }
 
-    /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since.
+    /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since. The
+    /// script finds this program in `XTASK`.
     fn build_part(&self, part: &str, distribution: &str) -> Result<()> {
         let output = self.output.join(part);
         let marker = self.output.join(format!("{part}.inputs"));
@@ -104,10 +114,12 @@ impl Family {
         recreate_dir(&output)?;
         let work = self.output.join("work");
         recreate_dir(&work)?;
+        let xtask = env::current_exe().context("the path of this program is unknown")?;
         run_command(
             Command::new(self.sources.join(part).join("build.sh"))
                 .arg(&work)
-                .arg(&output),
+                .arg(&output)
+                .env("XTASK", &xtask),
         )?;
         fs::remove_dir_all(&work)
             .with_context(|| format!("failed to remove {}", work.display()))?;

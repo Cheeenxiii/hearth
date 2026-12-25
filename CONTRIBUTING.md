@@ -40,6 +40,16 @@ The third command makes `out/installer/hearth-installer.raw`, a disk image to wr
 
 The last one makes `out/self-test/hearth-self-test.raw`, for a USB drive too. A machine started from it runs Hearth without installing anything, and the drive then holds a [report](docs/adr/0061-a-drive-that-tests-a-machine.md) on it, in a folder that any computer opens. The report names your devices, with some serial numbers and hardware addresses: read it before you publish it.
 
+Some ARM machines need a kernel of their own, and so an image of their own ([ADR 0069](docs/adr/0069-a-family-with-a-kernel-of-its-own.md)). Their recipes and patches are in `image/arm64/<family>/`, and what their image adds is in `image/mkosi.profiles/<family>/`. For the Anbernic handhelds with an Allwinner H700, on a 64-bit ARM machine:
+
+```sh
+cargo xtask image --family h700        # build their kernel, their boot loaders and the image
+cargo xtask card h700 rg35xx-h         # make the card of one of them, named in image/arm64/h700/loaders/machines
+cargo xtask card h700 rg35xx-h --self-test   # the same, as the drive that tests a machine
+```
+
+The first command compiles a whole kernel, and does it again only when the recipes or the packages change. The cards are in `out/card/`. None has started a machine yet: the [guide for a first try](docs/first-try-h700.md) says what to look for.
+
 ## Propose a change
 
 1. Make one change per pull request, on a branch of its own.
