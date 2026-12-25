@@ -46,9 +46,9 @@ The downloader was run without an account, against a local server with two versi
 
 - **A game of GOG or itch.io starts as one from a drive**, without a network. What asks for Galaxy is left out: the program that stands for it, [`comet`](https://github.com/imLinguin/comet), listens on a local port and would run beside each game.
 - **`hearth-gog` speaks to GOG itself**, as `gogdl` does. The functions of `gogdl` hide failures, print on the standard output that the contract uses, and try without end, so as a library they would need a workaround for each. The program asks for new addresses when they expire, and takes both ways GOG publishes games, the present one and the former.
-- **Some games ask for a script of GOG** when they are installed, or for files of its installer. Those are left out, and how many need them is to be found with real games.
-- **Games that start through DOSBox or ScummVM** are listed as not playable here at first: [0037](0037-the-engine-for-windows-games.md) does not take them.
-- **The Windows version first.** That is the one GOG updates, and the one `hearth-pc` runs. A Linux version is taken when there is no other, and only when it can draw on Wayland and uses the libraries of [0041](0041-recipes.md#the-engine-hearth-native): `hearth-native` then runs it.
+- **Some games ask for a script of GOG** when they are installed, or for files of its installer. The game is installed without them, and how many games need them is to be found with real ones.
+- **Games that start through DOSBox or ScummVM** are refused at first when their installation starts, before their files are downloaded, since GOG's list does not tell them apart: [0037](0037-the-engine-for-windows-games.md) does not take them.
+- **The Windows version first.** That is the one GOG updates, and the one `hearth-pc` runs. `hearth-gog` takes no other. A Linux version of itch.io is taken when there is no other, and only when it can draw on Wayland and uses the libraries of [0041](0041-recipes.md#the-engine-hearth-native): `hearth-native` then runs it.
 - **itch.io lists what can be played here**: a version for Windows or Linux to download. A page to play in a browser is not one. A game whose page does not say that it has a controller is listed with "May need a keyboard or a mouse".
 - **Installers to keep are the way that depends on nobody.** The player can put GOG's installers on a drive and import them ([0054](0054-installers-of-windows-games.md)), without any of this. No installer of a store was tried with it yet.
 
@@ -73,4 +73,4 @@ Whether `hearth-gog` is listed despite those terms is the project owner's decisi
 - The scenario of 0063 covers what is shared. Its test store gains a game without a token, and one with two folders of saves.
 
 ## What would change it
-GOG refusing such programs in words that name them, or its own client. itch.io refusing the code to scan. A Linux version that the player would want over the Windows one.
+GOG refusing such programs in words that name them, or its own client. Terms of itch.io that forbid such a launcher. A Linux version that the player would want over the Windows one.
