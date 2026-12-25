@@ -120,6 +120,10 @@ QtObject {
             return qsTr("Super NES");
         case Shell.MegaDrive:
             return qsTr("Mega Drive");
+        case Shell.MasterSystem:
+            return qsTr("Master System");
+        case Shell.GameGear:
+            return qsTr("Game Gear");
         case Shell.FirstPlayStation:
             return qsTr("PlayStation");
         case Shell.NintendoDs:
@@ -443,6 +447,10 @@ QtObject {
     // A button of a game's own console, as printed on it.
     function gameButton(mark) {
         switch (mark) {
+        case Shell.MarkOne:
+            return "1";
+        case Shell.MarkTwo:
+            return "2";
         case Shell.MarkA:
             return "A";
         case Shell.MarkB:
@@ -473,6 +481,8 @@ QtObject {
             return "R3";
         case Shell.MarkMode:
             return "Mode";
+        case Shell.MarkPause:
+            return "Pause";
         case Shell.MarkSelect:
             return "Select";
         case Shell.MarkStart:

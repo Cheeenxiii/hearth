@@ -2857,6 +2857,14 @@
         <source>The save couldn&apos;t be deleted</source>
         <translation>Impossible de supprimer la sauvegarde</translation>
     </message>
+    <message>
+        <source>Master System</source>
+        <translation>Master System</translation>
+    </message>
+    <message>
+        <source>Game Gear</source>
+        <translation>Game Gear</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>

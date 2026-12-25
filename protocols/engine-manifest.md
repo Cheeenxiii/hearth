@@ -72,8 +72,8 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc`, `gba` and
-`nds` (an LCD), and draws `soft` for the others. It settles that rendering from
+systems `nes`, `snes`, `md`, `sms`, `ps1` (a television), `gb`, `gbc`, `gba`,
+`gg` and `nds` (an LCD), and draws `soft` for the others. It settles that rendering from
 the output the compositor says the game is on and from a short measurement of
 the GPU, before it reports ready if the launch value is `original`, and at the
 first write of `original` otherwise. It settles it again when what it depends on
@@ -249,6 +249,8 @@ and reads controllers as described in [engine input](engine-input.md).
 | `nes` | NES | 1 | Library and import |
 | `snes` | Super NES | 1 | Library and import |
 | `md` | Mega Drive / Genesis | 1 | Library and import |
+| `sms` | Master System | 1 | More consoles |
+| `gg` | Game Gear | 1 | More consoles |
 | `ps1` | PlayStation | 1 | Breadth and dual screen |
 | `nds` | Nintendo DS | 2 | Breadth and dual screen |
 | `3ds` | Nintendo 3DS | 2 | Breadth and dual screen |
@@ -287,8 +289,9 @@ z = "l1"
 | `original` | The position at which the engine reads each button, as `exec` places it. |
 | `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
 
-Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
-`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
+Buttons: `1`, `2`, `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `pause`,
+`cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`,
+`select`, `start`.
 Positions are those of `--button`. Two buttons at one position, in the original
 layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
@@ -330,7 +333,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Master System, Game Gear, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES, Game Gear and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 Each profile has its own save directory for a game,

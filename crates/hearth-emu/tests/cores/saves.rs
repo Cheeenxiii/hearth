@@ -6,10 +6,10 @@
 
 use anyhow::{Context as _, ensure};
 
-use crate::games::{self, Region};
+use crate::games::{self, Region, Sega8Bit};
 use crate::libretro::Memory;
 use crate::machine::Machine;
-use crate::{Core, MESEN, MESEN_S, SERIAL};
+use crate::{Core, GEARSYSTEM_GAME_GEAR, MESEN, MESEN_S, SERIAL};
 
 /// Frames for the game to start and save.
 const FRAMES: usize = 30;
@@ -210,6 +210,78 @@ fn a_game_saved_in_an_eeprom_is_saved() -> anyhow::Result<()> {
         "game.nes",
         nes_rom(16, &program),
         &[0x2000 + usize::from(AT)],
+    )
+}
+
+/// The game talks to the 93C46 EEPROM of its cartridge as to the chip, one bit
+/// at a time: a write that the chip must refuse, a read, then a write once the
+/// chip allows it.
+#[test]
+fn a_game_gear_game_saved_in_an_eeprom_is_saved() -> anyhow::Result<()> {
+    /// The CRC-32 of "World Series Baseball '95", whose cartridge has the chip.
+    const WITH_EEPROM: u32 = 0x578A_8A38;
+    const AT: u16 = 0x07;
+    const DATA: u8 = 0x01;
+    const CLOCK: u8 = 0x02;
+    const SELECT: u8 = 0x04;
+    // Commands: a start bit, two bits of operation and six of address.
+    const START: u16 = 1 << 8;
+    const READ: u16 = START | 0b10 << 6 | AT;
+    const WRITE: u16 = START | 0b01 << 6 | AT;
+    const ALLOW_WRITES: u16 = START | 0b11 << 4;
+    let bus = |lines: u8| [0x3E, lines, 0x32, 0x00, 0x80]; // ld a, lines; ld [$8000], a
+    let bit = |data: u8| [bus(SELECT | data), bus(SELECT | CLOCK | data)].concat();
+    let command = |command: u16| {
+        (0..9)
+            .rev()
+            .flat_map(|i| bit(if command >> i & 1 == 1 { DATA } else { 0 }))
+            .collect::<Vec<u8>>()
+    };
+    // Shifts one bit of the chip into hl.
+    let receive_bit = [
+        &bit(0)[..],
+        &[0x3A, 0x00, 0x80], // ld a, [$8000]
+        &[0x1F],             // rra
+        &[0xED, 0x6A],       // adc hl, hl
+    ]
+    .concat();
+    // Shifts one bit of hl out to the chip.
+    let send_bit = [
+        &[0x29][..],         // add hl, hl
+        &[0x3E, 0x00],       // ld a, 0
+        &[0x17],             // rla
+        &[0xF6, SELECT],     // or SELECT
+        &[0x32, 0x00, 0x80], // ld [$8000], a
+        &[0xF6, CLOCK],      // or CLOCK
+        &[0x32, 0x00, 0x80], // ld [$8000], a
+    ]
+    .concat();
+    let program = [
+        &[0x3E, 0x08][..],   // ld a, $08
+        &[0x32, 0xFC, 0xFF], // ld [$fffc], a  ; the chip on
+        &command(WRITE),
+        &bit(0).repeat(16),
+        &bus(0),
+        &command(READ),
+        &receive_bit.repeat(16),
+        &bus(0),
+        &[0x2C], // inc l
+        &command(ALLOW_WRITES),
+        &bus(0),
+        &command(WRITE),
+        &send_bit.repeat(16),
+        &bus(0),
+        &[0x18, 0xFE], // spin: jr spin
+    ]
+    .concat();
+    let mut rom = games::sega_8_bit_rom(&[], &program, Sega8Bit::GameGear, Region::America);
+    games::set_crc32(&mut rom, WITH_EEPROM);
+    // The save memory has the low byte of a word first.
+    check(
+        &GEARSYSTEM_GAME_GEAR,
+        "game.gg",
+        rom,
+        &[2 * usize::from(AT)],
     )
 }
 

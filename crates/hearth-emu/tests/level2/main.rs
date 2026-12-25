@@ -1160,7 +1160,7 @@ fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::R
 #[test]
 fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    for system in ["gba", "gbc"] {
+    for system in ["gba", "gbc", "gg"] {
         let session = Session::start()?;
         let game = session.launch_as(system, test_core::CONTENT, &["--picture", "original"])?;
         game.connect()?;
