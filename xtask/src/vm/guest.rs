@@ -572,19 +572,20 @@ ExecStart=/usr/bin/rm /run/hearth/vm-restart-network
 ExecStart=/usr/bin/systemctl restart NetworkManager.service
 ";
 
-/// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
-/// which `bluetooth.py` emulates on the host.
+/// System unit of the wireless scenario: the Bluetooth adapter that `bluetooth.py` emulates on
+/// the host, behind a USB serial converter.
 const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
 
 const ADAPTER_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Bluetooth adapter on a serial port (VM wireless scenario)
+Description=Bluetooth adapter behind a USB serial converter (VM wireless scenario)
 ConditionPathExists=!/etc/initrd-release
 RequiresMountsFor=/run/payload
 
 [Service]
 Type=exec
-ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
+ExecStartPre=/usr/bin/udevadm wait --timeout=60 /dev/ttyUSB0
+ExecStart=/run/payload/radios/btattach --bredr /dev/ttyUSB0 --protocol h4 --speed 115200
 ";
 
 /// Drop-in of the network services in the wireless scenario: they start only once the

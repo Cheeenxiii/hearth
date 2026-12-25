@@ -1,7 +1,9 @@
 # The drives that Hearth prepared for games are the only ones it writes to: these
 # options take the place of those of mount_options.conf (ADR 0057). Programs run
-# from there, as from the console's own storage.
+# from there, as from the console's own storage. They are mounted in /media, apart
+# from the drives in /run/media, which an app may read (ADR 0041).
 ACTION!="remove", SUBSYSTEM=="block", ENV{ID_PART_ENTRY_TYPE}=="e1f4600f-fa75-42a6-bcdd-747b984b9cff", \
   ENV{ID_FS_TYPE}=="ext4", \
+  ENV{UDISKS_FILESYSTEM_SHARED}="1", \
   ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}="rw,nosuid,nodev,noatime", \
   ENV{UDISKS_MOUNT_OPTIONS_ALLOW}="rw,nosuid,nodev,noatime"

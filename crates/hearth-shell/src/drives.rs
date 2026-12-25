@@ -1071,7 +1071,7 @@ mod tests {
         let games = FakeDrive {
             name: "nvme1n1",
             bus: "",
-            mounts_at: Some(Path::new("/run/media/hearth/hearth-games")),
+            mounts_at: Some(Path::new("/media/hearth-games")),
             for_games: Some(ForGames {
                 partition: GAMES_PARTITION,
                 uuid: ID,
@@ -1095,7 +1095,7 @@ mod tests {
         };
         let mounted = GamesPartition {
             id: ID.parse()?,
-            at: Some("/run/media/hearth/hearth-games".into()),
+            at: Some("/media/hearth-games".into()),
             is_damaged: false,
             disk: "nvme1n1".into(),
             is_removable: false,

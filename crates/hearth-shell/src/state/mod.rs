@@ -144,11 +144,13 @@ pub const WAKE_SWALLOW_MS: u64 = 500;
 /// After an event the player did not cause changed what A does, the first A
 /// this soon is swallowed: it was meant for what was there.
 pub const ACCEPT_SWALLOW_MS: u64 = 500;
-/// A game whose picture went is stopped if its unit has not ended by itself
-/// after this long.
+/// A game whose picture went is stopped if its unit has not begun to end by
+/// itself after this long.
 pub const GONE_GRACE_MS: u64 = 5000;
-/// A launch waits this long for the game before it to end, then fails.
-pub const CLOSING_WAIT_MS: u64 = 15_000;
+/// A launch waits this long for the game before it to end, then fails. The
+/// service manager ends a unit sooner, even one whose engine asks for its
+/// minute to write the save.
+pub const CLOSING_WAIT_MS: u64 = 90_000;
 /// HOME still held after this long opens or closes quick access; released
 /// before, it goes home.
 pub const HOME_HOLD_MS: u64 = 500;
@@ -362,6 +364,9 @@ pub enum Input {
     GameFrozen,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,
+    /// The game's unit has begun to end, without the shell having stopped it;
+    /// its engine may still write the save.
+    GameEnding,
     /// The game ended, by itself or after `StopGame`.
     GameExited(Exit),
     /// The supervisor can no longer watch the game unit, which it stopped
@@ -475,6 +480,7 @@ impl Input {
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
                 | Self::GameStopFailed
+                | Self::GameEnding
                 | Self::GameExited(_)
                 | Self::GameLost
                 | Self::Profile(_)
@@ -1022,8 +1028,10 @@ struct Session {
     /// failed.
     stopping: Option<AfterStop>,
     /// The game's picture went, usually with its unit: the shell stops the
-    /// unit at this time if it has not ended by itself.
+    /// unit at this time if it is not ending by itself.
     stop_at: Option<u64>,
+    /// Whether the unit has begun to end by itself.
+    ending: bool,
     /// Why the shell stopped a game the player did not close: the notice of
     /// its end.
     failed: Option<NoticeKind>,
@@ -1051,6 +1059,7 @@ impl Session {
             instance,
             stopping: None,
             stop_at: None,
+            ending: false,
             failed: None,
             launched: false,
             shown: false,
@@ -1059,6 +1068,11 @@ impl Session {
             unrecorded: Duration::ZERO,
             console_busy: false,
         }
+    }
+
+    /// When the shell stops the unit of a game whose picture went.
+    fn stop_due_ms(&self) -> Option<u64> {
+        self.stop_at.filter(|_| !self.ending)
     }
 }
 
@@ -1137,6 +1151,8 @@ pub struct RecoveredGame {
     pub instance: String,
     /// Whether its unit is frozen or its engine paused.
     pub paused: bool,
+    /// Whether its unit has begun to end since.
+    pub ending: bool,
 }
 
 /// Where the console is in a sleep (`docs/design/lifecycle.md`, "Sleep and
@@ -2350,7 +2366,7 @@ impl Shell {
                 Some(AfterStop::Start { by, .. }) => Some(by),
                 Some(AfterStop::Home) | None => None,
             };
-            (session.stop_at, wait)
+            (session.stop_due_ms(), wait)
         });
         [
             stop,
@@ -2938,6 +2954,14 @@ impl Shell {
             Input::GameEffectFailed => self.control_failed(),
             Input::GameFrozen => vec![Effect::StopVibration],
             Input::GameStopFailed => self.stop_failed(),
+            Input::GameEnding => {
+                if let Some(session) = &mut self.session {
+                    session.ending = true;
+                } else if let Some(recovered) = &mut self.recovered {
+                    recovered.ending = true;
+                }
+                Vec::new()
+            }
             Input::GameExited(exit) => self.ended(Some(exit)),
             Input::GoingToSleep => self.going_to_sleep(),
             Input::Woke => self.woke(),
@@ -4178,7 +4202,7 @@ impl Shell {
         effects
     }
 
-    /// Stops the unit of a game whose picture went and that did not end by
+    /// Stops the unit of a game whose picture went and that is not ending by
     /// itself, and fails a launch that has waited too long for the game
     /// before it to end. Neither happens while asleep.
     fn closing_deadlines(&mut self) -> Vec<Effect> {
@@ -4189,8 +4213,9 @@ impl Shell {
         let Some(session) = &mut self.session else {
             return Vec::new();
         };
-        let gone = session.stop_at.take_if(|at| now_ms >= *at).is_some();
+        let gone = session.stop_due_ms().is_some_and(|at| now_ms >= at);
         if gone {
+            session.stop_at = None;
             session.failed = Some(NoticeKind::DisplayFailed);
         }
         if let Some(AfterStop::Start { game, by }) = session.stopping
@@ -5993,8 +6018,10 @@ impl Shell {
     }
 
     /// The open game can no longer be played: the shell leaves it and stops
-    /// its unit, so it never runs hidden. Its end shows `notice`.
+    /// its unit, so it never runs hidden. Its end shows `notice`. A game that
+    /// is ending has not failed: its exit tells how it ended.
     fn game_failed(&mut self, notice: NoticeKind) -> Vec<Effect> {
+        let now_ms = self.now_ms;
         let Some(session) = self
             .session
             .as_mut()
@@ -6004,9 +6031,15 @@ impl Shell {
         };
         let game = session.game;
         session.stopping = Some(AfterStop::Home);
-        session.failed = Some(notice);
+        let effects = if session.ending {
+            session.stop_at = Some(now_ms);
+            Vec::new()
+        } else {
+            session.failed = Some(notice);
+            vec![Effect::StopGame]
+        };
         self.leave_game(self.is_launching(game));
-        vec![Effect::StopGame]
+        effects
     }
 
     /// Leaves a game that ended, or that the shell stops because it failed.
@@ -6220,6 +6253,7 @@ impl Shell {
             game,
             instance,
             paused,
+            ending,
         }) = self.recovered.take()
         else {
             return Vec::new();
@@ -6227,7 +6261,10 @@ impl Shell {
         self.recovering = false;
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
-        self.session = Some(Session::new(game, Some(instance)));
+        self.session = Some(Session {
+            ending,
+            ..Session::new(game, Some(instance))
+        });
         // A game started: the first boot was done, even if its record was lost.
         self.first_boot = None;
         self.tell_save_error();
