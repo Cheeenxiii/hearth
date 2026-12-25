@@ -16,6 +16,7 @@ mod installation;
 mod layers;
 mod progress;
 mod proton;
+mod registry;
 
 use std::fs::File;
 use std::io::Read as _;
@@ -119,6 +120,11 @@ pub struct Install {
     /// writes.
     #[arg(long, value_name = "DIR")]
     staging_dir: PathBuf,
+
+    /// Directory of what the installers of a game wrote, which this one
+    /// updates or adds to.
+    #[arg(long, value_name = "DIR")]
+    content_dir: Option<PathBuf>,
 
     /// The installer, in a directory that holds its other files and nothing
     /// else.

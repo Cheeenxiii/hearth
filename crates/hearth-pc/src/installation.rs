@@ -24,7 +24,8 @@ use crate::Install;
 use crate::environment::Environment;
 use crate::layers::{Layers, finish_setup};
 use crate::progress::{Activity, Reading, notes_shortcuts};
-use crate::proton::{Proton, Server};
+use crate::proton::{Proton, Server, prefix};
+use crate::registry::{Changes, Programs, Snapshot};
 
 /// The installer failed.
 const FAILED: u8 = 3;
@@ -153,7 +154,13 @@ fn install_with(
 
     let staging = File::open(&install.staging_dir)?;
     let reading = Reading::of(&install.installer)?;
-    let layers = Layers::mount_setup(&environment, &install.staging_dir, &scratch, &cache)?;
+    let system = Snapshot::read(&prefix(environment.path()))?;
+    let game = install.content_dir.as_deref();
+    let mut changes = match game {
+        Some(game) => Changes::of_game(game)?,
+        None => Changes::default(),
+    };
+    let layers = Layers::mount_setup(&environment, game, &install.staging_dir, &scratch, &cache)?;
     let data = layers.data();
     let end = || {
         let status = wait_within(spawn(&mut proton.server(data, Server::Kill))?, STEP_TIMEOUT)?;
@@ -170,27 +177,43 @@ fn install_with(
         )?)?;
         end()
     };
-    let status = match audience {
+    let registry = || Snapshot::read(&prefix(data));
+    let (status, before, after) = match audience {
         Audience::Nobody => {
             set_driver(&["add", "/d", "null"])?;
+            let before = registry()?;
             let mut installer = spawn(proton.run_without_display(data).args(command))?;
             let status = watch(&mut installer, reading)?;
             wait_for_shortcuts();
             end()?;
+            let after = registry()?;
             set_driver(&["delete"])?;
-            status
+            (status, before, after)
         }
         Audience::Player => {
+            // What a newer Proton refreshes when it starts is not the
+            // installer's work.
+            wait(spawn(
+                proton
+                    .run_without_display(data)
+                    .args(["reg", "query", "HKCU"]),
+            )?)?;
+            end()?;
+            let before = registry()?;
             let mut installer = spawn(proton.run_prepared(data).args(command))?;
             let status = installer.wait()?;
             wait_for_shortcuts();
             end()?;
-            Some(status)
+            (Some(status), before, registry()?)
         }
     };
+    let programs = Programs::registered(&after, &system, &prefix(data));
     layers.unmount()?;
     scratch.remove()?;
-    finish_setup(&install.staging_dir)?;
+    programs.write(&install.staging_dir)?;
+    let setup = finish_setup(&install.staging_dir)?;
+    changes.add(&before, &after);
+    changes.write_with_game(&setup)?;
     sync_file_system(&staging)?;
     Ok(status)
 }
