@@ -11,8 +11,9 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 evdev = "0.13"
-serde_json.workspace = true
 rustix = { version = "1", features = ["mount"] }
+sd-notify = "0.5"
+serde_json.workspace = true
 
 [lints]
 workspace = true
