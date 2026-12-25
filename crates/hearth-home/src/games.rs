@@ -31,8 +31,9 @@
 //!    and told that a game is already here only once this is synced too.
 //!
 //! # A game that leaves
-//! 1. Its directory is renamed into `incoming/games/`, as `.removed`, and that is synced.
-//!    *Cut here*, the game is still there or is gone, never half of it.
+//! Each of its directories, if it is there more than once, the one offered last:
+//! 1. The directory is renamed into `incoming/games/`, as `.removed`, and that is synced.
+//!    *Cut here*, that copy is still there or is gone, never half of it.
 //! 2. It is deleted. *Cut here*, the next start does it.
 //!
 //! # A change of a record
@@ -44,7 +45,7 @@
 //! a [`Claim`], not the lock on the state, which nobody holds while a file is read, written
 //! or synced.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -176,8 +177,9 @@ struct Inner {
 #[derive(Debug, Default)]
 struct State {
     stored: BTreeMap<GameKey, Stored>,
-    /// Games whose files are not as recorded: not offered, and left on the disk.
-    doubtful: Vec<Stored>,
+    /// Copies that are not offered, and left on the disk: their files are not as recorded, or
+    /// the same game is offered from another place.
+    aside: Vec<Stored>,
     /// The versions being changed, with what the transfer of each still needs of the disk.
     claims: HashMap<GameKey, Arc<Owed>>,
 }
@@ -241,7 +243,7 @@ impl Games {
         let state = find(&games)?;
         info!(
             games = state.stored.len(),
-            doubtful = state.doubtful.len(),
+            aside = state.aside.len(),
             "opened the store of games"
         );
         Ok(Self(Arc::new(Inner {
@@ -276,11 +278,17 @@ impl Games {
         Ok(List { revision, games })
     }
 
-    /// Whether a version is here to stay.
+    /// Whether a version is here to stay, and offered.
     pub fn keeps(&self, key: &GameKey) -> bool {
         let state = self.state();
         let stored = state.stored.get(key);
         stored.is_some_and(|stored| !stored.record.is_passing)
+    }
+
+    /// Whether a version is here to stay, offered or not.
+    pub fn holds(&self, key: &GameKey) -> bool {
+        let state = self.state();
+        state.copies(key).any(|copy| !copy.record.is_passing)
     }
 
     /// Makes a game stay that only passed through. False when it is not here.
@@ -302,9 +310,9 @@ impl Games {
     pub fn passing(&self) -> Result<Vec<GameKey>> {
         let mut passing: Vec<GameKey> = {
             let state = self.state();
-            let stored = state.stored.iter();
-            let passing = stored.filter(|(_, stored)| stored.record.is_passing);
-            passing.map(|(key, _)| *key).collect()
+            let copies = state.stored.values().chain(&state.aside);
+            let passing = copies.filter(|copy| copy.record.is_passing);
+            passing.map(|copy| copy.record.key()).collect()
         };
         for leftover in self.leftovers()? {
             if GameRecord::read(&leftover.path).is_ok_and(|record| record.is_passing) {
@@ -360,7 +368,8 @@ impl Games {
     }
 
     /// Answers a console that wants to send a game. A game that is here takes its new title
-    /// and record. "Already here" says that its files have their sizes and
+    /// and record. A copy whose dates changed is read first, which takes minutes for a large
+    /// one. "Already here" says that its files have their sizes and
     /// dates; before the only other copy is deleted, [`Games::verify`] reads them.
     pub fn offer(&self, offer: &Offer, purpose: Purpose) -> Result<Answer> {
         if let Err(refusal) = offer.check() {
@@ -380,14 +389,24 @@ impl Games {
                 .collect();
             (claim, state.stored.get(&key).cloned(), versions)
         };
-        if let Some(stored) = stored {
-            if stored.record.is_unchanged(&stored.root) {
-                let record = welcome(&stored, offer, purpose)?;
-                if claim.update(&stored.root, record) {
-                    return Ok(Answer::AlreadyHere);
-                }
+        let stored = match stored {
+            Some(stored) if stored.record.is_unchanged(&stored.root) => Some(stored),
+            _ => {
+                let mut copies = {
+                    let mut state = self.state();
+                    state.set_aside(&key);
+                    state.copies_aside(&key)
+                };
+                copies.retain(|copy| !copy.record.is_damaged);
+                self.check(&claim, copies);
+                self.stored(&key).ok()
             }
-            self.state().set_aside(&key);
+        };
+        if let Some(stored) = stored {
+            let record = welcome(&stored, offer, purpose)?;
+            if claim.update(&stored.root, record) {
+                return Ok(Answer::AlreadyHere);
+            }
         }
         let root = self.0.incoming.join(incoming_name(&key));
         let was_there = root.join(RECORD).try_exists()?;
@@ -422,57 +441,73 @@ impl Games {
 
     /// Reads the games that are not offered because the dates of their files changed, as in a
     /// copy of the directory, and offers those whose files all have their digests. Takes
-    /// minutes for large ones: it is for a thread of its own, once the store is open.
-    pub fn check_doubtful(&self) -> Result<()> {
-        let doubtful = std::mem::take(&mut self.state().doubtful);
-        for mut stored in doubtful {
-            let root = &stored.root;
-            let checked = if stored.record.has_sizes(root)
-                && tree::is_intact(root, &stored.record.contents)
-            {
-                trust(root, &stored.record).map(Some)
-            } else {
-                Ok(None)
+    /// minutes for large ones: it is for a thread of its own, once the store is open. Leaves
+    /// out a game that is being changed.
+    pub fn check_doubtful(&self) {
+        let keys: BTreeSet<GameKey> = {
+            let state = self.state();
+            state.aside.iter().map(|copy| copy.record.key()).collect()
+        };
+        for key in keys {
+            let Some(claim) = self.claim(&mut self.state(), &key) else {
+                continue;
             };
-            let mut state = self.state();
-            match checked {
-                // A transfer of the same game may be about to end.
-                Ok(Some(_)) if state.claims.contains_key(&stored.record.key()) => {
-                    state.doubtful.push(stored);
-                }
-                Ok(Some(record)) => {
-                    info!(root = %root.display(), "the files of a game have their digests");
-                    stored.record = Arc::new(record);
-                    state.add(stored);
-                }
-                Ok(None) => state.doubtful.push(stored),
-                Err(error) => {
-                    error!(root = %root.display(), %error, "cannot record that a game is whole");
-                    state.doubtful.push(stored);
-                }
-            }
+            let copies = self.state().copies_aside(&key);
+            self.check(&claim, copies);
         }
-        Ok(())
     }
 
-    /// Deletes a version of a game.
-    pub fn remove(&self, key: &GameKey) -> Result<()> {
-        let (claim, stored) = {
+    /// Reads `copies` of the claimed game, which are set aside, and offers one whose files all
+    /// have their digests.
+    fn check(&self, claim: &Claim, copies: Vec<Stored>) {
+        for mut copy in copies {
+            let root = copy.root.clone();
+            let is_twin = self.stored(&claim.key).is_ok() && copy.record.is_unchanged(&root);
+            if is_twin || !copy.record.has_sizes(&root) {
+                continue;
+            }
+            let is_intact = tree::is_intact(&root, &copy.record.contents);
+            let checked = if is_intact {
+                trust(&root, &copy.record)
+            } else {
+                mark_damaged(&root, &copy.record)
+            };
+            match checked {
+                Ok(record) => copy.record = Arc::new(record),
+                Err(error) => {
+                    error!(root = %root.display(), %error, "cannot record how a game was found");
+                    continue;
+                }
+            }
             let mut state = self.state();
-            if !state.stored.contains_key(key) {
+            state.aside.retain(|aside| aside.root != root);
+            if is_intact {
+                info!(root = %root.display(), "the files of a game have their digests");
+                state.add(copy);
+            } else {
+                state.aside.push(copy);
+            }
+        }
+    }
+
+    /// Deletes every copy of a version of a game, also those that are not offered.
+    pub fn remove(&self, key: &GameKey) -> Result<()> {
+        let (claim, copies) = {
+            let mut state = self.state();
+            if state.copies(key).next().is_none() {
                 return Err(Error::NotHere);
             }
             let claim = self.claim(&mut state, key).ok_or(Error::Busy)?;
-            (claim, state.stored.remove(key))
+            (claim, state.take(key, |_| true))
         };
-        self.delete_stored(&claim, stored.ok_or(Error::NotHere)?)
+        self.delete(&claim, copies)
     }
 
     /// Forgets a game that only passes through, once it is delivered or no longer asked for,
-    /// and what an earlier transfer left of it. False when there is none, when it is being
+    /// with its copies that are not offered and what an earlier transfer left of it. False when there is none, when it is being
     /// received, or when a player sent it meanwhile, which makes it stay.
     pub fn forget_passing(&self, key: &GameKey) -> Result<bool> {
-        let (claim, stored) = {
+        let (claim, copies) = {
             let mut state = self.state();
             let is_kept = |stored: &Stored| !stored.record.is_passing;
             if state.stored.get(key).is_some_and(is_kept) {
@@ -481,10 +516,10 @@ impl Games {
             let Some(claim) = self.claim(&mut state, key) else {
                 return Ok(false);
             };
-            (claim, state.stored.remove(key))
+            (claim, state.take(key, |copy| copy.record.is_passing))
         };
-        if let Some(stored) = stored {
-            self.delete_stored(&claim, stored)?;
+        if !copies.is_empty() {
+            self.delete(&claim, copies)?;
             return Ok(true);
         }
         let root = self.0.incoming.join(incoming_name(key));
@@ -505,19 +540,25 @@ impl Games {
         Ok(())
     }
 
-    /// Deletes a game that was just taken out of the list.
-    fn delete_stored(&self, claim: &Claim, stored: Stored) -> Result<()> {
-        let removed = match self.move_away(claim, &stored.root) {
-            Ok(removed) => removed,
-            Err(error) => {
-                if stored.root.exists() {
-                    self.state().add(stored);
+    /// Deletes copies of a game that were just taken out of the state. Those that it cannot
+    /// delete are put back.
+    fn delete(&self, claim: &Claim, copies: Vec<Stored>) -> Result<()> {
+        let mut copies = copies.into_iter();
+        while let Some(copy) = copies.next() {
+            let removed = match self.move_away(claim, &copy.root) {
+                Ok(removed) => removed,
+                Err(error) => {
+                    let left = std::iter::once(copy).chain(copies);
+                    for copy in left.filter(|copy| copy.root.exists()) {
+                        let is_unchanged = copy.record.is_unchanged(&copy.root);
+                        self.state().put(copy, is_unchanged);
+                    }
+                    return Err(error.into());
                 }
-                return Err(error.into());
+            };
+            if let Err(error) = tree::remove(&removed) {
+                error!(path = %removed.display(), %error, "cannot delete the files of a removed game");
             }
-        };
-        if let Err(error) = tree::remove(&removed) {
-            error!(path = %removed.display(), %error, "cannot delete the files of a removed game");
         }
         Ok(())
     }
@@ -692,6 +733,41 @@ impl Games {
 }
 
 impl State {
+    /// The copies of a game, offered or not.
+    fn copies(&self, key: &GameKey) -> impl Iterator<Item = &Stored> {
+        let aside = self.aside.iter().filter(|copy| copy.record.key() == *key);
+        self.stored.get(key).into_iter().chain(aside)
+    }
+
+    fn copies_aside(&self, key: &GameKey) -> Vec<Stored> {
+        let copies = self.aside.iter().filter(|copy| copy.record.key() == *key);
+        copies.cloned().collect()
+    }
+
+    /// Takes out the copies of a game that `is_taken` tells, to be deleted in their order. The
+    /// one that is offered is the last: a removal cut short leaves the game as it was.
+    fn take(&mut self, key: &GameKey, is_taken: impl Fn(&Stored) -> bool) -> Vec<Stored> {
+        let is_one = |copy: &mut Stored| copy.record.key() == *key && is_taken(copy);
+        let mut taken: Vec<Stored> = self.aside.extract_if(.., is_one).collect();
+        if self.stored.get(key).is_some_and(&is_taken) {
+            taken.extend(self.stored.remove(key));
+        }
+        taken
+    }
+
+    /// Takes in a copy found on the disk, to offer it if its files are as recorded.
+    fn put(&mut self, copy: Stored, is_unchanged: bool) {
+        if is_unchanged {
+            self.add(copy);
+        } else {
+            warn!(
+                root = %copy.root.display(),
+                "files of a game are missing or changed: it is not offered"
+            );
+            self.aside.push(copy);
+        }
+    }
+
     /// Offers a game, unless the same one is at another place already.
     fn add(&mut self, stored: Stored) {
         let key = stored.record.key();
@@ -701,6 +777,7 @@ impl State {
                 there = %there.root.display(),
                 "a game is there twice: this one is left alone"
             );
+            self.aside.push(stored);
         } else {
             self.stored.insert(key, stored);
         }
@@ -709,7 +786,7 @@ impl State {
     fn set_aside(&mut self, key: &GameKey) {
         if let Some(stored) = self.stored.remove(key) {
             warn!(root = %stored.root.display(), "a game changed on the disk: it is not offered");
-            self.doubtful.push(stored);
+            self.aside.push(stored);
         }
     }
 }
@@ -730,16 +807,7 @@ fn find(games: &Path) -> io::Result<State> {
                 Ok(record) => {
                     let is_unchanged = record.is_unchanged(&root);
                     let record = Arc::new(record);
-                    let stored = Stored { root, record };
-                    if is_unchanged {
-                        state.add(stored);
-                    } else {
-                        warn!(
-                            root = %stored.root.display(),
-                            "files of a game are missing or changed: it is not offered"
-                        );
-                        state.doubtful.push(stored);
-                    }
+                    state.put(Stored { root, record }, is_unchanged);
                 }
                 Err(error) => {
                     warn!(root = %root.display(), %error, "a directory without a record of its game");
@@ -810,6 +878,16 @@ fn trust(root: &Path, record: &GameRecord) -> io::Result<GameRecord> {
     let record = GameRecord {
         dates: tree::dates(root, &record.contents)?,
         is_damaged: false,
+        ..record.clone()
+    };
+    record.write(root)?;
+    Ok(record)
+}
+
+/// Records that a file does not have its digest.
+fn mark_damaged(root: &Path, record: &GameRecord) -> io::Result<GameRecord> {
+    let record = GameRecord {
+        is_damaged: true,
         ..record.clone()
     };
     record.write(root)?;

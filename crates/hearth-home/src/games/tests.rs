@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::io::{Read, Write as _};
 use std::os::unix::fs::{MetadataExt as _, symlink};
 use std::time::Duration;
@@ -649,7 +648,7 @@ fn a_changed_game_is_left_alone_until_its_digests_are_right() -> TestResult {
     touched.set_modified(UNIX_EPOCH + Duration::from_secs(1))?;
     let games = Games::open(data.path())?;
     assert!(keys(&games)?.is_empty());
-    games.check_doubtful()?;
+    games.check_doubtful();
     assert_eq!(keys(&games)?, [key]);
     drop(games);
     let games = Games::open(data.path())?;
@@ -659,7 +658,7 @@ fn a_changed_game_is_left_alone_until_its_digests_are_right() -> TestResult {
     fs::write(&path, b"x")?;
     assert!(matches!(games.read(&key, "a.bin", 0), Err(Error::Changed)));
     assert!(keys(&games)?.is_empty());
-    games.check_doubtful()?;
+    games.check_doubtful();
     assert!(keys(&games)?.is_empty());
 
     // It can come again, beside the changed one.
@@ -670,12 +669,81 @@ fn a_changed_game_is_left_alone_until_its_digests_are_right() -> TestResult {
     // Both right again: one is offered.
     fs::write(&path, b"a")?;
     let games = Games::open(data.path())?;
-    games.check_doubtful()?;
+    games.check_doubtful();
     assert_eq!(keys(&games)?, [key]);
     fs::remove_file(data.path().join("games/pc/Quest (2)/b.bin"))?;
     let games = Games::open(data.path())?;
     assert_eq!(keys(&games)?, [key]);
     assert!(path.exists());
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_dates_changed_is_checked_when_it_is_offered() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let files: [(&str, &[u8]); 1] = [("a.bin", b"a")];
+    let quest = offer("Quest", &[("a.bin", file(b"a"))])?;
+    let games = Games::open(data.path())?;
+    let key = keep(&games, "Quest", &files)?;
+    let path = data.path().join("games/pc/Quest/a.bin");
+    let touch = |seconds| -> TestResult {
+        let file = fs::File::options().write(true).open(&path)?;
+        Ok(file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds))?)
+    };
+
+    // While the service runs, then after a start.
+    touch(1)?;
+    assert!(matches!(
+        games.offer(&quest, Purpose::Kept)?,
+        Answer::AlreadyHere
+    ));
+    touch(2)?;
+    let games = Games::open(data.path())?;
+    assert!(keys(&games)?.is_empty());
+    assert!(matches!(
+        games.offer(&quest, Purpose::Kept)?,
+        Answer::AlreadyHere
+    ));
+    assert_eq!(keys(&games)?, [key]);
+    assert!(!data.path().join("games/pc/Quest (2)").exists());
+
+    // Other bytes: it is received.
+    fs::write(&path, b"x")?;
+    keep(&games, "Quest", &files)?;
+    assert!(data.path().join("games/pc/Quest (2)").is_dir());
+    Ok(())
+}
+
+#[test]
+fn every_copy_of_a_game_is_removed_offered_or_not() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let pc = data.path().join("games/pc");
+    let files: [(&str, &[u8]); 1] = [("a.bin", b"a")];
+    let games = Games::open(data.path())?;
+    let key = keep(&games, "Quest", &files)?;
+
+    // One changed beside a good one, then both good.
+    fs::write(pc.join("Quest/a.bin"), b"x")?;
+    keep(&games, "Quest", &files)?;
+    games.remove(&key)?;
+    assert!(is_empty(&pc)?);
+    keep(&games, "Quest", &files)?;
+    fs::write(pc.join("Quest/a.bin"), b"x")?;
+    keep(&games, "Quest", &files)?;
+    fs::write(pc.join("Quest/a.bin"), b"a")?;
+    games.check_doubtful();
+    games.remove(&key)?;
+    assert!(is_empty(&pc)?);
+
+    // The only one, damaged.
+    keep(&games, "Quest", &files)?;
+    rot(&pc.join("Quest/a.bin"))?;
+    assert!(!games.verify(&key)?);
+    assert!(!games.keeps(&key) && games.holds(&key));
+    games.remove(&key)?;
+    assert!(!games.holds(&key));
+    assert!(is_empty(&pc)?);
+    assert!(keys(&Games::open(data.path())?)?.is_empty());
     Ok(())
 }
 
@@ -696,10 +764,10 @@ fn a_file_that_lost_its_digest_never_arrives_whole() -> TestResult {
     // Neither its size nor its date tells, so its record does.
     let games = Games::open(data.path())?;
     assert!(keys(&games)?.is_empty());
-    games.check_doubtful()?;
+    games.check_doubtful();
     assert!(keys(&games)?.is_empty());
     rot(&data.path().join("games/pc/Quest/a.bin"))?;
-    games.check_doubtful()?;
+    games.check_doubtful();
     assert_eq!(keys(&games)?, [key]);
     rot(&data.path().join("games/pc/Quest/a.bin"))?;
     assert!(!games.verify(&key)?);

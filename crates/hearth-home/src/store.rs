@@ -724,7 +724,7 @@ impl Store for HomeStore {
 
     fn remove_game(&self, game: &GameKey) -> StoreResult<bool> {
         let key = games::own_key(game);
-        if !self.games.keeps(&key) {
+        if !self.games.holds(&key) {
             return Ok(false);
         }
         self.games.remove(&key)?;
