@@ -1,6 +1,6 @@
 # 0013: Game saves: one atomic container per game, committed shortly after each change
 
-Status: accepted (2026-12-21), amended (2026-12-22), amended by [0029](0029-player-profiles.md)
+Status: accepted (2026-12-21), amended (2026-12-22), amended by [0029](0029-player-profiles.md) and [0089](0089-saves-for-apps.md) (Hearth also writes a save that an app proposes)
 
 ## Context
 A libretro core exposes a game's save medium as memory (`RETRO_MEMORY_SAVE_RAM`, `RETRO_MEMORY_RTC`) or writes files itself in the directory the frontend gives it. libretro has no call by which a core says that a save is complete, and neither had the original hardware: battery RAM takes bytes, EEPROM and flash take commands, memory cards take blocks. Every copy of the medium taken between two emulated frames is a state the original could have held at a power cut, and games were written to survive one.
