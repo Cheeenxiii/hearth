@@ -125,7 +125,8 @@ jobs:
 
   family:
     name: Build the image of ${{ matrix.family }} and start it
-    if: ${{ !github.event.pull_request.draft }}
+    # No release holds the image of a family yet (ADR 0069).
+    if: ${{ !github.event.pull_request.draft && !inputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +162,16 @@ jobs:
         run: target/debug/xtask vm --twin tv-1080p --image "out/image/$FAMILY/prod/hearth.raw" --cpus 4
       - name: Compress the image
         run: zstd -T0 -10 "out/image/$FAMILY/prod/hearth.raw" -o "out/hearth-$FAMILY.raw.zst"
+      - name: Build an update
+        run: cargo --locked xtask update 999.0.0 --family "$FAMILY" --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: Build the virtual gamepad
+        run: |
+          cargo build --package hearth-test-gamepad --release --locked
+          install -D --mode=0755 target/release/hearth-test-gamepad out/payload/hearth-test-gamepad
+      - name: Build U-Boot for the virtual machine
+        run: tests/u-boot/build.sh
+      - name: The previous version is back after an update that does not start, through U-Boot
+        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --image "out/image/$FAMILY/prod/hearth.raw" --update out/update --payload out/payload --u-boot out/u-boot/flash.bin --cpus 4 --timeout 3600
       - name: Upload the image, the boot loaders and the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
