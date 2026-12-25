@@ -23,7 +23,7 @@ pub struct Computer {
 }
 
 impl Computer {
-    /// Starts it, with two programs: its desktop and "Tower & Sons".
+    /// Starts it, with its desktop, "Tower & Sons", and "Short", which soon ends by itself.
     pub fn start(name: &'static str, port: u16) -> Result<Self> {
         let home = tempfile::tempdir()?;
         let configuration = home.path().join("sunshine.conf");
@@ -33,6 +33,7 @@ impl Computer {
             json!({ "env": {}, "apps": [
                 { "name": "Desktop" },
                 { "name": "Tower & Sons", "cmd": "sleep 60" },
+                { "name": "Short", "cmd": "sleep 8" },
             ] })
             .to_string(),
         )?;

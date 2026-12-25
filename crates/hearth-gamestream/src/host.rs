@@ -17,6 +17,8 @@ use crate::{Error, Result, discovery};
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Closing a game ends its programs, which Sunshine waits for.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Opening one first runs what the player asked Sunshine to run before.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Most bytes in an answer about the computer or its games.
 const TEXT_LIMIT: usize = 1024 * 1024;
@@ -42,6 +44,15 @@ pub struct Info {
     pub hardware_address: Option<[u8; 6]>,
     /// The number of the game open on it.
     pub open: Option<u32>,
+    pub(crate) protocol: Protocol,
+}
+
+/// What the library of the protocol wants to know of a computer.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Protocol {
+    pub version: String,
+    pub geforce_version: String,
+    pub codecs: i32,
 }
 
 /// A game, or another program, that a computer offers.
@@ -169,6 +180,23 @@ impl<'a> Host<'a> {
         Ok(())
     }
 
+    pub(crate) fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    /// Opens the game `number`, or goes back to it if it is `open`, for a stream that `query`
+    /// describes. The answer is where the stream is asked for.
+    pub(crate) fn play(&self, number: u32, open: Option<u32>, query: &str) -> Result<String> {
+        let path = match open {
+            None => "/launch",
+            Some(open) if open == number => "/resume",
+            Some(other) => return Err(Error::OtherGame(other)),
+        };
+        let query = format!("{UNIQUE_ID}&appid={number}&{query}");
+        let body = self.get(path, &query, OPEN_TIMEOUT, TEXT_LIMIT)?;
+        read(&body, |root| Ok(child(root, "sessionUrl0")?.to_owned()))
+    }
+
     fn get(&self, path: &str, query: &str, timeout: Duration, limit: usize) -> Result<Vec<u8>> {
         Request {
             address: self.address,
@@ -230,6 +258,11 @@ fn info(body: &[u8]) -> Result<Info> {
             https_port: number(root, "HttpsPort")?,
             hardware_address: child(root, "mac").ok().and_then(hardware_address),
             open: Some(number(root, "currentgame")?).filter(|&open| open != 0),
+            protocol: Protocol {
+                version: name(child(root, "appversion")?),
+                geforce_version: name(child(root, "GfeVersion")?),
+                codecs: number(root, "ServerCodecModeSupport")?,
+            },
         })
     })
 }
@@ -286,7 +319,8 @@ mod tests {
 
     const INFO: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <root status_code="200"><hostname>Office</hostname><uniqueid>A1</uniqueid><HttpsPort>47984</HttpsPort>
-<mac>0a:1b:2c:3d:4e:5f</mac><currentgame>0</currentgame></root>"#;
+<appversion>7.1</appversion><GfeVersion>3.23</GfeVersion>
+<ServerCodecModeSupport>1</ServerCodecModeSupport><mac>0a:1b:2c:3d:4e:5f</mac><currentgame>0</currentgame></root>"#;
 
     #[test]
     fn a_computer_says_what_it_is() -> anyhow::Result<()> {
@@ -296,6 +330,11 @@ mod tests {
             https_port: 47984,
             hardware_address: Some([0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f]),
             open: None,
+            protocol: Protocol {
+                version: "7.1".to_owned(),
+                geforce_version: "3.23".to_owned(),
+                codecs: 1,
+            },
         };
         assert_eq!(info(INFO.as_bytes())?, expected);
         let open = INFO.replace("<currentgame>0", "<currentgame>12");

@@ -76,6 +76,10 @@ type ComputeServerIdentity =
     unsafe extern "C" fn(*const c_char, *const c_char, u16, *mut *mut ServerIdentity) -> c_int;
 type FreeServerIdentity = unsafe extern "C" fn(*mut ServerIdentity);
 
+mod stream;
+
+pub(crate) use stream::*;
+
 /// The library, with the functions that Hearth calls. It writes its log on the standard output.
 pub struct Library {
     generate_client_key_pair: GenerateClientKeyPair,
@@ -86,6 +90,7 @@ pub struct Library {
     free_request_data: FreeRequestData,
     compute_server_identity: ComputeServerIdentity,
     free_server_identity: FreeServerIdentity,
+    streaming: Streaming,
     /// Last: the functions above are in it.
     _library: libloading::Library,
 }
@@ -129,6 +134,7 @@ impl Library {
                 free_request_data: *library.get(b"LiFreeHttpRequestData\0")?,
                 compute_server_identity: *library.get(b"LiComputeServerIdentityFromCert\0")?,
                 free_server_identity: *library.get(b"LiFreeServerIdentity\0")?,
+                streaming: Streaming::load(&library)?,
                 _library: library,
             })
         }

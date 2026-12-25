@@ -1,3 +1,8 @@
+/// Writes bytes as pairs of hexadecimal digits.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Reads pairs of hexadecimal digits.
 pub fn bytes_of_hex(digits: &str) -> Option<Vec<u8>> {
     let digits = digits.as_bytes();

@@ -4,6 +4,7 @@
 //! `HEARTH_LIBRARIES_DIR`.
 
 mod computer;
+mod streaming;
 
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -127,7 +128,7 @@ fn a_paired_computer_gives_its_games_and_closes_the_one_asked() -> Result<()> {
         .iter()
         .map(|game| game["title"].as_str())
         .collect();
-    assert_eq!(titles, [Some("Desktop"), Some("Tower & Sons")]);
+    assert_eq!(titles, ["Desktop", "Tower & Sons", "Short"].map(Some));
     let tower = games[1]["number"].as_u64().context("no number")?;
     let number = tower.to_string();
 

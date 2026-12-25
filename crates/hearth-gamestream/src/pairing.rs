@@ -4,12 +4,11 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-use rustix::rand::{GetRandomFlags, getrandom};
-
 use crate::computer::Computer;
 use crate::host::{self, Host};
 use crate::http::{Credentials, Request};
 use crate::library::{KeyPair, Library, PairingRequest, PairingStep};
+use crate::random::random;
 use crate::{Error, Result};
 
 /// How long the player has to type the digits. Sunshine keeps them five minutes: a little
@@ -127,11 +126,4 @@ impl Route<'_> {
             sent => sent,
         }
     }
-}
-
-fn random<const N: usize>() -> Result<[u8; N]> {
-    let mut bytes = [0; N];
-    // The kernel gives this few bytes whole.
-    getrandom(&mut bytes, GetRandomFlags::empty()).map_err(std::io::Error::from)?;
-    Ok(bytes)
 }

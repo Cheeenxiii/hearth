@@ -29,6 +29,12 @@ pub enum Error {
     NoAnswer,
     #[error("the pairing did not end: {0}")]
     Pairing(&'static str),
+    /// It has this one open, and only one at a time.
+    #[error("the computer has another game open, number {0}")]
+    OtherGame(u32),
+    /// The step of the library's that failed, and its code.
+    #[error("the stream did not start: {stage} failed with {code}")]
+    Stream { stage: String, code: i32 },
     #[error("cannot load the library of the protocol: {0}")]
     Library(#[from] libloading::Error),
     #[error(transparent)]
