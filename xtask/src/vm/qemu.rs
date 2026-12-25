@@ -308,9 +308,9 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
                 escape(&adapter.display().to_string())
             ),
         );
-        // A serial port of the machine takes one byte at a time from the guest's processor, which
-        // the sound for headphones would keep busy for seconds: nothing else of the kernel's
-        // shared work runs there meanwhile, such as the end of a frame.
+        // Not a serial port of the machine: it takes one byte at a time from the guest's
+        // processor, and the sound for headphones then holds up the kernel's other work there,
+        // frames included.
         push(
             "-device",
             "usb-serial,bus=usb.0,chardev=bluetooth".to_owned(),
