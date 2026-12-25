@@ -24,7 +24,7 @@ Use the layout systemd designs for image-based systems, as in [ParticleOS](https
 
 ## Consequences
 - Wiping the root partition is a complete factory reset; nothing in `/usr` changes.
-- Files copied from `/usr/share/factory/etc` are not replaced once they exist. A file that an update must change belongs in a vendor directory under `/usr`, not in `/etc`.
+- Files copied from `/usr/share/factory/etc` are not replaced once they exist. A file that an update must change belongs in a vendor directory under `/usr`, not in `/etc`. They are written to the disk before the start continues, since a power cut soon after would otherwise leave them empty for good; one during the copy itself still can.
 - First boot formats the root partition, which takes a few seconds once.
 - The image disables presets (`disable *`) and lists every unit it needs as a static link, so that no enablement is frozen in `/etc` at first boot.
 - The root partition takes all free space. The `/usr` B slot that systemd-sysupdate writes must exist before it, so the work on updates adds it, with fixed `/usr` slot sizes, to the first-boot repart definitions before any image ships.
