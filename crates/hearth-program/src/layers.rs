@@ -230,7 +230,9 @@ impl Mounts {
         Ok(())
     }
 
-    /// Takes the mounts apart.
+    /// Takes the mounts apart. The kernel then syncs the whole file system of
+    /// each upper directory, with what the rest of the console has pending on
+    /// it.
     pub fn unmount(&mut self) -> anyhow::Result<()> {
         while let Some(mount) = self.0.pop() {
             unmount(&mount, UnmountFlags::DETACH)

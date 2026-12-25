@@ -27,7 +27,8 @@
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
-            save and exits with status 0 (TimeoutStopSec=5).
+            save and exits with status 0 (TimeoutStopSec=5, which the
+            engine extends while it writes).
     suspend: pause first, then let the system sleep, so the save is
             durable before power can be lost; resume on waking.
 

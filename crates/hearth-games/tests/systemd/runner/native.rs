@@ -44,7 +44,7 @@ impl Run {
                 }
                 .await;
                 self.record("native-pause", paused);
-                let stopped = self.stop_normally(&game).await;
+                let stopped = self.stop_saved(&game).await;
                 self.record("native-stop", stopped);
             }
             Err(error) => {

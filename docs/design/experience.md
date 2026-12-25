@@ -189,7 +189,7 @@ A failure notice is shown only for an exit the shell did not request: a game the
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |
-| Display failure, or the game's picture gone with its unit still running 5 s later, or home in front unasked: the shell closed it | "<title> couldn't display its picture" | 6 s |
+| Display failure, or the game's picture gone with its unit not ending by itself 5 s later, or home in front unasked: the shell closed it | "<title> couldn't display its picture" | 6 s |
 | Start failed | "<title> couldn't start" | 6 s |
 | Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
 | Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
@@ -260,7 +260,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Playing | HOME | Home Recent, the game suspended and focused | `Pause()`, `FreezeUnit` (after 2 s at most); `show_home` |
 | Playing | HOME held or `quick` | Quick access, Volume focused; the game goes on | map menu |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | swallow an A within 500 ms; notice when it is a failure |
-| Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
+| Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone, and not at all when it is ending by itself; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
 | Quick access, over a game, and dialogs over it | the game ends in one of the ways above | Quick access over Home Recent, without the game's entries; the list of its discs and the close and controller lost dialogs closed | as above |
 | Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close, switch and switch profile dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
 | Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first; a change of profile that waited is dropped | `Pause()`, `FreezeUnit`; notice |

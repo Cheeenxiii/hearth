@@ -1409,6 +1409,7 @@ dependencies = [
  "blocking",
  "clap",
  "futures-util",
+ "hearth-engine",
  "hearth-machine-report",
  "hearth-test-save",
  "rustix 1.1.6",

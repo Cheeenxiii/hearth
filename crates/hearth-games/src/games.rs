@@ -83,6 +83,9 @@ pub enum Error {
     InstallationFailed(Exit),
     #[error("the game ended before it was ready: {0:?}")]
     StartFailed(Exit),
+    /// Its engine may still write the save.
+    #[error("the game is ending")]
+    Ending,
     #[error("the game ended: {0:?}")]
     Ended(Exit),
     #[error("game unit {0} lacks {ENV_GAME}, {ENV_PROFILE} or {ENV_ENGINE}")]
@@ -357,8 +360,8 @@ impl Games {
     /// units are read, then released. A frozen game is thawed for as long as it takes to
     /// connect to it and ask it to pause, then frozen again. A running game whose engine
     /// reports itself paused, or does not answer, is paused again and frozen. Each step has
-    /// the 2 s cooperation budget, so one unit can take about 6 s. A unit that cannot be
-    /// recovered is stopped.
+    /// the 2 s cooperation budget, so one unit can take about 6 s, or as long as its engine
+    /// takes to write its save if it is stopping. A unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
         let recovered = self.recover_games().await;
@@ -718,6 +721,13 @@ impl UnitHandle {
         }
     }
 
+    /// Waits until the unit has begun to end.
+    async fn ending(&self) -> Result<()> {
+        self.wait_active_state(|state| matches!(state, "deactivating" | "inactive" | "failed"))
+            .await?;
+        Ok(())
+    }
+
     /// Waits until the unit has ended.
     pub(crate) async fn ended(&self) -> Result<Exit> {
         if self.exit.get().is_some() {
@@ -816,9 +826,11 @@ impl UnitHandle {
         }
     }
 
-    /// Why systemd refused to freeze or thaw the unit: its end, when it has just ended.
+    /// Why systemd refused to freeze or thaw the unit: its end, when it is ending or has just
+    /// ended.
     async fn refused(&self, error: zbus::Error) -> Result<Error> {
         Ok(match self.unit.active_state().await?.as_str() {
+            "deactivating" => Error::Ending,
             "inactive" | "failed" => Error::Ended(self.exit().await?),
             _ => error.into(),
         })
@@ -1085,8 +1097,8 @@ impl Game {
         Ok(taken.is_some())
     }
 
-    /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s to
-    /// write its save; systemd then kills every process left in the unit.
+    /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s, or
+    /// the time it asks for to write its save; systemd then kills every process left in the unit.
     pub async fn stop(&self) -> Result<Exit> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
@@ -1107,6 +1119,11 @@ impl Game {
                 .await,
         )?;
         Ok(())
+    }
+
+    /// Waits until the unit begins to end: its engine may still write the save.
+    pub async fn ending(&self) -> Result<()> {
+        self.0.unit.ending().await
     }
 
     /// Waits until the unit ends by itself.
