@@ -23,6 +23,7 @@ pub struct FakeUdisks {
 }
 
 /// A drive with one file system.
+#[derive(Clone, Copy)]
 pub struct FakeDrive<'a> {
     /// Tells it from the other drives, in the names of its objects.
     pub name: &'a str,
@@ -33,6 +34,18 @@ pub struct FakeDrive<'a> {
     pub size: u64,
     /// Where a mount puts its file system; none when it cannot be mounted.
     pub mounts_at: Option<&'a Path>,
+    /// What tells a drive that Hearth prepared for games.
+    pub for_games: Option<ForGames<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct ForGames<'a> {
+    /// The type of its partition.
+    pub partition: &'a str,
+    /// The UUID of its file system.
+    pub uuid: &'a str,
+    /// Another name of its disk in `/dev`.
+    pub link: &'a Path,
 }
 
 impl FakeUdisks {
@@ -56,15 +69,30 @@ impl FakeUdisks {
         let filesystem = Filesystem {
             mounts_at: drive.mounts_at.map(Path::to_owned),
             mounted: false,
+            is_writable: drive.for_games.is_some(),
         };
         let device = Block {
             drive: path.clone(),
             label: drive.label.into(),
+            uuid: drive.for_games.map_or("", |games| games.uuid).into(),
             symlinks: Vec::new(),
         };
+        let games = drive.for_games.map(|games| {
+            let disk = Block {
+                drive: path.clone(),
+                label: String::new(),
+                uuid: String::new(),
+                symlinks: vec![games.link.to_owned()],
+            };
+            (disk, games.partition.to_owned())
+        });
         let server = self.bus.object_server();
         block_on(async {
             server.at(&path, facts).await?;
+            if let Some((disk, kind)) = games {
+                server.at(whole_disk(&block)?, disk).await?;
+                server.at(&block, Partition { kind }).await?;
+            }
             server.at(&block, device).await?;
             server.at(&block, filesystem).await?;
             Ok(())
@@ -82,6 +110,7 @@ impl FakeUdisks {
         let device = Block {
             drive: path.clone(),
             label: String::new(),
+            uuid: String::new(),
             symlinks: vec![link.to_owned()],
         };
         let server = self.bus.object_server();
@@ -100,6 +129,10 @@ impl FakeUdisks {
             if server.interface::<_, Filesystem>(&block).await.is_ok() {
                 server.remove::<Filesystem, _>(&block).await?;
             }
+            if server.interface::<_, Partition>(&block).await.is_ok() {
+                server.remove::<Partition, _>(&block).await?;
+                server.remove::<Block, _>(whole_disk(&block)?).await?;
+            }
             server.remove::<Block, _>(&block).await?;
             server.remove::<Drive, _>(&path).await?;
             Ok(())
@@ -111,6 +144,11 @@ impl FakeUdisks {
 fn paths(name: &str) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)> {
     let object = |kind| ObjectPath::try_from(format!("{ROOT}/{kind}/{name}"));
     Ok((object("drives")?.into(), object("block_devices")?.into()))
+}
+
+/// The object of the disk that holds the partition `block`.
+fn whole_disk(block: &OwnedObjectPath) -> zbus::Result<OwnedObjectPath> {
+    Ok(ObjectPath::try_from(format!("{block}_disk"))?.into())
 }
 
 /// A path as udisks2 gives it: bytes that end with a zero.
@@ -151,6 +189,7 @@ impl Drive {
 struct Block {
     drive: OwnedObjectPath,
     label: String,
+    uuid: String,
     symlinks: Vec<PathBuf>,
 }
 
@@ -166,6 +205,11 @@ impl Block {
         &self.label
     }
 
+    #[zbus(property, name = "IdUUID")]
+    fn id_uuid(&self) -> &str {
+        &self.uuid
+    }
+
     #[zbus(property)]
     fn symlinks(&self) -> Vec<Vec<u8>> {
         self.symlinks.iter().map(|link| bytes(link)).collect()
@@ -174,6 +218,18 @@ impl Block {
     #[zbus(property)]
     fn hint_ignore(&self) -> bool {
         false
+    }
+}
+
+struct Partition {
+    kind: String,
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Partition")]
+impl Partition {
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> &str {
+        &self.kind
     }
 }
 
@@ -199,6 +255,7 @@ impl Job {
 struct Filesystem {
     mounts_at: Option<PathBuf>,
     mounted: bool,
+    is_writable: bool,
 }
 
 #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
@@ -209,7 +266,8 @@ impl Filesystem {
         mounted.map(|at| bytes(at)).into_iter().collect()
     }
 
-    /// Hearth never writes to a drive: only a read-only mount is accepted.
+    /// Hearth writes to the drives it prepared only: any other mount must be
+    /// read-only.
     async fn mount(
         &mut self,
         options: HashMap<String, OwnedVariant>,
@@ -220,19 +278,29 @@ impl Filesystem {
         let job = format!("{ROOT}/jobs/{block}");
         server.at(job.as_str(), Job).await?;
         server.remove::<Job, _>(job.as_str()).await?;
-        let read_only = options
+        let access = if self.is_writable { "rw" } else { "ro" };
+        let allowed = options
             .get("options")
             .and_then(|options| options.downcast_ref::<&str>().ok())
-            .is_some_and(|options| options.split(',').any(|option| option == "ro"));
+            .is_some_and(|options| options.split(',').any(|option| option == access));
         match &self.mounts_at {
-            Some(at) if read_only => {
+            Some(at) if allowed => {
                 let at = at.display().to_string();
                 self.mounted = true;
                 self.mount_points_changed(&emitter).await?;
                 Ok(at)
             }
-            Some(_) => Err(Refusal::Failed("not mounted read-only".into())),
+            Some(_) => Err(Refusal::Failed("mounted with other options".into())),
             None => Err(Refusal::Failed("wrong fs type".into())),
         }
+    }
+
+    async fn unmount(
+        &mut self,
+        _options: HashMap<String, OwnedVariant>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), Refusal> {
+        self.mounted = false;
+        Ok(self.mount_points_changed(&emitter).await?)
     }
 }

@@ -21,7 +21,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0015](0015-text-is-a-client-surface.md) | Text is always a client's surface | accepted, amended by 0026 |
 | [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted, amended by 0024 and 0032 |
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted, amended by 0026 |
-| [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021, 0029, 0031 and 0055 |
+| [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021, 0029, 0031, 0055 and 0057 |
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended, also by 0027 |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted, amended by 0041, 0047, 0051, 0053 and 0056 |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then a plain tile | accepted |
@@ -31,7 +31,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted, amended by 0047 |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
-| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted, extended by 0049, 0060 and 0061 |
+| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted, extended by 0049, 0060 and 0061, amended by 0057 |
 | [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 and 0046 |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041, 0051, 0054 and 0055 |
@@ -60,6 +60,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0054](0054-installers-of-windows-games.md) | Installers of Windows games: run without a display, into the game's own layer | accepted, completed by 0055, amended by 0056 |
 | [0055](0055-updates-and-add-ons-of-imported-games.md) | Updates and add-ons of imported games: a new state of the game beside the previous one | accepted |
 | [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
+| [0057](0057-games-on-a-second-drive.md) | Games on a second drive, which Hearth prepares and udisks2 mounts; saves stay on the console | accepted |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0060](0060-releases-signed-outside-ci.md) | A release is built and tested under its number, then signed outside CI | accepted |
 | [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |

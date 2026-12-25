@@ -14,13 +14,12 @@ use tracing::{debug, info, warn};
 use crate::cover::Cover;
 use crate::files::{self, At, Found, GameFile};
 use crate::format;
-use crate::import::{
-    self, Copied, CopyFailure, Failure, ImportEnd, STORAGE_RESERVE, Setup, Staged, Staging,
-};
+use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Setup, Staged, Staging};
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, SETUP_DIR};
 use crate::package::{self, PackageError};
 use crate::pe;
+use crate::places::Root;
 use crate::scan::{Candidate, Reason, Source, size_of};
 use crate::title;
 use crate::windows::{self, Program};
@@ -166,19 +165,20 @@ fn is_part(name: &str, stem: &str, kind: InstallerKind) -> bool {
 }
 
 impl Library {
-    /// Runs the installer of a game into a staging directory, and finds the game there.
+    /// Runs the installer of a game into a staging directory under `root`, and finds the game there.
     /// `progress` gets how many bytes of the installer are done.
     pub(crate) fn stage_installer(
         &self,
         candidate: &Candidate,
         kind: InstallerKind,
+        root: &Root,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
         let Some(runner) = &self.installers else {
             return Err(Failure::Skip(Reason::NotInstalled));
         };
-        self.make_room(candidate.size())?;
+        self.make_room(root, candidate.size())?;
         let source = candidate.path();
         let paths: Vec<_> = candidate
             .files
@@ -188,7 +188,7 @@ impl Library {
                 At::Entry(_) | At::Written(_) => None,
             })
             .collect();
-        let staging = Staging::create(&self.incoming_dir())?;
+        let staging = Staging::create(&root.incoming_dir())?;
         let cover = import::install_cover(candidate, None, staging.path())
             .map_err(|failure| failure.at(source))?;
 
@@ -196,7 +196,7 @@ impl Library {
         let unread = AtomicBool::new(false);
         let is_stopped = || {
             let is_full =
-                import::space(self.root()).is_ok_and(|space| space.free < STORAGE_RESERVE);
+                import::space(&root.path).is_ok_and(|space| space.free <= root.place.reserve());
             filled.set(filled.get() || is_full);
             is_full || unread.load(Ordering::Relaxed) || interrupt.get().is_some()
         };

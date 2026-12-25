@@ -2,6 +2,7 @@
 
 mod budget;
 mod film;
+mod games_drive;
 mod guest;
 mod journal;
 mod output;
@@ -35,6 +36,7 @@ use serde_json::json;
 
 use self::budget::Usage;
 use self::film::Film;
+use self::games_drive::GamesDrive;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
@@ -274,6 +276,11 @@ impl ResultsDir {
     /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
+    }
+
+    /// Drive that the games drive scenario prepares for games.
+    fn games_drive(&self) -> PathBuf {
+        self.0.join("games-drive.img")
     }
 
     /// What the internal disk holds before the scenarios that start a USB drive.
@@ -700,6 +707,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         .transpose()?;
 
     let mut screenshots = Vec::new();
+    let mut games_drive = (args.scenario == Scenario::GamesDrive)
+        .then(|| GamesDrive::create(results.games_drive()))
+        .transpose()?;
     let mut television =
         television.map(|(_, output)| Television::new(results.television_socket(), output.mode));
     let (verdict, mut observations) = watch(
@@ -727,6 +737,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 .as_mut()
                 .context("the scenario leaves the television plugged in")?
                 .plug(request == Request::PlugTelevision),
+            Request::UnplugGamesDrive | Request::PlugGamesDrive => {
+                let drive = games_drive
+                    .as_mut()
+                    .context("the scenario has no drive for games")?;
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                if request == Request::PlugGamesDrive {
+                    drive.plug_in(&mut qmp)
+                } else {
+                    drive.unplug(&mut qmp)
+                }
+            }
             Request::Touch { row, column } => {
                 let output = touch_screen.context("the machine has no touch screen")?;
                 let point = text_entry::cell_centre(output.logical_size(), (row, column));

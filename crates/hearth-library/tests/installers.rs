@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use hearth_games::{GameId, InstallerKind, SystemId};
 use hearth_library::{
     DISC_READER, DriveContents, Game, ImportEnd, ImportEvent, ImportReport, InstallerFailed,
-    InstallerRun, InstallerRunner, Interrupt, Interruption, Library, Reason,
+    InstallerRun, InstallerRunner, Interrupt, Interruption, Library, Place, Reason,
 };
 use rustix::fs::{CWD, FileType, Mode};
 use sha2::{Digest, Sha256};
@@ -125,7 +125,9 @@ impl Console {
     }
 
     fn import(&self, interrupt: &Interrupt) -> TestResult<ImportReport> {
-        Ok(self.library.import(&self.scan()?.games, interrupt, |_| {}))
+        Ok(self
+            .library
+            .import(&self.scan()?.games, Place::Console, interrupt, |_| {}))
     }
 
     /// Imports the one game of the drive.
@@ -227,10 +229,17 @@ fn an_installed_game_starts_with_the_program_of_its_shortcut() -> TestResult {
         (SystemId::Pc, "Star Quest")
     );
     assert!(game.installed);
-    let dir = game.content_dir.ok_or("one file")?;
+    let dir = game
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert!(dir.ends_with(format!("{id}/setup")));
-    assert_eq!(game.content, dir.join(QUEST).join("bin/Quest.exe"));
-    assert!(game.content.is_file());
+    assert_eq!(
+        game.reachable_files()?.content,
+        dir.join(QUEST).join("bin/Quest.exe")
+    );
+    assert!(game.reachable_files()?.content.is_file());
     assert!(game.size > 1800);
     let seen = seen.lock().map_err(|_| "poisoned")?.take();
     let files = [
@@ -259,7 +268,14 @@ fn an_installed_game_is_there_after_a_restart_and_goes_whole() -> TestResult {
     assert_eq!(library.games()?, std::slice::from_ref(&game));
     assert!(library.remove(&game.id, |_| {})?);
     assert_eq!(library.games()?, []);
-    assert!(!game.content_dir.ok_or("one file")?.exists());
+    assert!(
+        !game
+            .reachable_files()?
+            .content_dir
+            .clone()
+            .ok_or("one file")?
+            .exists()
+    );
     Ok(())
 }
 
@@ -279,7 +295,11 @@ fn without_a_shortcut_the_folder_nearest_to_the_root_has_the_game() -> TestResul
     console.put(&[("Old Quest-setup.exe", &nsis())])?;
     let game = console.install()?;
     assert_eq!(game.title, "Old Quest");
-    assert!(game.content.ends_with("setup/drive_c/Quest/Quest.exe"));
+    assert!(
+        game.reachable_files()?
+            .content
+            .ends_with("setup/drive_c/Quest/Quest.exe")
+    );
     Ok(())
 }
 
@@ -383,7 +403,14 @@ fn links_pipes_and_closed_folders_of_an_installer_are_passed_over() -> TestResul
     let game = console.install()?;
     assert_eq!(game.title, "Star Quest");
     assert!(console.library.remove(&game.id, |_| {})?);
-    assert!(!game.content_dir.ok_or("one file")?.exists());
+    assert!(
+        !game
+            .reachable_files()?
+            .content_dir
+            .clone()
+            .ok_or("one file")?
+            .exists()
+    );
     Ok(())
 }
 
@@ -405,7 +432,11 @@ fn folders_are_told_apart_by_their_whole_names() -> TestResult {
     })?;
     console.put(&[("setup.exe", &nsis())])?;
     let game = console.install()?;
-    assert!(game.content.ends_with("windowsgames/Quest/quest.exe"));
+    assert!(
+        game.reachable_files()?
+            .content
+            .ends_with("windowsgames/Quest/quest.exe")
+    );
     Ok(())
 }
 
@@ -416,13 +447,16 @@ fn the_progress_is_that_of_the_installer() -> TestResult {
     bytes.resize(100_000, 0);
     console.put(&[("setup.exe", &bytes)])?;
     let mut told = Vec::new();
-    console
-        .library
-        .import(&console.scan()?.games, &Interrupt::new(), |event| {
+    console.library.import(
+        &console.scan()?.games,
+        Place::Console,
+        &Interrupt::new(),
+        |event| {
             if let ImportEvent::Progress { copied, total, .. } = event {
                 told.push((copied, total));
             }
-        });
+        },
+    );
     assert_eq!(told, [(50_000, 100_000), (100_000, 100_000)]);
     Ok(())
 }

@@ -220,6 +220,15 @@ Item {
                 case Shell.WifiBlocked:
                     return "wifi-high";
                 case Shell.NotSavedStorageFull:
+                case Shell.DriveRemovedInGame:
+                case Shell.ConnectDrive:
+                case Shell.DriveReady:
+                case Shell.DriveNotPrepared:
+                case Shell.DriveEjected:
+                case Shell.DriveNotEjected:
+                case Shell.DriveNotForgotten:
+                case Shell.GamesDriveUnreadable:
+                case Shell.WaitForDrive:
                     return "hard-drive";
                 case Shell.GamesToImport:
                 case Shell.NoGamesFound:
