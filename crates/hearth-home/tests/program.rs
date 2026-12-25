@@ -5,6 +5,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 
+use hearth_library::{Candidate, Finder, Interrupt, SystemId};
 use rustix::process::{Pid, Signal, kill_process};
 
 type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -145,5 +146,25 @@ fn a_wrong_setting_is_explained() -> Outcome {
         let error = text(&refused.stderr);
         assert!(error.contains(expected), "{variable}={value}: {error}");
     }
+    Ok(())
+}
+
+#[test]
+fn the_program_reads_the_discs_of_the_directory_itself() -> Outcome {
+    let root = tempfile::tempdir()?;
+    let games = root.path().join("games");
+    std::fs::create_dir(&games)?;
+    let disc = include_bytes!("../../hearth-library/tests/discs/cdzl.chd");
+    std::fs::write(games.join("Disc.chd"), disc)?;
+    let found = Finder {
+        systems: &SystemId::ALL,
+        installers: true,
+        disc_reader: Path::new(env!("CARGO_BIN_EXE_hearth-home")),
+        interrupt: &Interrupt::new(),
+    }
+    .find(&[games], |_| {})?
+    .ok_or("interrupted")?;
+    let systems: Vec<_> = found.games.iter().map(Candidate::system).collect();
+    assert_eq!(systems, [SystemId::Ps1]);
     Ok(())
 }

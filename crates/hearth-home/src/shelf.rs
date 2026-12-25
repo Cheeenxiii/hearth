@@ -31,7 +31,7 @@ use digests::Digests;
 use files::Stamp;
 use look::{Looking, Reading, Seen, Unread, place_of};
 
-/// This program itself, to give [`Shelf::open`] as the reader of discs when it calls
+/// This program itself, to give [`Shelf::open`] as the reader of discs: `hearth-home` calls
 /// [`hearth_library::read_disc`] for the argument [`hearth_library::READ_DISC`]. An update
 /// that replaces its file changes nothing for one that runs.
 pub const THIS_PROGRAM: &str = "/proc/self/exe";

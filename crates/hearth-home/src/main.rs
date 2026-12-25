@@ -12,6 +12,7 @@ use hearth_home::control::{Answer, Connection, Control, Request, Status};
 use hearth_home::reach::Network;
 use hearth_home::service::Service;
 use hearth_home::settings::{Name, Settings, Size};
+use hearth_library::READ_DISC;
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use tracing_subscriber::EnvFilter;
@@ -91,6 +92,9 @@ impl ServeArgs {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(READ_DISC.as_ref()) {
+        return hearth_library::read_disc();
+    }
     let done = match Cli::parse().command {
         Command::Serve(args) => serve(args),
         Command::Status(args) => status(&args),
