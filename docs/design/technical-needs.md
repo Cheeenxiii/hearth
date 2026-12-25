@@ -216,4 +216,4 @@ The library lists the profiles, oldest first, with the current one, adds, rename
 
 ### Package format
 
-A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md); the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.
+A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md) and completed by [ADR 0091](../adr/0091-the-preparation-tool.md), whose tool writes packages on the player's computer; the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.

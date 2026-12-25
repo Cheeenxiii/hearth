@@ -300,10 +300,24 @@ pub fn from_zip(error: ZipError) -> PackageError {
 /// A read error of the drive comes from the operating system. The ZIP reader makes the
 /// others itself, from what the archive holds, and may seek where no file reaches.
 pub fn from_io(error: io::Error) -> PackageError {
-    match error.raw_os_error() {
-        Some(_) if error.kind() != io::ErrorKind::InvalidInput => PackageError::Unreadable,
-        _ => PackageError::Damaged,
+    if error.raw_os_error().is_some() && !is_outside_a_file(&error) {
+        PackageError::Unreadable
+    } else {
+        PackageError::Damaged
     }
+}
+
+#[cfg(unix)]
+fn is_outside_a_file(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::InvalidInput
+}
+
+/// The standard library gives no kind of its own to this error of Windows.
+#[cfg(windows)]
+fn is_outside_a_file(error: &io::Error) -> bool {
+    error.raw_os_error().is_some_and(|code| {
+        code.cast_unsigned() == windows_sys::Win32::Foundation::ERROR_NEGATIVE_SEEK
+    })
 }
 
 /// Checks, before the ZIP reader parses the archive, that whatever end record it may use
@@ -436,13 +450,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_operating_system_fails_a_read_of_the_drive() {
-        let kinds = |code| from_io(io::Error::from_raw_os_error(code));
-        assert_eq!(kinds(5), PackageError::Unreadable, "EIO");
-        assert_eq!(kinds(22), PackageError::Damaged, "a seek out of the file");
+    fn only_the_operating_system_fails_a_read_of_the_drive() -> io::Result<()> {
+        let device = io::Error::from_raw_os_error(5);
+        assert_eq!(from_io(device), PackageError::Unreadable);
+        let before_the_start = tempfile::tempfile()?.seek(SeekFrom::Current(-1));
+        assert_eq!(
+            before_the_start.map_err(from_io),
+            Err(PackageError::Damaged)
+        );
         let checksum = io::Error::new(io::ErrorKind::InvalidData, "checksum");
         assert_eq!(from_io(checksum), PackageError::Damaged);
         let stream = io::Error::other("corrupt stream");
         assert_eq!(from_io(stream), PackageError::Damaged);
+        Ok(())
     }
 }

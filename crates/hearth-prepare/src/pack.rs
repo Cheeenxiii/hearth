@@ -20,7 +20,7 @@ use serde::Serialize;
 use tempfile::{TempDir, TempPath};
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use crate::copy::{Digests, copy, read};
 use crate::cover::{self, CoverError};
@@ -340,7 +340,7 @@ fn parts(game: &Candidate) -> Result<Vec<GameFile>, PackError> {
         Source::Folder { .. } | Source::Installer { .. } => return Err(PackError::Changed),
     };
     Ok(vec![GameFile {
-        path: format!("{FOLDER}.{}", game.format.extension),
+        path: format!("game.{}", game.format.extension),
         found,
         data: true,
     }])
@@ -487,6 +487,7 @@ impl PackageWriter {
         let options = SimpleFileOptions::default()
             .compression_method(method)
             .last_modified_time(DateTime::default())
+            .system(System::Unix)
             .unix_permissions(0o644)
             .large_file(size >= LARGE);
         self.0.start_file(name, options).map_err(output)?;
