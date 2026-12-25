@@ -60,12 +60,16 @@ pub enum NoticeKind {
     DisplayFailed,
     /// The game ended before showing its first frame.
     StartFailed,
+    /// The machine lacks what the engine of the game needs.
+    GameBeyondConsole,
     /// The game stopped answering pause or resume and was closed.
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
     /// The game could not be deleted from the console.
     NotRemoved,
+    /// A save could not be deleted.
+    SaveNotDeleted,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -155,7 +159,9 @@ pub enum NoticeKind {
     WaitForDevice,
     /// The buttons of a controller are tested with no game open.
     CloseToTest,
-    /// Nor while one is closing.
+    /// The open game is removed once closed.
+    CloseFirst,
+    /// Neither can happen while the game is closing.
     GameClosing,
     /// The console cannot read the buttons of a controller.
     TestFailed,
@@ -213,11 +219,13 @@ impl NoticeKind {
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::GameBeyondConsole
             | Self::BluetoothOff
             | Self::BluetoothNeeded
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => Class::Info,
@@ -239,6 +247,7 @@ impl NoticeKind {
             | Self::Unresponsive
             | Self::CloseFailed
             | Self::NotRemoved
+            | Self::SaveNotDeleted
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
@@ -276,6 +285,7 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
+            | Self::GameBeyondConsole
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
@@ -287,6 +297,7 @@ impl NoticeKind {
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => INFO_MS,

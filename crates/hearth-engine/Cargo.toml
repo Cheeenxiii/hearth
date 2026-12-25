@@ -11,14 +11,21 @@ publish.workspace = true
 anyhow.workspace = true
 calloop = "0.14"
 clap.workspace = true
+crc32fast = "1"
 futures-channel = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false }
 libc = "0.2"
 rustix = { version = "1", features = ["net"] }
 sd-notify = "0.5"
+serde.workspace = true
+toml.workspace = true
 tracing.workspace = true
 tracing-journald = "0.3"
 tracing-subscriber.workspace = true
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-scanner = "0.31"
 zbus = { version = "6", features = ["p2p"] }
 
 [dev-dependencies]

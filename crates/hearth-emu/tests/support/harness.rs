@@ -183,6 +183,7 @@ impl Session {
             .env("RUNTIME_DIRECTORY", &runtime)
             .env("NOTIFY_SOCKET", dir.path().join("notify"))
             .env("HEARTH_ENGINE", "hearth-emu")
+            .env("HEARTH_GAME", launch.file_name)
             .env("RUST_LOG", "info")
             .env_remove("JOURNAL_STREAM")
             .env_remove("CACHE_DIRECTORY")

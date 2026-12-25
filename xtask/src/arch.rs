@@ -9,6 +9,8 @@ pub enum Arch {
 }
 
 impl Arch {
+    pub const ALL: [Self; 2] = [Self::X86_64, Self::Arm64];
+
     /// That of this machine.
     pub const HOST: Self = if cfg!(target_arch = "aarch64") {
         Self::Arm64
@@ -23,6 +25,14 @@ impl Arch {
         match self {
             Self::X86_64 => "x86-64",
             Self::Arm64 => "arm64",
+        }
+    }
+
+    /// As the names of the boot loader's files end, `systemd-boot<suffix>.efi` for one.
+    pub fn efi_suffix(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x64",
+            Self::Arm64 => "aa64",
         }
     }
 

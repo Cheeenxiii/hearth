@@ -103,16 +103,9 @@ impl Shell {
         self.test.as_ref()
     }
 
-    /// The game that keeps the buttons from being tested, and whether it is
-    /// closing.
-    pub fn test_blocked_by(&self) -> Option<(usize, bool)> {
-        let session = self.session.as_ref()?;
-        Some((session.game, session.stopping.is_some()))
-    }
-
     /// A on "Test buttons".
     pub(super) fn act_test_buttons(&mut self) -> Vec<Effect> {
-        match self.test_blocked_by() {
+        match self.blocked_by() {
             Some((game, true)) => self.notify(NoticeKind::GameClosing, Subject::Game(game)),
             Some((game, false)) => self.notify(NoticeKind::CloseToTest, Subject::Game(game)),
             None => {
