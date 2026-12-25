@@ -165,6 +165,8 @@ pub mod ffi {
         AtControllerTest,
         AtPlayerOrder,
         AtPairing,
+        AtStorageGames,
+        AtKeptSaves,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -179,6 +181,7 @@ pub mod ffi {
         SoundSection,
         ControllersSection,
         NetworkSection,
+        StorageSection,
         RegionSection,
         SystemSection,
     }
@@ -198,6 +201,9 @@ pub mod ffi {
         ButtonsInGamesRow,
         VolumeSettingRow,
         InterfaceSoundsRow,
+        PairHeadphonesRow,
+        /// One for each of `headphones`.
+        HeadphonesRow,
         VibrationRow,
         /// One for each of `unpaired_controllers`.
         ControllerRow,
@@ -212,6 +218,12 @@ pub mod ffi {
         /// One for each of `networks`.
         NetworkRow,
         OtherNetworkRow,
+        StorageGamesRow,
+        SavesRow,
+        /// The saves of the games that are not on the console.
+        KeptSavesRow,
+        SystemDataRow,
+        FreeSpaceRow,
         LanguageRow,
         KeyboardLayoutRow,
         ZoneRow,
@@ -219,6 +231,7 @@ pub mod ffi {
         HourCycleRow,
         ReducedMotionRow,
         SystemUpdateRow,
+        LookForUpdatesRow,
         AboutRow,
         FactoryResetRow,
     }
@@ -269,6 +282,15 @@ pub mod ffi {
         OtherJoinError,
     }
 
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DeviceKind {
+        GamepadDevice,
+        KeyboardDevice,
+        /// Headphones or a speaker.
+        AudioDevice,
+    }
+
     /// What a device found is while the console pairs one.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -292,6 +314,15 @@ pub mod ffi {
         /// A switch of the device keeps Bluetooth off.
         BluetoothBlocked,
         CannotSearchDevices,
+    }
+
+    /// The room left on the console's storage.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum StorageRoom {
+        EnoughRoom,
+        AlmostFull,
+        FullStorage,
     }
 
     /// How a display shows its picture (`lightRequested`).
@@ -466,6 +497,7 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         RemoveGameDialog,
+        DeleteSaveDialog,
         StopImportDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
@@ -539,6 +571,7 @@ pub mod ffi {
         Unresponsive,
         CloseFailed,
         NotRemoved,
+        SaveNotDeleted,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -550,6 +583,14 @@ pub mod ffi {
         NowOnExternalScreen,
         /// It moved to the display named.
         NowOnDisplay,
+        /// The sound moved to the console's speakers.
+        SoundOnSpeakers,
+        /// It moved to those plugged in.
+        SoundOnHeadphones,
+        /// It moved to a display that does not say its name.
+        SoundOnTv,
+        /// It moved to the device or the display named.
+        SoundOnDevice,
         SwitchFailed,
         ClockFailed,
         LanguageFailed,
@@ -561,6 +602,7 @@ pub mod ffi {
         ImportFinished,
         NotEnoughSpace,
         NothingSelected,
+        GameBeyondConsole,
         WaitForImport,
         ProfileNotAdded,
         ProfileNotChanged,
@@ -574,6 +616,7 @@ pub mod ffi {
         ConnectToUpdate,
         ConnectToInstall,
         UpdateFound,
+        UpdateOnline,
         UpdateDamaged,
         UpdateReady,
         UpdateStopped,
@@ -583,6 +626,7 @@ pub mod ffi {
         ControllerDisconnected,
         NetworkNeedsAccount,
         NetworkTooOld,
+        NetworkSetsClock,
         WifiBlocked,
         BluetoothOff,
         BluetoothNeeded,
@@ -590,6 +634,7 @@ pub mod ffi {
         WaitForDevice,
         DeviceNotForgotten,
         CloseToTest,
+        CloseFirst,
         GameClosing,
         TestFailed,
     }
@@ -616,6 +661,16 @@ pub mod ffi {
         UpdateStageStopped,
     }
 
+    /// What the look for an update online came to.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateSearch {
+        NoUpdateSearch,
+        SearchingUpdate,
+        NoNewerUpdate,
+        UpdateSearchFailed,
+    }
+
     /// How the last update ended.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -623,6 +678,7 @@ pub mod ffi {
         NoEnd,
         ReadyToRestart,
         UpdateDriveRemoved,
+        UpdateNotDownloaded,
         UpdateFilesDamaged,
         UpdateNotWritten,
     }
@@ -786,10 +842,14 @@ pub mod ffi {
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, critical_focus, READ = critical_focus, NOTIFY = critical_focus_changed)]
+        #[qproperty(bool, system_layer_open, READ = system_layer_open, NOTIFY = system_layer_open_changed)]
         #[qproperty(bool, critical_in_front, READ = critical_in_front, NOTIFY = critical_in_front_changed)]
         #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
         #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
         #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
+        #[qproperty(bool, lost_dialog_open, READ = lost_dialog_open, NOTIFY = lost_dialog_open_changed)]
+        #[qproperty(bool, lost_dialog_over_power_menu, READ = lost_dialog_over_power_menu, NOTIFY = lost_dialog_over_power_menu_changed)]
+        #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
@@ -832,6 +892,7 @@ pub mod ffi {
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
         #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
+        #[qproperty(bool, network_sets_clock, READ = network_sets_clock, NOTIFY = network_sets_clock_changed)]
         #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
         #[qproperty(QList_i32, zone_regions, READ = zone_regions, NOTIFY = zone_regions_changed)]
         #[qproperty(i32, zone_region, READ = zone_region, NOTIFY = zone_region_changed)]
@@ -847,6 +908,8 @@ pub mod ffi {
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
         #[qproperty(bool, update_needs_charger, READ = update_needs_charger, NOTIFY = update_changed)]
         #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
+        #[qproperty(bool, update_online, READ = update_online, NOTIFY = update_changed)]
+        #[qproperty(UpdateSearch, update_search, READ = update_search, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -913,6 +976,7 @@ pub mod ffi {
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
+        #[qproperty(bool, look_for_updates, READ = look_for_updates, NOTIFY = look_for_updates_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, NOTIFY = settings_sections_changed)]
         #[qproperty(bool, wired_on, READ = wired_on, NOTIFY = network_changed)]
         #[qproperty(bool, wired_connected, READ = wired_connected, NOTIFY = network_changed)]
@@ -924,10 +988,20 @@ pub mod ffi {
         #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
         #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
+        #[qproperty(f64, storage_games_size, READ = storage_games_size, NOTIFY = storage_changed)]
+        #[qproperty(QList_i32, storage_games, READ = storage_games, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_saves, READ = storage_saves, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_other, READ = storage_other, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_free, READ = storage_free, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_total, READ = storage_total, NOTIFY = storage_changed)]
+        #[qproperty(StorageRoom, storage_room, READ = storage_room, NOTIFY = storage_changed)]
+        #[qproperty(QList_QVariant, kept_saves, READ = kept_saves, NOTIFY = storage_changed)]
+        #[qproperty(QMap_QString_QVariant, asked_save, READ = asked_save, NOTIFY = storage_changed)]
         #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, headphones, READ = headphones, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
         #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
         #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
@@ -936,8 +1010,8 @@ pub mod ffi {
         #[qproperty(QList_QVariant, unpaired_controllers, READ = unpaired_controllers, NOTIFY = connected_changed)]
         #[qproperty(QList_i32, controller_page_rows, READ = controller_page_rows, NOTIFY = connected_changed)]
         #[qproperty(QMap_QString_QVariant, focused_controller, READ = focused_controller, NOTIFY = connected_changed)]
-        #[qproperty(i32, test_blocker, READ = test_blocker, NOTIFY = connected_changed)]
-        #[qproperty(bool, test_blocker_closes, READ = test_blocker_closes, NOTIFY = connected_changed)]
+        #[qproperty(i32, blocker, READ = blocker, NOTIFY = connected_changed)]
+        #[qproperty(bool, blocker_closes, READ = blocker_closes, NOTIFY = connected_changed)]
         #[qproperty(i32, player_order_length, READ = player_order_length, NOTIFY = connected_changed)]
         #[qproperty(QStringList, player_order, READ = player_order, NOTIFY = connected_changed)]
         #[qproperty(QList_i32, test_held, READ = test_held, NOTIFY = test_changed)]
@@ -1045,7 +1119,10 @@ pub mod ffi {
         /// The focused button of the critical battery dialog; -1 while it is
         /// closed.
         fn critical_focus(self: &ShellController) -> i32;
-        /// Whether that dialog is the topmost layer.
+        /// Whether the power menu or a dialog that an event of the system opens
+        /// is open, over the screen and its own layers.
+        fn system_layer_open(self: &ShellController) -> bool;
+        /// Whether the dialog of a critical battery is the topmost layer.
         fn critical_in_front(self: &ShellController) -> bool;
         /// The seconds before the console sleeps or powers off.
         fn critical_seconds(self: &ShellController) -> i32;
@@ -1054,8 +1131,15 @@ pub mod ffi {
         fn critical_request(self: &ShellController) -> i32;
         /// Whether a game is paused under the dialog.
         fn critical_over_game(self: &ShellController) -> bool;
-        /// Whether the power menu or the critical battery dialog is over the
-        /// game without quick access, in whose window they show.
+        /// Whether the dialog about the controllers that went during the game is
+        /// open.
+        fn lost_dialog_open(self: &ShellController) -> bool;
+        /// Whether no power menu is over that dialog.
+        fn lost_dialog_over_power_menu(self: &ShellController) -> bool;
+        /// The numbers of their players, from 1.
+        fn lost_players(self: &ShellController) -> QList_i32;
+        /// Whether the power menu or a dialog of the system is over the game
+        /// without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
@@ -1153,6 +1237,8 @@ pub mod ffi {
         fn controllers(self: &ShellController) -> QList_QVariant;
         /// The id of the time zone; empty until it is known.
         fn time_zone(self: &ShellController) -> QString;
+        /// Whether the network's time sets the clock, and the player does not.
+        fn network_sets_clock(self: &ShellController) -> bool;
         /// Whether the time shows in twelve hours.
         fn twelve_hour(self: &ShellController) -> bool;
         /// The regions of the time zones, as `ZoneRegion` values.
@@ -1268,6 +1354,9 @@ pub mod ffi {
         fn update_needs_charger(self: &ShellController) -> bool;
         /// Whether the only update there is, on a drive, is damaged.
         fn update_damaged(self: &ShellController) -> bool;
+        /// Whether the update offered or being applied comes from the network.
+        fn update_online(self: &ShellController) -> bool;
+        fn update_search(self: &ShellController) -> UpdateSearch;
         fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
@@ -1312,6 +1401,8 @@ pub mod ffi {
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
         fn reduced_motion(self: &ShellController) -> bool;
+        /// Whether the console looks for updates online by itself.
+        fn look_for_updates(self: &ShellController) -> bool;
         /// The sections of the Settings screen, as `SettingsSection` values.
         fn settings_sections(self: &ShellController) -> QList_i32;
         /// Whether the wired connection is on.
@@ -1334,17 +1425,36 @@ pub mod ffi {
         fn looks_for_name(self: &ShellController) -> bool;
         /// Why the join failed.
         fn join_error(self: &ShellController) -> JoinError;
+        /// What the games on the console take, in bytes.
+        fn storage_games_size(self: &ShellController) -> f64;
+        /// The games on the console, the largest first.
+        fn storage_games(self: &ShellController) -> QList_i32;
+        /// What the saves take, what the rest does, what is free, and the size of
+        /// the storage, in bytes; -1 until it is measured.
+        fn storage_saves(self: &ShellController) -> f64;
+        fn storage_other(self: &ShellController) -> f64;
+        fn storage_free(self: &ShellController) -> f64;
+        fn storage_total(self: &ShellController) -> f64;
+        fn storage_room(self: &ShellController) -> StorageRoom;
+        /// The saves of the games that are not on the console, as maps: `title`,
+        /// empty when it is lost, `size` and `profile`, as in `profiles`.
+        fn kept_saves(self: &ShellController) -> QList_QVariant;
+        /// The one that `DeleteSaveDialog` is about; it stands while that fades
+        /// out.
+        fn asked_save(self: &ShellController) -> QMap_QString_QVariant;
         fn airplane_mode(self: &ShellController) -> bool;
         /// Whether Bluetooth is to be on, which only airplane mode changes.
         fn bluetooth_on(self: &ShellController) -> bool;
         /// Whether the player acts through Bluetooth, which stays on then.
         fn bluetooth_needed(self: &ShellController) -> bool;
         /// The controllers and keyboards paired, in the order of their rows,
-        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
-        /// of a controller that plays, or 0.
+        /// as maps: `name`, `kind` (a `DeviceKind`), `connected`, and `player`,
+        /// the number of a controller that plays, or 0.
         fn devices(self: &ShellController) -> QList_QVariant;
-        /// The devices in pairing mode, as maps: `name`, `keyboard` and
-        /// `state` (a `FoundState`).
+        /// The headphones and speakers paired, likewise.
+        fn headphones(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `kind` (a
+        /// `DeviceKind`) and `state` (a `FoundState`).
         fn found_devices(self: &ShellController) -> QList_QVariant;
         /// The place in it of the focused one; -1 for none.
         fn found_focus(self: &ShellController) -> i32;
@@ -1362,10 +1472,10 @@ pub mod ffi {
         /// The controller of the focused row, or that its device is, as one of
         /// them; empty for none.
         fn focused_controller(self: &ShellController) -> QMap_QString_QVariant;
-        /// The game to close before a controller can be tested, or -1, and
-        /// whether it is closing.
-        fn test_blocker(self: &ShellController) -> i32;
-        fn test_blocker_closes(self: &ShellController) -> bool;
+        /// The game to close before a controller can be tested or that game
+        /// removed, -1 without one, and whether it is closing.
+        fn blocker(self: &ShellController) -> i32;
+        fn blocker_closes(self: &ShellController) -> bool;
         /// How many numbers the order being chosen gives; 0 while none is.
         fn player_order_length(self: &ShellController) -> i32;
         /// The names of the controllers that took the first ones.
@@ -1461,6 +1571,8 @@ pub mod ffi {
         #[qsignal]
         fn critical_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn system_layer_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn critical_in_front_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_seconds_changed(self: Pin<&mut ShellController>);
@@ -1468,6 +1580,12 @@ pub mod ffi {
         fn critical_request_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_over_power_menu_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn layers_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1531,6 +1649,8 @@ pub mod ffi {
         #[qsignal]
         fn time_zone_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn network_sets_clock_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn twelve_hour_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn zone_regions_changed(self: Pin<&mut ShellController>);
@@ -1571,6 +1691,8 @@ pub mod ffi {
         #[qsignal]
         fn test_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn storage_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
@@ -1602,6 +1724,8 @@ pub mod ffi {
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn look_for_updates_changed(self: Pin<&mut ShellController>);
 
         /// The focused element was pressed and acts. Comes before the change
         /// it makes, while the element still has the focus.
@@ -1714,6 +1838,9 @@ pub mod ffi {
         /// Whether a game found on the drive is on the console already.
         #[qinvokable]
         fn found_on_console(self: &ShellController, found: i32) -> bool;
+        /// Whether the console runs a game found on the drive, as far as is known.
+        #[qinvokable]
+        fn found_runs(self: &ShellController, found: i32) -> bool;
         /// Whether the drive holds a cover for a game found on it.
         #[qinvokable]
         fn found_has_cover(self: &ShellController, found: i32) -> bool;

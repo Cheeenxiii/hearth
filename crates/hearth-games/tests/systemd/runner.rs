@@ -495,7 +495,9 @@ impl Run {
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program_settings(),
             app: None,
         };
@@ -764,6 +766,7 @@ impl Run {
                     marks: ButtonMarks::Nintendo,
                     confirms_right: true,
                 },
+                console_busy: true,
             };
             if !game.configure(settings).await.map_err(fail)? {
                 return Err("the engine did not take the settings".to_owned());
@@ -776,7 +779,7 @@ impl Run {
                 }
                 Ok(())
             };
-            expect_received("soft blurred true true nintendo right")?;
+            expect_received("soft blurred true true nintendo right true")?;
             self.expect_state(&game, GameState::Frozen).await?;
             let owed = GameSettings {
                 vibration: false,
@@ -785,7 +788,7 @@ impl Run {
             if !game.resume(Some(owed)).await.map_err(fail)? {
                 return Err("the engine did not take the settings it was owed".to_owned());
             }
-            expect_received("soft blurred true false nintendo right")?;
+            expect_received("soft blurred true false nintendo right true")?;
             self.expect_state(&game, GameState::Running).await?;
             self.stop_normally(&game).await
         }
@@ -852,6 +855,7 @@ impl Run {
                 picture: PictureSettings::default(),
                 vibration: true,
                 controller: ControllerHints::default(),
+                console_busy: false,
             };
             if game.configure(settings).await.map_err(fail)? {
                 return Err("an engine that does not answer took the settings".to_owned());

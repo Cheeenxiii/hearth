@@ -218,9 +218,11 @@ of the film too. After four hours without a press, it does in any case.
 ```sh
 cargo run -p hearth-recipe-tool -- check <directory>...
 cargo run -p hearth-recipe-tool -- pack --output <directory> <directory>...
+cargo run -p hearth-recipe-tool -- index --name <name> --output <directory> <directory>...
 ```
 
 A recipe is written as a directory, named by its id, that holds what the file
 will. `check` says what is wrong with it, without the network. `pack` writes
-the file, the same for the same content. Neither takes a recipe that bears
-Hearth's name.
+the file, the same for the same content. `index` writes the files and their
+[index](recipe-index.md). None takes a recipe that bears Hearth's name, but
+`index` with the `--number` of a list of Hearth's own apps.

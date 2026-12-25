@@ -23,7 +23,7 @@ pub const REPORT: &str = "sandbox-report";
 /// Written to the save directory when `Pause` is received.
 pub const PAUSE_RECEIVED: &str = "pause-received";
 /// Holds the settings received last, in the save directory: the picture, the surround,
-/// whether the picture fills the screen, and the vibration.
+/// whether the picture fills the screen, the vibration, and whether the console works.
 pub const SETTINGS_RECEIVED: &str = "settings-received";
 /// The file the probe writes in its cache directory.
 pub const CACHE_FILE: &str = "cache-written";
@@ -335,6 +335,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
                 vibration: false,
                 button_labels: String::new(),
                 confirm_button: String::new(),
+                console_busy: false,
             },
             play: Arc::clone(&play),
             disc: 1,
@@ -372,6 +373,7 @@ struct Settings {
     vibration: bool,
     button_labels: String,
     confirm_button: String,
+    console_busy: bool,
 }
 
 impl Settings {
@@ -384,11 +386,12 @@ impl Settings {
             vibration,
             button_labels,
             confirm_button,
+            console_busy,
         } = self;
         fs::write(
             file,
             format!(
-                "{picture} {surround} {fill_screen} {vibration} {button_labels} {confirm_button}"
+                "{picture} {surround} {fill_screen} {vibration} {button_labels} {confirm_button} {console_busy}"
             ),
         )
         .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
@@ -517,6 +520,17 @@ impl Game1 {
         self.settings.write()
     }
 
+    #[zbus(property)]
+    fn console_busy(&self) -> bool {
+        self.settings.console_busy
+    }
+
+    #[zbus(property)]
+    fn set_console_busy(&mut self, value: bool) -> zbus::fdo::Result<()> {
+        self.settings.console_busy = value;
+        self.settings.write()
+    }
+
     #[zbus(property(emits_changed_signal = "const"))]
     fn discs(&self) -> u32 {
         2
@@ -535,5 +549,10 @@ impl Game1 {
     #[zbus(property)]
     fn disc_error(&self) -> bool {
         false
+    }
+
+    #[zbus(property)]
+    fn speed(&self) -> &str {
+        ""
     }
 }

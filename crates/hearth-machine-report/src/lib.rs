@@ -1,7 +1,11 @@
 //! What the drivers of the machine say it can run
 //! ([ADR 0048](../../../docs/adr/0048-what-a-machine-can-run.md)): the report that the
-//! program `hearth-machine` writes for the shell.
+//! program `hearth-machine` writes for the shell. It is a crate of its own, so that who reads
+//! the report does not link the drivers.
 
+mod opengl_es;
+
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::io;
@@ -9,15 +13,25 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::opengl_es::OpenGlEs;
+
 /// The report, in the runtime directory of the session.
 const REPORT: &str = "hearth/machine.toml";
 
-/// What the drivers said. A field without a value is something they did not say.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+/// What the drivers and the kernel said. A field without a value is something they did not say.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Machine {
     /// The raw power of the GPU that games draw with, in billions of operations a second.
     pub gpu_power: Option<u32>,
+    /// What this GPU and its driver call themselves.
+    pub gpu: Option<String>,
+    /// The latest version of OpenGL ES that the driver of this GPU offers.
+    pub opengl_es: Option<OpenGlEs>,
+    /// Whether a driver offers Vulkan 1.1 or later.
+    pub vulkan: Option<bool>,
+    /// The extensions of the processor, as the kernel names them.
+    pub processor: Option<BTreeSet<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -33,20 +47,26 @@ pub enum Error {
 }
 
 impl Machine {
+    /// Where the report of this session is, once it is written.
+    pub fn report() -> Result<PathBuf, Error> {
+        let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(Error::NoSession)?;
+        Ok(Path::new(&runtime_dir).join(REPORT))
+    }
+
     /// Reads the report of this session.
     pub fn read() -> Result<Machine, Error> {
-        Self::read_from(&report()?)
+        Self::read_from(&Self::report()?)
     }
 
     /// Writes the report of this session, in one step for who reads it.
     pub fn write(&self) -> Result<(), Error> {
-        self.write_to(&report()?)
+        self.write_to(&Self::report()?)
     }
 
     /// Removes the report of this session, if there is one: a machine that cannot be asked
     /// again must not keep the answers of a GPU that is gone.
     pub fn forget() -> Result<(), Error> {
-        Self::forget_at(&report()?)
+        Self::forget_at(&Self::report()?)
     }
 
     fn read_from(path: &Path) -> Result<Machine, Error> {
@@ -71,11 +91,6 @@ impl Machine {
     }
 }
 
-fn report() -> Result<PathBuf, Error> {
-    let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(Error::NoSession)?;
-    Ok(Path::new(&runtime_dir).join(REPORT))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,8 +99,14 @@ mod tests {
     fn a_report_is_read_as_it_was_written() -> Result<(), Error> {
         let session = tempfile::tempdir()?;
         let path = session.path().join(REPORT);
-        for gpu_power in [Some(1638), None] {
-            let machine = Machine { gpu_power };
+        let known = Machine {
+            gpu_power: Some(1638),
+            gpu: Some("AMD Custom GPU 0405, OpenGL ES 3.2 Mesa 26.0".to_owned()),
+            opengl_es: Some(OpenGlEs { major: 3, minor: 2 }),
+            vulkan: Some(false),
+            processor: Some(BTreeSet::from(["avx".to_owned(), "sse4_2".to_owned()])),
+        };
+        for machine in [known, Machine::default()] {
             machine.write_to(&path)?;
             assert_eq!(Machine::read_from(&path)?, machine);
         }

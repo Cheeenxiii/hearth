@@ -16,6 +16,7 @@ mod manifest;
 mod names;
 mod player_engine;
 mod profile;
+mod requirements;
 mod security_context;
 mod system;
 mod systemd;
@@ -25,7 +26,7 @@ pub use buttons::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ButtonsError, ConsoleButtons, ControllerHints,
     GameButton, Position, SeenButtons,
 };
-pub use control::{DiscDrive, SaveError};
+pub use control::{DiscDrive, SaveError, Speed};
 pub use games::{
     App, Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered,
     Result,

@@ -86,6 +86,8 @@ pub struct Preferences {
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// Whether the console looks for updates online by itself.
+    pub look_for_updates: bool,
     /// None until the player chooses: the one of the language.
     pub hour_cycle: Option<HourCycle>,
     /// Where the player put the letters of the on-screen keyboard; none
@@ -119,6 +121,7 @@ impl Default for Preferences {
             interface_sounds: true,
             vibration: true,
             reduced_motion: false,
+            look_for_updates: true,
             hour_cycle: None,
             keyboard: None,
             airplane: None,
@@ -142,6 +145,7 @@ struct Stored {
     interface_sounds: bool,
     vibration: bool,
     reduced_motion: bool,
+    look_for_updates: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_format: Option<HourCycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -223,6 +227,7 @@ impl Settings {
             interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            look_for_updates: reader.take("look-for-updates", default.look_for_updates),
             hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
             airplane: reader.take("airplane-mode", default.airplane),
@@ -267,6 +272,7 @@ impl Settings {
             interface_sounds,
             vibration,
             reduced_motion,
+            look_for_updates,
             hour_cycle,
             keyboard,
             airplane,
@@ -284,6 +290,7 @@ impl Settings {
             interface_sounds,
             vibration,
             reduced_motion,
+            look_for_updates,
             time_format: hour_cycle,
             keyboard,
             airplane_mode: airplane,
@@ -479,6 +486,7 @@ mod tests {
             interface_sounds: false,
             vibration: false,
             reduced_motion: true,
+            look_for_updates: false,
             hour_cycle: Some(HourCycle::Twelve),
             keyboard: Some(Arrangement::Qwertz),
             airplane: Some(AirplaneMode {
@@ -545,6 +553,7 @@ buttons-in-games = "matching"
 interface-sounds = false
 vibration = false
 reduced-motion = true
+look-for-updates = false
 keyboard = "azerty"
 
 [airplane-mode]
@@ -593,6 +602,7 @@ layout = "original"
                 interface_sounds: false,
                 vibration: false,
                 reduced_motion: true,
+                look_for_updates: false,
                 hour_cycle: None,
                 keyboard: Some(Arrangement::Azerty),
                 airplane: Some(AirplaneMode {

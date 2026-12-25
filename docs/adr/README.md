@@ -31,7 +31,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted, amended by 0047 |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
-| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
+| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted, extended by 0049 |
 | [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 and 0046 |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041, 0051, 0054 and 0055 |
@@ -39,12 +39,12 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0033](0033-main-is-the-unstable-line.md) | Main is the unstable line, and only tested snapshots of it are published | accepted, amended |
 | [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted, amended by 0041 and 0044 |
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041, 0042 and 0056, extended by 0058 |
-| [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted, amended, also by 0052 |
+| [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted, amended, also by 0049 and 0052 |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 and 0054, amended by 0055 |
 | [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted, amended by 0043 |
-| [0041](0041-recipes.md) | Recipes: native games, apps and player engines | accepted, amended, also by 0044, 0046, 0051, 0052 and 0053, extended by 0058 |
+| [0041](0041-recipes.md) | Recipes: native games, apps and player engines | accepted, amended, also by 0044, 0046, 0051, 0052, 0053 and 0062, extended by 0058 |
 | [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted, amended |
 | [0043](0043-cores-that-draw-with-vulkan.md) | Cores may draw with Vulkan, and the host copies their picture into its own texture | accepted |
 | [0044](0044-confirm-follows-the-controller.md) | Confirm is the button the controller's maker uses, unless the player keeps the bottom one | accepted |
@@ -52,6 +52,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
+| [0049](0049-updates-over-the-network.md) | Updates over the network come from the latest release, by the path of the USB drive | accepted |
 | [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted |
 | [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted, amended by 0056 |
 | [0052](0052-hearths-own-apps.md) | Hearth offers its own apps, from a signed list | accepted |
@@ -61,3 +62,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0061](0061-what-a-player-engine-may-declare.md) | What a player engine may declare | accepted |
+| [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |

@@ -21,8 +21,9 @@ const SCHEMA: i64 = 4;
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
 ///
-/// `setups` lists the games whose files an installer wrote, and `programs` those that a
-/// recipe installed, with what each is, where its recipe came from and which revision it was.
+/// `setups` lists the games whose files an installer wrote, `programs` those that a recipe
+/// installed, with what each is, where its recipe came from and which revision it was, and
+/// `slow_games` those that the console did not keep up with the last times they were played.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -57,6 +58,9 @@ CREATE TABLE IF NOT EXISTS programs (
     kind TEXT NOT NULL,
     origin TEXT NOT NULL,
     revision INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS slow_games (
+    game TEXT PRIMARY KEY REFERENCES games (id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -114,6 +118,10 @@ const TABLES: &[Table] = &[
     Table {
         name: "programs",
         columns: "game, kind, origin, revision",
+    },
+    Table {
+        name: "slow_games",
+        columns: "game",
     },
     Table {
         name: "kept_files",

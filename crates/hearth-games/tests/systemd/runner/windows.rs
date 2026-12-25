@@ -132,7 +132,9 @@ impl Run {
             save_dir: &files.save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program_settings(),
             app: None,
         };

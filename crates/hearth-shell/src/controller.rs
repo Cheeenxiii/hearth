@@ -36,7 +36,7 @@ use tracing::{debug, error, info};
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
-use crate::clock::{self, ClockCommand, time_zones};
+use crate::clock::{self, time_zones};
 use crate::controllers_view::{ControllersView, controller_page_row};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
@@ -57,10 +57,12 @@ use crate::state::{
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
     Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
     KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
-    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
-    Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
+    Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
+    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell, Side,
+    SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
 };
+use crate::storage;
+use crate::storage_view::StorageView;
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
 use hearth_system::service;
@@ -80,8 +82,9 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
-    pub clock: Sender<ClockCommand>,
+    pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
+    pub storage: Sender<storage::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
     pub installer: Sender<String>,
@@ -222,7 +225,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 108] = [
+        let changes: &[(bool, Notify)] = &[
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -377,6 +380,10 @@ impl ShellController {
                 Self::critical_focus_changed,
             ),
             (
+                before.system_layer_open != after.system_layer_open,
+                Self::system_layer_open_changed,
+            ),
+            (
                 before.critical_in_front != after.critical_in_front,
                 Self::critical_in_front_changed,
             ),
@@ -391,6 +398,18 @@ impl ShellController {
             (
                 before.critical_over_game != after.critical_over_game,
                 Self::critical_over_game_changed,
+            ),
+            (
+                before.lost_dialog_open != after.lost_dialog_open,
+                Self::lost_dialog_open_changed,
+            ),
+            (
+                before.lost_dialog_over_power_menu != after.lost_dialog_over_power_menu,
+                Self::lost_dialog_over_power_menu_changed,
+            ),
+            (
+                before.lost_players != after.lost_players,
+                Self::lost_players_changed,
             ),
             (
                 before.layers_over_game != after.layers_over_game,
@@ -483,6 +502,10 @@ impl ShellController {
                 Self::time_zone_changed,
             ),
             (
+                before.network_sets_clock != after.network_sets_clock,
+                Self::network_sets_clock_changed,
+            ),
+            (
                 before.first_boot.twelve_hour != after.first_boot.twelve_hour,
                 Self::twelve_hour_changed,
             ),
@@ -535,6 +558,7 @@ impl ShellController {
             ),
             (before.network != after.network, Self::network_changed),
             (before.devices != after.devices, Self::devices_changed),
+            (before.storage != after.storage, Self::storage_changed),
             (before.connected != after.connected, Self::connected_changed),
             (before.test != after.test, Self::test_changed),
             (
@@ -589,8 +613,12 @@ impl ShellController {
                 before.reduced_motion != after.reduced_motion,
                 Self::reduced_motion_changed,
             ),
+            (
+                before.look_for_updates != after.look_for_updates,
+                Self::look_for_updates_changed,
+            ),
         ];
-        for (changed, notify) in changes {
+        for &(changed, notify) in changes {
             if changed {
                 notify(self.as_mut());
             }
@@ -631,6 +659,7 @@ impl ShellController {
             }
             Effect::ChangeDisc(place) => Command::ChangeDisc(place),
             Effect::ReadSession => Command::ReadSession,
+            Effect::ConsoleBusy(busy) => Command::ConsoleBusy(busy),
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {
@@ -649,10 +678,10 @@ impl ShellController {
                 return;
             }
             Effect::SetClock(command) => {
-                if self.services.clock.try_send(command).is_err() {
-                    error!("nothing sets the clock any more");
-                }
-                return;
+                return self.ask_clock(clock::Request::Change(command));
+            }
+            Effect::FollowNetworkTime(follow) => {
+                return self.ask_clock(clock::Request::FollowNetwork(follow));
             }
             Effect::ReadTimeZones => match time_zones(self.shell.language()) {
                 Ok(zones) => return self.handle_now(Input::TimeZones(zones)),
@@ -714,10 +743,19 @@ impl ShellController {
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
+            Effect::Storage(command) => {
+                if self.services.storage.try_send(command).is_err() {
+                    error!("nothing measures the storage any more");
+                }
+                return;
+            }
             Effect::Profile(request) => Command::Profile(request),
             Effect::HistoryChanged => return self.history_changed(),
             Effect::LookForUpdate { drive, mounts } => {
                 return self.ask_updates(updates::Command::Look { drive, mounts });
+            }
+            Effect::LookForUpdateOnline => {
+                return self.ask_updates(updates::Command::LookOnline);
             }
             Effect::ApplyUpdate(update) => {
                 return self.ask_updates(updates::Command::Apply(update));
@@ -776,6 +814,12 @@ impl ShellController {
     fn ask_updates(&self, command: updates::Command) {
         if let Err(error) = self.services.updates.try_send(command) {
             error!(command = ?error.into_inner(), "nothing updates the system any more");
+        }
+    }
+
+    fn ask_clock(&self, request: clock::Request) {
+        if self.services.clock.try_send(request).is_err() {
+            error!("nothing sets the clock any more");
         }
     }
 
@@ -1317,6 +1361,8 @@ impl ShellController {
             if let Some(played) = &shown.last_played {
                 title.insert(QString::from("lastPlayed"), QVariant::from(played));
             }
+            title.insert(QString::from("runs"), QVariant::from(&shown.runs));
+            title.insert(QString::from("slow"), QVariant::from(&shown.slow));
         }
         title
     }
@@ -1449,6 +1495,10 @@ impl ShellController {
         self.view.critical_focus
     }
 
+    pub(crate) fn system_layer_open(&self) -> bool {
+        self.view.system_layer_open
+    }
+
     pub(crate) fn critical_in_front(&self) -> bool {
         self.view.critical_in_front
     }
@@ -1463,6 +1513,23 @@ impl ShellController {
 
     pub(crate) fn critical_over_game(&self) -> bool {
         self.view.critical_over_game
+    }
+
+    pub(crate) fn lost_dialog_open(&self) -> bool {
+        self.view.lost_dialog_open
+    }
+
+    pub(crate) fn lost_dialog_over_power_menu(&self) -> bool {
+        self.view.lost_dialog_over_power_menu
+    }
+
+    pub(crate) fn lost_players(&self) -> QList<i32> {
+        list(
+            self.view
+                .lost_players
+                .iter()
+                .map(|&player| player.cast_signed()),
+        )
     }
 
     pub(crate) fn layers_over_game(&self) -> bool {
@@ -1572,6 +1639,10 @@ impl ShellController {
 
     pub(crate) fn system_focus(&self) -> ffi::SystemButton {
         self.view.system_focus
+    }
+
+    pub(crate) fn network_sets_clock(&self) -> bool {
+        self.view.network_sets_clock
     }
 
     pub(crate) fn settings_open(&self) -> bool {
@@ -1813,6 +1884,11 @@ impl ShellController {
             .is_some_and(Candidate::already_on_console)
     }
 
+    pub(crate) fn found_runs(&self, found: i32) -> bool {
+        self.found_game(found)
+            .is_none_or(|game| !self.view.import.beyond.contains(&game.system()))
+    }
+
     pub(crate) fn found_has_cover(&self, found: i32) -> bool {
         self.found_game(found).is_some_and(Candidate::has_cover)
     }
@@ -1879,6 +1955,14 @@ impl ShellController {
 
     pub(crate) fn update_damaged(&self) -> bool {
         self.view.update.damaged
+    }
+
+    pub(crate) fn update_online(&self) -> bool {
+        self.view.update.online
+    }
+
+    pub(crate) fn update_search(&self) -> ffi::UpdateSearch {
+        self.view.update.search
     }
 
     pub(crate) fn update_end(&self) -> ffi::UpdateEnd {
@@ -1961,6 +2045,10 @@ impl ShellController {
         self.view.reduced_motion
     }
 
+    pub(crate) fn look_for_updates(&self) -> bool {
+        self.view.look_for_updates
+    }
+
     pub(crate) fn settings_sections(&self) -> QList<i32> {
         list(
             self.view
@@ -1980,6 +2068,10 @@ impl ShellController {
 
     pub(crate) fn devices_view(&self) -> &DevicesView {
         &self.view.devices
+    }
+
+    pub(crate) fn storage_view(&self) -> &StorageView {
+        &self.view.storage
     }
 
     pub(crate) fn network_view(&self) -> &NetworkView {
@@ -2079,10 +2171,14 @@ struct View {
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
     critical_focus: i32,
+    system_layer_open: bool,
     critical_in_front: bool,
     critical_seconds: i32,
     critical_request: i32,
     critical_over_game: bool,
+    lost_dialog_open: bool,
+    lost_dialog_over_power_menu: bool,
+    lost_players: Vec<u32>,
     layers_over_game: bool,
     volume: i32,
     muted: bool,
@@ -2106,6 +2202,7 @@ struct View {
     first_boot: FirstBootView,
     installer: InstallerView,
     settings_open: bool,
+    network_sets_clock: bool,
     add: AddView,
     import: ImportView,
     profiles: ProfilesView,
@@ -2114,6 +2211,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
+    storage: StorageView,
     devices: DevicesView,
     connected: ControllersView,
     /// None while no controller is tested.
@@ -2137,6 +2235,7 @@ struct View {
     keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
+    look_for_updates: bool,
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
@@ -2338,6 +2437,8 @@ struct ImportView {
     drive: String,
     checked: i32,
     found: Option<Arc<Found>>,
+    /// The systems whose games the console cannot run.
+    beyond: Vec<SystemId>,
     /// Whether each game found is chosen.
     included: Vec<bool>,
     /// The focused drive or game found; -1 for the button.
@@ -2384,6 +2485,7 @@ impl ImportView {
                 .and_then(|drive| drive.label.clone())
                 .unwrap_or_default(),
             checked: i32::try_from(import.files_checked()).unwrap_or(i32::MAX),
+            beyond: shell.library().beyond().to_vec(),
             included: (0..games).map(|game| import.is_included(game)).collect(),
             found,
             focus: optional_index(import.focused_drive().or(import.focused_game())),
@@ -2438,7 +2540,7 @@ struct ProfilesView {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct ProfileView {
+pub struct ProfileView {
     /// The number of a default name; 0 for a name the player chose.
     number: i32,
     /// The name the player chose; empty for a default name.
@@ -2447,7 +2549,7 @@ struct ProfileView {
 }
 
 impl ProfileView {
-    fn of(profile: &Profile) -> Self {
+    pub fn of(profile: &Profile) -> Self {
         let (number, name) = match &profile.name {
             ProfileName::Default(number) => (i32::try_from(*number).unwrap_or(i32::MAX), ""),
             ProfileName::Chosen(name) => (0, name.as_str()),
@@ -2459,7 +2561,7 @@ impl ProfileView {
         }
     }
 
-    fn to_map(&self) -> QMap<QMapPair_QString_QVariant> {
+    pub fn to_map(&self) -> QVariantMap {
         let mut map = QMap::default();
         map.insert(QString::from("number"), QVariant::from(&self.number));
         for (key, value) in [("name", &self.name), ("avatar", &self.avatar)] {
@@ -2551,21 +2653,27 @@ impl ProfilesView {
 /// What the options panel and the details page tell of a game.
 #[derive(Clone, PartialEq)]
 struct TitleView {
+    /// The console runs it.
+    runs: bool,
     system: ffi::System,
     size: u64,
     added: i64,
     play_seconds: u64,
     last_played: Option<i64>,
+    /// The console did not keep up with it the last times it was played.
+    slow: bool,
 }
 
 impl TitleView {
-    fn of(game: &Game, play: Play) -> Self {
+    fn of(game: &Game, play: Play, runs: bool) -> Self {
         Self {
+            runs,
             system: system(game.system),
             size: game.size,
             added: unix_ms(game.added),
             play_seconds: play.play_time.as_secs(),
             last_played: play.last_played.map(unix_ms),
+            slow: game.slow,
         }
     }
 }
@@ -2580,6 +2688,8 @@ struct UpdateView {
     end: ffi::UpdateEnd,
     needs_charger: bool,
     damaged: bool,
+    online: bool,
+    search: ffi::UpdateSearch,
 }
 
 impl UpdateView {
@@ -2600,12 +2710,20 @@ impl UpdateView {
                 Progress::Ready { .. } => ffi::UpdateEnd::ReadyToRestart,
                 Progress::Stopped { stop, .. } => match stop {
                     Stop::DriveRemoved => ffi::UpdateEnd::UpdateDriveRemoved,
+                    Stop::NotDownloaded => ffi::UpdateEnd::UpdateNotDownloaded,
                     Stop::Failed(Failure::Damaged) => ffi::UpdateEnd::UpdateFilesDamaged,
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
             needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
+            online: shell.update_origin() == Some(Origin::Online),
+            search: match shell.online_search() {
+                None => ffi::UpdateSearch::NoUpdateSearch,
+                Some(OnlineSearch::Searching) => ffi::UpdateSearch::SearchingUpdate,
+                Some(OnlineSearch::UpToDate) => ffi::UpdateSearch::NoNewerUpdate,
+                Some(OnlineSearch::Unanswered) => ffi::UpdateSearch::UpdateSearchFailed,
+            },
         }
     }
 }
@@ -2636,7 +2754,11 @@ struct NoticeView {
 impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
-            (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (
+                NoticeKind::NowShowing(DisplayName::Display(name))
+                | NoticeKind::SoundOn(SoundOutput::Display(Some(name)) | SoundOutput::Device(name)),
+                _,
+            ) => name.clone(),
             (
                 NoticeKind::BatteryLow(percent)
                 | NoticeKind::BatteryAlmostEmpty(percent)
@@ -2645,6 +2767,7 @@ impl NoticeView {
             ) => percent.to_string(),
             (
                 NoticeKind::UpdateFound(version)
+                | NoticeKind::UpdateOnline(version)
                 | NoticeKind::Updated(version)
                 | NoticeKind::RolledBack(version),
                 _,
@@ -2676,8 +2799,10 @@ impl NoticeView {
                 Subject::Battery => -5,
                 Subject::Installation => -6,
                 Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOnline => -8,
+                Subject::Sound => -9,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -10),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -11),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2795,7 +2920,11 @@ impl View {
             option_entries: option_entries.into_iter().map(game_option).collect(),
             option_title: options.map(|options| options.game).and_then(|game| {
                 let library = shell.library();
-                Some(TitleView::of(library.get(game)?, library.play(game)))
+                Some(TitleView::of(
+                    library.get(game)?,
+                    library.play(game),
+                    shell.runs(game),
+                ))
             }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
@@ -2818,6 +2947,7 @@ impl View {
             critical_focus: critical
                 .and_then(|dialog| dialog.buttons().position(|button| button == dialog.focus))
                 .map_or(-1, |place| i32::try_from(place).unwrap_or(i32::MAX)),
+            system_layer_open: shell.system_layer_open(),
             critical_in_front: shell.critical_dialog_in_front(),
             critical_request: critical
                 .and_then(|dialog| dialog.request)
@@ -2826,6 +2956,9 @@ impl View {
                 .critical_seconds()
                 .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
             critical_over_game: shell.game_held(),
+            lost_dialog_open: shell.lost_players().next().is_some(),
+            lost_dialog_over_power_menu: shell.lost_dialog_over_power_menu(),
+            lost_players: shell.lost_players().collect(),
             layers_over_game: shell.layers_over_game(),
             volume: percent,
             muted,
@@ -2870,6 +3003,7 @@ impl View {
             first_boot: FirstBootView::of(shell),
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
+            network_sets_clock: shell.network_sets_clock(),
             add: AddView::of(shell),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -2881,7 +3015,7 @@ impl View {
                     .settings_row()
                     .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
             ),
-            settings_page_focus: settings_page_focus(settings),
+            settings_page_focus: settings_page_focus(shell),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
@@ -2897,12 +3031,14 @@ impl View {
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
+            look_for_updates: preferences.look_for_updates,
             settings_sections: shell
                 .settings_sections()
                 .into_iter()
                 .map(settings_section)
                 .collect(),
             network: NetworkView::of(shell),
+            storage: StorageView::of(shell),
             devices: DevicesView::of(shell),
             connected: ControllersView::of(shell),
             test: shell.controller_test().cloned(),
@@ -2945,6 +3081,7 @@ impl View {
                 ..before.add.clone()
             };
         }
+        self.storage = self.storage.after(&before.storage);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -2975,9 +3112,14 @@ impl View {
             self.critical_request = before.critical_request;
             self.critical_over_game = before.critical_over_game;
         }
+        if !self.lost_dialog_open {
+            self.lost_players.clone_from(&before.lost_players);
+        }
         self
     }
 }
+
+pub type QVariantMap = QMap<QMapPair_QString_QVariant>;
 
 /// A list of maps for QML, from the entries of each.
 pub fn maps<const LENGTH: usize>(
@@ -3046,6 +3188,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
+        Some(Confirm::DeleteSave) => ffi::Dialog::DeleteSaveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
@@ -3157,6 +3300,8 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::ControllerTest => ffi::SettingsPlace::AtControllerTest,
         Place::PlayerOrder => ffi::SettingsPlace::AtPlayerOrder,
         Place::Pairing => ffi::SettingsPlace::AtPairing,
+        Place::StorageGames(_) => ffi::SettingsPlace::AtStorageGames,
+        Place::KeptSaves(_) => ffi::SettingsPlace::AtKeptSaves,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -3165,8 +3310,12 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     }
 }
 
-fn settings_page_focus(settings: &SettingsScreen) -> i32 {
-    match settings.place() {
+fn settings_page_focus(shell: &Shell) -> i32 {
+    match shell.settings_screen().place() {
+        Place::StorageGames(game) => {
+            optional_index(shell.storage_games().iter().position(|&at| at == game))
+        }
+        Place::KeptSaves(row) => index(row),
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
@@ -3193,6 +3342,7 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
         Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
         Section::Network => ffi::SettingsSection::NetworkSection,
+        Section::Storage => ffi::SettingsSection::StorageSection,
         Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
@@ -3215,6 +3365,8 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::Controller(_) => ffi::SettingsRow::ControllerRow,
         SettingsRow::PlayerOrder => ffi::SettingsRow::PlayerOrderRow,
+        SettingsRow::PairHeadphones => ffi::SettingsRow::PairHeadphonesRow,
+        SettingsRow::Headphones(_) => ffi::SettingsRow::HeadphonesRow,
         SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
         SettingsRow::Device(_) => ffi::SettingsRow::DeviceRow,
         SettingsRow::AirplaneMode => ffi::SettingsRow::AirplaneModeRow,
@@ -3223,6 +3375,11 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
         SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
         SettingsRow::OtherNetwork => ffi::SettingsRow::OtherNetworkRow,
+        SettingsRow::GamesOnConsole => ffi::SettingsRow::StorageGamesRow,
+        SettingsRow::Saves => ffi::SettingsRow::SavesRow,
+        SettingsRow::KeptSaves => ffi::SettingsRow::KeptSavesRow,
+        SettingsRow::SystemData => ffi::SettingsRow::SystemDataRow,
+        SettingsRow::FreeSpace => ffi::SettingsRow::FreeSpaceRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
@@ -3230,6 +3387,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
+        SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
         SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
@@ -3427,6 +3585,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
+        NoticeKind::SaveNotDeleted => ffi::NoticeKind::SaveNotDeleted,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
@@ -3435,6 +3594,12 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
+        NoticeKind::SoundOn(SoundOutput::Speakers) => ffi::NoticeKind::SoundOnSpeakers,
+        NoticeKind::SoundOn(SoundOutput::Headphones) => ffi::NoticeKind::SoundOnHeadphones,
+        NoticeKind::SoundOn(SoundOutput::Display(None)) => ffi::NoticeKind::SoundOnTv,
+        NoticeKind::SoundOn(SoundOutput::Display(Some(_)) | SoundOutput::Device(_)) => {
+            ffi::NoticeKind::SoundOnDevice
+        }
         NoticeKind::ClockFailed => ffi::NoticeKind::ClockFailed,
         NoticeKind::LanguageFailed => ffi::NoticeKind::LanguageFailed,
         NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,
@@ -3446,6 +3611,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
+        NoticeKind::GameBeyondConsole => ffi::NoticeKind::GameBeyondConsole,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
         NoticeKind::ProfileNotAdded => ffi::NoticeKind::ProfileNotAdded,
         NoticeKind::ProfileNotChanged => ffi::NoticeKind::ProfileNotChanged,
@@ -3459,6 +3625,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
         NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
+        NoticeKind::UpdateOnline(_) => ffi::NoticeKind::UpdateOnline,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
         NoticeKind::UpdateStopped => ffi::NoticeKind::UpdateStopped,
@@ -3467,6 +3634,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ControllerConnected => ffi::NoticeKind::ControllerConnected,
         NoticeKind::ControllerDisconnected => ffi::NoticeKind::ControllerDisconnected,
         NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
+        NoticeKind::NetworkSetsClock => ffi::NoticeKind::NetworkSetsClock,
         NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
         NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
         NoticeKind::BluetoothOff => ffi::NoticeKind::BluetoothOff,
@@ -3475,6 +3643,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
         NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
         NoticeKind::CloseToTest => ffi::NoticeKind::CloseToTest,
+        NoticeKind::CloseFirst => ffi::NoticeKind::CloseFirst,
         NoticeKind::GameClosing => ffi::NoticeKind::GameClosing,
         NoticeKind::TestFailed => ffi::NoticeKind::TestFailed,
     }

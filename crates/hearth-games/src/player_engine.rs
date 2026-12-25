@@ -544,6 +544,8 @@ extensions = ["exa", "ex2"]
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            gpu: None,
+            vulkan: None,
             program: &ProgramSettings {
                 language: "fr",
                 interface_size: "large",

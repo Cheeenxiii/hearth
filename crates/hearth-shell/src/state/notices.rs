@@ -7,6 +7,7 @@ use hearth_design::sounds::Sound;
 use hearth_games::{Exit, SaveError};
 
 use super::displays::DisplayName;
+use super::sound_output::SoundOutput;
 use crate::drives::DriveId;
 
 /// How long an info notice of one part shows.
@@ -59,12 +60,16 @@ pub enum NoticeKind {
     DisplayFailed,
     /// The game ended before showing its first frame.
     StartFailed,
+    /// The machine lacks what the engine of the game needs.
+    GameBeyondConsole,
     /// The game stopped answering pause or resume and was closed.
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
     /// The game could not be deleted from the console.
     NotRemoved,
+    /// A save could not be deleted.
+    SaveNotDeleted,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -77,10 +82,14 @@ pub enum NoticeKind {
     ResetFailed,
     /// The clock or its time zone could not be set.
     ClockFailed,
+    /// The player cannot: the network's time does.
+    NetworkSetsClock,
     /// The language could not be set.
     LanguageFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
+    /// The sound moved to another output.
+    SoundOn(SoundOutput),
     /// The compositor could not apply a choice of screens.
     SwitchFailed,
     /// A USB drive connected holds this many games that are not on the
@@ -121,6 +130,8 @@ pub enum NoticeKind {
     ConnectToInstall,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
+    /// This newer version is online.
+    UpdateOnline(String),
     /// A USB drive connected holds an update that its signature does not
     /// match.
     UpdateDamaged,
@@ -148,7 +159,9 @@ pub enum NoticeKind {
     WaitForDevice,
     /// The buttons of a controller are tested with no game open.
     CloseToTest,
-    /// Nor while one is closing.
+    /// The open game is removed once closed.
+    CloseFirst,
+    /// Neither can happen while the game is closing.
     GameClosing,
     /// The console cannot read the buttons of a controller.
     TestFailed,
@@ -183,6 +196,7 @@ impl NoticeKind {
     pub fn class(&self) -> Class {
         match self {
             Self::NowShowing(_)
+            | Self::SoundOn(_)
             | Self::GamesToImport(_)
             | Self::NoGamesFound
             | Self::DriveRemoved
@@ -196,18 +210,22 @@ impl NoticeKind {
             | Self::ConnectToUpdate
             | Self::ConnectToInstall
             | Self::UpdateFound(_)
+            | Self::UpdateOnline(_)
             | Self::UpdateReady
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::NetworkSetsClock
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::GameBeyondConsole
             | Self::BluetoothOff
             | Self::BluetoothNeeded
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => Class::Info,
@@ -229,6 +247,7 @@ impl NoticeKind {
             | Self::Unresponsive
             | Self::CloseFailed
             | Self::NotRemoved
+            | Self::SaveNotDeleted
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
@@ -262,9 +281,11 @@ impl NoticeKind {
     fn duration_ms(&self) -> u64 {
         match self {
             Self::NowShowing(_)
+            | Self::SoundOn(_)
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
+            | Self::GameBeyondConsole
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
@@ -276,6 +297,7 @@ impl NoticeKind {
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
@@ -313,12 +335,16 @@ pub enum Subject {
     Console,
     /// Which display shows the picture.
     Displays,
+    /// Where the sound comes out.
+    Sound,
     /// The import of games.
     Import,
     /// The players.
     Profiles,
     /// The update of the system.
     Update,
+    /// The update that is online.
+    UpdateOnline,
     /// The installation of the system.
     Installation,
     /// The update that a USB drive holds.

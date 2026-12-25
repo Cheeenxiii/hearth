@@ -20,10 +20,11 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
-hearth-machine = { path = "../hearth-machine" }
+hearth-machine-report = { path = "../hearth-machine-report" }
 hearth-recipe = { path = "../hearth-recipe" }
 hearth-system = { path = "../hearth-system" }
 hearth-wireless = { path = "../hearth-wireless" }
+inotify = { version = "0.11", default-features = false }
 libc = "0.2"
 hound = "3"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
@@ -49,6 +50,11 @@ hearth-test-pipewire = { path = "../hearth-test-pipewire" }
 hearth-test-sysupdate = { path = "../hearth-test-sysupdate" }
 hearth-test-timedated = { path = "../hearth-test-timedated" }
 hearth-test-udisks = { path = "../hearth-test-udisks" }
+
+[[test]]
+name = "text_fits"
+path = "tests/text_fits/main.rs"
+harness = false
 
 [lints]
 workspace = true

@@ -136,6 +136,8 @@ impl Run {
             picture: PictureSettings::default(),
             vibration: true,
             gpu_power: None,
+            gpu: None,
+            vulkan: None,
             program: &program_settings(),
             app: None,
         };

@@ -207,6 +207,12 @@ Item {
                 case Shell.NowOnDisplay:
                 case Shell.SwitchFailed:
                     return "monitor";
+                case Shell.SoundOnSpeakers:
+                case Shell.SoundOnHeadphones:
+                case Shell.SoundOnTv:
+                case Shell.SoundOnDevice:
+                    return "speaker-high";
+                case Shell.GameBeyondConsole:
                 case Shell.ControllerDisconnected:
                     return "game-controller";
                 case Shell.NetworkNeedsAccount:
@@ -226,6 +232,7 @@ Item {
                 case Shell.WaitForUpdate:
                 case Shell.WaitForInstallation:
                 case Shell.UpdateFound:
+                case Shell.UpdateOnline:
                 case Shell.UpdateReady:
                     return "download-simple";
                 case Shell.ConnectToUpdate:

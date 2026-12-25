@@ -1,6 +1,7 @@
-//! Updates of the system from a USB drive, which systemd-sysupdate checks and
-//! writes (`docs/design/lifecycle.md`, "Update",
-//! `docs/adr/0028-updates-and-installation-by-systemd.md`).
+//! Updates of the system from a USB drive or the network, which
+//! systemd-sysupdate checks and writes (`docs/design/lifecycle.md`, "Update",
+//! `docs/adr/0028-updates-and-installation-by-systemd.md`,
+//! `docs/adr/0049-updates-over-the-network.md`).
 
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -31,15 +32,17 @@ const MANIFEST: &str = "SHA256SUMS";
 /// How the names of the other files start; an unrelated drive may hold a
 /// signed list too.
 const FILES: &str = "hearth_";
-/// The longest that a drive is looked at: one that does not answer holds back
-/// the others no longer.
+/// The longest that a drive or the network is looked at: one that does not
+/// answer holds back the others no longer.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(60);
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Frees the slot that is not running, unless its version waits for a restart.
 const PREPARE: &str = "hearth-update-prepare.service";
-/// The target that is the system itself, by its class.
-const HOST: &str = "host";
-/// Asks sysupdate for what is on the console, without the drive.
+/// The target that updates the system from a drive, by its class and name.
+const FROM_DRIVE: (&str, &str) = ("host", "host");
+/// The one that updates it from the network, a component of the image.
+const ONLINE: (&str, &str) = ("component", "online");
+/// Asks sysupdate for what is on the console, without the source.
 const OFFLINE: u64 = 1;
 /// The error of a file that is not what the signed list says, or of a list
 /// that its signature does not match.
@@ -68,8 +71,8 @@ trait Manager {
     default_service = "org.freedesktop.sysupdate1"
 )]
 trait Target {
-    /// The version newer than those installed; empty without one.
-    fn check_new(&self) -> zbus::Result<String>;
+    /// The versions on the console and in the source, the newest first.
+    fn list(&self, flags: u64) -> zbus::Result<Vec<String>>;
 
     /// What is known of a version, as JSON.
     fn describe(&self, version: &str, flags: u64) -> zbus::Result<String>;
@@ -100,47 +103,90 @@ pub enum Command {
         drive: DriveId,
         mounts: Vec<PathBuf>,
     },
+    LookOnline,
     Apply(Update),
     /// The first screen shows its first frame: the version that runs works.
     Started,
 }
 
-/// An update on a USB drive.
+/// An update newer than the version that runs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Update {
-    pub drive: DriveId,
     pub version: String,
-    /// The directory that holds it.
-    pub source: PathBuf,
+    pub source: Source,
+}
+
+/// Where an update is read from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    Drive {
+        drive: DriveId,
+        /// The directory that holds it.
+        directory: PathBuf,
+    },
+    Online,
+}
+
+impl Source {
+    fn directory(&self) -> Option<&Path> {
+        match self {
+            Self::Drive { directory, .. } => Some(directory),
+            Self::Online => None,
+        }
+    }
 }
 
 /// What an update came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
-    /// The drive holds an update newer than the version that runs.
-    Found(Update),
+    /// The drive holds this update.
+    Found {
+        drive: DriveId,
+        version: String,
+        directory: PathBuf,
+    },
     /// The drive holds no update for this console.
     NotFound(DriveId),
     /// The drive holds updates that nothing vouches for.
     Untrusted(DriveId),
-    /// The version is being written from `source`, this far in percent.
+    Online(Online),
+    /// The version is being written from `directory`, or from the network
+    /// without one, this far in percent.
     Applying {
         version: String,
-        source: PathBuf,
+        directory: Option<PathBuf>,
         progress: u8,
     },
     /// The version starts at the next boot.
-    Ready { version: String },
+    Ready {
+        version: String,
+    },
     /// The version that runs is unchanged.
     Stopped(Failure),
     /// The version applied before this boot runs.
-    Updated { version: String },
+    Updated {
+        version: String,
+    },
     /// The version applied before this boot did not start.
-    RolledBack { version: String },
+    RolledBack {
+        version: String,
+    },
 }
 
-/// Why an update stopped. A drive removed shows as either: what it read of a
-/// file is cut short.
+/// What a look for an update online came to.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Online {
+    /// A version newer than the one that runs.
+    Newer(String),
+    /// The same, but the console holds it already: it did not start.
+    Tried(String),
+    UpToDate,
+    /// There was no answer, or one that nothing vouches for.
+    Unanswered,
+}
+
+/// Why an update stopped. A drive removed or a connection lost shows as
+/// either: what is read of a file is cut short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Failure {
     Damaged,
@@ -161,8 +207,10 @@ enum Error {
     Job(i32),
     #[error("systemd-sysupdate stopped")]
     Lost,
-    #[error("the drive does not answer")]
+    #[error("the source does not answer")]
     NoAnswer,
+    #[error("systemd-sysupdate does not list the version that runs")]
+    NotListed,
     #[error("the version is not written whole")]
     Unfinished,
     #[error("unexpected description of a version: {0}")]
@@ -191,8 +239,8 @@ impl Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
     version: String,
-    /// The directory it is read from.
-    source: PathBuf,
+    /// The directory it is read from; none for the network.
+    source: Option<PathBuf>,
     /// The boot in which it was applied.
     boot: String,
     /// Whether it was written whole.
@@ -268,11 +316,13 @@ impl<R: Fn(Report)> Updates<R> {
                 tried = Some(record);
             }
         }
-        while let Ok(command) = commands.recv().await {
+        let mut looks_online = false;
+        while let Some(command) = self.next(&connect, &commands, &mut looks_online).await {
             match command {
                 Command::Look { drive, mounts } => {
                     (self.report)(self.found(&connect, drive, mounts).await);
                 }
+                Command::LookOnline => looks_online = true,
                 Command::Apply(update) => match self.apply(&connect, &update).await {
                     Ok(version) => self.ready(version),
                     Err(error) => self.stopped(&error),
@@ -286,6 +336,29 @@ impl<R: Fn(Report)> Updates<R> {
         }
     }
 
+    /// The next command; none once their channel is closed and the look online
+    /// under way is over. That look is dropped for a command and starts again
+    /// after it, so that a network that does not answer holds back no drive.
+    async fn next(
+        &self,
+        connect: &impl AsyncFn() -> zbus::Result<Connection>,
+        commands: &async_channel::Receiver<Command>,
+        looks_online: &mut bool,
+    ) -> Option<Command> {
+        if *looks_online {
+            let command = pin!(commands.recv());
+            let online = pin!(self.online(connect));
+            let answer = match future::select(command, online).await {
+                Either::Left((Ok(command), _)) => return Some(command),
+                Either::Left((Err(_), online)) => online.await,
+                Either::Right((answer, _)) => answer,
+            };
+            *looks_online = false;
+            (self.report)(Report::Online(answer));
+        }
+        commands.recv().await.ok()
+    }
+
     /// What `drive`, seen at `mounts`, holds for this console.
     async fn found(
         &self,
@@ -293,21 +366,14 @@ impl<R: Fn(Report)> Updates<R> {
         drive: DriveId,
         mounts: Vec<PathBuf>,
     ) -> Report {
-        let seen = {
-            let look = pin!(self.look(connect, mounts));
-            match future::select(look, Timer::after(LOOK_TIMEOUT)).await {
-                Either::Left((seen, _)) => seen,
-                Either::Right(_) => Err(Error::NoAnswer),
-            }
-        };
-        match seen {
-            Ok(Some((version, source))) => {
+        match in_time(self.look(connect, mounts)).await {
+            Ok(Some((Newer { version, .. }, directory))) => {
                 info!(version, "an update is on the USB drive");
-                Report::Found(Update {
+                Report::Found {
                     drive,
                     version,
-                    source,
-                })
+                    directory,
+                }
             }
             Ok(None) => {
                 info!("no newer version is on the USB drive");
@@ -330,15 +396,65 @@ impl<R: Fn(Report)> Updates<R> {
         &self,
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
         mounts: Vec<PathBuf>,
-    ) -> Result<Option<(String, PathBuf)>, Error> {
+    ) -> Result<Option<(Newer, PathBuf)>, Error> {
         let source = unblock(move || mounts.into_iter().find(|mount| is_source(mount)));
         let Some(source) = source.await else {
             return Ok(None);
         };
-        let bus = connect().await?;
-        self.prepare(&bus, &source).await?;
-        let version = host(&bus).await?.check_new().await?;
-        Ok((!version.is_empty()).then_some((version, source)))
+        self.point_to(&source)?;
+        let version = self.newer(&connect().await?, Some(&source)).await?;
+        Ok(version.map(|version| (version, source)))
+    }
+
+    /// What the network has for this console.
+    async fn online(&self, connect: &impl AsyncFn() -> zbus::Result<Connection>) -> Online {
+        let look = in_time(async { self.newer(&connect().await?, None).await });
+        match look.await {
+            Ok(Some(Newer { version, tried })) => {
+                info!(version, tried, "an update is online");
+                if tried {
+                    Online::Tried(version)
+                } else {
+                    Online::Newer(version)
+                }
+            }
+            Ok(None) => {
+                info!("no newer version is online");
+                Online::UpToDate
+            }
+            Err(error) => {
+                warn!(%error, "cannot look for an update online");
+                Online::Unanswered
+            }
+        }
+    }
+
+    /// The version newer than the one that runs in `directory`, or on the
+    /// network without one. One that failed its trial, or was not written whole,
+    /// counts: sysupdate itself takes it for installed until its slot is freed,
+    /// which waits for the player's choice.
+    async fn newer(
+        &self,
+        bus: &Connection,
+        directory: Option<&Path>,
+    ) -> Result<Option<Newer>, Error> {
+        let target = target(bus, directory).await?;
+        let versions = target.list(0).await?;
+        let running = versions
+            .iter()
+            .position(|version| *version == self.boot.version)
+            .ok_or(Error::NotListed)?;
+        for version in &versions[..running] {
+            let text = target.describe(version, 0).await?;
+            let description: Description = serde_json::from_str(&text)?;
+            if description.available {
+                return Ok(Some(Newer {
+                    version: version.clone(),
+                    tried: matches!(description.state(), State::Installed),
+                }));
+            }
+        }
+        Ok(None)
     }
 
     /// Writes the update, then has it start at the next boot.
@@ -349,24 +465,28 @@ impl<R: Fn(Report)> Updates<R> {
     ) -> Result<String, Error> {
         let bus = connect().await?;
         let _awake = logind::stay_awake(&bus).await;
-        self.prepare(&bus, &update.source).await?;
+        let directory = update.source.directory();
+        if let Some(directory) = directory {
+            self.point_to(directory)?;
+        }
+        system_units::run(&bus, PREPARE).await?;
         let mut record = Record {
             version: update.version.clone(),
-            source: update.source.clone(),
+            source: directory.map(Path::to_owned),
             boot: self.boot.id.clone(),
             ready: false,
         };
         self.remember(&record)?;
         // Named, a version would need an administrator: this is the newest one.
-        let host = host(&bus).await?;
+        let target = target(&bus, directory).await?;
         let jobs = Jobs::follow(&bus).await?;
         info!(version = update.version, "applying the update");
-        let (version, id, job) = host.acquire("", 0).await?;
+        let (version, id, job) = target.acquire("", 0).await?;
         record.version.clone_from(&version);
         self.remember(&record)?;
         jobs.end(id, &job, |progress| self.applying(&record, progress))
             .await?;
-        self.install(&bus, &host, &record).await?;
+        self.install(&bus, &target, &record).await?;
         Ok(version)
     }
 
@@ -374,11 +494,11 @@ impl<R: Fn(Report)> Updates<R> {
     async fn install(
         &self,
         bus: &Connection,
-        host: &TargetProxy<'_>,
+        target: &TargetProxy<'_>,
         record: &Record,
     ) -> Result<(), Error> {
         let jobs = Jobs::follow(bus).await?;
-        let (_, id, job) = host.install("", 0).await?;
+        let (_, id, job) = target.install("", 0).await?;
         jobs.end(id, &job, |_| {}).await?;
         self.remember_ready(record);
         Ok(())
@@ -409,22 +529,21 @@ impl<R: Fn(Report)> Updates<R> {
     fn applying(&self, record: &Record, progress: u8) {
         (self.report)(Report::Applying {
             version: record.version.clone(),
-            source: record.source.clone(),
+            directory: record.source.clone(),
             progress,
         });
     }
 
-    /// Points sysupdate to `source`, and frees the slot that is not running.
-    async fn prepare(&self, bus: &Connection, source: &Path) -> Result<(), Error> {
+    /// Has sysupdate read drives in `directory`.
+    fn point_to(&self, directory: &Path) -> io::Result<()> {
         let link = &self.files.source;
         let new = link.with_extension("new");
         match fs::remove_file(&new) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
-        symlink(source, &new)?;
-        fs::rename(&new, link)?;
-        Ok(system_units::run(bus, PREPARE).await?)
+        symlink(directory, &new)?;
+        fs::rename(&new, link)
     }
 
     /// Goes on with the update of `record`, which an earlier shell applied in
@@ -463,14 +582,14 @@ impl<R: Fn(Report)> Updates<R> {
             })
             .await?;
         }
-        let host = host(&bus).await?;
-        let text = host.describe(&record.version, OFFLINE).await?;
+        let target = target(&bus, record.source.as_deref()).await?;
+        let text = target.describe(&record.version, OFFLINE).await?;
         match serde_json::from_str::<Description>(&text)?.state() {
             State::Installed => {
                 self.remember_ready(record);
                 Ok(())
             }
-            State::Acquired => self.install(&bus, &host, record).await,
+            State::Acquired => self.install(&bus, &target, record).await,
             State::Unfinished => Err(Error::Unfinished),
         }
     }
@@ -532,20 +651,43 @@ fn is_source(mount: &Path) -> bool {
         })
 }
 
-/// The target that updates the system.
-async fn host(bus: &Connection) -> Result<TargetProxy<'static>, Error> {
+/// What `look` finds, unless it takes too long.
+async fn in_time<T>(look: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+    match future::select(pin!(look), Timer::after(LOOK_TIMEOUT)).await {
+        Either::Left((seen, _)) => seen,
+        Either::Right(_) => Err(Error::NoAnswer),
+    }
+}
+
+/// The target that updates the system from `directory`, or from the network
+/// without one.
+async fn target(bus: &Connection, directory: Option<&Path>) -> Result<TargetProxy<'static>, Error> {
+    let wanted = if directory.is_some() {
+        FROM_DRIVE
+    } else {
+        ONLINE
+    };
     let targets = ManagerProxy::new(bus).await?.list_targets().await?;
     let (_, _, path) = targets
         .into_iter()
-        .find(|(class, ..)| class == HOST)
+        .find(|(class, name, _)| (class.as_str(), name.as_str()) == wanted)
         .ok_or(Error::NoTarget)?;
     Ok(TargetProxy::builder(bus).path(path).build().await?)
 }
 
-/// What sysupdate knows of a version on the console.
+/// A version newer than the one that runs, which its source has whole.
+struct Newer {
+    version: String,
+    /// Whether the console holds it already: it did not start.
+    tried: bool,
+}
+
+/// What sysupdate knows of a version.
 #[derive(Deserialize)]
 #[serde(default)]
 struct Description {
+    /// Whether the source has it whole.
+    available: bool,
     installed: bool,
     partial: bool,
     pending: bool,
@@ -555,6 +697,7 @@ struct Description {
 impl Default for Description {
     fn default() -> Self {
         Self {
+            available: false,
             installed: false,
             partial: true,
             pending: true,
@@ -641,7 +784,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use hearth_test_inputplumber::SystemBus;
-    use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Writing, Written};
+    use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Network, Writing, Written};
     use zbus::connection::Builder;
 
     use super::*;
@@ -673,18 +816,24 @@ mod tests {
                 &self.record(),
                 &Record {
                     version: version.into(),
-                    source: self.update().source,
+                    source: Some(self.drive()),
                     boot: boot.into(),
                     ready,
                 },
             )
         }
 
+        fn drive(&self) -> PathBuf {
+            self.dir.path().join("drive")
+        }
+
         fn update(&self) -> Update {
             Update {
-                drive: DriveId(1),
                 version: "2".into(),
-                source: self.dir.path().join("drive"),
+                source: Source::Drive {
+                    drive: DriveId(1),
+                    directory: self.drive(),
+                },
             }
         }
 
@@ -724,7 +873,7 @@ mod tests {
     fn look(console: &Console) -> Command {
         Command::Look {
             drive: DriveId(1),
-            mounts: vec![console.dir.path().into(), console.update().source],
+            mounts: vec![console.dir.path().into(), console.drive()],
         }
     }
 
@@ -735,9 +884,14 @@ mod tests {
             ..Default::default()
         })?;
         let reports = console.run(&[look(&console)])?;
-        assert_eq!(reports, [Report::Found(console.update())]);
+        let found = Report::Found {
+            drive: DriveId(1),
+            version: "2".into(),
+            directory: console.drive(),
+        };
+        assert_eq!(reports, [found]);
         let source = fs::read_link(console.dir.path().join("update"))?;
-        assert_eq!(source, console.update().source);
+        assert_eq!(source, console.drive());
         Ok(())
     }
 
@@ -862,7 +1016,7 @@ mod tests {
             let reports = console.run(&[])?;
             let applying = Report::Applying {
                 version: "2".into(),
-                source: console.update().source,
+                directory: Some(console.drive()),
                 progress: 0,
             };
             assert_eq!(reports.first(), Some(&applying));
@@ -879,11 +1033,108 @@ mod tests {
             untrusted: true,
             ..Default::default()
         })?;
-        fs::remove_file(console.update().source.join("hearth_2.efi"))?;
+        fs::remove_file(console.drive().join("hearth_2.efi"))?;
         assert_eq!(
             console.run(&[look(&console)])?,
             [Report::NotFound(DriveId(1))]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_look_online_tells_what_the_network_has() -> TestResult {
+        for (online, expected) in [
+            (Network::Holds("3"), Online::Newer("3".into())),
+            (Network::HoldsNothingNewer, Online::UpToDate),
+            (Network::Unanswered, Online::Unanswered),
+        ] {
+            let console = Console::new(hearth_test_sysupdate::Updates {
+                newer: Some("2"),
+                online,
+                ..Default::default()
+            })?;
+            let reports = console.run(&[Command::LookOnline])?;
+            assert_eq!(reports, [Report::Online(expected)]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_online_that_did_not_start_is_told_apart() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            online: Network::Holds("3"),
+            written: Written::Installed,
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::LookOnline])?;
+        assert_eq!(reports, [Report::Online(Online::Tried("3".into()))]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_does_not_wait_for_the_look_online() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            newer: Some("2"),
+            online: Network::Holds("3"),
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::LookOnline, look(&console)])?;
+        let found = Report::Found {
+            drive: DriveId(1),
+            version: "2".into(),
+            directory: console.drive(),
+        };
+        assert_eq!(reports, [found, Report::Online(Online::Newer("3".into()))]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_update_online_is_applied_without_a_drive() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            online: Network::Holds("3"),
+            ..Default::default()
+        })?;
+        let update = Update {
+            version: "3".into(),
+            source: Source::Online,
+        };
+        let ready = Report::Ready {
+            version: "3".into(),
+        };
+        let reports = console.run(&[Command::Apply(update)])?;
+        assert_eq!(reports.last(), Some(&ready));
+        assert_eq!(console.run(&[])?, [ready], "after a restart of the shell");
+        Ok(())
+    }
+
+    #[test]
+    fn a_shell_that_restarts_during_a_download_goes_on_with_it() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            online: Network::Holds("3"),
+            running: Some(0),
+            written: Written::Acquired,
+            ..Default::default()
+        })?;
+        files::replace(
+            &console.record(),
+            &Record {
+                version: "3".into(),
+                source: None,
+                boot: "this".into(),
+                ready: false,
+            },
+        )?;
+        let reports = console.run(&[])?;
+        let applying = Report::Applying {
+            version: "3".into(),
+            directory: None,
+            progress: 0,
+        };
+        assert_eq!(reports.first(), Some(&applying));
+        let ready = Report::Ready {
+            version: "3".into(),
+        };
+        assert_eq!(reports.last(), Some(&ready));
         Ok(())
     }
 }

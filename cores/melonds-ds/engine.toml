@@ -46,6 +46,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.nds]
 media = ["command-chip"]
 resume_points = false

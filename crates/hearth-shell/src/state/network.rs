@@ -31,6 +31,38 @@ pub(super) struct Networks {
     join: Option<Join>,
 }
 
+/// The networks that the console is connected to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Connections {
+    wifi: Option<NetworkId>,
+    cable: bool,
+}
+
+impl Connections {
+    pub(super) fn any(&self) -> bool {
+        self.wifi.is_some() || self.cable
+    }
+}
+
+impl Networks {
+    /// What connects the console, once it is known.
+    pub(super) fn connections(&self) -> Option<Connections> {
+        let state = self.state.as_ref()?;
+        let wifi = state
+            .wifi
+            .as_ref()
+            .and_then(|wifi| wifi.connection.as_ref());
+        Some(Connections {
+            wifi: wifi
+                .filter(|connection| connection.link == Link::Connected)
+                .map(|connection| connection.network.clone()),
+            cable: state
+                .wired
+                .is_some_and(|wired| wired.link == WiredLink::Connected),
+        })
+    }
+}
+
 /// The rows of the networks. None moves once they are sorted.
 #[derive(Debug, Clone)]
 struct List {
@@ -247,6 +279,11 @@ impl Shell {
             .wifi()
             .and_then(|wifi| wifi.connection.as_ref())
             .is_some_and(|connection| connection.link == Link::Connected)
+    }
+
+    /// Whether the console is on a network, by cable or Wi-Fi.
+    pub(super) fn connected(&self) -> bool {
+        self.wifi_connected() || self.wired().1
     }
 
     pub fn wifi_on(&self) -> bool {

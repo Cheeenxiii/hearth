@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="hearth_game_v1">
-  <description summary="screen assignment for dual-screen games">
+  <description summary="what a game and the compositor tell each other">
     Game clients connect through a security context created by the shell,
     with sandbox engine "org.hearth", or "org.hearth.app" for an app, and an
     instance id. The compositor
@@ -15,7 +15,8 @@
 
     The outputs may change while a game runs: a display is connected, or the
     player chooses another. The game gets the new size as usual and is not
-    paused. Until it draws a frame of that size, its last one is shown,
+    paused, except that a game offered a smaller display (below) keeps to that
+    height. Until it draws a frame of that size, its last one is shown,
     scaled to fit with its shape kept and centred on black.
 
     The surfaces of a toplevel, subsurfaces included, enter the output of
@@ -26,6 +27,10 @@
     to another output, before the wl_surface.enter of the new one, when the
     toplevel is unmapped or destroyed, and when the output is disabled or
     disconnected.
+
+    An engine can offer its game a smaller display than the real one, and
+    learn how many of the game's pictures were shown (ADR 0048). Both concern
+    every client of the game, by its instance id.
   </description>
 
   <interface name="hearth_game_v1" version="1">
@@ -33,6 +38,7 @@
       <entry name="invalid_screen" value="0" summary="screen index above 1"/>
       <entry name="screen_taken" value="1" summary="another toplevel of this client has this screen"/>
       <entry name="already_configured" value="2" summary="the toplevel has already been committed"/>
+      <entry name="invalid_height" value="3" summary="a display of no lines"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -46,5 +52,45 @@
       <arg name="toplevel" type="object" interface="xdg_toplevel"/>
       <arg name="screen" type="uint"/>
     </request>
+
+    <event name="display_size">
+      <description summary="the size of the display the game is shown on">
+        The logical size of the primary output, whatever the game was offered.
+        Sent on bind, and before each frames event. Not sent when there is no
+        such output.
+      </description>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
+    <request name="set_display_height">
+      <description summary="offer the game smaller displays">
+        From now on, the game is shown outputs of at most this many lines,
+        with the shape of the real ones: the current mode of the wl_output its
+        clients bind, and the size that their fullscreen toplevels are
+        configured with. A wl_output bound before keeps the mode it told, so
+        the engine makes the offer before it starts the game. A fullscreen
+        picture of that size fills the real display. An output with no more
+        lines is shown as it is. The offer lasts until the last client of the
+        game disconnects, so the engine keeps its own connection open.
+      </description>
+      <arg name="height" type="uint" summary="lines, not 0"/>
+    </request>
+
+    <request name="count_frames">
+      <description summary="ask how many pictures of the game were shown">
+        Answered by one display_size event, if there is a display, then one
+        frames event.
+      </description>
+    </request>
+
+    <event name="frames">
+      <description summary="how many pictures of the game were shown">
+        The refreshes of an output that showed a new picture of the game,
+        since its first client connected. It goes back to 0 after the largest
+        value. A game that is hidden shows none.
+      </description>
+      <arg name="count" type="uint"/>
+    </event>
   </interface>
 </protocol>

@@ -39,9 +39,9 @@ use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
     App, ControllerHints, DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch,
-    PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, SystemId,
+    PausedSave, ProfileId, ProgramSettings, Recovered, SaveError, Speed, SystemId,
 };
-use hearth_machine::Machine;
+use hearth_machine_report::Machine;
 use hearth_recipe::Kind;
 use tracing::{error, info, warn};
 
@@ -68,6 +68,9 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Tells the open game whether the console does work of its own from now on,
+    /// which can hold it back.
+    ConsoleBusy(bool),
     /// Puts the disc at this place in the discs of the open game in the drive.
     ChangeDisc(usize),
     /// Reports how long the open game has been played.
@@ -106,6 +109,8 @@ enum Event {
     Save(zbus::Result<Option<SaveError>>),
     /// The disc drive of its console.
     Discs(zbus::Result<DiscDrive>),
+    /// Whether the console keeps up with it, if its engine can tell.
+    Speed(zbus::Result<Option<Speed>>),
     Ended(hearth_games::Result<Exit>),
 }
 
@@ -124,6 +129,8 @@ struct Session {
     /// Whether the game has run since the last record.
     ran: bool,
     running_since: Option<Instant>,
+    /// Whether the console does work of its own meanwhile.
+    console_busy: bool,
 }
 
 impl Session {
@@ -136,6 +143,7 @@ impl Session {
             played: Duration::ZERO,
             ran: false,
             running_since: running.then(Instant::now),
+            console_busy: false,
         }
     }
 
@@ -185,8 +193,9 @@ impl Session {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Owed {
     Nothing,
-    /// The controller changed while it was paused, which does not thaw it.
-    Controller,
+    /// The controller, or whether the console is busy, changed while it was
+    /// paused, which does not thaw it.
+    Change,
     /// Its engine did not take its settings, or a previous shell started it.
     Settings,
 }
@@ -347,6 +356,11 @@ impl<R: Fn(Input)> Supervisor<R> {
                 Either::Right(Event::Discs(Err(error))) => {
                     warn!(%error, "cannot read which disc is in the drive");
                 }
+                Either::Right(Event::Speed(Ok(None))) => {}
+                Either::Right(Event::Speed(Ok(Some(speed)))) => self.record_speed(speed).await,
+                Either::Right(Event::Speed(Err(error))) => {
+                    warn!(%error, "cannot read whether the console keeps up with the game");
+                }
                 Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
@@ -370,8 +384,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         let saves = game.save_errors().await.map(Event::Save);
         let discs = game.disc_drive().await.map(Event::Discs);
+        let speed = game.speed().await.map(Event::Speed);
         let ended = async move { Event::Ended(game.ended().await) }.into_stream();
-        stream::select(stream::select(saves, discs), ended)
+        stream::select(stream::select(saves, discs), stream::select(speed, ended))
             .boxed()
             .fuse()
     }
@@ -421,6 +436,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                     session.shown = true;
                 }
                 false
+            }
+            Command::ConsoleBusy(busy) => {
+                let Some(session) = &mut self.session else {
+                    return false;
+                };
+                session.console_busy = busy;
+                // Nothing is measured of a paused game, which learns it as it resumes.
+                if session.is_paused() {
+                    self.owed = self.owed.max(Owed::Change);
+                    return false;
+                }
+                self.owed != Owed::Settings && self.configure().await
             }
             Command::ChangeDisc(place) => self.change_disc(place).await,
             Command::ReadSession => {
@@ -504,7 +531,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             return false;
         }
         if self.session.as_ref().is_some_and(Session::is_paused) {
-            self.owed = self.owed.max(Owed::Controller);
+            self.owed = self.owed.max(Owed::Change);
             return false;
         }
         self.configure().await
@@ -524,6 +551,24 @@ impl<R: Fn(Input)> Supervisor<R> {
             picture: self.settings.preferences.picture,
             vibration: self.settings.preferences.vibration,
             controller: self.controller,
+            console_busy: self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.console_busy),
+        }
+    }
+
+    /// Records whether the console keeps up with the open game, whose page says
+    /// when it does not.
+    async fn record_speed(&self, speed: Speed) {
+        let Some(game) = self.current.as_ref().map(Game::id) else {
+            return;
+        };
+        let slow = speed == Speed::Slow;
+        let library = Arc::clone(&self.library);
+        match blocking::unblock(move || library.set_slow(&game, slow)).await {
+            Ok(()) => (self.report)(Input::Slow { game, slow }),
+            Err(error) => error!(%error, "cannot record whether the console keeps up"),
         }
     }
 
@@ -779,7 +824,9 @@ impl<R: Fn(Input)> Supervisor<R> {
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
+                    gpu: machine.gpu.as_deref(),
                     gpu_power: machine.gpu_power,
+                    vulkan: machine.vulkan,
                     program,
                     app: recipe
                         .filter(|recipe| recipe.kind == Kind::App)
