@@ -10,8 +10,7 @@ links = "hearth-design"
 
 [features]
 default = ["qt"]
-# The QML module. Without it, a program that draws without Qt has the icons, the
-# focus moves and the state of the on-screen keyboard.
+# The QML module, and what converts to the types of Qt.
 qt = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:hearth-qt-build"]
 
 [dependencies]

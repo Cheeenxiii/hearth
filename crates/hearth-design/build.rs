@@ -1,6 +1,6 @@
-//! Builds the `Hearth.Design` QML module, with the bridges of `Icons`,
-//! `Glyphs`, `Controller` and `TextEntryView`, and exports it to the crates
-//! that depend on this one.
+//! With the `qt` feature, builds the `Hearth.Design` QML module, with the
+//! bridges of `Icons`, `Glyphs`, `Controller` and `TextEntryView`, and exports
+//! it to the crates that depend on this one.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 
@@ -12,8 +12,7 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "qt")]
     build_module()?;
-    println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-changed=assets");
+    println!("cargo:rerun-if-changed=build.rs");
     Ok(())
 }
 
@@ -61,5 +60,7 @@ fn build_module() -> Result<(), Box<dyn Error>> {
         .file("src/text_entry_bridge.rs")
         .build()
         .export();
+    println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=assets");
     Ok(())
 }

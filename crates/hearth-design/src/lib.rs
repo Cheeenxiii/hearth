@@ -11,7 +11,7 @@
 //! interface sounds.
 //!
 //! A program that draws without Qt leaves the `qt` feature out, and has all but the
-//! module.
+//! module and what converts to the types of Qt.
 
 pub mod avatars;
 #[cfg(feature = "qt")]
