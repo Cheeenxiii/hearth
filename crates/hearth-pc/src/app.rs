@@ -25,6 +25,7 @@ use crate::environment::{Environment, Preparation};
 use crate::gpu::Usage;
 use crate::layers::{Content, Layers, PLAYER_LAYERS};
 use crate::proton::{Proton, Server, ServerWatch};
+use crate::registry::{Changes, settle_player};
 use crate::{Run, Vulkan};
 
 /// Time Proton may take to prepare the environment, beyond the unit's
@@ -259,14 +260,19 @@ impl Game {
         } else {
             Content::Files(&self.content_dir)
         };
-        let layers = Layers::mount(
-            &self.environment,
-            content,
-            &self.saves,
-            &self.scratch,
-            &self.cache,
-        )
-        .map_err(|error| Failure {
+        let mount = || {
+            if self.installed {
+                settle_player(&self.saves, &Changes::of_game(&self.content_dir)?)?;
+            }
+            Layers::mount(
+                &self.environment,
+                content,
+                &self.saves,
+                &self.scratch,
+                &self.cache,
+            )
+        };
+        let layers = mount().map_err(|error| Failure {
             status: match SaveError::of(&error) {
                 SaveError::NoSpace => Exit::SaveFailed.status(),
                 SaveError::Failed => Exit::FAILURE,
