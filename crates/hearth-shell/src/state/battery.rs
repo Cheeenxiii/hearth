@@ -15,6 +15,14 @@ pub struct Battery {
     pub warning: Warning,
 }
 
+/// The charge that the battery stops at, on a console where it can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ChargeLimit {
+    pub is_on: bool,
+    /// None when only the battery knows it.
+    pub percent: Option<u8>,
+}
+
 impl Battery {
     /// Whether it runs down with less than `percent` left.
     pub(super) fn is_short_of(self, percent: u8) -> bool {

@@ -9,10 +9,14 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use async_io::Timer;
+use futures_util::StreamExt as _;
+use futures_util::future::{self, Either};
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
     DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library, Place,
@@ -25,6 +29,9 @@ use crate::state::{Input, ScanId};
 
 /// Between two reports of how far a scan or an import is.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Between two looks at the free space, which saves take too.
+const FREE_SPACE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// What a scan found on a drive.
 #[derive(Debug, PartialEq, Eq)]
@@ -180,8 +187,13 @@ where
     /// channel closes.
     pub async fn serve(mut self, commands: async_channel::Receiver<Command>) {
         self.clear_leftovers();
-        while let Ok(command) = commands.recv().await {
-            self.execute(command);
+        let mut looks = Timer::interval(FREE_SPACE_INTERVAL);
+        loop {
+            match future::select(pin!(commands.recv()), looks.next()).await {
+                Either::Left((Ok(command), _)) => self.execute(command),
+                Either::Left((Err(_), _)) => return,
+                Either::Right(_) => self.execute(Command::ReadFreeSpace),
+            }
         }
     }
 
@@ -354,6 +366,7 @@ where
                 report(Input::Import(event));
             });
             drop(awake);
+            report_free_space(&library, &report);
             report(Input::Import(Report::Finished(finished)));
         });
         if let Err(error) = spawned {
@@ -567,6 +580,7 @@ pub(crate) mod tests {
             },
             Report::Copying { index: 0 },
             Report::Imported(game),
+            Report::FreeSpace(_),
             Report::Finished(finished),
         ] = reports.as_slice()
         else {

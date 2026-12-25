@@ -220,6 +220,8 @@ Item {
                 case Shell.WifiBlocked:
                     return "wifi-high";
                 case Shell.NotSavedStorageFull:
+                case Shell.StorageAlmostFull:
+                case Shell.StorageFilled:
                 case Shell.DriveRemovedInGame:
                 case Shell.ConnectDrive:
                 case Shell.DriveReady:

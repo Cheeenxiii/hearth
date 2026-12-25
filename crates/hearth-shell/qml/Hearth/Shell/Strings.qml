@@ -18,6 +18,7 @@ QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
+    readonly property string manageStorage: qsTr("Manage storage")
     //: The name of a player who chose none: %1 is a number, from 1.
     readonly property string defaultName: qsTr("Profile %1")
     readonly property string enterName: qsTr("Enter a name")
@@ -644,6 +645,8 @@ QtObject {
             return qsTr("The drive couldn't be ejected");
         case Shell.DriveNotForgotten:
             return qsTr("The drive couldn't be forgotten");
+        case Shell.ChargeLimitUnchanged:
+            return qsTr("The battery charge limit couldn't be changed");
         case Shell.GamesDriveUnreadable:
             return qsTr("The games on the drive can't be read");
         case Shell.WaitForDrive:
@@ -694,6 +697,11 @@ QtObject {
         case Shell.BatteryAlmostEmpty:
             //: %1 is a percentage.
             return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.StorageAlmostFull:
+            //: %1 is a size, such as "1.4 GB".
+            return qsTr("Storage almost full: %1 left").arg(size(Number(name)));
+        case Shell.StorageFilled:
+            return qsTr("Storage full: remove games in Settings to free space");
         case Shell.Charging:
             //: %1 is a percentage.
             return qsTr("Charging: %1 %").arg(name);
