@@ -185,7 +185,7 @@ pub(crate) mod tests {
             .scan(&[drive], &[SystemId::Gba], &interrupt, |_| {})?
             .ok_or("interrupted")?;
         let games: Vec<_> = found.new_games().cloned().collect();
-        let report = library.import(&games, &interrupt, |_| {});
+        let report = library.import(&games, hearth_library::Place::Console, &interrupt, |_| {});
         Ok(*report.imported.first().ok_or("nothing imported")?)
     }
 

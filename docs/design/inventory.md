@@ -55,6 +55,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Clock set by the network | None; the Date and Time rows greyed | [content.md](content.md#language-and-region) | Network and wireless |
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | Library and import |
 | Storage usage | T3 List | [content.md](content.md#storage) | Library and import |
+| Drives for games: page of a drive, erase, forget | T3 List, T6 Dialog, notice | [content.md](content.md#games-drives), [feedback.md](feedback.md#drives-for-games) | Developer mode and polish |
 | About and legal notices | T3 List | [content.md](content.md#about) | One game |
 | Text entry: a name, a password | T8 | [keyboard.md](keyboard.md) | Profiles, keyboard and touch |
 | Two-screen layouts and secondary outputs | T7, T5 | [multi-screen.md](multi-screen.md) | Breadth and dual screen |

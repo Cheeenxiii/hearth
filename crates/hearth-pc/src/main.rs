@@ -7,8 +7,11 @@
 //! and the controllers are the game's own.
 
 mod app;
+mod compositor;
 mod crash;
+mod display;
 mod environment;
+mod gpu;
 mod installation;
 mod layers;
 mod progress;
@@ -20,7 +23,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, ensure};
-use clap::{ArgAction, Args, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
+use hearth_engine::levels::GpuPower;
 use hearth_engine::unit::init_logging;
 use hearth_program::{Exit, StatusContext as _, exit_code};
 
@@ -49,6 +53,14 @@ enum Command {
     },
 }
 
+/// What the drivers tell of Vulkan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Vulkan {
+    True,
+    False,
+    Unknown,
+}
+
 #[derive(Debug, Args)]
 pub struct Run {
     /// Directory of Proton, which holds its script `proton`.
@@ -71,6 +83,22 @@ pub struct Run {
     /// Let the game make controllers vibrate.
     #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
     vibration: bool,
+
+    /// What the GPU and its driver call themselves, or `unknown`.
+    #[arg(long)]
+    gpu: String,
+
+    /// Raw power of the GPU, in billions of operations a second, or `unknown`.
+    #[arg(long, value_name = "NUMBER")]
+    gpu_power: GpuPower,
+
+    /// Power that a pixel of a game takes, in thousands of operations a second.
+    #[arg(long, value_name = "NUMBER")]
+    pixel_power: u32,
+
+    /// Whether a driver offers Vulkan 1.1, or `unknown`.
+    #[arg(long, value_enum)]
+    vulkan: Vulkan,
 
     /// The Windows program to start, in the directory of the game's files.
     content: PathBuf,

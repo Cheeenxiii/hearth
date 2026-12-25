@@ -16,12 +16,16 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
 ///
-/// `setups` lists the games whose files an installer wrote.
+/// `setups` lists the games whose files an installer wrote, and `slow_games` those that the
+/// console did not keep up with the last times they were played.
+///
+/// `installed` is about the console's own storage. A game on a drive is in `drive_games`
+/// instead, and a version that knows no drive sees one that was removed.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -50,6 +54,18 @@ CREATE TABLE IF NOT EXISTS disc_files (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS setups (
     game TEXT PRIMARY KEY REFERENCES games (id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS slow_games (
+    game TEXT PRIMARY KEY REFERENCES games (id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS drives (
+    id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    size INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS drive_games (
+    game TEXT PRIMARY KEY REFERENCES games (id),
+    drive TEXT NOT NULL REFERENCES drives (id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -103,6 +119,18 @@ const TABLES: &[Table] = &[
     Table {
         name: "setups",
         columns: "game",
+    },
+    Table {
+        name: "slow_games",
+        columns: "game",
+    },
+    Table {
+        name: "drives",
+        columns: "id, model, size",
+    },
+    Table {
+        name: "drive_games",
+        columns: "game, drive",
     },
     Table {
         name: "kept_files",

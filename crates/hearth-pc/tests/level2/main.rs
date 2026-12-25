@@ -4,14 +4,15 @@
 //! They need user namespaces without privileges, and a user other than root:
 //! root keeps its privileges in the programs it starts.
 
+mod compositor;
 mod harness;
 
 use std::fs;
 use std::process::Command;
 
-use hearth_test_unit::{Unit, kill, wait_for};
+use hearth_test_unit::{kill, wait_for};
 
-use crate::harness::Console;
+use crate::harness::{Console, Game};
 
 type TestResult = anyhow::Result<()>;
 
@@ -19,7 +20,7 @@ type TestResult = anyhow::Result<()>;
 const FOREVER: &str = "echo $$ > started; while :; do sleep 0.02; done";
 
 /// Starts a game that runs until it is told to end, and waits until it runs.
-fn play_forever(console: &mut Console) -> anyhow::Result<Unit> {
+fn play_forever(console: &mut Console) -> anyhow::Result<Game> {
     let mut game = console.play("ann", FOREVER)?;
     game.ready()?;
     wait_for(&console.path("saves/ann/game/bin/started"))?;
@@ -228,6 +229,36 @@ fn losing_the_compositor_ends_the_game_with_status_6() -> TestResult {
     game.lose_compositor()?;
     assert_eq!(game.status()?, 6);
     assert!(console.log().contains("wineserver -k"));
+    Ok(())
+}
+
+/// The manifest's need leaves a GPU of ten teraflops room for 1080 lines.
+#[test]
+fn a_game_is_offered_a_display_that_suits_the_machine() -> TestResult {
+    for (gpu_power, height) in [("unknown", 720), ("10000", 1080)] {
+        let mut console = Console::new()?;
+        console.gpu_power = gpu_power;
+        let mut game = console.play("ann", "")?;
+        assert_eq!(game.status()?, 0);
+        assert_eq!(game.compositor()?.offered(), height);
+        // The engine still reaches what it remembers while the game does not.
+        for file in fs::read_dir(console.path("cache/levels"))? {
+            assert!(fs::read_to_string(file?.path())?.contains("untried = false"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn proton_draws_with_opengl_only_where_no_driver_offers_vulkan() -> TestResult {
+    let mut console = Console::new()?;
+    for (vulkan, opengl) in [("true", ""), ("unknown", ""), ("false", "1")] {
+        console.vulkan = vulkan;
+        let mut game = console.play("ann", "echo \"${PROTON_USE_WINED3D-}\" > drawn")?;
+        assert_eq!(game.status()?, 0);
+        let drawn = fs::read_to_string(console.path("saves/ann/game/bin/drawn"))?;
+        assert_eq!(drawn.trim(), opengl, "{vulkan}");
+    }
     Ok(())
 }
 

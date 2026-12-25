@@ -265,7 +265,7 @@ The notice names the display as it reports itself (the make and model of its ide
 
 ## USB drives
 
-Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive. What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
+Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive, but for those [it prepared for games](#drives-for-games). What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
 
 | Event | Layer | String | Duration |
 |---|---|---|---|
@@ -274,6 +274,22 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 | Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy closes with the notice, info, `download-simple` icon; Update found → Waiting; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
 A drive with several partitions gives one notice, keyed by the drive: the drive counts as connected once the mount of each of them has ended, within 60 s. A partition that appears later is read with the others, from the start. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
+
+## Drives for games
+
+Source: udisks2, as above, for the partitions of the type that Hearth gives them ([ADR 0057](../adr/0057-games-on-a-second-drive.md)); they are the only ones mounted to be written. One that comes or goes says nothing by itself: home shows its games dimmed while it is away. All of these notices have the `hard-drive` icon and share one key, except the first two, keyed by the game.
+
+| Event | Layer | String | Duration |
+|---|---|---|---|
+| Drive removed while its game is open | Notice, danger; the game closes | "<title> was closed because its drive was removed" | 6 s |
+| A on a game whose drive is not connected | Notice, info | "Connect the drive <name> to play this game" ("Connect the drive this game is on to play it" when the drive has no name) | 6 s |
+| Drive prepared | Notice, info | "The drive is ready, and new games go to it" | 6 s |
+| Drive not prepared, within 30 s of the end of the erasure for its file system to show | Notice, danger | "The drive couldn't be prepared for games" | 6 s |
+| Drive ejected | Notice, info | "The drive can be removed now" | 6 s |
+| Drive not ejected | Notice, danger | "The drive couldn't be ejected" | 6 s |
+| Drive not forgotten | Notice, danger | "The drive couldn't be forgotten" | 6 s |
+| A drive for games that cannot be read | Notice, warning | "The games on the drive can't be read" | 6 s |
+| Sleep or power off while a drive is prepared | Notice, info | "Wait until the drive is ready" | 3 s |
 
 ## Storage
 

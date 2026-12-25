@@ -144,7 +144,7 @@ While the console is connected, systemd-timesyncd keeps the clock ([content.md](
 
 ### Interface language
 
-The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0030](../adr/0030-interface-translations.md). The shell reads the locale from localed and changes language as soon as it changes, in English and French; the image has the locales of both and the localed polkit rule, and the level 3 services scenario changes the language from the session. The first boot sets it, and `hearth-recovery` reads it once, as it starts. To implement: the Settings page.
+The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0030](../adr/0030-interface-translations.md). The shell reads the locale from localed and changes language as soon as it changes, in English and French; the image has the locales of both and the localed polkit rule, and the level 3 services scenario changes the language from the session. The first boot and Settings set it, and `hearth-recovery` reads it once, as it starts. Until one is chosen, the firmware's language stands for it; unverified on real firmware.
 
 ### Bluetooth
 
@@ -178,7 +178,7 @@ The component `online` of systemd-sysupdate has the same transfers with the late
 
 ### Update authenticity
 
-An update read from a USB drive or downloaded is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source. In the image, with a public key made for each build tree; the release key does not exist yet. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)). The kernel image's own signature is not made yet.
+An update read from a USB drive or downloaded is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source. In the image, with a public key made for each build tree, or the one of a release ([ADR 0060](../adr/0060-releases-signed-outside-ci.md)); the release key does not exist yet. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)).
 
 ### Factory reset request
 

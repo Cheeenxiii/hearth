@@ -2,6 +2,7 @@
 
 mod budget;
 mod film;
+mod games_drive;
 mod guest;
 mod journal;
 mod output;
@@ -35,6 +36,7 @@ use serde_json::json;
 
 use self::budget::Usage;
 use self::film::Film;
+use self::games_drive::GamesDrive;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
@@ -274,6 +276,11 @@ impl ResultsDir {
     /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
+    }
+
+    /// Drive that the games drive scenario prepares for games.
+    fn games_drive(&self) -> PathBuf {
+        self.0.join("games-drive.img")
     }
 
     /// What the internal disk holds before the scenarios that start a USB drive.
@@ -609,6 +616,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         None => {}
     }
 
+    let update_size = match &args.update {
+        Some(update) if args.scenario == Scenario::PowerCuts => installed_size(update)?,
+        _ => 0,
+    };
+    let mut power_cuts = PowerCuts::new(cuts, update_size);
+
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
     let guest_cid = random::guest_cid()?;
     let mut journal = JournalReceiver::listen(guest_cid)?;
@@ -693,9 +706,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         .then(|| Film::start(results.film_socket(), &outputs, results.film()))
         .transpose()?;
 
-    let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
-    let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
+    let mut games_drive = (args.scenario == Scenario::GamesDrive)
+        .then(|| GamesDrive::create(results.games_drive()))
+        .transpose()?;
     let mut television =
         television.map(|(_, output)| Television::new(results.television_socket(), output.mode));
     let (verdict, mut observations) = watch(
@@ -723,6 +737,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 .as_mut()
                 .context("the scenario leaves the television plugged in")?
                 .plug(request == Request::PlugTelevision),
+            Request::UnplugGamesDrive | Request::PlugGamesDrive => {
+                let drive = games_drive
+                    .as_mut()
+                    .context("the scenario has no drive for games")?;
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                if request == Request::PlugGamesDrive {
+                    drive.plug_in(&mut qmp)
+                } else {
+                    drive.unplug(&mut qmp)
+                }
+            }
             Request::Touch { row, column } => {
                 let output = touch_screen.context("the machine has no touch screen")?;
                 let point = text_entry::cell_centre(output.logical_size(), (row, column));
@@ -1194,6 +1219,38 @@ fn dir_size(dir: &Path) -> Result<u64> {
         } else {
             metadata.len()
         };
+    }
+    Ok(size)
+}
+
+/// Size in bytes of the files of the update in `dir` once decompressed, as they are written to
+/// the disk.
+fn installed_size(dir: &Path) -> Result<u64> {
+    let mut size = 0;
+    for entry in fs::read_dir(dir).with_context(|| format!("failed to list {}", dir.display()))? {
+        let path = entry?.path();
+        size += if path.extension().is_some_and(|extension| extension == "zst") {
+            decompressed_size(&path)?
+        } else {
+            path.metadata()?.len()
+        };
+    }
+    Ok(size)
+}
+
+fn decompressed_size(file: &Path) -> Result<u64> {
+    let mut zstd = Command::new("zstd")
+        .args(["--quiet", "--decompress", "--stdout"])
+        .arg(file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| spawn_error("zstd", err))?;
+    let mut content = zstd.stdout.take().context("no output of `zstd`")?;
+    let size = io::copy(&mut content, &mut io::sink())
+        .with_context(|| format!("failed to read {}", file.display()))?;
+    let status = zstd.wait().context("failed to wait for `zstd`")?;
+    if !status.success() {
+        bail!("`zstd` failed with {status}");
     }
     Ok(size)
 }

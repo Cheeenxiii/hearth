@@ -183,6 +183,38 @@ impl Machine {
         Ok(())
     }
 
+    /// Checks that the core `name`, which draws `rom` at `size` on its console, goes down from
+    /// each level of its engine manifest to the one below in play, at its next picture.
+    pub fn check_levels_go_down(
+        name: &str,
+        file_name: &str,
+        rom: &[u8],
+        size: (u32, u32),
+    ) -> anyhow::Result<()> {
+        let levels = manifest_values(name, "--level")?;
+        let mut levels = levels
+            .iter()
+            .rev()
+            .map(|level| level.split_once(':').context("a level without a scale"));
+        let (_, richest) = levels.next().context("no levels")??;
+        let mut machine =
+            Self::load_with(name, file_name, rom.to_vec(), Vec::new(), Some(richest))?;
+        machine.run(30)?;
+        for level in levels {
+            let (scale, option) = level?;
+            let scale: u32 = scale.parse()?;
+            let option = option.parse().map_err(anyhow::Error::msg)?;
+            machine.core.change_option(option);
+            machine.run(2)?;
+            let drawn = machine.frame.context("the core drew nothing")?.size;
+            ensure!(
+                drawn == (size.0 * scale, size.1 * scale),
+                "{drawn:?} at the scale {scale}"
+            );
+        }
+        Ok(())
+    }
+
     /// Where the core keeps the saves it writes itself.
     pub fn save_directory(&self) -> &Path {
         self.directory.path()
