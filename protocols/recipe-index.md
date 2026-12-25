@@ -4,8 +4,8 @@ An `index.toml` lists the [recipes](recipe.md) that one place publishes, in a
 directory on a web server or on a drive. `hearth-recipe` reads it.
 [ADR 0041](../docs/adr/0041-recipes.md#sources) describes the catalogues that a
 player adds, and [ADR 0052](../docs/adr/0052-hearths-own-apps.md) the list of
-Hearth's own apps. Nothing on the console reads one yet (Developer mode and
-polish).
+Hearth's own apps, which `hearth-library` checks and keeps. No page of the
+console shows one yet (Developer mode and polish).
 
 ```toml
 format = 1

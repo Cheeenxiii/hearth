@@ -16,6 +16,7 @@ mod keys;
 #[cfg(test)]
 mod tests;
 mod text;
+#[cfg(feature = "qt")]
 pub(crate) mod view;
 
 use std::fmt;
@@ -23,10 +24,11 @@ use std::fmt;
 use crate::navigation::{Direction, Repeat};
 use text::Text;
 
+#[cfg(feature = "qt")]
 pub use crate::text_entry_bridge::{HardwareKey, TextEntryView, TouchPhase};
-pub(crate) use keys::Face;
-pub use keys::{Arrangement, Key, Placed};
-use keys::{COLUMNS, Page, ROWS};
+use keys::Page;
+pub use keys::{Arrangement, COLUMNS, Face, Key, Placed, ROWS};
+#[cfg(feature = "qt")]
 pub use view::char_index;
 
 /// The last character typed in a password shows for this long.
@@ -193,6 +195,7 @@ impl Input {
     /// What a key of a hardware keyboard does: `text` is what it types. Not
     /// for the repeats that the system makes of a held key: the state repeats
     /// it itself.
+    #[cfg(feature = "qt")]
     pub fn of_key(key: HardwareKey, text: &str, pressed: bool) -> Vec<Self> {
         let edit = |edit| vec![Self::Edit { edit, pressed }];
         match key {
@@ -285,7 +288,7 @@ pub enum Reply {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Shift {
+pub enum Shift {
     Off,
     /// The next letter is a capital.
     Once,
@@ -296,7 +299,7 @@ pub(crate) enum Shift {
 /// The forms of a letter, in a row over it. They are one column wide and
 /// cover the keys under them.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Variants {
+pub struct Variants {
     pub row: u8,
     /// The column of the first form.
     pub column: u8,
@@ -434,12 +437,12 @@ impl TextEntry {
         self.arrangement
     }
 
-    pub(crate) fn shift(&self) -> Shift {
+    pub fn shift(&self) -> Shift {
         self.shift
     }
 
     /// The face that shows: letters follow the shift.
-    pub(crate) fn face(&self) -> Face {
+    pub fn face(&self) -> Face {
         match (self.page, self.shift) {
             (Page::Symbols, _) => Face::Symbols,
             (Page::Letters, Shift::Off) => Face::Letters,
@@ -448,7 +451,7 @@ impl TextEntry {
     }
 
     /// The keys of a face, [`TextEntry::keys`] when it shows.
-    pub(crate) fn keys_of(&self, face: Face) -> Vec<Placed> {
+    pub fn keys_of(&self, face: Face) -> Vec<Placed> {
         keys::layout(self.arrangement, face.page(), self.kind)
     }
 
@@ -462,7 +465,7 @@ impl TextEntry {
     }
 
     /// Whether holding the focused key opens the accented forms of its letter.
-    pub(crate) fn focus_has_forms(&self) -> bool {
+    pub fn focus_has_forms(&self) -> bool {
         self.focus()
             .is_some_and(|index| match self.keys[index].key {
                 Key::Char(c) => keys::forms(c).chars().any(|form| self.text.accepts(form)),
@@ -504,7 +507,7 @@ impl TextEntry {
     }
 
     /// The open row of variants.
-    pub(crate) fn variants(&self) -> Option<&Variants> {
+    pub fn variants(&self) -> Option<&Variants> {
         self.open.as_ref().map(|open| &open.variants)
     }
 
@@ -518,7 +521,7 @@ impl TextEntry {
         self.min_chars
     }
 
-    pub(crate) fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Kind {
         self.kind
     }
 
@@ -527,11 +530,11 @@ impl TextEntry {
     }
 
     /// Whether the text may hold `c`, however long it is.
-    pub(crate) fn allows(&self, c: char) -> bool {
+    pub fn allows(&self, c: char) -> bool {
         self.text.allows(c)
     }
 
-    pub(crate) fn charset(&self) -> Charset {
+    pub fn charset(&self) -> Charset {
         self.text.charset()
     }
 
@@ -541,7 +544,7 @@ impl TextEntry {
     }
 
     /// Whether the eye shows the whole password.
-    pub(crate) fn revealed(&self) -> bool {
+    pub fn revealed(&self) -> bool {
         self.revealed
     }
 

@@ -13,7 +13,7 @@ Rules that hold for every moment below:
 
 **Trigger.** Power on, restart, or the restart that ends an update, a factory reset or an installation.
 
-**Before the compositor.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor). No program of the image draws until the compositor starts: the screen keeps the firmware's picture or, where the driver cannot keep it, is dark ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+**Before the compositor.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor). On the [self-test drive](../adr/0061-a-drive-that-tests-a-machine.md), they print the start. No program of the image draws until the compositor starts: the screen keeps the firmware's picture or, where the driver cannot keep it, is dark ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
 **Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). The shell's first frame fades in over it.
 
