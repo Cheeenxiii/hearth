@@ -1,6 +1,8 @@
 //! The subset of `libretro.h` (API version 1) that the host implements.
 
 use std::ffi::{c_char, c_uint, c_void};
+
+use hearth_rcheevos::Block;
 use std::ptr;
 
 pub const API_VERSION: c_uint = 1;
@@ -119,6 +121,13 @@ pub struct GameInfo {
 pub struct Variable {
     pub key: *const c_char,
     pub value: *const c_char,
+}
+
+/// `struct retro_memory_map`.
+#[repr(C)]
+pub struct MemoryMap {
+    pub descriptors: *const Block,
+    pub num_descriptors: c_uint,
 }
 
 /// `struct retro_controller_description`.

@@ -83,6 +83,8 @@ pub struct Core {
     pub(super) library: CoreLibrary,
     // Content handed by address must outlive the loaded game.
     _content: Option<Vec<u8>>,
+    /// The console's memory, once [`Core::console_memory`] found it.
+    console_memory: Option<hearth_rcheevos::Memory>,
     _path: CString,
 }
 
@@ -189,6 +191,7 @@ impl CoreLibrary {
         Ok(Core {
             library: self,
             _content: data,
+            console_memory: None,
             _path: c_path,
         })
     }
@@ -368,6 +371,34 @@ impl Core {
         // SAFETY: as in `memory`, and the mutable borrow of `self` makes
         // this the only slice of the region.
         Some(unsafe { std::slice::from_raw_parts_mut(pointer, size) })
+    }
+
+    /// The memory of the console, where its achievements look for it. A core can show it
+    /// only after a few frames, and move it.
+    pub fn console_memory(
+        &mut self,
+        console: hearth_rcheevos::Console,
+    ) -> Option<&hearth_rcheevos::Memory> {
+        let environment = &mut self.library.environment;
+        if std::mem::take(&mut environment.memory_blocks_changed) {
+            self.console_memory = None;
+        }
+        if self.console_memory.is_none() {
+            let api = &self.library.api;
+            let region = |id| {
+                // SAFETY: as in `memory_region`.
+                let (data, size) =
+                    unsafe { ((api.get_memory_data)(id), (api.get_memory_size)(id)) };
+                (data.cast::<u8>(), if data.is_null() { 0 } else { size })
+            };
+            let blocks = &self.library.environment.memory_blocks;
+            // SAFETY: libretro guarantees that the regions are valid while the game is
+            // loaded, and the blocks until the core describes them again, which is looked
+            // at before each use. The result lives in `self`, whose borrow keeps the host
+            // from running the core while it is read.
+            self.console_memory = unsafe { hearth_rcheevos::Memory::new(console, blocks, &region) };
+        }
+        self.console_memory.as_ref()
     }
 
     fn memory_region(&self, memory: Memory) -> Option<(*mut u8, usize)> {

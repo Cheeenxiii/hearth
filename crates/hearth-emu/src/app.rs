@@ -1,12 +1,13 @@
 //! The game host's main thread: emulation, presentation and control.
 
 use std::ffi::c_uint;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use calloop::{LoopSignal, PostAction};
 use hearth_engine::control::{Command, Publisher, Request, State, Status};
 use hearth_engine::{DiscStatus, Picture, PictureSettings};
 
+use crate::achievements::Achievements;
 use crate::audio::Audio;
 use crate::discs::{self, Changer};
 use crate::input::{Gamepads, Motor};
@@ -238,13 +239,29 @@ impl Frontend for Host {
 pub struct Console {
     core: Core,
     changer: Changer,
+    achievements: Option<Achievements>,
 }
 
 impl Console {
-    /// `core` with its game, of the discs in `set`.
-    pub fn new(mut core: Core, set: discs::Set) -> Console {
+    /// `core` with its game, of the discs in `set`, and what is watched in it.
+    pub fn new(mut core: Core, set: discs::Set, achievements: Option<Achievements>) -> Console {
         let changer = Changer::new(set, discs::status(&mut core));
-        Console { core, changer }
+        Console {
+            core,
+            changer,
+            achievements,
+        }
+    }
+
+    /// The achievements that the frame just run unlocked.
+    fn unlocked(&mut self) -> Vec<u32> {
+        let Some(achievements) = &mut self.achievements else {
+            return Vec::new();
+        };
+        match self.core.console_memory(achievements.console) {
+            Some(memory) => achievements.frame(memory),
+            None => Vec::new(),
+        }
     }
 
     pub fn discs(&self) -> DiscStatus {
@@ -617,6 +634,9 @@ impl App {
             tracing::error!("cannot pause the audio: {error:#}");
         }
         self.write_save_at_pause();
+        if let Some(achievements) = &self.console.achievements {
+            self.publisher.publish_progress(achievements.progress());
+        }
         self.adjustment.paused();
         tracing::info!("paused");
     }
@@ -696,6 +716,11 @@ impl App {
                 }
             }
             self.host.frame_passed();
+            for achievement in self.console.unlocked() {
+                tracing::info!(achievement, "achievement unlocked");
+                self.publisher
+                    .publish_unlocked(achievement, SystemTime::now());
+            }
             self.saves.frame(self.console.media());
             if self.host.powered_off {
                 tracing::info!("the game turned the console off");

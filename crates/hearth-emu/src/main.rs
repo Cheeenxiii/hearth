@@ -5,6 +5,7 @@
 //! stream, keeps the cartridge save, reads InputPlumber's virtual gamepads
 //! and serves `org.hearth.Game1` on a peer-to-peer D-Bus socket.
 
+mod achievements;
 mod app;
 mod audio;
 mod discs;
@@ -18,7 +19,7 @@ mod touch;
 mod video;
 mod wayland;
 
-use std::ffi::CString;
+use std::ffi::{CString, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,6 +39,7 @@ use hearth_engine::unit::{
 };
 use hearth_engine::{Picture, PictureSettings, Surround};
 
+use crate::achievements::Achievements;
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
@@ -168,8 +170,21 @@ struct Cli {
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL", requires = "stylus")]
     stylus_shares_stick: bool,
 
+    /// The file of the achievements to watch (`protocols/achievements.md`), or `none`.
+    #[arg(long, value_name = "PATH", default_value = "none")]
+    achievements: AchievementsFile,
+
     /// The game file.
     content: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+struct AchievementsFile(Option<PathBuf>);
+
+impl From<OsString> for AchievementsFile {
+    fn from(argument: OsString) -> AchievementsFile {
+        AchievementsFile((argument != "none").then(|| argument.into()))
+    }
 }
 
 /// A failure, with the exit status that tells the shell what happened.
@@ -321,8 +336,14 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     }
 
     restore(&mut core, saves.loaded());
+    let achievements = cli.achievements.0.as_deref().and_then(|path| {
+        Achievements::read(path, &cli.system).unwrap_or_else(|error| {
+            tracing::error!("the game has no achievements: {error:#}");
+            None
+        })
+    });
     let frame_format = core.frame_format();
-    let console = Console::new(core, set);
+    let console = Console::new(core, set, achievements);
     let saves = saves.start(console.media(), Box::new(SettleOrDeadline::new(timing.fps)));
 
     let presentation = Presentation {

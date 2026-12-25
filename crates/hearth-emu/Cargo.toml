@@ -14,7 +14,9 @@ clap.workspace = true
 crc32fast = "1"
 evdev = "0.13"
 glow = "0.18"
+hearth-achievements = { path = "../hearth-achievements" }
 hearth-engine = { path = "../hearth-engine" }
+hearth-rcheevos = { path = "../hearth-rcheevos" }
 inotify = { version = "0.11", default-features = false }
 khronos-egl = { version = "6", features = ["static"] }
 libc = "0.2"

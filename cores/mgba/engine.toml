@@ -7,6 +7,7 @@ exec = [
     "--core", "/usr/lib/libretro/mgba_libretro.so",
     "--system", "{system}",
     "--save-dir", "{save_dir}",
+    "--achievements", "{achievements}",
     "--picture", "{picture}",
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
