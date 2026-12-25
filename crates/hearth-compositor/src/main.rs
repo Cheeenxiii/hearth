@@ -5,6 +5,7 @@
 //! fullscreen above it. It never draws a cursor.
 
 mod accept;
+mod activity;
 mod backend;
 mod controller_protocol;
 mod decoration_protocol;

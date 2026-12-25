@@ -21,7 +21,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
-use hearth_shell::installers::Installers;
+use hearth_shell::installers::{Installers, Preparers, Unpackers};
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
@@ -378,6 +378,11 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let games = Games::connect(&paths.data)
         .await
         .context("cannot reach systemd")?;
+    let store = store.with_unpacker(Unpackers(games.clone()));
+    let store = match Preparers::new(games.clone(), &engines) {
+        Some(preparers) => store.with_preparer(preparers),
+        None => store,
+    };
     let store = Arc::new(match Installers::new(games.clone(), &engines) {
         Some(installers) => store.with_installers(installers),
         None => store,

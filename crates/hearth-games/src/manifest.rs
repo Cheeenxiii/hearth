@@ -10,7 +10,7 @@ use std::str::FromStr;
 use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
-use crate::buttons::{ButtonMarks, ButtonsError, ConsoleButtons};
+use crate::buttons::{ButtonsError, ConsoleButtons, ControllerHints};
 use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
@@ -136,6 +136,25 @@ impl InstallArg {
     }
 }
 
+/// One argument of the command line that prepares the player's files.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum PrepareArg {
+    Literal(String),
+    Content,
+    ContentDir,
+}
+
+impl PrepareArg {
+    fn parse(arg: String) -> Result<Self, ManifestError> {
+        Ok(match arg.as_str() {
+            "{content}" => Self::Content,
+            "{content_dir}" => Self::ContentDir,
+            _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
+            _ => Self::Literal(arg),
+        })
+    }
+}
+
 fn is_placeholder(arg: &str) -> bool {
     arg.starts_with('{') && arg.ends_with('}')
 }
@@ -215,10 +234,7 @@ pub struct ProgramSettings {
     /// The size of Hearth's interface: `standard`, `large` or `larger`.
     pub interface_size: &'static str,
     pub reduced_motion: bool,
-    /// Those of the controller last used.
-    pub button_marks: ButtonMarks,
-    /// Whether the right button of that controller confirms, and not the bottom one.
-    pub confirms_right: bool,
+    pub controller: ControllerHints,
     /// The name of the profile that plays.
     pub player: String,
 }
@@ -313,6 +329,8 @@ pub struct Engine {
     args: Vec<Arg>,
     /// The program that installs games, by its absolute path, and its arguments.
     install: Option<(String, Vec<InstallArg>)>,
+    /// The program that prepares the player's files, in the same way.
+    prepare: Option<(String, Vec<PrepareArg>)>,
 }
 
 impl Engine {
@@ -324,6 +342,7 @@ impl Engine {
             systems: Vec<String>,
             exec: Vec<String>,
             install: Option<Vec<String>>,
+            prepare: Option<Vec<String>>,
             #[serde(default)]
             saves: HashMap<String, SystemSaves>,
             #[serde(default)]
@@ -375,6 +394,10 @@ impl Engine {
             .install
             .map(|install| command_line(install, InstallArg::parse))
             .transpose()?;
+        let prepare = raw
+            .prepare
+            .map(|prepare| command_line(prepare, PrepareArg::parse))
+            .transpose()?;
         Ok(Self {
             id: id.to_owned(),
             systems,
@@ -384,6 +407,7 @@ impl Engine {
             program,
             args,
             install,
+            prepare,
         })
     }
 
@@ -431,6 +455,11 @@ impl Engine {
         self.install.is_some()
     }
 
+    /// Whether the engine prepares the player's files.
+    pub fn prepares(&self) -> bool {
+        self.prepare.is_some()
+    }
+
     /// Absolute path of the engine's program.
     pub(crate) fn program(&self) -> &str {
         &self.program
@@ -457,6 +486,25 @@ impl Engine {
         ))
     }
 
+    /// The program that prepares the player's files and its command line for the game
+    /// `content` in `content_dir`, as [`install_command`](Self::install_command) gives them.
+    pub(crate) fn prepare_command(
+        &self,
+        content: &str,
+        content_dir: &str,
+    ) -> Option<(&str, Vec<String>)> {
+        let (program, args) = self.prepare.as_ref()?;
+        let args = args.iter().map(|arg| match arg {
+            PrepareArg::Literal(arg) => arg.clone(),
+            PrepareArg::Content => content.to_owned(),
+            PrepareArg::ContentDir => content_dir.to_owned(),
+        });
+        Some((
+            program,
+            std::iter::once(program.clone()).chain(args).collect(),
+        ))
+    }
+
     /// The command line for one game, program first, placeholders replaced.
     pub(crate) fn command(&self, values: &Placeholders<'_>) -> Vec<String> {
         let args = self.args.iter().map(|arg| match arg {
@@ -476,15 +524,8 @@ impl Engine {
             Arg::Language => values.program.language.to_owned(),
             Arg::InterfaceSize => values.program.interface_size.to_owned(),
             Arg::ReducedMotion => values.program.reduced_motion.to_string(),
-            Arg::ButtonLabels => values.program.button_marks.as_str().to_owned(),
-            Arg::ConfirmButton => {
-                let button = if values.program.confirms_right {
-                    "right"
-                } else {
-                    "bottom"
-                };
-                button.to_owned()
-            }
+            Arg::ButtonLabels => values.program.controller.marks.as_str().to_owned(),
+            Arg::ConfirmButton => values.program.controller.confirm_button().to_owned(),
             Arg::Player => values.program.player.clone(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
@@ -665,6 +706,7 @@ fn load_one(path: &Path) -> Result<Engine, ManifestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ButtonMarks;
     use crate::buttons::Position;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -691,8 +733,10 @@ resume_points = false
             language: "fr",
             interface_size: "large",
             reduced_motion: false,
-            button_marks: ButtonMarks::Nintendo,
-            confirms_right: true,
+            controller: ControllerHints {
+                marks: ButtonMarks::Nintendo,
+                confirms_right: true,
+            },
             player: "-Zoé".to_owned(),
         }
     }
@@ -1078,6 +1122,26 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 Err(error)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn prepares_with_a_command_of_its_own_placeholders() -> TestResult {
+        let engine = Engine::parse("e", EXAMPLE)?;
+        assert!(!engine.prepares());
+        assert_eq!(engine.prepare_command("/a/recipe.toml", "/a"), None);
+        let manifest = "systems = [\"native\"]\nexec = [\"/bin/e\"]\nprepare = ";
+        let command = r#"["/bin/p", "--in", "{content_dir}", "{content}"]"#;
+        let engine = Engine::parse("e", &format!("{manifest}{command}\n"))?;
+        let line = ["/bin/p", "--in", "/a", "/a/recipe.toml"];
+        assert_eq!(
+            engine.prepare_command("/a/recipe.toml", "/a"),
+            Some(("/bin/p", line.map(str::to_owned).to_vec()))
+        );
+        assert_eq!(
+            Engine::parse("e", &format!("{manifest}[\"/bin/p\", \"{{player}}\"]\n")),
+            Err(ManifestError::UnknownPlaceholder("{player}".to_owned()))
+        );
         Ok(())
     }
 

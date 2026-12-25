@@ -2,8 +2,8 @@
 //!
 //! Who a toplevel belongs to comes from its client's security context: a
 //! client outside any context is the shell; a client in a context with
-//! sandbox engine `org.hearth` and an instance id is that game; any other
-//! client is never shown.
+//! sandbox engine `org.hearth`, or `org.hearth.app` for an app, and an
+//! instance id is that game; any other client is never shown.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -37,13 +37,15 @@ use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
 use crate::state::{ClientState, Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
-pub const GAME_SANDBOX_ENGINE: &str = "org.hearth";
+const GAME_SANDBOX_ENGINE: &str = "org.hearth";
+/// The same for apps, which are games but for what [`crate::activity`] says.
+const APP_SANDBOX_ENGINE: &str = "org.hearth.app";
 
 /// Who a client is, from its security context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientKind {
     Shell,
-    Game(String),
+    Game { instance_id: String, is_app: bool },
     Untrusted,
 }
 
@@ -52,12 +54,16 @@ impl ClientKind {
         let Some(context) = context else {
             return ClientKind::Shell;
         };
-        match (&context.sandbox_engine, &context.instance_id) {
-            (Some(engine), Some(instance_id))
-                if engine == GAME_SANDBOX_ENGINE && !instance_id.is_empty() =>
-            {
-                ClientKind::Game(instance_id.clone())
-            }
+        let is_app = match context.sandbox_engine.as_deref() {
+            Some(GAME_SANDBOX_ENGINE) => false,
+            Some(APP_SANDBOX_ENGINE) => true,
+            _ => return ClientKind::Untrusted,
+        };
+        match &context.instance_id {
+            Some(instance_id) if !instance_id.is_empty() => ClientKind::Game {
+                instance_id: instance_id.clone(),
+                is_app,
+            },
             _ => ClientKind::Untrusted,
         }
     }
@@ -113,7 +119,7 @@ impl Toplevel {
 
     /// Whether the toplevel is a window of a game that chooses its own size.
     fn is_windowed_game(&self) -> bool {
-        matches!(self.kind, ClientKind::Game(_)) && !self.fullscreen
+        matches!(self.kind, ClientKind::Game { .. }) && !self.fullscreen
     }
 
     /// Whether the toplevel's own surface hides everything behind the window.
@@ -261,7 +267,7 @@ impl Hearth {
         if mapped {
             let kind = self.toplevels[index].kind.clone();
             self.raise_mapped(index);
-            if let ClientKind::Game(instance_id) = kind {
+            if let ClientKind::Game { instance_id, .. } = kind {
                 self.game_toplevel_mapped(&instance_id);
             }
             self.fade_in_first_home();
@@ -505,7 +511,9 @@ impl Hearth {
             wl_output
                 .client()
                 .and_then(|client| match &client.get_data::<ClientState>()?.kind {
-                    ClientKind::Game(id) => self.games.get(id)?.display_height,
+                    ClientKind::Game { instance_id, .. } => {
+                        self.games.get(instance_id)?.display_height
+                    }
                     ClientKind::Shell | ClientKind::Untrusted => None,
                 });
         let Some(mode) = output.current_mode().filter(|_| height.is_some()) else {
@@ -524,7 +532,9 @@ impl Hearth {
 
     /// A client drew a new picture of the toplevel surface `root`, if it is one of a game.
     pub fn game_drew(&mut self, root: &WlSurface) {
-        if let Some(ClientKind::Game(id)) = self
+        if let Some(ClientKind::Game {
+            instance_id: id, ..
+        }) = self
             .toplevels
             .iter()
             .find(|t| t.surface() == Some(root))
@@ -540,7 +550,7 @@ impl Hearth {
         let shown: Vec<String> = self
             .visible_toplevels(layers)
             .filter_map(|toplevel| match &toplevel.kind {
-                ClientKind::Game(id) => Some(id.clone()),
+                ClientKind::Game { instance_id, .. } => Some(instance_id.clone()),
                 ClientKind::Shell | ClientKind::Untrusted => None,
             })
             .collect();
@@ -680,7 +690,7 @@ impl Hearth {
                 Some(ShellRole::Notice) => Role::Notice,
                 None => Role::Hidden,
             },
-            ClientKind::Game(instance_id) => Role::Game {
+            ClientKind::Game { instance_id, .. } => Role::Game {
                 instance_id: instance_id.clone(),
                 screen: game_protocol::screen(surface),
             },
@@ -814,7 +824,10 @@ impl Hearth {
         let now = Instant::now();
         let entries = self.entries(now);
         let foreground = self.stage.foreground().clone();
-        let focus = self.focus_target(&entries, &foreground);
+        let withheld = self.withholds_input();
+        let focus = self
+            .focus_target(&entries, &foreground)
+            .filter(|_| !withheld);
 
         for (toplevel, entry) in self.toplevels.iter_mut().zip(&entries) {
             let dual = match &entry.role {
@@ -834,7 +847,7 @@ impl Hearth {
             // running to produce one.
             let suspended = matches!(
                 &toplevel.kind,
-                ClientKind::Game(id) if foreground != Foreground::Game(id.clone())
+                ClientKind::Game { instance_id: id, .. } if foreground != Foreground::Game(id.clone())
                     && self.games.get(id).is_some_and(|g| g.mapped)
             );
             let configure_due = toplevel.configure_due.take();
@@ -845,7 +858,9 @@ impl Hearth {
                         state.states.unset(xdg_toplevel::State::Fullscreen);
                     } else {
                         state.size = match &toplevel.kind {
-                            ClientKind::Game(id) => {
+                            ClientKind::Game {
+                                instance_id: id, ..
+                            } => {
                                 let height = self.games.get(id).and_then(|g| g.display_height);
                                 size.map(|size| layout::offered(size, height))
                             }
@@ -891,7 +906,7 @@ impl Hearth {
             .and_then(|i| self.toplevels.get(i))
             .and_then(|t| t.surface().cloned());
 
-        let controller_focus = if overlay_mapped || foreground == Foreground::Home {
+        let controller_focus = if overlay_mapped || foreground == Foreground::Home || withheld {
             ControllerFocus::Shell
         } else {
             ControllerFocus::Game
@@ -928,8 +943,18 @@ impl Hearth {
         }
     }
 
+    /// Whether the program in front, and an overlay over it, get no input, since
+    /// the picture is dimmed or off: the press that brings it back does nothing
+    /// else.
+    pub fn withholds_input(&self) -> bool {
+        matches!(self.stage.foreground(), Foreground::Game(_)) && self.is_primary_dimmed()
+    }
+
     /// The toplevel that takes the touches at `position` of `output`.
     pub fn touch_target(&self, output: &Output, position: Point<f64, Logical>) -> Option<usize> {
+        if self.withholds_input() {
+            return None;
+        }
         layout::touch_target(
             self.layout_outputs().position(|o| o == output)?,
             &self.output_sizes(),

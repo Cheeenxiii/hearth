@@ -21,8 +21,9 @@ const SCHEMA: i64 = 4;
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
 ///
-/// `setups` lists the games whose files an installer wrote, and `slow_games` those that the
-/// console did not keep up with the last times they were played.
+/// `setups` lists the games whose files an installer wrote, `programs` those that a recipe
+/// installed, with what each is, where its recipe came from and which revision it was, and
+/// `slow_games` those that the console did not keep up with the last times they were played.
 ///
 /// `installed` is about the console's own storage. A game on a drive is in `drive_games`
 /// instead, and a version that knows no drive sees one that was removed.
@@ -54,6 +55,12 @@ CREATE TABLE IF NOT EXISTS disc_files (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS setups (
     game TEXT PRIMARY KEY REFERENCES games (id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS programs (
+    game TEXT PRIMARY KEY REFERENCES games (id),
+    kind TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS slow_games (
     game TEXT PRIMARY KEY REFERENCES games (id)
@@ -119,6 +126,10 @@ const TABLES: &[Table] = &[
     Table {
         name: "setups",
         columns: "game",
+    },
+    Table {
+        name: "programs",
+        columns: "game, kind, origin, revision",
     },
     Table {
         name: "slow_games",

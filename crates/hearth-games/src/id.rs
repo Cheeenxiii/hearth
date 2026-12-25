@@ -33,6 +33,13 @@ impl GameId {
         Self(sha256.finalize().into())
     }
 
+    /// The id of a game or an app that the recipe `id` installs, whatever its version
+    /// ([ADR 0041](../../../docs/adr/0041-recipes.md)).
+    pub fn of_recipe(id: &str) -> Self {
+        let recipe = Sha256::new_with_prefix(b"hearth recipe 1\n").chain_update(id);
+        Self(recipe.finalize().into())
+    }
+
     /// Hashes the content file. Reads the whole file: call it off the UI thread.
     pub fn of_file(path: &Path) -> io::Result<Self> {
         let mut hasher = Hasher(Sha256::new());

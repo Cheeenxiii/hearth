@@ -28,6 +28,7 @@ use smithay::wayland::socket::ListeningSocketSource;
 use smithay::wayland::viewporter::ViewporterState;
 
 use crate::accept::Resilient;
+use crate::activity::Activity;
 use crate::backend::{Backend, RenderOutcome};
 use crate::controller_protocol::InputStream;
 use crate::decoration_protocol;
@@ -103,6 +104,7 @@ pub struct Hearth {
     pub keyboard_focus: Option<WlSurface>,
     pub touch: Touch,
     pub controller_focus: ControllerFocus,
+    pub activity: Activity,
     /// Controller actions forwarded pressed to the shell and not released,
     /// with the number of controllers holding each.
     pub shell_pressed: HashMap<UiAction, u32>,
@@ -153,6 +155,9 @@ struct OutputEntry {
     failures: u32,
     first_frame_shown: bool,
     level: OutputLevel,
+    /// Whether the picture is wanted dimmed or off, also when the output cannot
+    /// be turned on again.
+    is_dimmed: bool,
     /// Ends the running level fade when its time is up.
     level_timer: Option<RegistrationToken>,
     /// The black frame rendered at the end of a fade to 0; once it is on
@@ -212,7 +217,8 @@ pub struct ClientState {
 
 impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
-        if let (ClientKind::Game(instance_id), Some(sender)) = (&self.kind, &self.game_disconnects)
+        if let (ClientKind::Game { instance_id, .. }, Some(sender)) =
+            (&self.kind, &self.game_disconnects)
             && sender.send(instance_id.clone()).is_err()
         {
             tracing::error!(instance_id, "cannot report a game disconnection");
@@ -244,6 +250,7 @@ impl Hearth {
         });
         shell_protocol::create_global(&display_handle);
         game_protocol::create_global(&display_handle);
+        let activity = Activity::new(&display_handle, &loop_handle);
 
         let (game_disconnects, disconnections) = channel::channel::<String>();
         loop_handle
@@ -281,6 +288,7 @@ impl Hearth {
             keyboard_focus: None,
             touch: Touch::default(),
             controller_focus,
+            activity,
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
             confirm: ConfirmChoice::default(),
@@ -324,7 +332,7 @@ impl Hearth {
     /// socket of a security context.
     pub fn insert_client(&mut self, stream: UnixStream, kind: ClientKind) {
         let game = match &kind {
-            ClientKind::Game(instance_id) => Some(instance_id.clone()),
+            ClientKind::Game { instance_id, .. } => Some(instance_id.clone()),
             ClientKind::Shell | ClientKind::Untrusted => None,
         };
         let data = ClientState {
@@ -372,6 +380,7 @@ impl Hearth {
             failures: 0,
             first_frame_shown: false,
             level,
+            is_dimmed: dark,
             level_timer: None,
             black_frame: None,
         };
@@ -637,6 +646,13 @@ impl Hearth {
         self.entry(output).map_or(1.0, |e| e.level.value(now))
     }
 
+    /// Whether the primary output is to be dimmed or off.
+    pub fn is_primary_dimmed(&self) -> bool {
+        self.primary_output()
+            .and_then(|output| self.entry(output))
+            .is_some_and(|entry| entry.is_dimmed)
+    }
+
     /// The outputs whose level is not settled at 1, with the level each is
     /// at or fading to.
     pub fn unsettled_levels(&self) -> impl Iterator<Item = (&Output, f32)> {
@@ -775,6 +791,13 @@ impl State {
     /// Fades `output` to `level` in `duration`, turning it on first when it
     /// is off. An output that cannot be turned on starts no fade.
     pub fn set_output_level(&mut self, output: &Output, level: f32, duration: Duration) {
+        let withheld = self.hearth.withholds_input();
+        if let Some(entry) = self.hearth.entry_mut(output) {
+            entry.is_dimmed = level < 1.0;
+        }
+        if self.hearth.withholds_input() != withheld {
+            self.hearth.arrange();
+        }
         if self.hearth.output_needs_power_on(output, level) {
             match self.backend.set_output_power(output, true) {
                 Ok(()) => self.hearth.output_turned_on(output),
@@ -898,6 +921,10 @@ impl State {
     /// clients.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
+        self.hearth.follow_app();
+        let listen = self.hearth.app_in_foreground();
+        self.backend
+            .listen_to_gamepads(&self.hearth.loop_handle, listen);
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
             && keyboard.current_focus() != self.hearth.keyboard_focus
         {

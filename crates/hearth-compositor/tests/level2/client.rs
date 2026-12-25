@@ -24,6 +24,12 @@ use wayland_client::protocol::{
 use wayland_client::{
     Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
 };
+use wayland_protocols::ext::idle_notify::v1::client::{
+    ext_idle_notification_v1, ext_idle_notifier_v1,
+};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1,
+};
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1, wp_security_context_v1,
 };
@@ -252,6 +258,10 @@ pub struct ClientState {
     pub keyboard_events: Vec<KeyboardEvent>,
     /// `wl_touch` events, in arrival order.
     pub touch_events: Vec<TouchEvent>,
+    /// Whether the player is idle, for the notification last asked for.
+    pub is_idle: bool,
+    /// The last `hearth_shell_v1.app_plays`.
+    pub app_plays: bool,
     /// `wl_surface` enter and leave events, in arrival order: the surface,
     /// whether it entered, and the index in `outputs` of the output.
     surface_output_events: Vec<(ObjectId, bool, usize)>,
@@ -536,6 +546,29 @@ impl Client {
         let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
         self.touch = Some(seat.get_touch(&qh, ()));
         self.roundtrip()
+    }
+
+    /// Asks to be told, in `is_idle`, that no input came for `timeout_ms`.
+    pub fn notify_idle(&mut self, timeout_ms: u32) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
+        let notifier: ext_idle_notifier_v1::ExtIdleNotifierV1 =
+            self.globals_list.bind(&qh, 2..=2, ())?;
+        notifier.get_input_idle_notification(timeout_ms, &seat, &qh, ());
+        self.roundtrip()
+    }
+
+    /// Keeps the console awake for `surface`, as an app does.
+    pub fn inhibit_idle(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+    ) -> anyhow::Result<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1> {
+        let qh = self.queue.handle();
+        let manager: zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1 =
+            self.globals_list.bind(&qh, 1..=1, ())?;
+        let inhibitor = manager.create_inhibitor(surface, &qh, ());
+        self.roundtrip()?;
+        Ok(inhibitor)
     }
 
     /// The `wl_touch` events received since the last call, once the
@@ -1595,6 +1628,23 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
     }
 }
 
+impl Dispatch<ext_idle_notification_v1::ExtIdleNotificationV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &ext_idle_notification_v1::ExtIdleNotificationV1,
+        event: ext_idle_notification_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_idle_notification_v1::Event::Idled => state.is_idle = true,
+            ext_idle_notification_v1::Event::Resumed => state.is_idle = false,
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<wl_touch::WlTouch, ()> for ClientState {
     fn event(
         state: &mut Self,
@@ -1752,6 +1802,10 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
         _: &QueueHandle<Self>,
     ) {
         let event = match event {
+            hearth_shell_v1::Event::AppPlays { plays } => {
+                state.app_plays = plays != 0;
+                return;
+            }
             hearth_shell_v1::Event::Display { display, id } => {
                 state.display_objects.push(display);
                 state.displays.push(DisplayInfo {
@@ -1980,6 +2034,9 @@ macro_rules! ignore_events {
 }
 
 ignore_events!(
+    ext_idle_notifier_v1::ExtIdleNotifierV1,
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+    zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
     wl_compositor::WlCompositor,
     wl_subcompositor::WlSubcompositor,
     wl_subsurface::WlSubsurface,

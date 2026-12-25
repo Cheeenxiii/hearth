@@ -26,6 +26,7 @@
 #include <map>
 #include <utility>
 
+#include "qwayland-ext-idle-notify-v1.h"
 #include "qwayland-hearth-shell-v1.h"
 
 namespace hearth {
@@ -393,6 +394,11 @@ protected:
         m_host.m_controller.gameGone(instance_id);
     }
 
+    void hearth_shell_v1_app_plays(std::uint32_t plays) override
+    {
+        m_host.m_controller.appPlays(plays != 0);
+    }
+
     void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time,
                                 ::hearth_controller_v1 *controller) override
     {
@@ -447,6 +453,62 @@ private:
     std::map<std::uint32_t, std::unique_ptr<DisplayProxy>> m_displays;
     // Those the controller has not heard of, in connection order.
     QList<std::uint32_t> m_newDisplays;
+};
+
+// Tells the controller whether the player gives any input, which the shell cannot
+// see while a program has it.
+class IdleProtocol
+    : public QWaylandClientExtensionTemplate<IdleProtocol, &QtWayland::ext_idle_notifier_v1::destroy>,
+      public QtWayland::ext_idle_notifier_v1
+{
+public:
+    explicit IdleProtocol(ShellController &controller)
+        : QWaylandClientExtensionTemplate(2)
+        , m_controller(controller)
+    {
+    }
+
+    bool bindGlobal()
+    {
+        initialize();
+        const auto *application = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+        ::wl_seat *seat = application ? application->seat() : nullptr;
+        if (!isActive() || !seat) {
+            return false;
+        }
+        m_input = std::make_unique<Notification>(m_controller, get_input_idle_notification(kDelayMs, seat));
+        return true;
+    }
+
+private:
+    // The timers of the shell count from then on.
+    static constexpr std::uint32_t kDelayMs = 1000;
+
+    class Notification : public QtWayland::ext_idle_notification_v1
+    {
+    public:
+        Notification(ShellController &controller, ::ext_idle_notification_v1 *object)
+            : QtWayland::ext_idle_notification_v1(object)
+            , m_controller(controller)
+        {
+        }
+
+        ~Notification() override { destroy(); }
+
+        Notification(const Notification &) = delete;
+        Notification &operator=(const Notification &) = delete;
+
+    protected:
+        void ext_idle_notification_v1_idled() override { m_controller.inputIdle(true); }
+        void ext_idle_notification_v1_resumed() override { m_controller.inputIdle(false); }
+
+    private:
+        ShellController &m_controller;
+    };
+
+    ShellController &m_controller;
+    // Destroyed before the notifier, which the base class destroys.
+    std::unique_ptr<Notification> m_input;
 };
 
 void ControllerProxy::hearth_controller_v1_name(const QString &name)
@@ -538,7 +600,8 @@ bool ShellHost::bind()
         return false;
     }
     m_protocol = std::make_unique<ShellProtocol>(*this);
-    if (!m_protocol->bindGlobal()) {
+    m_idle = std::make_unique<IdleProtocol>(m_controller);
+    if (!m_protocol->bindGlobal() || !m_idle->bindGlobal()) {
         return false;
     }
     // The controller emits its signals from inside ShellController::handle,

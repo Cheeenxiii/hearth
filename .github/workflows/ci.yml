@@ -137,7 +137,8 @@ jobs:
           sudo install -D --mode=0644 image/native/engine.toml /usr/share/hearth/engines/native.toml
       - uses: ./.github/actions/packages
         with:
-          packages: dbus-user-session
+          # The archive tools are those of the image, which unpack downloads.
+          packages: dbus-user-session libarchive-tools squashfs-tools
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
