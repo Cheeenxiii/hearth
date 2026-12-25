@@ -26,6 +26,7 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: >-
+            rustup gcc
             dosfstools mtools
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware
@@ -41,6 +42,7 @@ jobs:
           tar --extract --file=out/vm-inputs.tar.zst
           rm out/vm-inputs.tar.zst
           uname -r; grep -m1 'model name' /proc/cpuinfo; nproc; free -m; pacman -Q qemu-system-x86 glibc
+      - run: rustup toolchain install && cargo build --locked -p xtask
       - shell: bash {0}
         run: |
           mkdir -p out/lab
