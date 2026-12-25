@@ -78,12 +78,6 @@ WindowContent {
         uiScale: root.shell.uiScale
     }
 
-    Binding {
-        target: Motion
-        property: "reduced"
-        value: root.shell.reducedMotion
-    }
-
     Connections {
         target: root.shell
 

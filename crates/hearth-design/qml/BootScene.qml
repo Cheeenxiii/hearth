@@ -10,14 +10,19 @@ Rectangle {
     required property Metrics metrics
     // Whether the console powers off or restarts.
     property bool leaving: false
-    // Whether the flame moves for as long as the scene shows.
-    property bool waiting: true
+    // Whether the logo stays still, as with reduced motion.
+    property bool still: Motion.reduced
 
     // Since the flame lit, or began to go out, in seconds.
     property real elapsed: clock.elapsedTime
-    readonly property var moment: Motion.reduced ? still : leaving ? goesOut(elapsed) : lights(elapsed)
+    readonly property var moment: still ? atRest : leaving ? goesOut(elapsed) : lights(elapsed)
+    // What showed of the name when the console began to stop.
+    property var leftover: ({
+            name: 0,
+            letters: 0
+        })
     // How it stands without a movement.
-    readonly property var still: ({
+    readonly property var atRest: ({
             name: 1,
             arch: -1,
             letters: -1,
@@ -59,7 +64,7 @@ Rectangle {
         };
     }
 
-    // The H alone. The screen goes dark about 0.8 s after the console begins
+    // The H alone, once the name that showed has left. The screen goes dark about 0.8 s after the console begins
     // to stop, sooner on some machines: the flame is out before, and a cut
     // shows only a lower flame.
     function goesOut(time: real): var {
@@ -67,11 +72,12 @@ Rectangle {
         // One last leap before it is out.
         const leap = 0.3 * Math.exp(-Math.pow((time - 0.5) / 0.05, 2));
         const out = part(time, 0.54, 0.64);
+        const kept = 1 - smooth(part(time, 0, 0.35));
         return {
-            name: 0,
+            name: kept * leftover.name,
             arch: mix(1.7, 0.43, falls),
-            letters: 0,
-            light: mix(1, 0.55, falls) * (1 - part(time, 0.54, 0.75)),
+            letters: kept * leftover.letters,
+            light: mix(1, 0.55, falls) * (1 - part(time, 0.5, 0.65)),
             flame: (1 + leap) * (1 - 0.6 * out),
             opacity: 1 - out,
             low: falls,
@@ -80,7 +86,13 @@ Rectangle {
     }
 
     color: Tokens.bgBase
-    onLeavingChanged: clock.reset()
+    onLeavingChanged: {
+        leftover = leaving ? lights(elapsed) : lights(0);
+        clock.reset();
+    }
+    // The next time that the scene shows, it starts anew.
+    onVisibleChanged: if (!visible)
+        clock.reset()
 
     Wordmark {
         id: logo
@@ -107,6 +119,6 @@ Rectangle {
     FrameAnimation {
         id: clock
 
-        running: root.visible && !Motion.reduced && (root.waiting && !root.leaving || elapsedTime < 2.6)
+        running: root.visible && !root.still && (!root.leaving || elapsedTime < 0.7)
     }
 }

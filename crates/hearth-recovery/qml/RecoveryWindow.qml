@@ -33,7 +33,7 @@ Rectangle {
         anchors.fill: parent
         metrics: metrics
         leaving: root.controller.shuttingDown
-        waiting: false
+        still: true
         opacity: root.controller.shuttingDown || !root.primary ? 1 : 0
         visible: opacity > 0
 

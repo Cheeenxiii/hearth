@@ -14,6 +14,8 @@ use anyhow::{Context, Result, ensure};
 
 /// `bgBase`, the screen background: design-system.md, "Colour".
 const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
+/// The flame of the logo.
+const FLAME: [u8; 3] = [0xff, 0x7a, 0x33];
 /// `bgRaised`, an empty slot and the Library tile.
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
@@ -203,11 +205,13 @@ const TABBED_CONTENT_TOP: f64 = 224.0;
 const KEYBOARD_MAX_HEIGHT: f64 = 520.0;
 const TEXT_FIELD_WIDTH: f64 = 960.0;
 const TEXT_FIELD_ZONE: f64 = 220.0;
-/// Around the middle of the screen, room for the logo of the boot scene, set in
-/// `bootLogoSize`: half the width of the name, and half the height of its H,
-/// larger while it is alone.
-const LOGO_ROOM_X: f64 = 360.0;
-const LOGO_ROOM_Y: f64 = 130.0;
+/// The logo of the boot scene, whose H is `bootLogoSize` high: half the width
+/// of the name, half its height, from its left edge to the middle of the
+/// flame, and the room around it.
+const LOGO_HALF_WIDTH: f64 = 326.0;
+const LOGO_HALF_HEIGHT: f64 = 75.0;
+const LOGO_FLAME: f64 = 60.6;
+const LOGO_MARGIN: f64 = 10.0;
 
 /// The stand-in controllers, each a player dot at the bottom left.
 pub const CONTROLLERS: usize = 2;
@@ -414,14 +418,22 @@ impl Home {
             && frame.is_background(self.px(MARGIN_X) + INSET, self.row_middle()) == Some(false)
     }
 
-    /// Whether the frame is the boot scene while its flame burns: the logo, or
-    /// what the flame lights of it, in the middle of the background, and
+    /// Whether the frame is the boot scene: the logo from its first letter to
+    /// its last, the flame in its H, in the middle of the background, and
     /// nothing else.
     pub fn shows_boot_scene(&self, frame: &Frame) -> bool {
         let (x, y) = (self.width / 2.0, self.height / 2.0);
-        let (left, right) = (x - self.px(LOGO_ROOM_X), x + self.px(LOGO_ROOM_X));
-        let (top, bottom) = (y - self.px(LOGO_ROOM_Y), y + self.px(LOGO_ROOM_Y));
-        frame.draws_in(left, top, right, bottom)
+        let (half_width, half_height) = (self.px(LOGO_HALF_WIDTH), self.px(LOGO_HALF_HEIGHT));
+        let margin = self.px(LOGO_MARGIN);
+        let (left, right) = (x - half_width - margin, x + half_width + margin);
+        let (top, bottom) = (y - half_height - margin, y + half_height + margin);
+        let flame = (
+            x - half_width + self.px(LOGO_FLAME),
+            y + half_height - margin,
+        );
+        frame.draws_in(left, top, left + 3.0 * margin, bottom)
+            && frame.draws_in(right - 3.0 * margin, top, right, bottom)
+            && frame.is(flame.0, flame.1, FLAME) == Some(true)
             && !frame.draws_in(0.0, 0.0, self.width, top)
             && !frame.draws_in(0.0, bottom, self.width, self.height)
             && !frame.draws_in(0.0, top, left, bottom)

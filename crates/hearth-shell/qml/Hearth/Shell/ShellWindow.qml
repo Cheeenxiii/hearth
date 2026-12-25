@@ -38,6 +38,12 @@ Rectangle {
         uiScale: root.shell.uiScale
     }
 
+    Binding {
+        target: Motion
+        property: "reduced"
+        value: root.shell.reducedMotion
+    }
+
     Component {
         id: homeScreen
 
