@@ -59,4 +59,5 @@ usr="$DESTDIR/usr"
 install -D --mode=0644 "$kernel" "$usr/lib/hearth/chromebook.kernel"
 install -D --mode=0644 "$SRCDIR/image/mkosi.conf.d/arm64/mkosi.repart/05-chromebook.conf" \
     "$usr/lib/hearth/install.repart.d/05-chromebook.conf"
-"$XTASK" licenses u-boot --source "$work/u-boot" --trees sc7180-trogdor- --destdir "$DESTDIR"
+"$XTASK" licenses u-boot --source "$work/u-boot" --trees sc7180-trogdor- \
+    --output "$usr/share/licenses/u-boot"

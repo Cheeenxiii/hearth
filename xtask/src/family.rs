@@ -1,9 +1,9 @@
 //! Families of machines whose image has packages of its own (ADR 0069), and the cards that
 //! start them.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 
@@ -82,7 +82,8 @@ impl Family {
         Ok(())
     }
 
-    /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since.
+    /// Runs `<part>/build.sh <work> <output>`, unless nothing it reads has changed since. The
+    /// script finds this program in `XTASK`.
     fn build_part(&self, part: &str, distribution: &str) -> Result<()> {
         let output = self.output.join(part);
         let marker = self.output.join(format!("{part}.inputs"));
@@ -93,10 +94,12 @@ impl Family {
         recreate_dir(&output)?;
         let work = self.output.join("work");
         recreate_dir(&work)?;
+        let xtask = env::current_exe().context("the path of this program is unknown")?;
         run_command(
             Command::new(self.sources.join(part).join("build.sh"))
                 .arg(&work)
-                .arg(&output),
+                .arg(&output)
+                .env("XTASK", &xtask),
         )?;
         fs::remove_dir_all(&work)
             .with_context(|| format!("failed to remove {}", work.display()))?;

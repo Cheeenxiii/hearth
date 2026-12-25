@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds what each machine of the file `machines` starts from its card, into
 # <output>/<machine>.bin: Trusted Firmware-A (BSD-3-Clause) and U-Boot (GPL-2.0),
-# which write.sh puts on the card (ADR 0069). Called by `cargo xtask image` with a new
-# directory to work in: build.sh <work> <output>
+# which write.sh puts on the card (ADR 0069), with their notices in <output>/licenses.
+# Called by `cargo xtask image` with a new directory to work in, and with XTASK, the
+# program to call for the notices: build.sh <work> <output>
 #
 # The files differ only in the machine that U-Boot names: to systemd-stub by the
 # `compatible` of its device tree, and to the system by the `model`, which U-Boot
@@ -51,3 +52,9 @@ DTS
     test "$(stat --format %s u-boot-sunxi-with-spl.bin)" -le "$limit"
     cp u-boot-sunxi-with-spl.bin "$output/$machine.bin"
 done
+
+# The profile of the image takes them from here. The Chromebooks' U-Boot, which every ARM
+# image holds, is not built from the same files.
+"$XTASK" licenses u-boot --source "$work/u-boot" --trees hearth --output "$output/licenses/u-boot-h700"
+"$XTASK" licenses trusted-firmware --source "$work/trusted-firmware" \
+    --output "$output/licenses/trusted-firmware-a"

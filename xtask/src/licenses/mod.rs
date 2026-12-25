@@ -1,5 +1,5 @@
 //! `cargo xtask licenses`: the notices of the crates linked into the image's
-//! programs, and of U-Boot ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
+//! programs, and of the boot loaders ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
 
 mod crates;
 pub mod files;
@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 
+use crate::cores::compiled;
 use crate::repo_root;
 use crates::Graph;
 use files::{copy, files_under};
@@ -79,9 +80,18 @@ enum Command {
         /// What the names of those device trees start with.
         #[arg(long, value_name = "PREFIX")]
         trees: String,
-        /// The image's tree.
+        /// Where the notices go.
         #[arg(long, value_name = "DIR")]
-        destdir: PathBuf,
+        output: PathBuf,
+    },
+    /// Trusted Firmware-A, which starts U-Boot.
+    TrustedFirmware {
+        /// Its source, where it was built.
+        #[arg(long, value_name = "DIR")]
+        source: PathBuf,
+        /// Where the notices go.
+        #[arg(long, value_name = "DIR")]
+        output: PathBuf,
     },
 }
 
@@ -100,20 +110,36 @@ pub fn run(args: &Args) -> Result<()> {
         Command::UBoot {
             source,
             trees,
-            destdir,
-        } => u_boot(source, trees, &destdir.join(LICENSES_DIR).join("u-boot")),
+            output,
+        } => {
+            install_texts(&source.join("Licenses"), output)?;
+            write_notices(source, &kbuild::sources(source, trees)?, output)
+        }
+        Command::TrustedFirmware { source, output } => {
+            install_texts(&source.join("licenses"), output)?;
+            // The text of its own licence, and which files have another.
+            copy(
+                &source.join("docs/license.rst"),
+                &output.join("license.rst"),
+                0o644,
+            )?;
+            write_notices(source, &compiled::sources(source)?, output)
+        }
     }
 }
 
-/// Installs in `licenses` the notices of what U-Boot is made from, and the texts of the
-/// licences they name.
-fn u_boot(source: &Path, trees: &str, licenses: &Path) -> Result<()> {
-    let texts = source.join("Licenses");
-    for file in files_under(&texts)? {
-        copy(&texts.join(&file), &licenses.join(&file), 0o644)?;
+/// Installs in `output` the licence texts that a project keeps in the directory `texts`.
+fn install_texts(texts: &Path, output: &Path) -> Result<()> {
+    for file in files_under(texts)? {
+        copy(&texts.join(&file), &output.join(&file), 0o644)?;
     }
-    let notices = notice::collect(source, &kbuild::sources(source, trees)?)?;
-    let path = licenses.join("NOTICES");
+    Ok(())
+}
+
+/// Writes in `output` the notices of `sources`, files of the directory `source`.
+fn write_notices(source: &Path, sources: &[PathBuf], output: &Path) -> Result<()> {
+    let notices = notice::collect(source, sources)?;
+    let path = output.join("NOTICES");
     fs::write(&path, notices).with_context(|| format!("failed to write {}", path.display()))
 }
 
