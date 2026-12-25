@@ -18,10 +18,11 @@ use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
 use crate::files::{At, GameFile};
-use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, STORAGE_RESERVE, Staged};
+use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Staged};
 use crate::interrupt::{Interrupt, Interruption};
 use crate::library::{CONTENT_DIR, Library, Result, decoded, lock, remove_tree, sql_size};
 use crate::package::{self, Archive};
+use crate::places::Root;
 use crate::scan::{Candidate, Reason};
 
 /// Bytes copied between two checkpoints, but for a larger file, which ends whole. A sync
@@ -35,8 +36,9 @@ impl Library {
     pub fn clear_leftovers(&self) -> Result<()> {
         let _import = lock(&self.import_lock);
         let _commit = lock(&self.commit_lock);
-        let kept = self.several_dir();
-        for entry in fs::read_dir(self.incoming_dir())? {
+        let root = self.console();
+        let kept = several_dir(&root);
+        for entry in fs::read_dir(root.incoming_dir())? {
             let entry = entry?;
             let path = entry.path();
             if path == kept {
@@ -52,13 +54,13 @@ impl Library {
                 error!(path = %path.display(), %error, "cannot delete what a crash left");
             }
         }
-        self.tidy_kept()
+        self.tidy_kept(&root)
     }
 
-    /// Bytes of the copy kept, which count as free: they are given up when needed. None
+    /// Bytes of the copy kept under `root`, which count as free: they are given up when needed. None
     /// while an import runs, which may be going on with that copy.
-    pub(crate) fn kept_size(&self) -> Result<u64> {
-        if self.importing.load(Ordering::Relaxed) {
+    pub(crate) fn kept_size(&self, root: &Root) -> Result<u64> {
+        if self.importing.load(Ordering::Relaxed) || !several_dir(root).try_exists()? {
             return Ok(0);
         }
         let size: i64 =
@@ -71,30 +73,30 @@ impl Library {
 
     /// Deletes the copy kept, if any.
     pub(crate) fn discard_kept(&self) -> Result<()> {
-        remove_dir(&self.several_dir())?;
+        for root in self.roots() {
+            remove_dir(&several_dir(&root))?;
+        }
         self.forget_kept()
     }
 
-    /// Copies a game of several files into its staging directory, from what an earlier copy
+    /// Copies a game of several files into its staging directory under `root`, from what an earlier copy
     /// of the same files left. `progress` gets the bytes copied, and how many of them were
     /// there before.
     pub(crate) fn stage_several(
         &self,
         candidate: &Candidate,
+        root: &Root,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Staged, Failure> {
         let copy = Copy {
             library: self,
             key: copy_key(&candidate.files),
-            content: self.several_dir().join(CONTENT_DIR),
+            root,
+            content: several_dir(root).join(CONTENT_DIR),
             finished: Vec::new(),
         };
         copy.run(candidate, interrupt, progress)
-    }
-
-    fn several_dir(&self) -> PathBuf {
-        self.incoming_dir().join("several")
     }
 
     /// Writes only when there is something to forget: deleting from an empty table takes
@@ -127,7 +129,7 @@ impl Library {
 
     /// Deletes, from the staging directory of a copy kept, what no checkpoint recorded: the
     /// file cut short, and a cover.
-    fn tidy_kept(&self) -> Result<()> {
+    fn tidy_kept(&self, root: &Root) -> Result<()> {
         let recorded: HashSet<PathBuf> = {
             let db = self.db();
             let mut statement = db.prepare("SELECT path FROM kept_files")?;
@@ -136,7 +138,7 @@ impl Library {
                 .map(|path| Ok(Path::new(CONTENT_DIR).join(path?)))
                 .collect::<Result<_>>()?
         };
-        let staging = self.several_dir();
+        let staging = several_dir(root);
         if recorded.is_empty() {
             return Ok(remove_dir(&staging)?);
         }
@@ -162,6 +164,8 @@ impl Library {
 /// The copy of a game of several files.
 struct Copy<'a> {
     library: &'a Library,
+    /// Of the place that gets the game.
+    root: &'a Root,
     /// Of the copy, as [`copy_key`] gives it.
     key: String,
     content: PathBuf,
@@ -185,7 +189,7 @@ impl<'a> Copy<'a> {
         if goes_on {
             self.checkpoint()
                 .map_err(|error| error.at(candidate.path()))?;
-            self.library.tidy_kept()?;
+            self.library.tidy_kept(self.root)?;
         } else if staged.is_err() {
             self.library.discard_kept()?;
         }
@@ -199,13 +203,13 @@ impl<'a> Copy<'a> {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Staged, Failure> {
         let mut kept = self.kept(&candidate.files)?;
-        let space = import::space(self.library.root())?;
+        let space = import::space(&self.root.path)?;
         let needed = candidate
             .files
             .iter()
             .filter(|file| !kept.contains_key(&file.path))
             .map(|file| space.taken_by(file.found.size))
-            .fold(STORAGE_RESERVE, u64::saturating_add);
+            .fold(self.root.place.reserve(), u64::saturating_add);
         if space.free < needed {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }
@@ -253,7 +257,7 @@ impl<'a> Copy<'a> {
                 first_data.get_or_insert(copied.sha1);
             }
         }
-        let staging = self.library.several_dir();
+        let staging = several_dir(self.root);
         let cover = import::install_cover(candidate, archive.as_mut(), &staging).map_err(fail)?;
         self.checkpoint().map_err(fail)?;
         Ok(Staged {
@@ -269,10 +273,11 @@ impl<'a> Copy<'a> {
     /// holds nothing else.
     fn kept(&self, files: &[GameFile]) -> Result<HashMap<String, Copied>, Failure> {
         let mut kept = self.library.kept_files(&self.key)?;
-        if kept.is_empty() {
+        if kept.is_empty() || !several_dir(self.root).try_exists()? {
             self.library.discard_kept()?;
+            kept.clear();
         } else {
-            self.library.tidy_kept()?;
+            self.library.tidy_kept(self.root)?;
             for file in files {
                 let there = fs::metadata(self.content.join(&file.path))
                     .is_ok_and(|metadata| metadata.len() == file.found.size);
@@ -351,6 +356,11 @@ impl<'a> Copy<'a> {
     }
 }
 
+/// The staging directory of a game of several files.
+fn several_dir(root: &Root) -> PathBuf {
+    root.incoming_dir().join("several")
+}
+
 /// What tells the copy of a game from that of another: the paths, sizes and versions of its
 /// files. Files changed since have another key, and are copied from the start.
 fn copy_key(files: &[GameFile]) -> String {
@@ -364,7 +374,7 @@ fn copy_key(files: &[GameFile]) -> String {
     GameId::from_digest(key.finalize().into()).to_string()
 }
 
-fn remove_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
@@ -376,6 +386,7 @@ mod tests {
     use hearth_games::SystemId;
 
     use super::*;
+    use crate::places::Place;
 
     #[test]
     fn a_kept_copy_counts_as_free_but_while_an_import_runs()
@@ -393,18 +404,20 @@ mod tests {
             "INSERT INTO kept_files VALUES ('copy', 'a.bin', 1000, x'', x'')",
             [],
         )?;
-        assert_eq!(library.kept_size()?, 1000);
+        let root = library.console();
+        fs::create_dir(several_dir(&root))?;
+        assert_eq!(library.kept_size(&root)?, 1000);
 
         let interrupt = Interrupt::new();
         let found = library
             .scan(&[drive], &[SystemId::Gba], &interrupt, |_| {})?
             .ok_or("interrupted")?;
         let mut during = Vec::new();
-        library.import(&found.games, &interrupt, |_| {
-            during.push(library.kept_size().ok());
+        library.import(&found.games, Place::Console, &interrupt, |_| {
+            during.push(library.kept_size(&root).ok());
         });
         assert!(!during.is_empty() && during.iter().all(|size| *size == Some(0)));
-        assert_eq!(library.kept_size()?, 1000);
+        assert_eq!(library.kept_size(&root)?, 1000);
         Ok(())
     }
 }

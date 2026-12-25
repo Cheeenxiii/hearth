@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
-          packages: fontconfig
+          packages: fontconfig mtools
       - uses: ./.github/actions/rust-cache
         with:
           name: tests
@@ -46,7 +46,7 @@ jobs:
       # The shell's tests measure the text of the interface.
       - name: Install the interface typeface
         run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
+          install -D --mode=0644 --target-directory="$HOME/.local/share/fonts" image/typeface/Manrope.ttf
           fc-cache --force
       # Ubuntu confines unprivileged user namespaces, which the engine for
       # Windows games mounts its layers in.

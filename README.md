@@ -46,7 +46,8 @@ Classic games are its first library, and Windows games join them. They start fro
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **A profile for each player,** with its own saves, play time and recent games. Names are typed with the controller, or with a finger on a touch screen.
-- **Offline by design.** Everything works without a network, installation and updates included. Going online will only ever be an extra.
+- **Offline by design.** Everything works without a network, installation and updates included. Wi-Fi or a cable only adds convenience: updates over the network, and a clock that sets itself.
+- **Wireless controllers and headphones,** paired over Bluetooth from the settings. A game waits when a player's controller turns off.
 - **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it. If the interface itself cannot start, a simple screen lets you restart or erase the console with the controller.
 - **English and French,** with more languages to come.
 
@@ -56,9 +57,9 @@ Hearth comes without games: you bring your own.
 
 | Stage | What |
 |---|---|
-| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, typing with a controller or by touch, the ten systems above, Windows games, PlayStation games of several discs, saves, several controllers, a second display |
-| **In progress** | Wi-Fi, Bluetooth controllers |
-| **Next** | Updates over the network, a developer mode for the engines players bring themselves, then the beta |
+| **Works today,** in automated tests | Installing and updating from a USB drive, updating over the network, first boot, home, library, USB import, settings, player profiles, typing with a controller or by touch, the ten systems above, Windows games, PlayStation games of several discs, saves, several controllers, Wi-Fi, Bluetooth controllers and headphones, a second display |
+| **In progress** | Games that adapt to the power of each PC, managing storage, apps and native Linux games, a developer mode for the engines players bring themselves |
+| **Next** | The beta |
 | **Later** | PC game stores, NVIDIA graphics, and more consoles |
 
 The automated tests play small games written for Hearth, the Windows one with Direct3D. No commercial game has been tested yet, on any system.

@@ -1,6 +1,6 @@
 # 0028: systemd-sysupdate and systemd-repart write the disk, the shell drives them
 
-Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md), extended by [0049](0049-updates-over-the-network.md) (updates over the network). In the image: updates and the factory reset from Settings, the installation from its medium.
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md), extended by [0049](0049-updates-over-the-network.md) (updates over the network), [0060](0060-releases-signed-outside-ci.md) (releases) and [0061](0061-a-drive-that-tests-a-machine.md) (the self-test drive), amended by [0057](0057-games-on-a-second-drive.md) (a unit that prepares a drive for games). In the image: updates and the factory reset from Settings, the installation from its medium.
 
 ## Context
 "Installable and updatable" brings updates from a USB drive with automatic rollback, and installation to the internal disk ([lifecycle.md](../design/lifecycle.md#update)). Record 0008 allows no privileged code of our own and left the choice between systemd's services and template units around its tools. Record 0001 noted that systemd-sysupdate verifies a signature only on a downloaded source. The pinned snapshot has systemd 262.
@@ -17,7 +17,7 @@ A power cut in the half minute or so after an update can still lose it: systemd-
 
 A cut while the kernel image is being written leaves its space on the boot partition allocated to no file. At the next start `fsck.fat`, as systemd runs it, turns that space into a file `FSCK0000.REC`, and a few such cuts left no room for any update. A `tmpfiles.d` rule removes these files at every start: half a kernel image is of no use to anyone.
 
-**Confirming a version.** A oneshot system unit, run as the player's user and required by `boot-complete.target`, waits until `hearth-shell.service` is ready, which is its first frame. It restarts the machine if the shell fails first, even once, or 120 s pass. systemd-bless-boot pulls the target in only on a boot that is on trial, and marks the version good once the target is reached. After three attempts systemd-boot starts the previous version. The shell reports nothing itself and needs no permission. The boot loader is the one part both versions share: a version updates it only from the first boot after its trial.
+**Confirming a version.** A oneshot system unit, run as the player's user and required by `boot-complete.target`, waits until `hearth-shell.service` is ready, which is its first frame. It restarts the machine if the shell fails first, even once, or 120 s pass. systemd-bless-boot pulls the target in only on a boot that is on trial, and marks the version good once the target is reached. After three attempts systemd-boot starts the previous version. The shell reports nothing itself and needs no permission. The boot loader is the one part both versions share: a version updates it only from the first boot after its trial, and never where Secure Boot is on ([0060](0060-releases-signed-outside-ci.md)).
 
 **Presets.** Before the first update ships, the image disables presets and enables each unit it needs with a static link (record 0019), so that an update changes which units run.
 
@@ -38,7 +38,7 @@ A cut while the kernel image is being written leaves its space on the boot parti
 - A confirmation sent by the shell over D-Bus: a permission and a protocol for a fact the service manager already knows.
 
 ## Consequences
-- An update needs a signing key for `SHA256SUMS` whose public half is in the image. The tests use a key made for the run; the release key is the project owner's.
+- An update needs a signing key for `SHA256SUMS` whose public half is in the image. The tests use a key made for the run; the release key is the project owner's, and signs outside CI ([0060](0060-releases-signed-outside-ci.md)).
 - The installer writes no boot entry in the firmware: an installed disk starts through the default path `EFI/BOOT`, which a firmware that prefers another system's entry may pass over.
 - The image needs `dosfstools` and `mtools`, which systemd-repart runs to fill the boot partition.
 - The milestone is judged by updates interrupted at 100 random instants: the machine always starts again with its data ([ARCHITECTURE.md](../../ARCHITECTURE.md)). Each tested snapshot of `main` ([0033](0033-main-is-the-unstable-line.md)) goes through ten, and the `image` workflow started by hand through as many as it is asked for (`cuts`). The tests reset the machine, which keeps what the system had written: what a drive's own cache loses in a power cut is not simulated. The data they check is a file written before the update.

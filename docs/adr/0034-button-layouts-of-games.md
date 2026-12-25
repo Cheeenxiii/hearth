@@ -1,6 +1,6 @@
 # 0034: Button layouts of games are InputPlumber profiles loaded while the game has focus
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (named actions of native games, which can send several buttons) and [0044](0044-confirm-follows-the-controller.md) (a layout for apps too)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (named actions of native games, which can send several buttons), [0044](0044-confirm-follows-the-controller.md) (a layout for apps too), [0070](0070-one-home-of-paired-devices.md) (the layout made for a game is shared between consoles) and [0071](0071-the-controls-a-machine-has.md) (back buttons, and the controls a machine has)
 
 ## Context
 A console's A is not where every controller has its A. The SNES and an Xbox controller both have A, B, X and Y, at exchanged places; a Mega Drive has A, B, C in a row and X, Y, Z above. Hearth keeps each button where the console's own controller had it, as the [engine manifests](../../protocols/engine-manifest.md) say. That is right for the hands and wrong for the eyes: "Press A" in the game is then the button marked B on an Xbox controller.

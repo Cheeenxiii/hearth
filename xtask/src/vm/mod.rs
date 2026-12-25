@@ -2,6 +2,7 @@
 
 mod budget;
 mod film;
+mod games_drive;
 mod guest;
 mod journal;
 mod output;
@@ -13,6 +14,7 @@ mod qmp;
 mod random;
 mod receiver;
 mod release;
+mod report;
 mod save;
 mod scenario;
 mod sound;
@@ -34,6 +36,7 @@ use serde_json::json;
 
 use self::budget::Usage;
 use self::film::Film;
+use self::games_drive::GamesDrive;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
@@ -46,10 +49,12 @@ use self::scenario::{
 };
 use self::sound::Sound;
 use self::television::Television;
-use self::twin::{TWINS_DIR, Twin};
+use self::twin::{Dmi, TWINS_DIR, Twin};
 use crate::arch::Arch;
 use crate::disk::{self, BOOT_PARTITION};
-use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error, text_entry};
+use crate::{
+    boot_key, installer, recreate_dir, repo_root, run_command, self_test, spawn_error, text_entry,
+};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -253,6 +258,11 @@ impl ResultsDir {
         self.guest().join("saves")
     }
 
+    /// The reports of the self-test drive.
+    fn reports(&self) -> PathBuf {
+        self.guest().join("reports")
+    }
+
     /// What the sound card played.
     fn sound(&self) -> PathBuf {
         self.0.join("sound.wav")
@@ -268,7 +278,12 @@ impl ResultsDir {
         self.0.join("usb-drive.img")
     }
 
-    /// What the internal disk holds before the install scenario.
+    /// Drive that the games drive scenario prepares for games.
+    fn games_drive(&self) -> PathBuf {
+        self.0.join("games-drive.img")
+    }
+
+    /// What the internal disk holds before the scenarios that start a USB drive.
     fn used_disk(&self) -> PathBuf {
         self.0.join("used-disk.img")
     }
@@ -568,7 +583,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     }
     firmware.trust(&certificate, &results.vars())?;
     let used_disk = results.used_disk();
-    let disk_content = if args.scenario == Scenario::Install {
+    let disk_content = if args.scenario.starts_usb_drive() {
         make_used_disk(&image, &used_disk)?;
         &used_disk
     } else {
@@ -590,6 +605,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
+        Some(drive) if args.scenario == Scenario::SelfTest => self_test::make(&image, drive)?,
         Some(drive) if args.scenario.imports() => {
             let games = payload
                 .as_ref()
@@ -599,6 +615,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
         None => {}
     }
+
+    let update_size = match &args.update {
+        Some(update) if args.scenario == Scenario::PowerCuts => installed_size(update)?,
+        _ => 0,
+    };
+    let mut power_cuts = PowerCuts::new(cuts, update_size);
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
     let guest_cid = random::guest_cid()?;
@@ -684,9 +706,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         .then(|| Film::start(results.film_socket(), &outputs, results.film()))
         .transpose()?;
 
-    let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
-    let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
+    let mut games_drive = (args.scenario == Scenario::GamesDrive)
+        .then(|| GamesDrive::create(results.games_drive()))
+        .transpose()?;
     let mut television =
         television.map(|(_, output)| Television::new(results.television_socket(), output.mode));
     let (verdict, mut observations) = watch(
@@ -714,6 +737,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 .as_mut()
                 .context("the scenario leaves the television plugged in")?
                 .plug(request == Request::PlugTelevision),
+            Request::UnplugGamesDrive | Request::PlugGamesDrive => {
+                let drive = games_drive
+                    .as_mut()
+                    .context("the scenario has no drive for games")?;
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                if request == Request::PlugGamesDrive {
+                    drive.plug_in(&mut qmp)
+                } else {
+                    drive.unplug(&mut qmp)
+                }
+            }
             Request::Touch { row, column } => {
                 let output = touch_screen.context("the machine has no touch screen")?;
                 let point = text_entry::cell_centre(output.logical_size(), (row, column));
@@ -805,6 +839,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 plays
                     .then(|| observations.play.check_power_off(starts))
                     .flatten()
+            })
+            .or_else(|| {
+                let drive = usb_drive.as_deref()?;
+                (args.scenario == Scenario::SelfTest)
+                    .then(|| {
+                        let dmi = twin.as_ref().and_then(|twin| twin.dmi.as_ref());
+                        check_self_test(results, drive, dmi).err()
+                    })
+                    .flatten()
+                    .map(|err| format!("{err:#}"))
             })
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -1033,6 +1077,21 @@ fn check_played(
     }
 }
 
+/// Checks that the self-test `drive` holds the report of a machine with this identity, whose
+/// internal disk it left as it was.
+fn check_self_test(results: &ResultsDir, drive: &Path, dmi: Option<&Dmi>) -> Result<()> {
+    self_test::copy_reports(drive, &results.reports())?;
+    report::check(&results.reports(), dmi)?;
+    report::check_firmware(&results.vars())?;
+    run_command(
+        Command::new("qemu-img")
+            .args(["compare", "-q", "-f", "raw", "-F", "qcow2"])
+            .arg(results.used_disk())
+            .arg(results.disk()),
+    )
+    .context("the internal disk has changed")
+}
+
 /// Checks that the session's sound reached the emulated headphones.
 fn check_headphones(results: &ResultsDir) -> Result<()> {
     let log = fs::read_to_string(results.bluetooth_log())?;
@@ -1160,6 +1219,38 @@ fn dir_size(dir: &Path) -> Result<u64> {
         } else {
             metadata.len()
         };
+    }
+    Ok(size)
+}
+
+/// Size in bytes of the files of the update in `dir` once decompressed, as they are written to
+/// the disk.
+fn installed_size(dir: &Path) -> Result<u64> {
+    let mut size = 0;
+    for entry in fs::read_dir(dir).with_context(|| format!("failed to list {}", dir.display()))? {
+        let path = entry?.path();
+        size += if path.extension().is_some_and(|extension| extension == "zst") {
+            decompressed_size(&path)?
+        } else {
+            path.metadata()?.len()
+        };
+    }
+    Ok(size)
+}
+
+fn decompressed_size(file: &Path) -> Result<u64> {
+    let mut zstd = Command::new("zstd")
+        .args(["--quiet", "--decompress", "--stdout"])
+        .arg(file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| spawn_error("zstd", err))?;
+    let mut content = zstd.stdout.take().context("no output of `zstd`")?;
+    let size = io::copy(&mut content, &mut io::sink())
+        .with_context(|| format!("failed to read {}", file.display()))?;
+    let status = zstd.wait().context("failed to wait for `zstd`")?;
+    if !status.success() {
+        bail!("`zstd` failed with {status}");
     }
     Ok(size)
 }

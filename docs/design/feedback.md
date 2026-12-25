@@ -158,7 +158,7 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 
 - **Listening.** While the state shows or waits, automatic pairing is active, whatever screen is under it: the adapter is powered and discovering, and a gamepad found in pairing mode is paired without a question, as [Pairing without a controller](#pairing-without-a-controller) specifies. A wired controller needs nothing; it connects as it is plugged in. A wireless controller already paired reconnects by itself when it is turned on.
 - **What counts.** A gamepad or a keyboard, as the kernel and udev tell them; some receivers of wireless mice pass for a keyboard, and then keep the state from showing (unverified how common). With a keyboard connected and no gamepad, the interface works normally in the keyboard-only mode of [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) and the state does not show; a keyboard that connects closes it, like a controller.
-- **Touch.** To build ([ADR 0058](../adr/0058-home-by-touch.md)): a touch screen of the primary output counts as a keyboard does on home and the library, during a launch, and in an app used by touch, while the layer in front [answers a finger](interaction.md#touch). There the state shows in two cases only: a finger taps what needs a controller, or the last gamepad disconnects on home or in the library with no keyboard left, the screen lit and the grace over. Missed then, it does not show later. Automatic pairing runs while it shows. A tap anywhere closes it, with the layers under it that a finger does not use, and the card ends with the line "Tap to close.". In a game, in another app, on the other screens, in the first boot and in the installer, a touch screen does not count, and a touch does nothing to the state.
+- **Touch.** ([ADR 0058](../adr/0058-home-by-touch.md)) A touch screen of the primary output counts as a keyboard does on home and the library, during a launch, and, to build, in an app used by touch, while the layer in front [answers a finger](interaction.md#touch). There the state shows in two cases only: a finger taps what needs a controller, or the last gamepad disconnects on home or in the library with no keyboard left, the screen lit and the grace over. Missed then, it does not show later. Automatic pairing runs while it shows. A tap anywhere closes it, with the layers under it that a finger does not use, and the card ends with the line "Tap to close.". In a game, in another app, on the other screens, in the first boot and in the installer, a touch screen does not count, and a touch does nothing to the state.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
 - **During a game.** The loss of the last gamepad pauses the game as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the game resumes.
 - **During a film.** While an [app plays something](lifecycle.md#idle), the loss of a controller, even the last, which may turn itself off when left alone, does not stop it: the notice shows, no dialog opens, and the state shows only once nothing has played for 30 s, the time that the next film or episode may take to start.
@@ -266,7 +266,7 @@ The notice names the display as it reports itself (the make and model of its ide
 
 ## USB drives
 
-Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive. What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
+Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive, but for those [it prepared for games](#drives-for-games). What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
 
 | Event | Layer | String | Duration |
 |---|---|---|---|
@@ -275,6 +275,22 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 | Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy closes with the notice, info, `download-simple` icon; Update found → Waiting; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
 A drive with several partitions gives one notice, keyed by the drive: the drive counts as connected once the mount of each of them has ended, within 60 s. A partition that appears later is read with the others, from the start. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
+
+## Drives for games
+
+Source: udisks2, as above, for the partitions of the type that Hearth gives them ([ADR 0057](../adr/0057-games-on-a-second-drive.md)); they are the only ones mounted to be written. One that comes or goes says nothing by itself: home shows its games dimmed while it is away. All of these notices have the `hard-drive` icon and share one key, except the first two, keyed by the game.
+
+| Event | Layer | String | Duration |
+|---|---|---|---|
+| Drive removed while its game is open | Notice, danger; the game closes | "<title> was closed because its drive was removed" | 6 s |
+| A on a game whose drive is not connected | Notice, info | "Connect the drive <name> to play this game" ("Connect the drive this game is on to play it" when the drive has no name) | 6 s |
+| Drive prepared | Notice, info | "The drive is ready, and new games go to it" | 6 s |
+| Drive not prepared, within 30 s of the end of the erasure for its file system to show | Notice, danger | "The drive couldn't be prepared for games" | 6 s |
+| Drive ejected | Notice, info | "The drive can be removed now" | 6 s |
+| Drive not ejected | Notice, danger | "The drive couldn't be ejected" | 6 s |
+| Drive not forgotten | Notice, danger | "The drive couldn't be forgotten" | 6 s |
+| A drive for games that cannot be read | Notice, warning | "The games on the drive can't be read" | 6 s |
+| Sleep or power off while a drive is prepared | Notice, info | "Wait until the drive is ready" | 3 s |
 
 ## Storage
 

@@ -493,6 +493,16 @@ impl Shell {
         }
     }
 
+    /// Focuses the profile at `index` of "Who's playing?"; false for none.
+    pub(super) fn focus_who_plays(&mut self, index: usize) -> bool {
+        let profile = self.profiles.ids().get(index).copied();
+        let Some((who, profile)) = self.who_plays.as_mut().zip(profile) else {
+            return false;
+        };
+        who.profile = profile;
+        true
+    }
+
     pub(super) fn act_who_plays(
         &mut self,
         who: WhoPlays,

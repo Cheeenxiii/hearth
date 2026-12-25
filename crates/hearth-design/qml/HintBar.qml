@@ -25,6 +25,10 @@ Row {
     // on Nintendo's consoles.
     property bool confirmsRight: false
     property var hints: []
+    // Whether a finger can tap the hint of back.
+    property bool takesTouch: false
+
+    signal backTapped(int finger)
 
     // Accept is the bottom face button and back the right one, unless
     // confirmsRight swaps them; action is the top one and menu the one on the
@@ -61,6 +65,19 @@ Row {
             required property var modelData
 
             spacing: root.metrics.hintGlyphGap
+            transform: Lift {
+                target: hint
+                focused: false
+                touched: tap.pressed
+            }
+
+            Tap {
+                id: tap
+
+                metrics: root.metrics
+                enabled: root.takesTouch && hint.modelData.button === HintBar.Back
+                onTapped: point => root.backTapped(point.id)
+            }
 
             ButtonGlyph {
                 name: root.glyph(hint.modelData.button)

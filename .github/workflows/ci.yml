@@ -99,6 +99,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The `cores` targets have `test = false`, which `--all-targets` skips.
       - run: cargo clippy --package hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
+      # For the applications without Qt or controllers.
+      - run: cargo clippy --package hearth-design --package hearth-controller --no-default-features --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
       - run: cargo xtask licenses hearth
       - run: cargo xtask translations check
@@ -145,6 +147,9 @@ jobs:
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
       - name: Run the checks
         run: |
+          # Closing a native game waits for all that is pending on the storage (issue 378), and
+          # the checks time the engine, not what the steps before left for the disk of the runner.
+          sync
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           # Stands for /var/lib/hearth, which game units see empty but for their own files.

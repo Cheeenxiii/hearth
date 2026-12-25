@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
-use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
+use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library, Place};
 
 use crate::cover;
 
@@ -109,7 +109,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         candidates.len(),
         titles.len()
     );
-    let report = library.import(&candidates, &interrupt, |_| {});
+    let report = library.import(&candidates, Place::Console, &interrupt, |_| {});
     ensure!(
         report.end == ImportEnd::Completed && report.imported.len() == titles.len(),
         "imported {} of {} games",
@@ -181,7 +181,7 @@ pub fn usb_drive(data: &Path) -> Result<PathBuf> {
 pub fn update_drive(data: &Path) -> Result<PathBuf> {
     let drive = data.with_file_name("update");
     fs::create_dir(&drive)?;
-    for file in ["SHA256SUMS", "hearth_next.efi"] {
+    for file in ["SHA256SUMS", "hearth_next.x86-64.efi"] {
         fs::write(drive.join(file), "")?;
     }
     Ok(drive)

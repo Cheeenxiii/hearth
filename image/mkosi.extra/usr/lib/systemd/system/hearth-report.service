@@ -1,0 +1,20 @@
+[Unit]
+Description=Write a report on the machine to the self-test drive
+# Wanted by the command line of the self-test drive only (ADR 0061). It starts before
+# the session and ends after it, to tell of both.
+RequiresMountsFor=/run/reports
+Before=hearth-session.service user@1000.service
+
+[Service]
+Type=exec
+User=hearth
+SupplementaryGroups=systemd-journal
+# The session's, which this unit asks without being part of it.
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/usr/bin/hearth-report /run/reports
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/reports
+RestrictAddressFamilies=AF_UNIX

@@ -25,6 +25,9 @@ const SCHEMA: i64 = 4;
 /// installed, with what each is, where its recipe came from and which revision it was, and
 /// `slow_games` those that the console did not keep up with the last times they were played.
 ///
+/// `installed` is about the console's own storage. A game on a drive is in `drive_games`
+/// instead, and a version that knows no drive sees one that was removed.
+///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
 /// `integrity_check`, which sees a damaged `removed` disagree with it.
@@ -61,6 +64,15 @@ CREATE TABLE IF NOT EXISTS programs (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS slow_games (
     game TEXT PRIMARY KEY REFERENCES games (id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS drives (
+    id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    size INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS drive_games (
+    game TEXT PRIMARY KEY REFERENCES games (id),
+    drive TEXT NOT NULL REFERENCES drives (id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -122,6 +134,14 @@ const TABLES: &[Table] = &[
     Table {
         name: "slow_games",
         columns: "game",
+    },
+    Table {
+        name: "drives",
+        columns: "id, model, size",
+    },
+    Table {
+        name: "drive_games",
+        columns: "game, drive",
     },
     Table {
         name: "kept_files",

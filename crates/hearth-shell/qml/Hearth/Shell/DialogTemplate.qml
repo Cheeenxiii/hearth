@@ -10,6 +10,7 @@ DialogLayer {
 
     buttonLabels: shell.buttonLabels
     confirmsRight: shell.confirmsRight
+    onBackTapped: finger => shell.touchBack(finger)
 
     property Connections boundary: Connections {
         target: root.shell

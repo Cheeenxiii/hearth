@@ -14,6 +14,7 @@ use crate::import::Failure;
 use crate::interrupt::Interrupt;
 use crate::library::remove_tree;
 use crate::limits::Limits;
+use crate::places::Place;
 use crate::scan::Reason;
 use crate::tree::{self, Unreadable};
 
@@ -46,12 +47,13 @@ pub(crate) fn room(downloads: &[Download]) -> u64 {
 }
 
 /// Unpacks a download, the file `archive`, in `directory`, which is created. Returns the
-/// directory whose content is the program's, checked. `entries` is how many the archives of
-/// the program may still hold.
+/// directory whose content is the program's, checked. `place` is where it is, and `entries`
+/// how many the archives of the program may still hold.
 pub(crate) fn unpack(
     unpacker: &dyn Unpacker,
     archive: &Path,
     content: &Content,
+    place: Place,
     directory: &Path,
     entries: &mut u64,
     interrupt: &Interrupt,
@@ -72,7 +74,7 @@ pub(crate) fn unpack(
             format,
             directory,
         };
-        run(unpacker, unpacking, *unpacked, entries, interrupt)
+        run(unpacker, unpacking, place, *unpacked, entries, interrupt)
     };
     let whole = directory.join("whole");
     match format {
@@ -109,6 +111,7 @@ pub(crate) fn unpack(
 fn run(
     unpacker: &dyn Unpacker,
     unpacking: Unpacking<'_>,
+    place: Place,
     limit: u64,
     entries: &mut u64,
     interrupt: &Interrupt,
@@ -117,6 +120,7 @@ fn run(
         archive, directory, ..
     } = unpacking;
     let limits = Limits::new(
+        place,
         directory,
         &[""],
         limit,

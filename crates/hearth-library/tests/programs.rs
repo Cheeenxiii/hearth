@@ -6,13 +6,14 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use hearth_games::{GameId, Packed, SystemId, Unpacking};
 use hearth_library::{
-    DriveContents, FoundRecipe, Game, InstallProgress, Interrupt, Interruption, Library,
-    NotInstalled, PreparationFailed, Preparer, Reason, UnpackFailed, Unpacker,
+    DriveContents, FoundRecipe, Game, GamesDriveId, InstallProgress, Interrupt, Interruption,
+    Library, NotInstalled, PreparationFailed, Preparer, Reason, UnpackFailed, Unpacker,
 };
 use hearth_recipe::Kind;
 use sha2::{Digest, Sha256};
@@ -22,6 +23,10 @@ use zip::write::SimpleFileOptions;
 
 type Boxed = Box<dyn std::error::Error>;
 type TestResult = Result<(), Boxed>;
+
+/// The headers of a 64 by 64 PNG image, all the library reads of a cover.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06\0\0\0\0\0\0\0\
+\0\0\0\0IDAT\0\0\0\0";
 
 /// Unpacks with `tar`, which also stands for the reader of the file system of an AppImage.
 struct Tar;
@@ -97,6 +102,24 @@ impl Unpacker for Fills {
     }
 }
 
+/// Fails because the drive that it writes to went, which is told a little later.
+struct Unplugs(Arc<Interrupt>);
+
+impl Unpacker for Unplugs {
+    fn unpack(
+        &self,
+        _unpacking: Unpacking<'_>,
+        _is_stopped: &dyn Fn() -> bool,
+    ) -> Result<(), UnpackFailed> {
+        let interrupt = Arc::clone(&self.0);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            interrupt.drive_removed();
+        });
+        Err(UnpackFailed)
+    }
+}
+
 /// A console, and a drive with a recipe and its downloads.
 struct Place {
     dir: TempDir,
@@ -155,7 +178,7 @@ impl Place {
         archive.write_all(recipe.as_bytes())?;
         for (name, mode) in files {
             archive.start_file(*name, SimpleFileOptions::default().unix_permissions(*mode))?;
-            archive.write_all(b"recipe")?;
+            archive.write_all(if *name == "cover.png" { PNG } else { b"recipe" })?;
         }
         archive.finish()?;
         Ok(())
@@ -178,6 +201,14 @@ impl Place {
     }
 
     fn install(&self, files: &[(&str, &str)]) -> Result<Result<Game, NotInstalled>, Boxed> {
+        self.install_at(hearth_library::Place::Console, files)
+    }
+
+    fn install_at(
+        &self,
+        place: hearth_library::Place,
+        files: &[(&str, &str)],
+    ) -> Result<Result<Game, NotInstalled>, Boxed> {
         let files: BTreeMap<_, _> = files
             .iter()
             .map(|(id, name)| ((*id).to_owned(), self.drive().join(name)))
@@ -186,7 +217,7 @@ impl Place {
         let interrupt = Interrupt::new();
         let installed = self
             .library
-            .install_program(&found, &files, &interrupt, |_| {});
+            .install_program(&found, &files, place, &interrupt, |_| {});
         // Whatever the end, nothing stays of the installation.
         let left = fs::read_dir(self.dir.path().join("library/incoming"))?.count();
         assert_eq!(left, 0);
@@ -200,6 +231,23 @@ impl Place {
             Ok(_) => Ok(None),
         }
     }
+}
+
+/// The directory of the files of an installed program.
+fn content_of(game: &Game) -> Result<PathBuf, Boxed> {
+    let files = game.files.as_ref().ok_or("its drive is away")?;
+    Ok(files.content_dir.clone().ok_or("no directory")?)
+}
+
+fn recipe_of(game: &Game) -> Result<PathBuf, Boxed> {
+    let files = game.files.as_ref().ok_or("its drive is away")?;
+    Ok(files.content.clone())
+}
+
+/// Gives its next title to the program whose recipe is `path`, as an update cut short does.
+fn rename_in(path: &Path) -> io::Result<()> {
+    let recipe = fs::read_to_string(path)?.replace("Example Quest", "Example Quest II");
+    fs::write(path, recipe)
 }
 
 fn open(data: &Path, unpacker: impl Unpacker + 'static) -> Result<Library, Boxed> {
@@ -318,8 +366,8 @@ optional = true
     assert_eq!(game.system, SystemId::Native);
     assert_eq!(game.program, Some(Kind::App));
     assert_eq!(game.title, "Example Quest");
-    let content = game.content_dir.ok_or("no directory")?;
-    assert_eq!(game.content, content.join("recipe.toml"));
+    let content = content_of(&game)?;
+    assert_eq!(recipe_of(&game)?, content.join("recipe.toml"));
     for (path, text) in [
         ("content/program/bin/quest", "download"),
         ("content/program/bin/data/quest.cfg", "recipe"),
@@ -353,7 +401,7 @@ fn a_new_version_takes_the_place_of_the_other() -> TestResult {
     place.write(&[quest()?], "type = \"game\"", &[("program/new", 0o644)])?;
     let new = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
     assert_eq!(new.id, old.id);
-    let content = new.content_dir.ok_or("no directory")?;
+    let content = content_of(&new)?;
     assert!(content.join("content/program/new").exists());
     assert!(!content.join("content/program/old").exists());
     assert_eq!(place.library.games()?.len(), 1);
@@ -371,7 +419,7 @@ fn a_file_already_on_the_console_is_not_copied() -> TestResult {
     let game = place
         .install(&[("original", "quest.exa")])?
         .map_err(|error| format!("{error:?}"))?;
-    let content = game.content_dir.ok_or("no directory")?;
+    let content = content_of(&game)?;
     let linked = fs::metadata(content.join("files/given/original.exa"))?;
     assert_eq!(linked.ino(), fs::metadata(original)?.ino());
     Ok(())
@@ -514,7 +562,7 @@ fn the_player_s_files_are_prepared_or_refused() -> TestResult {
     let game = place
         .install(&given)?
         .map_err(|error| format!("{error:?}"))?;
-    let prepared = game.content_dir.ok_or("no directory")?;
+    let prepared = content_of(&game)?;
     let prepared = fs::metadata(prepared.join("setup/home/prepared"))?;
     assert_eq!(prepared.len(), 6);
 
@@ -565,7 +613,7 @@ fn an_update_takes_the_player_s_files_of_the_other_version() -> TestResult {
             ("dropped", "dropped"),
         ])?
         .map_err(|error| format!("{error:?}"))?;
-    let content = game.content_dir.ok_or("no directory")?;
+    let content = content_of(&game)?;
 
     // The new version has other places for some, and needs another name of one.
     recipe(&[
@@ -600,7 +648,13 @@ fn an_update_takes_the_player_s_files_of_the_other_version() -> TestResult {
     let interrupt = Interrupt::new();
     place
         .library
-        .install_program(&found, &known.files, &interrupt, |_| {})
+        .install_program(
+            &found,
+            &known.files,
+            hearth_library::Place::Console,
+            &interrupt,
+            |_| {},
+        )
         .map_err(|error| format!("{error:?}"))?;
     for (path, text) in [
         ("files/home/given", "a.exa"),
@@ -635,8 +689,7 @@ fn an_update_cut_short_is_recorded_at_the_next_start() -> TestResult {
     let game = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
     let Place { dir, library } = place;
     drop(library);
-    let recipe = fs::read_to_string(&game.content)?.replace("Example Quest", "Example Quest II");
-    fs::write(&game.content, recipe)?;
+    rename_in(&recipe_of(&game)?)?;
     // The record of what it is can be lost to damage too.
     for lost in ["", "DELETE FROM programs"] {
         rusqlite::Connection::open(dir.path().join("library/library.sqlite"))?
@@ -646,6 +699,128 @@ fn an_update_cut_short_is_recorded_at_the_next_start() -> TestResult {
         assert_eq!(updated.added, game.added);
         assert_eq!(updated.program, Some(Kind::Game));
     }
+    Ok(())
+}
+
+#[test]
+fn a_drive_for_games_that_goes_while_its_program_is_unpacked_is_told() -> TestResult {
+    let interrupt = Arc::new(Interrupt::new());
+    let place = Place::with_unpacker(Unplugs(Arc::clone(&interrupt)))?;
+    place.write(&[quest()?], "type = \"game\"", &[])?;
+    let (id, root) = (
+        GamesDriveId::from_bytes([7; 16]),
+        place.dir.path().join("games-drive"),
+    );
+    fs::create_dir(&root)?;
+    let library = &place.library;
+    library.add_drive(&id, &File::open(&root)?, "Fast", 1_000)?;
+    library.connect_drive(&id, &root, File::open(&root)?)?;
+    let installed = library.install_program(
+        &place.found()?,
+        &BTreeMap::new(),
+        hearth_library::Place::Drive(id),
+        &interrupt,
+        |_| {},
+    );
+    assert!(matches!(
+        installed,
+        Err(NotInstalled::Interrupted(Interruption::DriveRemoved))
+    ));
+    Ok(())
+}
+
+/// A program on a drive for games: its updates go there too, its cover is on the console, and
+/// it is installed elsewhere only while that drive is away.
+#[test]
+fn a_program_on_a_drive_is_updated_there() -> TestResult {
+    let place = Place::new()?;
+    let (id, root) = (
+        GamesDriveId::from_bytes([7; 16]),
+        place.dir.path().join("games-drive"),
+    );
+    fs::create_dir(&root)?;
+    let connect = || place.library.connect_drive(&id, &root, File::open(&root)?);
+    let on_drive = hearth_library::Place::Drive(id);
+    place.write(
+        &[quest()?],
+        "type = \"game\"\ncover = \"cover.png\"\n[[file]]\nid = \"original\"\nlabel = \"Yours\"\n\
+         extensions = [\"exa\"]",
+        &[("cover.png", 0o644)],
+    )?;
+    fs::write(place.drive().join("quest.exa"), "original")?;
+    let files = [("original", "quest.exa")];
+    let away = place.install_at(on_drive, &files)?;
+    assert!(matches!(
+        away,
+        Err(NotInstalled::Interrupted(Interruption::DriveRemoved))
+    ));
+
+    assert!(
+        place
+            .library
+            .add_drive(&id, &File::open(&root)?, "Fast", 1_000)?
+    );
+    assert!(connect()?);
+    let old = place
+        .install_at(on_drive, &files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(old.place, on_drive);
+    assert!(content_of(&old)?.starts_with(&root));
+    let cover = old.cover.ok_or("no cover")?;
+    assert!(cover.starts_with(place.dir.path().join("library/covers")));
+    assert_eq!(fs::read(&cover)?, PNG);
+
+    // What an update cut short left is recorded once the drive is back.
+    rename_in(&root.join(format!("games/{}/content/recipe.toml", old.id)))?;
+    place.library.disconnect_drive(&id);
+    assert!(connect()?);
+    let renamed = place.library.game(&old.id)?.ok_or("no program")?;
+    assert_eq!(renamed.title, "Example Quest II");
+    assert_eq!(
+        (renamed.place, renamed.cover),
+        (on_drive, Some(cover.clone()))
+    );
+
+    // The next version goes where this one is, and shares the player's file with it.
+    place.write(
+        &[quest()?],
+        "type = \"game\"\n[[file]]\nid = \"original\"\nlabel = \"Yours\"\n\
+         extensions = [\"exa\"]",
+        &[],
+    )?;
+    let found = place.found()?;
+    let known = place
+        .library
+        .known_program(&found.recipe)?
+        .ok_or("the program is not known")?;
+    let kept = known
+        .files
+        .get("original")
+        .ok_or("no file of the player's")?;
+    let inode = fs::metadata(kept)?.ino();
+    let new = place
+        .library
+        .install_program(
+            &found,
+            &known.files,
+            hearth_library::Place::Console,
+            &Interrupt::new(),
+            |_| {},
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!((new.place, &new.cover), (on_drive, &None));
+    assert!(!cover.exists());
+    assert_eq!(fs::metadata(kept)?.ino(), inode);
+
+    place.library.disconnect_drive(&id);
+    let known = place.library.known_program(&found.recipe)?;
+    assert!(known.is_some_and(|known| !known.installed && known.files.is_empty()));
+    let here = place
+        .install(&files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(here.place, hearth_library::Place::Console);
+    assert!(connect()?);
+    assert_eq!(fs::read_dir(root.join("games"))?.count(), 0);
     Ok(())
 }
 
@@ -670,10 +845,7 @@ fn an_app_image_is_unpacked_even_inside_an_archive() -> TestResult {
     ];
     place.write(&parts, "type = \"game\"", &[])?;
     let game = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
-    let program = game
-        .content_dir
-        .ok_or("no directory")?
-        .join("content/program");
+    let program = content_of(&game)?.join("content/program");
     assert_eq!(read(&program, "usr/bin/quest")?, "download");
     assert_eq!(read(&program, "other/bin/quest")?, "download");
     Ok(())
@@ -690,12 +862,16 @@ fn an_installation_stops_and_tells_how_far_it_is() -> TestResult {
 
     let mut steps = Vec::new();
     let interrupt = Interrupt::new();
-    let stopped = place
-        .library
-        .install_program(&found, &none, &interrupt, |step| {
+    let stopped = place.library.install_program(
+        &found,
+        &none,
+        hearth_library::Place::Console,
+        &interrupt,
+        |step| {
             steps.push(step);
             interrupt.stop();
-        });
+        },
+    );
     assert!(matches!(
         stopped,
         Err(NotInstalled::Interrupted(Interruption::Stopped))
@@ -729,19 +905,22 @@ fn a_stop_at_the_end_leaves_the_other_version() -> TestResult {
         &[],
     )?;
     let interrupt = Interrupt::new();
-    let stopped =
-        place
-            .library
-            .install_program(&place.found()?, &BTreeMap::new(), &interrupt, |step| {
-                if step == InstallProgress::Assembling {
-                    interrupt.stop();
-                }
-            });
+    let stopped = place.library.install_program(
+        &place.found()?,
+        &BTreeMap::new(),
+        hearth_library::Place::Console,
+        &interrupt,
+        |step| {
+            if step == InstallProgress::Assembling {
+                interrupt.stop();
+            }
+        },
+    );
     assert!(matches!(
         stopped,
         Err(NotInstalled::Interrupted(Interruption::Stopped))
     ));
-    let content = game.content_dir.ok_or("no directory")?;
+    let content = content_of(&game)?;
     assert_eq!(read(&content, "content/program/old")?, "list");
     Ok(())
 }

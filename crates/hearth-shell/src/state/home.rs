@@ -29,6 +29,8 @@ pub enum SystemButton {
 impl SystemButton {
     /// The system row.
     const ROW: [Self; 3] = [Self::Add, Self::Settings, Self::Power];
+    /// All of them, from the top of home.
+    const ALL: [Self; 4] = [Self::Profile, Self::Add, Self::Settings, Self::Power];
 }
 
 /// An element of the recent row.
@@ -161,6 +163,16 @@ impl Home {
     fn focus_button(&mut self, button: SystemButton) {
         self.system_focus = Some(button);
         self.system_button = button;
+    }
+
+    /// Focuses the round button at `index`; false for none.
+    pub(super) fn focus_button_at(&mut self, index: usize) -> bool {
+        match SystemButton::ALL.get(index) {
+            Some(SystemButton::Profile) => self.system_focus = Some(SystemButton::Profile),
+            Some(&button) => self.focus_button(button),
+            None => return false,
+        }
+        true
     }
 
     /// Moves in the grid of a library of `len` games; false at an edge.

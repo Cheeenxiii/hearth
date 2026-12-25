@@ -10,6 +10,7 @@ use tracing::warn;
 use crate::interrupt::Interrupt;
 use crate::library::SETUP_DIR;
 use crate::limits::{ENTRIES_LIMIT, Limits};
+use crate::places::Place;
 use crate::programs::NotInstalled;
 use crate::scan::Reason;
 use crate::tree::Unreadable;
@@ -41,10 +42,11 @@ pub enum PreparationFailed {
 }
 
 /// Prepares the player's files with the recipe `content`, which may write `space` bytes in
-/// `content_dir`.
+/// `content_dir`, which is in `place`.
 pub(crate) fn prepare(
     preparer: &dyn Preparer,
     content: &Path,
+    place: Place,
     content_dir: &Path,
     space: u64,
     interrupt: &Interrupt,
@@ -53,6 +55,7 @@ pub(crate) fn prepare(
     let setup = content_dir.join(SETUP_DIR);
     fs::create_dir(&setup)?;
     let limits = Limits::new(
+        place,
         &setup,
         WRITTEN,
         space,

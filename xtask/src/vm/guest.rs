@@ -213,6 +213,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             IMPORTED_PACKAGE,
             DAMAGED_PACKAGE,
         ],
+        Scenario::GamesDrive => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::WindowsGame => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -230,7 +231,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rescue
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => &[],
+        | Scenario::NoSession
+        | Scenario::SelfTest => &[],
     }
 }
 
@@ -355,10 +357,12 @@ ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /
 ";
 
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
-/// dummy host controller once InputPlumber runs, and replays a recording through it or
-/// drives the console with it. The unit has started once that is done, and holds the gamepad
-/// until the console stops. Play lasts minutes, so the start has no time limit. An update is
-/// applied in every boot until the new version starts, but once in rollback.
+/// dummy host controller and replays a recording through it or drives the console with it.
+/// The gamepad stays plugged in once that is done: like the saves' unit, this one starts
+/// before the player's user manager and stops after it. Unplugged while the console stops,
+/// it would make the compositor set an intercept mode that InputPlumber refuses without
+/// polkit. An update is applied in every boot until the new version starts, but once in
+/// rollback.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     let options = if machine.controllers > 0 {
         "--handheld "
@@ -375,6 +379,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
@@ -407,12 +412,10 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
 {condition}RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
-Wants=inputplumber.service
-After=inputplumber.service
+Before=hearth-session.service user@1000.service
 
 [Service]
-Type=notify
-TimeoutStartSec=infinity
+Type=exec
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 {before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
@@ -879,7 +882,11 @@ pub fn credentials(
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
+        Scenario::Boot
+        | Scenario::Rescue
+        | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
+        | Scenario::SelfTest => {}
         Scenario::Services => credentials.push(Credential::new(
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
@@ -1044,7 +1051,7 @@ pub fn credentials(
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
@@ -1197,7 +1204,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1213,6 +1220,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
         | Scenario::NoSession
+        | Scenario::SelfTest
         | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {
@@ -1459,6 +1467,7 @@ mod tests {
             (Scenario::Import, IMPORTED_COVER),
             (Scenario::Import, IMPORTED_PACKAGE),
             (Scenario::Import, DAMAGED_PACKAGE),
+            (Scenario::GamesDrive, TEST_ROM),
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),

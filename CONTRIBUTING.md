@@ -33,9 +33,12 @@ The complete system is built and started by CI, in virtual machines. To do the s
 cargo xtask image       # build the system image
 cargo xtask vm          # start it and check that it boots
 cargo xtask installer   # make the installation drive from it
+cargo xtask self-test   # make the drive that tests a machine from it
 ```
 
-The last command makes `out/installer/hearth-installer.raw`, a disk image to write to a USB drive, which erases that drive. A PC started from it offers to install Hearth on an internal disk of at least 32 GB, and erases everything on the disk you choose. The image is signed with a test key made on your computer, so Secure Boot must be off. So far this has only been done in virtual machines: do not try it on a PC whose data you need.
+The third command makes `out/installer/hearth-installer.raw`, a disk image to write to a USB drive, which erases that drive. A PC started from it offers to install Hearth on an internal disk of at least 32 GB, and erases everything on the disk you choose. The image is signed with a test key made on your computer, so Secure Boot must be off. So far this has only been done in virtual machines: do not try it on a PC whose data you need.
+
+The last one makes `out/self-test/hearth-self-test.raw`, for a USB drive too. A machine started from it runs Hearth without installing anything, and the drive then holds a [report](docs/adr/0061-a-drive-that-tests-a-machine.md) on it, in a folder that any computer opens. The report names your devices, with some serial numbers and hardware addresses: read it before you publish it.
 
 ## Propose a change
 
