@@ -8,6 +8,10 @@ CONFIG_JOYSTICK_ADC=m
 CONFIG_DRM_PANEL_MIPI=m
 CONFIG_PWM_SUN8I=m
 
+# Better choices of what to compress when memory runs short, with 1 GB of it.
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+
 CONFIG_LOCALVERSION="-h700"
 CONFIG_DEBUG_INFO_NONE=y
 # CONFIG_DEBUG_INFO_BTF is not set
