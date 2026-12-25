@@ -19,3 +19,11 @@ install = [
     "--staging-dir", "{staging_dir}",
     "{installer}",
 ]
+update = [
+    "/usr/bin/hearth-pc", "install",
+    "--proton", "/usr/lib/hearth/proton",
+    "--kind", "{installer_kind}",
+    "--staging-dir", "{staging_dir}",
+    "--content-dir", "{content_dir}",
+    "{installer}",
+]

@@ -36,6 +36,9 @@ pub struct Installation<'a> {
     pub files: &'a [PathBuf],
     /// Absolute directory that receives what the installer writes.
     pub staging_dir: &'a Path,
+    /// Absolute directory of what the installers of a game wrote, for one that updates it. The
+    /// unit only reads it.
+    pub content_dir: Option<&'a Path>,
 }
 
 /// What a recipe has its program do with the player's files.
@@ -127,10 +130,11 @@ impl Installation<'_> {
         paths: &'a RuntimePaths,
     ) -> Result<InstallationPlan<'a>> {
         let staging_dir = absolute_utf8(self.staging_dir)?;
+        let content_dir = self.content_dir.map(absolute_utf8).transpose()?;
         let installer = installer_path(absolute_utf8(self.installer)?);
         let engine = self.engine;
         let (program, command) = engine
-            .install_command(self.kind, &installer, staging_dir)
+            .install_command(self.kind, &installer, staging_dir, content_dir)
             .ok_or_else(|| Error::InstallsNothing(engine.id().to_owned()))?;
         Ok(InstallationPlan {
             unit,
@@ -138,7 +142,7 @@ impl Installation<'_> {
             command,
             engine: Some(engine.id()),
             files,
-            content_dir: None,
+            content_dir,
             staging_dir,
             address_families: address_families(SystemId::Pc),
             is_shown,
