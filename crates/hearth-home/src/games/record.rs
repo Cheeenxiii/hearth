@@ -42,6 +42,9 @@ pub struct Description {
     pub title: String,
     /// The id of its system. The service need not know it.
     pub system: String,
+    /// The format of its saves; `None` for the first one of its system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_format: Option<String>,
     /// What this version of the service does not know, kept and passed on.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -53,6 +56,7 @@ impl Description {
             id,
             title,
             system,
+            save_format: None,
             other: Map::new(),
         }
     }
@@ -63,17 +67,16 @@ impl Description {
 pub struct Offer {
     pub game: Description,
     pub contents: Contents,
-    /// The console's record of what was added to the game, passed on as it is.
-    pub additions: Option<String>,
-    /// A PNG or JPEG picture.
-    pub cover: Option<Vec<u8>>,
+    /// What the files cannot tell, as the console wrote it, such as what was added to the
+    /// game. It is passed on as it is.
+    pub additions: Map<String, Value>,
 }
 
 impl Offer {
     pub fn key(&self) -> GameKey {
         GameKey {
             id: self.game.id,
-            version: version_of(&self.contents, self.additions.as_deref()),
+            version: self.contents.digest(),
         }
     }
 
@@ -91,10 +94,11 @@ impl Offer {
         if tree::files(&self.contents).next().is_none() {
             return Err(Refusal::Empty);
         }
-        if let Some(cover) = &self.cover
-            && (cover.len() > COVER_LIMIT || CoverFormat::of(cover).is_none())
-        {
-            return Err(Refusal::Cover);
+        let mut sizes = HashMap::new();
+        for (_, digest, size) in tree::files(&self.contents) {
+            if *sizes.entry(digest).or_insert(size) != size {
+                return Err(Refusal::TwoSizes(digest));
+            }
         }
         let mut on_disk = HashMap::new();
         for (path, entry) in self.contents.entries() {
@@ -129,8 +133,8 @@ pub enum Refusal {
     System,
     #[error("the game has no file")]
     Empty,
-    #[error("the cover is too large, or neither a PNG nor a JPEG picture")]
-    Cover,
+    #[error("the file {0} has two sizes")]
+    TwoSizes(Digest),
     #[error("{0:?} is the name of a file of the service")]
     Ours(String),
     /// A disk that ignores case would keep one of the two.
@@ -141,26 +145,16 @@ pub enum Refusal {
     Meaning(String),
 }
 
-/// The version of a game that holds `contents`, with the console's record of what was added
-/// to it. Without additions it is the digest of the contents.
-pub fn version_of(contents: &Contents, additions: Option<&str>) -> Digest {
-    let tree = contents.digest();
-    match additions {
-        None => tree,
-        Some(additions) => {
-            let mut bytes = b"hearth game version 1\n".to_vec();
-            bytes.extend_from_slice(tree.as_bytes());
-            bytes.extend_from_slice(additions.as_bytes());
-            Digest::of(&bytes)
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum CoverFormat {
     Png,
     Jpeg,
+}
+
+/// Whether `bytes` begin as the pictures that a cover can be.
+pub fn is_picture(bytes: &[u8]) -> bool {
+    CoverFormat::of(bytes).is_some()
 }
 
 impl CoverFormat {
@@ -189,9 +183,11 @@ pub(super) struct Cover {
 }
 
 impl Cover {
-    /// Puts the cover beside the files of the game. None when `bytes` are no picture.
+    /// Puts the cover beside the files of the game. None when `bytes` are too many, or no
+    /// picture.
     pub fn write(root: &Path, bytes: &[u8]) -> io::Result<Option<Self>> {
-        let Some(format) = CoverFormat::of(bytes) else {
+        let format = CoverFormat::of(bytes).filter(|_| bytes.len() <= COVER_LIMIT);
+        let Some(format) = format else {
             return Ok(None);
         };
         tree::write(root, format.name(), bytes)?;
@@ -225,8 +221,8 @@ pub(super) struct GameRecord {
     pub is_damaged: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<Cover>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub additions: Option<String>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub additions: Map<String, Value>,
     pub contents: Contents,
     /// When each file last changed, in nanoseconds since 1970: a file with another date is
     /// not trusted. Empty until the game is whole.
@@ -262,7 +258,7 @@ impl GameRecord {
             return Err(invalid("written by another version of the service"));
         }
         let record: Self = serde_json::from_slice(&bytes)?;
-        if record.version != version_of(&record.contents, record.additions.as_deref()) {
+        if record.version != record.contents.digest() {
             return Err(invalid("the version is not that of the contents"));
         }
         Ok(record)

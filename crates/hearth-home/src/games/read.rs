@@ -63,6 +63,16 @@ impl Read for GameFile {
 }
 
 impl Games {
+    /// Opens a file of a game by its digest. Who reads it checks the digest.
+    pub fn open_file(&self, key: &GameKey, digest: &Digest) -> Result<File> {
+        let stored = self.stored(key)?;
+        let path = tree::files(&stored.record.contents)
+            .find(|(_, found, _)| found == digest)
+            .map(|(path, ..)| path)
+            .ok_or(Error::NoSuchFile)?;
+        self.open_as_recorded(&stored, path)
+    }
+
     /// Opens the file of a game at `path`, from `offset`. A file whose size or date changed
     /// is not opened, and its game is no longer offered.
     pub fn read(&self, key: &GameKey, path: &str, offset: u64) -> Result<GameFile> {
@@ -73,20 +83,7 @@ impl Games {
         if offset > size {
             return Err(Error::Offset(size));
         }
-        let mut file = match tree::open(&stored.root, path, OFlags::RDONLY) {
-            Ok(file) => file,
-            Err(error) => {
-                if !stored.record.is_unchanged(&stored.root) {
-                    self.withdraw(&stored, false);
-                }
-                return Err(error.into());
-            }
-        };
-        let metadata = file.metadata()?;
-        if metadata.len() != size || stored.record.dates.get(path) != Some(&tree::date(&metadata)) {
-            self.withdraw(&stored, false);
-            return Err(Error::Changed);
-        }
+        let mut file = self.open_as_recorded(&stored, path)?;
         file.seek(SeekFrom::Start(offset))?;
         Ok(GameFile {
             games: self.clone(),
@@ -96,5 +93,28 @@ impl Games {
             left: size - offset,
             hasher: (offset == 0).then(Sha256::new),
         })
+    }
+
+    /// Opens a file whose size and date are those recorded. The game is no longer offered if
+    /// they are not.
+    fn open_as_recorded(&self, stored: &Stored, path: &str) -> Result<File> {
+        let Some(&Entry::File { size, .. }) = stored.record.contents.get(path) else {
+            return Err(Error::NoSuchFile);
+        };
+        let file = match tree::open(&stored.root, path, OFlags::RDONLY) {
+            Ok(file) => file,
+            Err(error) => {
+                if !stored.record.is_unchanged(&stored.root) {
+                    self.withdraw(stored, false);
+                }
+                return Err(error.into());
+            }
+        };
+        let metadata = file.metadata()?;
+        if metadata.len() != size || stored.record.dates.get(path) != Some(&tree::date(&metadata)) {
+            self.withdraw(stored, false);
+            return Err(Error::Changed);
+        }
+        Ok(file)
     }
 }

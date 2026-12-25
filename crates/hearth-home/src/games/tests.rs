@@ -1,4 +1,5 @@
-use std::io::{Cursor, Read};
+use std::collections::BTreeSet;
+use std::io::{Read, Write as _};
 use std::os::unix::fs::{MetadataExt as _, symlink};
 use std::time::Duration;
 
@@ -40,8 +41,7 @@ fn offer(title: &str, entries: &[(&str, Entry)]) -> TestResult<Offer> {
             "pc".to_owned(),
         ),
         contents: Contents::try_from(tree)?,
-        additions: None,
-        cover: None,
+        additions: Map::new(),
     })
 }
 
@@ -57,13 +57,21 @@ fn send(transfer: &Transfer, files: &[(&str, &[u8])]) -> TestResult {
     for missing in transfer.missing() {
         let (_, bytes) = files
             .iter()
-            .find(|(path, _)| *path == missing.path)
+            .find(|(_, bytes)| Digest::of(bytes) == missing.digest)
             .ok_or("an unknown file")?;
-        let mut rest = &bytes[usize::try_from(missing.offset)?..];
-        let received = transfer.receive(&missing.path, missing.offset, &mut rest)?;
-        assert_eq!(received, Received::Whole);
+        let rest = &bytes[usize::try_from(missing.offset)?..];
+        write(transfer, &missing.digest, missing.offset, rest)?;
+        transfer.received(&missing.digest)?;
     }
     Ok(())
+}
+
+fn write(transfer: &Transfer, digest: &Digest, offset: u64, bytes: &[u8]) -> Result<()> {
+    Ok(transfer.sink(digest, offset)?.write_all(bytes)?)
+}
+
+fn missing(transfer: &Transfer) -> BTreeSet<Digest> {
+    transfer.missing().iter().map(|file| file.digest).collect()
 }
 
 /// Puts a game of these files in the store, and gives its key.
@@ -125,15 +133,14 @@ fn a_game_is_laid_down_as_it_came() -> TestResult {
         ("content/deleted", Entry::Hidden),
         ("content/saves", directory()),
     ]);
-    let offer = Offer {
-        additions: Some("format = 1\n".to_owned()),
-        cover: Some(PNG.to_owned()),
-        ..offer("Quest: The Beginning", &entries)?
-    };
+    let mut offer = offer("Quest: The Beginning", &entries)?;
+    offer
+        .additions
+        .insert("patches".to_owned(), "a patch".into());
     let key = offer.key();
     let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
-    let missing: Vec<_> = transfer.missing().into_iter().map(|m| m.path).collect();
-    assert_eq!(missing, ["content/Quest.exe", "content/data/level 1.bin"]);
+    let expected = BTreeSet::from([Digest::of(b"program"), Digest::of(b"level")]);
+    assert_eq!(missing(&transfer), expected);
     send(&transfer, &files)?;
     assert_eq!(games.list()?, empty_list);
     assert_eq!(transfer.commit()?, Commit::Stored);
@@ -152,6 +159,13 @@ fn a_game_is_laid_down_as_it_came() -> TestResult {
     }
     assert!(is_empty(&data.path().join("incoming/games"))?);
 
+    drop(transfer);
+    assert!(matches!(
+        games.set_cover(&key, b"<svg/>"),
+        Err(Error::Cover)
+    ));
+    games.set_cover(&key, PNG)?;
+    games.set_cover(&key, b"\xff\xd8\xffanother")?;
     let list = games.list()?;
     assert_ne!(list.revision, empty_list.revision);
     let [game] = &list.games[..] else {
@@ -160,7 +174,7 @@ fn a_game_is_laid_down_as_it_came() -> TestResult {
     assert_eq!((game.key(), game.size), (key, 12));
     assert!(!game.is_passing && game.added > 0);
     assert_eq!(game.cover, Some(Digest::of(PNG)));
-    drop((transfer, games));
+    drop(games);
 
     let games = Games::open(data.path())?;
     assert_eq!(games.list()?, list);
@@ -172,34 +186,28 @@ fn a_game_is_laid_down_as_it_came() -> TestResult {
 
 #[test]
 fn a_file_goes_on_from_where_it_was_cut() -> TestResult {
-    struct Failing;
-    impl Read for Failing {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::ConnectionReset.into())
-        }
-    }
     let data = tempfile::tempdir()?;
     let bytes: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
     let offer = offer("Quest", &[("a.bin", file(&bytes))])?;
     let games = Games::open(data.path())?;
     let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
-    let received = transfer.receive("a.bin", 0, &mut &bytes[..70_000])?;
-    assert_eq!(received, Received::Until(70_000));
-    let mut cut = (&bytes[70_000..100_000]).chain(Failing);
+    let digest = Digest::of(&bytes);
+    write(&transfer, &digest, 0, &bytes[..70_000])?;
+    write(&transfer, &digest, 70_000, &bytes[70_000..100_000])?;
     assert!(matches!(
-        transfer.receive("a.bin", 70_000, &mut cut),
-        Err(Error::Sender(_))
-    ));
-    assert!(matches!(
-        transfer.receive("a.bin", 0, &mut &bytes[..]),
+        transfer.sink(&digest, 100_001),
         Err(Error::Offset(100_000))
     ));
     assert!(matches!(
-        transfer.receive("b.bin", 0, &mut &bytes[..]),
+        transfer.sink(&Digest::of(b"b"), 0),
         Err(Error::NoSuchFile)
     ));
+    assert!(matches!(
+        transfer.received(&digest),
+        Err(Error::Offset(100_000))
+    ));
     let lacking = [Missing {
-        path: "a.bin".to_owned(),
+        digest,
         offset: 100_000,
         size: 200_000,
     }];
@@ -210,11 +218,8 @@ fn a_file_goes_on_from_where_it_was_cut() -> TestResult {
     let games = Games::open(data.path())?;
     let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
     assert_eq!(transfer.missing(), lacking);
-    // The bytes after the file are those of the next.
-    let mut rest = Cursor::new([&bytes[100_000..], b"next"].concat());
-    let received = transfer.receive("a.bin", 100_000, &mut rest)?;
-    assert_eq!(received, Received::Whole);
-    assert_eq!(rest.position(), 100_000);
+    write(&transfer, &digest, 100_000, &bytes[100_000..])?;
+    transfer.received(&digest)?;
     assert_eq!(transfer.commit()?, Commit::Stored);
     assert_eq!(read(&games, &offer.key(), "a.bin", 0)?, bytes);
     Ok(())
@@ -224,21 +229,26 @@ fn a_file_goes_on_from_where_it_was_cut() -> TestResult {
 fn a_file_with_a_wrong_digest_is_sent_again() -> TestResult {
     let data = tempfile::tempdir()?;
     let offer = offer("Quest", &[("a.bin", file(b"right"))])?;
+    let digest = Digest::of(b"right");
     let games = Games::open(data.path())?;
     let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
-    let received = transfer.receive("a.bin", 0, &mut &b"wrong"[..])?;
-    assert_eq!(received, Received::WrongDigest);
-    assert_eq!(transfer.missing()[0].offset, 0);
-    transfer.receive("a.bin", 0, &mut &b"wr"[..])?;
+    for wrong in [&b"wrong"[..], b"right and more"] {
+        write(&transfer, &digest, 0, wrong)?;
+        assert!(matches!(
+            transfer.received(&digest),
+            Err(Error::WrongDigest)
+        ));
+        assert_eq!(transfer.missing()[0].offset, 0);
+    }
+    write(&transfer, &digest, 0, b"wr")?;
     drop((transfer, games));
 
-    // The start came before a stop, so only the commit can tell.
+    // The start came before a stop, so only the whole file can tell.
     let games = Games::open(data.path())?;
     let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
-    let received = transfer.receive("a.bin", 2, &mut &b"ght"[..])?;
-    assert_eq!(received, Received::Whole);
+    write(&transfer, &digest, 2, b"ght")?;
     let lacking = Missing {
-        path: "a.bin".to_owned(),
+        digest,
         offset: 0,
         size: 5,
     };
@@ -246,6 +256,23 @@ fn a_file_with_a_wrong_digest_is_sent_again() -> TestResult {
     assert!(games.list()?.games.is_empty());
     send(&transfer, &[("a.bin", b"right")])?;
     assert_eq!(transfer.commit()?, Commit::Stored);
+    Ok(())
+}
+
+#[test]
+fn a_file_that_a_game_has_twice_comes_once() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let games = Games::open(data.path())?;
+    let entries = ["a.bin", "d/b.bin", "d/c.bin"].map(|path| (path, file(b"same")));
+    let offer = offer("Quest", &entries)?;
+    let transfer = accepted(games.offer(&offer, Purpose::Kept)?)?;
+    assert_eq!(transfer.missing().len(), 1);
+    send(&transfer, &[("", b"same")])?;
+    assert_eq!(transfer.commit()?, Commit::Stored);
+    for (path, _) in entries {
+        assert_eq!(read(&games, &offer.key(), path, 0)?, b"same");
+    }
+    assert!(games.verify(&offer.key())?);
     Ok(())
 }
 
@@ -259,7 +286,7 @@ fn a_name_that_is_another_on_this_disk_is_not_written_over() -> TestResult {
     let there = staging.join(incoming_name(&quest.key())).join("a.bin");
     fs::write(&there, b"b")?;
     assert!(matches!(
-        transfer.receive("a.bin", 0, &mut &b"a"[..]),
+        transfer.sink(&Digest::of(b"a"), 0),
         Err(Error::Io(_))
     ));
     assert_eq!(fs::read(there)?, b"b");
@@ -278,14 +305,18 @@ fn several_threads_send_the_files_of_a_game() -> TestResult {
     let received = std::thread::scope(|scope| {
         let senders: Vec<_> = files
             .iter()
-            .map(|(path, bytes)| {
+            .map(|(_, bytes)| {
                 let transfer = &transfer;
-                scope.spawn(move || transfer.receive(path, 0, &mut &bytes[..]))
+                scope.spawn(move || {
+                    let digest = Digest::of(bytes);
+                    write(transfer, &digest, 0, bytes)?;
+                    transfer.received(&digest)
+                })
             })
             .collect();
         senders
             .into_iter()
-            .all(|sender| matches!(sender.join(), Ok(Ok(Received::Whole))))
+            .all(|sender| matches!(sender.join(), Ok(Ok(()))))
     });
     assert!(received);
     assert_eq!(transfer.commit()?, Commit::Stored);
@@ -304,7 +335,8 @@ fn one_console_at_a_time_sends_a_version() -> TestResult {
     ));
     let newer = offer("Quest", &[("a.bin", file(b"b"))])?;
     accepted(games.offer(&newer, Purpose::Kept)?)?;
-    transfer.forget()?;
+    drop(transfer);
+    games.discard(&quest.key())?;
     accepted(games.offer(&quest, Purpose::Kept)?)?;
     Ok(())
 }
@@ -319,8 +351,7 @@ fn versions_of_a_game_stand_side_by_side_and_share_their_files() -> TestResult {
         &[("v.txt", file(b"2")), ("d/big.bin", file(b"big"))],
     )?;
     let transfer = accepted(games.offer(&update, Purpose::Kept)?)?;
-    let missing: Vec<_> = transfer.missing().into_iter().map(|m| m.path).collect();
-    assert_eq!(missing, ["v.txt"]);
+    assert_eq!(missing(&transfer), BTreeSet::from([Digest::of(b"2")]));
     send(&transfer, &[("v.txt", b"2")])?;
     assert_eq!(transfer.commit()?, Commit::Stored);
 
@@ -332,13 +363,18 @@ fn versions_of_a_game_stand_side_by_side_and_share_their_files() -> TestResult {
     assert_eq!(keys(&games)?, [update.key()]);
     assert_eq!(read(&games, &update.key(), "d/big.bin", 0)?, b"big");
 
-    // What was added counts too, even when the files are the same.
-    let added = Offer {
-        additions: Some("a patch".to_owned()),
-        ..update.clone()
-    };
-    assert_ne!(added.key().version, update.key().version);
-    assert_eq!(update.key().version, update.contents.digest());
+    // The files alone make a version, whatever is said of them.
+    let mut added = update.clone();
+    added
+        .additions
+        .insert("patches".to_owned(), "a patch".into());
+    assert_eq!(added.key().version, update.contents.digest());
+    drop(transfer);
+    assert!(matches!(
+        games.offer(&added, Purpose::Kept)?,
+        Answer::AlreadyHere
+    ));
+    assert_eq!(games.contents(&update.key())?.1, added.additions);
     Ok(())
 }
 
@@ -420,11 +456,17 @@ fn what_no_disk_should_get_is_refused() -> TestResult {
         offer.game.system = system.to_owned();
         assert_eq!(refusal(&offer)?, Some(Refusal::System), "{system:?}");
     }
-    let offer = Offer {
-        cover: Some(b"<svg/>".to_vec()),
-        ..good
+    let Entry::File { digest, .. } = file(b"a") else {
+        return Err("not a file".into());
     };
-    assert_eq!(refusal(&offer)?, Some(Refusal::Cover));
+    let longer = Entry::File {
+        digest,
+        size: 2,
+        is_executable: false,
+        meaning: None,
+    };
+    let two = offer("Quest", &[("a", file(b"a")), ("b", longer)])?;
+    assert_eq!(refusal(&two)?, Some(Refusal::TwoSizes(digest)));
     assert!(is_empty(&data.path().join("games"))?);
     Ok(())
 }
@@ -446,7 +488,7 @@ fn nothing_is_reached_through_a_link() -> TestResult {
     fs::remove_dir(staging.join("d"))?;
     symlink(outside.path(), staging.join("d"))?;
     fs::remove_file(outside.path().join("a.bin"))?;
-    assert!(transfer.receive("d/a.bin", 0, &mut &b"a"[..]).is_err());
+    assert!(transfer.sink(&Digest::of(b"a"), 0).is_err());
     assert!(is_empty(outside.path())?);
     drop(transfer);
     let transfer = accepted(games.offer(&quest, Purpose::Kept)?)?;
@@ -497,7 +539,7 @@ fn a_game_that_does_not_fit_is_refused() -> TestResult {
     // Two that fit apart and not together: the first counts while it is under way.
     let most = disk::room(data.path())? / 3 * 2;
     let first = accepted(games.offer(&of_size("First", most)?, Purpose::Kept)?)?;
-    first.receive("a.bin", 0, &mut &b"some"[..])?;
+    write(&first, &Digest::of(b"First"), 0, b"some")?;
     let second = of_size("Second", most)?;
     let Answer::NoRoom { needed, room } = games.offer(&second, Purpose::Kept)? else {
         return Err("more than fits was accepted".into());
@@ -514,16 +556,18 @@ fn what_transfers_need_follows_what_came() -> TestResult {
     let games = Games::open(data.path())?;
     let quest = offer("Quest", &[("a.bin", file(b"right")), ("b.bin", file(b"b"))])?;
     let transfer = accepted(games.offer(&quest, Purpose::Kept)?)?;
+    let block = games.0.block;
     let owed = || {
         let state = games.state();
         let owed = state.claims.get(&quest.key());
-        owed.map(|owed| owed.load(Ordering::Relaxed))
+        owed.map(|owed| owed.bytes(block))
     };
-    let block = games.0.block;
     assert_eq!(owed(), Some(2 * block));
-    transfer.receive("a.bin", 0, &mut &b"wr"[..])?;
+    let digest = Digest::of(b"right");
+    write(&transfer, &digest, 0, b"wr")?;
     assert_eq!(owed(), Some(2 * block - 2));
-    transfer.receive("a.bin", 2, &mut &b"ong"[..])?;
+    write(&transfer, &digest, 2, b"ong")?;
+    assert!(transfer.received(&digest).is_err());
     assert_eq!(owed(), Some(2 * block));
     send(&transfer, &[("a.bin", b"right"), ("b.bin", b"b")])?;
     assert_eq!(owed(), Some(0));
@@ -536,6 +580,10 @@ fn what_transfers_need_follows_what_came() -> TestResult {
 fn the_oldest_leftovers_make_room_first() {
     let leftover = |age: u64, taken: u64| Leftover {
         since: UNIX_EPOCH + Duration::from_secs(age),
+        key: GameKey {
+            id: GameId::from_digest([7; 32]),
+            version: Digest::of(b""),
+        },
         path: PathBuf::from(age.to_string()),
         taken,
     };
@@ -638,12 +686,12 @@ fn a_passing_game_stays_once_a_player_sends_it() -> TestResult {
     pass(&quest)?;
     let before = games.list()?.revision;
     quest.game.title = "Quest Remade".to_owned();
-    quest.cover = Some(PNG.to_owned());
     assert!(matches!(
         games.offer(&quest, Purpose::Kept)?,
         Answer::AlreadyHere
     ));
     assert_ne!(games.list()?.revision, before);
+    games.set_cover(&key, PNG)?;
     assert!(matches!(
         games.offer(&quest, Purpose::Passing)?,
         Answer::AlreadyHere
@@ -665,7 +713,7 @@ fn a_request_withdrawn_takes_what_came_with_it() -> TestResult {
     let quest = offer("Quest", &[("a.bin", file(b"abc"))])?;
     let key = quest.key();
     let transfer = accepted(games.offer(&quest, Purpose::Passing)?)?;
-    transfer.receive("a.bin", 0, &mut &b"a"[..])?;
+    write(&transfer, &Digest::of(b"abc"), 0, b"a")?;
     assert!(!games.forget_passing(&key)?);
     drop(transfer);
     assert!(games.forget_passing(&key)?);
@@ -699,8 +747,9 @@ fn a_transfer_cut_at_any_step_goes_on_or_leaves_nothing() -> TestResult {
     // Step 3: one file there, the other cut, and bytes that never reached the disk.
     let games = Games::open(data.path())?;
     let transfer = accepted(games.offer(&quest, Purpose::Kept)?)?;
-    transfer.receive("a.bin", 0, &mut &b"first"[..])?;
-    transfer.receive("d/b.bin", 0, &mut &b"sec"[..])?;
+    write(&transfer, &Digest::of(b"first"), 0, b"first")?;
+    transfer.received(&Digest::of(b"first"))?;
+    write(&transfer, &Digest::of(b"second"), 0, b"sec")?;
     drop((transfer, games));
     fs::write(staging.join("a.bin"), [0; 5])?;
     let games = Games::open(data.path())?;
@@ -710,7 +759,7 @@ fn a_transfer_cut_at_any_step_goes_on_or_leaves_nothing() -> TestResult {
     let Commit::Missing(missing) = transfer.commit()? else {
         return Err("a file of zeros was accepted".into());
     };
-    assert_eq!(missing[0].path, "a.bin");
+    assert_eq!(missing[0].digest, Digest::of(b"first"));
     send(&transfer, &files)?;
     assert_eq!(transfer.commit()?, Commit::Stored);
     drop((transfer, games));
