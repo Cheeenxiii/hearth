@@ -7,7 +7,7 @@ ProtectVersion=%A
 [Source]
 Type=url-file
 Path=file:///run/hearth/update
-MatchPattern=%M_@v.efi
+MatchPattern=%M_@v.%a.efi
 
 [Target]
 Type=regular-file

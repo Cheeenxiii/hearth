@@ -311,6 +311,27 @@
     </message>
 </context>
 <context>
+    <name>DeleteSaveDialog</name>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the save.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete the save of %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Supprimer la sauvegarde de %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be recovered.</source>
+        <translation>Elle ne pourra pas être récupérée.</translation>
+    </message>
+    <message>
+        <source>Delete the save of an unknown game?</source>
+        <translation>Supprimer la sauvegarde d’un jeu inconnu&#xa0;?</translation>
+    </message>
+</context>
+<context>
     <name>DiscMenu</name>
     <message>
         <source>Back</source>
@@ -507,6 +528,23 @@
     </message>
 </context>
 <context>
+    <name>ForgetDriveDialog</name>
+    <message>
+        <source>Forget</source>
+        <extracomment>Makes the console forget a drive.</extracomment>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <extracomment>%1 is the name of a drive, such as &quot;Samsung T7&quot;.</extracomment>
+        <translation>Oublier %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Its games will be removed from this console. Their saves are kept.</source>
+        <translation>Ses jeux seront retirés de la console. Leurs sauvegardes sont conservées.</translation>
+    </message>
+</context>
+<context>
     <name>ForgetNetworkDialog</name>
     <message>
         <source>Forget</source>
@@ -628,6 +666,10 @@
         <translation>Taille</translation>
     </message>
     <message>
+        <source>Runs slower than it should on this console</source>
+        <translation>Tourne plus lentement que prévu sur cette console</translation>
+    </message>
+    <message>
         <source>Back</source>
         <translation>Retour</translation>
     </message>
@@ -684,6 +726,10 @@
     <message>
         <source>Back</source>
         <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
     </message>
     <message>
         <source>Remove game</source>
@@ -771,6 +817,10 @@
     <message>
         <source>Already on the console</source>
         <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
     </message>
 </context>
 <context>
@@ -914,15 +964,6 @@
         <translation>Plusieurs clés USB sont branchées.</translation>
     </message>
     <message>
-        <source>On the USB drive “%1”. Choose the games to copy to the console.</source>
-        <extracomment>%1 is the name of the USB drive.</extracomment>
-        <translation>Sur la clé USB «&#xa0;%1&#xa0;». Choisissez les jeux à copier sur la console.</translation>
-    </message>
-    <message>
-        <source>Choose the games to copy from the USB drive to the console.</source>
-        <translation>Choisissez les jeux à copier de la clé USB vers la console.</translation>
-    </message>
-    <message>
         <source>Free space after import: %1</source>
         <extracomment>%1 is a size, such as &quot;1.3 GB&quot;.</extracomment>
         <translation>Espace libre après l’importation&#xa0;: %1</translation>
@@ -930,17 +971,6 @@
     <message>
         <source>Keep the USB drive connected until the end. You can go back home and play while games are copied.</source>
         <translation>Laissez la clé USB branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
-    </message>
-    <message numerus="yes">
-        <source>They are at the front of home. You can unplug the drive.</source>
-        <translation>
-            <numerusform>Vous le trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
-            <numerusform>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>You can unplug the drive.</source>
-        <translation>Vous pouvez débrancher la clé.</translation>
     </message>
     <message>
         <source>Plug the drive back in to import the rest.</source>
@@ -993,6 +1023,42 @@
         <source>OK</source>
         <extracomment>Closes a screen that has nothing more to do.</extracomment>
         <translation>OK</translation>
+    </message>
+    <message>
+        <source>The drive for games was removed</source>
+        <translation>Le disque de jeux a été retiré</translation>
+    </message>
+    <message>
+        <source>The drive for games is full</source>
+        <translation>Le disque de jeux est plein</translation>
+    </message>
+    <message>
+        <source>On the USB drive “%1”. Choose the games to import.</source>
+        <extracomment>%1 is the name of the USB drive.</extracomment>
+        <translation>Sur la clé USB «&#xa0;%1&#xa0;». Choisissez les jeux à importer.</translation>
+    </message>
+    <message>
+        <source>Choose the games to import from the USB drive.</source>
+        <translation>Choisissez les jeux à importer depuis la clé USB.</translation>
+    </message>
+    <message>
+        <source>Keep both drives connected until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé USB et le disque de jeux branchés jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+    </message>
+    <message>
+        <source>Connect it again to import the rest.</source>
+        <translation>Rebranchez-le pour importer les autres.</translation>
+    </message>
+    <message numerus="yes">
+        <source>They are at the front of home. You can unplug the USB drive.</source>
+        <translation>
+            <numerusform>Vous le trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+            <numerusform>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You can unplug the USB drive.</source>
+        <translation>Vous pouvez débrancher la clé.</translation>
     </message>
 </context>
 <context>
@@ -1244,6 +1310,11 @@
         <source>Searching…</source>
         <translation>Recherche…</translation>
     </message>
+    <message>
+        <source>Tap to close.</source>
+        <extracomment>Closes the message of a missing controller.</extracomment>
+        <translation>Touchez l’écran pour fermer.</translation>
+    </message>
 </context>
 <context>
     <name>PairingStage</name>
@@ -1358,6 +1429,27 @@
         <source>Restarting or powering off closes %1.</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Redémarrer ou éteindre la console ferme %1.</translation>
+    </message>
+</context>
+<context>
+    <name>PrepareDriveDialog</name>
+    <message>
+        <source>Erase</source>
+        <extracomment>A button: erases a drive.</extracomment>
+        <translation>Effacer</translation>
+    </message>
+    <message>
+        <source>Erase %1 to keep games on it?</source>
+        <extracomment>%1 is the name of a drive, such as &quot;Samsung T7&quot;.</extracomment>
+        <translation>Effacer %1 pour y garder des jeux&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Everything on it will be erased.</source>
+        <translation>Tout son contenu sera effacé.</translation>
+    </message>
+    <message>
+        <source>It holds games that this console doesn&apos;t know. Everything on it will be erased.</source>
+        <translation>Il contient des jeux que cette console ne connaît pas. Tout son contenu sera effacé.</translation>
     </message>
 </context>
 <context>
@@ -1898,6 +1990,116 @@
         <extracomment>The header of the headphones and speakers paired.</extracomment>
         <translation>Casques</translation>
     </message>
+    <message>
+        <source>Storage</source>
+        <extracomment>The section of the settings about the room left on the console.</extracomment>
+        <translation>Stockage</translation>
+    </message>
+    <message>
+        <source>Games on the console</source>
+        <translation>Jeux sur la console</translation>
+    </message>
+    <message>
+        <source>Saves</source>
+        <extracomment>The saves of the games, in a list of what fills the storage.</extracomment>
+        <translation>Sauvegardes</translation>
+    </message>
+    <message>
+        <source>Saves without a game</source>
+        <extracomment>The saves of the games that were removed from the console.</extracomment>
+        <translation>Sauvegardes sans jeu</translation>
+    </message>
+    <message>
+        <source>System and other data</source>
+        <translation>Système et autres données</translation>
+    </message>
+    <message>
+        <source>Free space</source>
+        <translation>Espace libre</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · %Ln games</source>
+        <extracomment>%1 is the size of the games, such as &quot;42 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>%1 · %Ln&#xa0;jeu</numerusform>
+            <numerusform>%1 · %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln saves · %1</source>
+        <extracomment>%1 is the size of the saves, such as &quot;36 MB&quot;.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;sauvegarde · %1</numerusform>
+            <numerusform>%Ln&#xa0;sauvegardes · %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Calcul…</translation>
+    </message>
+    <message>
+        <source>Games, largest first. Choose one to remove it.</source>
+        <translation>Jeux, du plus gros au plus petit. Choisissez-en un pour le supprimer.</translation>
+    </message>
+    <message>
+        <source>Unknown game</source>
+        <extracomment>A save whose game is not on the console, and whose title is lost.</extracomment>
+        <translation>Jeu inconnu</translation>
+    </message>
+    <message>
+        <source>New games go to</source>
+        <extracomment>Where the games that the player adds are kept: on the console or on a drive.</extracomment>
+        <translation>Nouveaux jeux</translation>
+    </message>
+    <message>
+        <source>Erases the drive, then keeps games on it. Saves stay on the console.</source>
+        <translation>Efface le disque, puis y garde des jeux. Les sauvegardes restent sur la console.</translation>
+    </message>
+    <message>
+        <source>This console</source>
+        <extracomment>Where new games are kept: on this console.</extracomment>
+        <translation>Cette console</translation>
+    </message>
+    <message>
+        <source>Preparing…</source>
+        <extracomment>A drive is being erased to keep games.</extracomment>
+        <translation>Préparation…</translation>
+    </message>
+    <message>
+        <source>%1 free</source>
+        <extracomment>%1 is what is free on a drive, such as &quot;42 GB&quot;.</extracomment>
+        <translation>%1 libres</translation>
+    </message>
+    <message>
+        <source>Eject</source>
+        <extracomment>Makes a drive safe to remove.</extracomment>
+        <translation>Éjecter</translation>
+    </message>
+    <message>
+        <source>Forget this drive</source>
+        <translation>Oublier ce disque</translation>
+    </message>
+    <message>
+        <source>Drives for games</source>
+        <translation>Disques de jeux</translation>
+    </message>
+    <message>
+        <source>Keep games on another drive</source>
+        <extracomment>The header of the disks that can be erased to keep games.</extracomment>
+        <translation>Garder des jeux sur un autre disque</translation>
+    </message>
+    <message>
+        <source>Connect the drive to play its games.</source>
+        <translation>Branchez le disque pour jouer à ses jeux.</translation>
+    </message>
+    <message>
+        <source>Can&apos;t be read</source>
+        <translation>Illisible</translation>
+    </message>
+    <message>
+        <source>This drive can&apos;t be read. To use it again, forget it, then erase it.</source>
+        <translation>Ce disque est illisible. Pour le réutiliser, oubliez-le, puis effacez-le.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -1913,6 +2115,22 @@
     <message>
         <source>Games already copied stay on the console.</source>
         <translation>Les jeux déjà copiés restent sur la console.</translation>
+    </message>
+</context>
+<context>
+    <name>StorageUsage</name>
+    <message>
+        <source>%1 used of %2</source>
+        <extracomment>Two sizes, such as &quot;420 GB used of 512 GB&quot;.</extracomment>
+        <translation>%1 utilisés sur %2</translation>
+    </message>
+    <message>
+        <source>Storage is full. Games can&apos;t save until you make room.</source>
+        <translation>Le stockage est plein. Les jeux ne peuvent plus sauvegarder tant que vous ne libérez pas de place.</translation>
+    </message>
+    <message>
+        <source>Storage is almost full. Remove games you no longer play.</source>
+        <translation>Le stockage est presque plein. Supprimez les jeux auxquels vous ne jouez plus.</translation>
     </message>
 </context>
 <context>
@@ -2387,10 +2605,6 @@
         <translation>Disposition d’origine</translation>
     </message>
     <message>
-        <source>Not enough space on the console</source>
-        <translation>Pas assez d’espace sur la console</translation>
-    </message>
-    <message>
         <source>%1 (%2)</source>
         <extracomment>A time zone: %1 is a city and %2 its offset, &quot;Paris (UTC+01:00)&quot;.</extracomment>
         <translation>%1 (%2)</translation>
@@ -2701,6 +2915,10 @@
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
     </message>
     <message>
+        <source>This console can&apos;t run this game</source>
+        <translation>Cette console ne peut pas lancer ce jeu</translation>
+    </message>
+    <message>
         <source>The network sets the clock</source>
         <translation>Le réseau règle l’horloge</translation>
     </message>
@@ -2738,6 +2956,66 @@
         <source>About %1</source>
         <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
         <translation>Environ %1</translation>
+    </message>
+    <message>
+        <source>Close %1 first</source>
+        <extracomment>Why the open game can&apos;t be removed, or its drive ejected: %1 is its title.</extracomment>
+        <translation>Fermez d’abord %1</translation>
+    </message>
+    <message>
+        <source>The save couldn&apos;t be deleted</source>
+        <translation>Impossible de supprimer la sauvegarde</translation>
+    </message>
+    <message>
+        <source>Unnamed drive</source>
+        <extracomment>A disk that does not say its name.</extracomment>
+        <translation>Disque sans nom</translation>
+    </message>
+    <message>
+        <source>%1 was closed because its drive was removed</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 a été fermé, car son disque a été retiré</translation>
+    </message>
+    <message>
+        <source>Connect the drive this game is on to play it</source>
+        <translation>Branchez le disque de ce jeu pour y jouer</translation>
+    </message>
+    <message>
+        <source>Connect the drive %1 to play this game</source>
+        <extracomment>%1 is the name of a drive, such as &quot;Samsung T7&quot;.</extracomment>
+        <translation>Branchez le disque %1 pour jouer à ce jeu</translation>
+    </message>
+    <message>
+        <source>The drive is ready, and new games go to it</source>
+        <translation>Le disque est prêt et recevra les nouveaux jeux</translation>
+    </message>
+    <message>
+        <source>The drive couldn&apos;t be prepared for games</source>
+        <translation>Impossible de préparer le disque pour des jeux</translation>
+    </message>
+    <message>
+        <source>The drive can be removed now</source>
+        <translation>Vous pouvez retirer le disque</translation>
+    </message>
+    <message>
+        <source>The drive couldn&apos;t be ejected</source>
+        <translation>Impossible d’éjecter le disque</translation>
+    </message>
+    <message>
+        <source>The drive couldn&apos;t be forgotten</source>
+        <translation>Impossible d’oublier le disque</translation>
+    </message>
+    <message>
+        <source>The games on the drive can&apos;t be read</source>
+        <translation>Les jeux du disque sont illisibles</translation>
+    </message>
+    <message>
+        <source>Wait until the drive is ready</source>
+        <translation>Attendez que le disque soit prêt</translation>
+    </message>
+    <message>
+        <source>Not enough space for these games</source>
+        <translation>Pas assez d’espace pour ces jeux</translation>
     </message>
 </context>
 <context>

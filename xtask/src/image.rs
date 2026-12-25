@@ -74,11 +74,13 @@ pub fn run(args: &Args) -> Result<()> {
         args.variant,
         family,
         None,
+        None,
     )
 }
 
-/// Builds the image, that of `family` if there is one, into `output_dir`, as `version` instead of the one in
-/// `image/mkosi.version` if there is one.
+/// Builds the image, that of `family` if there is one, into `output_dir`, as `version` instead of
+/// the one in `image/mkosi.version` if there is one. The system accepts the updates signed with a
+/// key of `update_keyring`, or with the test key without one.
 pub fn build(
     root: &Path,
     output_dir: &Path,
@@ -86,6 +88,7 @@ pub fn build(
     variant: Variant,
     family: Option<&str>,
     version: Option<&str>,
+    update_keyring: Option<&Path>,
 ) -> Result<()> {
     let image_dir = root.join("image");
 
@@ -102,7 +105,7 @@ pub fn build(
         Family::open(root, family)?.build(&databases.distribution)?;
     }
     let generated = root.join(GENERATED_TREE);
-    update::export_key(root, &generated)?;
+    update::install_keyring(root, &generated, update_keyring)?;
     let boot_key = BootKey::open(root)?;
     // The partitions' file names hold their UUIDs, so an earlier build's would stay.
     recreate_dir(output_dir)?;

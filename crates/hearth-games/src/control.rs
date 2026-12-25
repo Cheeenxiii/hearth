@@ -47,6 +47,30 @@ pub(crate) trait Game1 {
 
     #[zbus(property)]
     fn disc_error(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn speed(&self) -> zbus::Result<String>;
+
+    #[zbus(property)]
+    fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
+}
+
+/// Whether the console keeps up with a game, by the last times that it was played.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Speed {
+    InTime,
+    Slow,
+}
+
+impl Speed {
+    /// Reads the `Speed` property: `None` while the engine cannot tell.
+    pub(crate) fn from_property(value: &str) -> Option<Self> {
+        match value {
+            "in-time" => Some(Self::InTime),
+            "slow" => Some(Self::Slow),
+            _ => None,
+        }
+    }
 }
 
 /// Why the engine's last attempt to write the game's save failed. The game keeps running
@@ -85,6 +109,13 @@ pub struct DiscDrive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_speed_property() {
+        assert_eq!(Speed::from_property(""), None);
+        assert_eq!(Speed::from_property("in-time"), Some(Speed::InTime));
+        assert_eq!(Speed::from_property("slow"), Some(Speed::Slow));
+    }
 
     #[test]
     fn reads_the_save_error_property() {

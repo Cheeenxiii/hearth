@@ -47,6 +47,7 @@ mod video {
     pub mod headless;
     pub mod layout;
     pub mod split;
+    pub mod timer;
 }
 // The paths below are relative to this file rather than to a directory.
 #[path = "."]
@@ -61,7 +62,7 @@ mod input {
     #[path = "../../src/input/pad.rs"]
     pub mod pad;
 
-    pub use layout::Position;
+    pub use layout::{Button, Position};
     pub use pad::{Pad, Stick};
 }
 #[path = "../support/mod.rs"]

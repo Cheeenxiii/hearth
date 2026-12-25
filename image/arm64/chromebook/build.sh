@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds what the firmware of a Chromebook with a Snapdragon 7c starts, and
 # installs it into the image: U-Boot (GPL-2.0) with the device trees of
-# these machines, in the format of a ChromeOS kernel (ADR 0057). Called by
+# these machines, in the format of a ChromeOS kernel (ADR 0082). Called by
 # third-party.sh.
 #
 # The firmware picks the device tree of the machine, completes it, and passes it

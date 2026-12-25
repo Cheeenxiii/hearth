@@ -214,6 +214,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             IMPORTED_PACKAGE,
             DAMAGED_PACKAGE,
         ],
+        Scenario::GamesDrive => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::WindowsGame => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -231,7 +232,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rescue
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => &[],
+        | Scenario::NoSession
+        | Scenario::SelfTest => &[],
     }
 }
 
@@ -355,11 +357,12 @@ RemainAfterExit=yes
 ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /var/lib/hearth/library /run/hearthvm/
 ";
 
-/// System unit of the scenarios that use a gamepad: plugs a USB gamepad into a virtual
-/// host controller of the guest once InputPlumber runs, and replays a recording through it or
-/// drives the console with it. Play lasts minutes, so the start has no time limit. An update
-/// is applied in every boot until the new version starts, but once in rollback. The restart
-/// that a drive ends with may stop it right after its last press, which is not a failure.
+/// System unit of the scenarios that use a gamepad: plugs a USB gamepad into a virtual host
+/// controller of the guest and replays a recording through it or drives the console with it.
+/// The gamepad stays plugged in once that is done: like the saves' unit, this one starts before
+/// the player's user manager and stops after it. Unplugged while the console stops, it would
+/// make the compositor set an intercept mode that InputPlumber refuses without polkit. An
+/// update is applied in every boot until the new version starts, but once in rollback.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     let mut options = String::new();
     if machine.controllers > 0 {
@@ -378,6 +381,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
@@ -410,13 +414,10 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
 {condition}RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
-Wants=inputplumber.service
-After=inputplumber.service
+Before=hearth-session.service user@1000.service
 
 [Service]
-Type=oneshot
-TimeoutStartSec=infinity
-SuccessExitStatus=SIGTERM
+Type=exec
 ExecStartPre=/usr/bin/modprobe --all usbip-vudc vhci-hcd libcomposite usb_f_fs
 {before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
@@ -626,19 +627,20 @@ ExecStart=/usr/bin/rm /run/hearth/vm-restart-network
 ExecStart=/usr/bin/systemctl restart NetworkManager.service
 ";
 
-/// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
-/// which `bluetooth.py` emulates on the host.
+/// System unit of the wireless scenario: the Bluetooth adapter that `bluetooth.py` emulates on
+/// the host, behind a USB serial converter.
 const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
 
 const ADAPTER_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Bluetooth adapter on a serial port (VM wireless scenario)
+Description=Bluetooth adapter behind a USB serial converter (VM wireless scenario)
 ConditionPathExists=!/etc/initrd-release
 RequiresMountsFor=/run/payload
 
 [Service]
 Type=exec
-ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
+ExecStartPre=/usr/bin/udevadm wait --timeout=60 /dev/ttyUSB0
+ExecStart=/run/payload/radios/btattach --bredr /dev/ttyUSB0 --protocol h4 --speed 115200
 ";
 
 /// Drop-in of the network services in the wireless scenario: they start only once the
@@ -949,7 +951,11 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
+        Scenario::Boot
+        | Scenario::Rescue
+        | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
+        | Scenario::SelfTest => {}
         Scenario::Services => credentials.extend([
             Credential::new(
                 format!("systemd.extra-unit.{SOUND_CARD_SERVICE}"),
@@ -1121,7 +1127,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
@@ -1281,7 +1287,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1296,7 +1302,8 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => {}
+        | Scenario::NoSession
+        | Scenario::SelfTest => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");
@@ -1554,6 +1561,7 @@ mod tests {
             (Scenario::Import, IMPORTED_COVER),
             (Scenario::Import, IMPORTED_PACKAGE),
             (Scenario::Import, DAMAGED_PACKAGE),
+            (Scenario::GamesDrive, TEST_ROM),
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),

@@ -76,7 +76,7 @@ impl Run {
                 self.record("windows-loopback", loopback);
                 let paused = self.freeze_and_resume(&game, &files.data("played")).await;
                 self.record("windows-pause", paused);
-                let stopped = self.stop_normally(&game).await;
+                let stopped = self.stop_saved(&game).await;
                 self.record("windows-stop", stopped);
             }
             Err(error) => {
@@ -130,7 +130,9 @@ impl Run {
             save_dir: &files.save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program_settings(),
         };
         let start = self.games.start(launch, std::future::pending());

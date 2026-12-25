@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     Candidate, DISC_READER, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt,
-    Interruption, Library, Play, Reason,
+    Interruption, Library, Place, Play, Reason,
 };
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
@@ -96,7 +96,8 @@ impl Console {
     }
 
     fn import(&self, games: &[Candidate]) -> ImportReport {
-        self.library.import(games, &Interrupt::new(), |_| {})
+        self.library
+            .import(games, Place::Console, &Interrupt::new(), |_| {})
     }
 
     fn import_all(&self) -> Result<ImportReport, Box<dyn std::error::Error>> {
@@ -276,16 +277,19 @@ fn a_failure_of_the_storage_ends_the_import() -> TestResult {
     }
     let contents = console.scan()?;
     let incoming = console.library_root.join("incoming");
-    let report = console
-        .library
-        .import(&contents.games, &Interrupt::new(), |event| {
+    let report = console.library.import(
+        &contents.games,
+        Place::Console,
+        &Interrupt::new(),
+        |event| {
             if let ImportEvent::Copying { index: 1, .. } = event {
                 // A file in its place refuses the staging directory.
                 let replaced =
                     fs::remove_dir_all(&incoming).and_then(|()| fs::write(&incoming, b""));
                 assert!(replaced.is_ok(), "{replaced:?}");
             }
-        });
+        },
+    );
     assert_eq!(report.end, ImportEnd::Completed);
     assert_eq!(report.imported, [id_of(b"a")]);
     let left: Vec<_> = report
@@ -335,15 +339,18 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
 
     let contents = console.scan()?;
     let mut events = Vec::new();
-    let report = console
-        .library
-        .import(&contents.games, &Interrupt::new(), |event| {
+    let report = console.library.import(
+        &contents.games,
+        Place::Console,
+        &Interrupt::new(),
+        |event| {
             events.push(match event {
                 ImportEvent::Copying { index, .. } => format!("copying {index}"),
                 ImportEvent::Progress { copied, total, .. } => format!("{copied}/{total}"),
                 ImportEvent::Imported(game) => format!("imported {}", game.id),
             });
-        });
+        },
+    );
     assert_eq!(report.end, ImportEnd::Completed);
     assert_eq!(report.imported.len(), 2);
     assert_eq!(
@@ -367,9 +374,12 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         .game(&id_of(zelda))?
         .ok_or("zelda not installed")?;
     assert_eq!(game.system, SystemId::Snes);
-    assert_eq!(fs::read(&game.content)?, zelda);
+    assert_eq!(fs::read(&game.reachable_files()?.content)?, zelda);
     assert_eq!(
-        game.content.extension().and_then(|e| e.to_str()),
+        game.reachable_files()?
+            .content
+            .extension()
+            .and_then(|e| e.to_str()),
         Some("sfc")
     );
     assert_eq!(game.cover, None);
@@ -436,7 +446,7 @@ fn zip_archives_contribute_each_game_they_hold() -> TestResult {
     assert_eq!(console.titles()?, ["Sonic", "Streets"]);
     let sonic = console.library.game(&id_of(b"sonic"))?.ok_or("sonic")?;
     assert_eq!(sonic.system, SystemId::Md);
-    assert_eq!(fs::read(sonic.content)?, b"sonic");
+    assert_eq!(fs::read(&sonic.reachable_files()?.content)?, b"sonic");
     Ok(())
 }
 
@@ -509,8 +519,8 @@ fn a_package_brings_its_title_and_cover() -> TestResult {
     assert_eq!(report.imported.len(), 1);
     let game = console.library.game(&id_of(b"cq"))?.ok_or("cq")?;
     assert_eq!(game.title, "Chrono Quest");
+    assert_eq!(fs::read(&game.reachable_files()?.content)?, b"cq");
     assert_eq!(fs::read(game.cover.ok_or("cover")?)?, PNG);
-    assert_eq!(fs::read(game.content)?, b"cq");
     Ok(())
 }
 
@@ -823,7 +833,11 @@ fn damaged_packages_never_panic_and_never_import_other_content() -> TestResult {
         console.put("cq.hearth", &bytes)?;
         console.import_all()?;
         for game in console.library.games()? {
-            assert_eq!(fs::read(&game.content)?, b"cq", "byte {at}");
+            assert_eq!(
+                fs::read(&game.reachable_files()?.content)?,
+                b"cq",
+                "byte {at}"
+            );
             assert!(console.library.remove(&game.id, |_| {})?);
         }
     }
@@ -842,14 +856,17 @@ fn the_games_of_an_import_are_added_at_the_same_time() -> TestResult {
     console.put("a.gba", b"a")?;
     console.put("b.gba", b"b")?;
     let contents = console.scan()?;
-    console
-        .library
-        .import(&contents.games, &Interrupt::new(), |event| {
+    console.library.import(
+        &contents.games,
+        Place::Console,
+        &Interrupt::new(),
+        |event| {
             if let ImportEvent::Copying { index: 1, .. } = event {
                 // Times are kept in whole seconds.
                 std::thread::sleep(Duration::from_millis(1_100));
             }
-        });
+        },
+    );
     let games = console.library.games()?;
     assert_eq!(games.len(), 2);
     assert_eq!(games[0].added, games[1].added);
@@ -865,7 +882,7 @@ fn stopping_discards_the_game_being_copied() -> TestResult {
     let interrupt = Interrupt::new();
     let report = console
         .library
-        .import(&contents.games, &interrupt, |event| {
+        .import(&contents.games, Place::Console, &interrupt, |event| {
             if let ImportEvent::Progress { copied, .. } = event
                 && copied > 1 << 20
             {
@@ -888,7 +905,7 @@ fn a_game_larger_than_the_free_space_is_skipped() -> TestResult {
     fs::File::options()
         .write(true)
         .open(console.drive.join("large.gba"))?
-        .set_len(console.library.free_space()?)?;
+        .set_len(console.library.free_space(Place::Console)?.ok_or("away")?)?;
     console.put("small.gba", b"small")?;
     let report = console.import_all()?;
     assert_eq!(report.end, ImportEnd::Completed);
@@ -948,7 +965,13 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
         last_played: Some(played),
     };
     assert_eq!(play, Some(kept));
-    let content = console.library.game(&id)?.ok_or("aw")?.content;
+    let content = console
+        .library
+        .game(&id)?
+        .ok_or("aw")?
+        .reachable_files()?
+        .content
+        .clone();
 
     assert!(console.library.remove(&id, |_| {})?);
     assert!(!console.library.remove(&id, |_| {})?);
@@ -993,7 +1016,7 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
     console.import_all()?;
     let b = console.library.game(&id_of(b"b"))?.ok_or("b")?;
     let console = console.reopen_after(|root| {
-        let game = b.content.parent().ok_or("no parent")?;
+        let game = b.reachable_files()?.content.parent().ok_or("no parent")?;
         fs::rename(game, root.join("incoming/removed"))?;
         Ok(())
     })?;
@@ -1030,7 +1053,13 @@ fn a_lost_database_never_deletes_games() -> TestResult {
     let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.import_all()?;
-    let content = console.library.game(&id_of(b"a"))?.ok_or("a")?.content;
+    let content = console
+        .library
+        .game(&id_of(b"a"))?
+        .ok_or("a")?
+        .reachable_files()?
+        .content
+        .clone();
     let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
     assert!(console.titles()?.is_empty());
     assert!(content.exists());
@@ -1055,7 +1084,7 @@ fn games_the_catalog_knows_survive_a_lost_database() -> TestResult {
     let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     fs::File::options()
         .write(true)
-        .open(&before.content)?
+        .open(&before.reachable_files()?.content)?
         .set_modified(written)?;
 
     let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
@@ -1550,7 +1579,7 @@ fn damage_anywhere_never_keeps_the_library_from_opening() -> TestResult {
                 library.current_profile()?.is_some(),
                 !library.profiles()?.is_empty()
             );
-            Ok(library.import(&new, &Interrupt::new(), |_| {}))
+            Ok(library.import(&new, Place::Console, &Interrupt::new(), |_| {}))
         });
         assert!(
             imported
@@ -1577,7 +1606,7 @@ fn a_database_of_a_newer_version_is_never_set_aside() -> TestResult {
             ))
         };
         database(root)?
-            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 4;")?;
+            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 5;")?;
         rewrite("(name TEXT) STRICT", "(name TEXT) TIMELESS")?;
         let before = fs::read(root.join("library.sqlite"))?;
         assert!(open(root, root).is_err());
@@ -1633,7 +1662,13 @@ fn a_game_the_catalog_does_not_know_is_read_once_and_looked_up_again() -> TestRe
     let console = Console::new()?;
     console.put("a.sfc", b"a")?;
     console.import_all()?;
-    let content = console.library.game(&id_of(b"a"))?.ok_or("a")?.content;
+    let content = console
+        .library
+        .game(&id_of(b"a"))?
+        .ok_or("a")?
+        .reachable_files()?
+        .content
+        .clone();
     let catalog = console.catalog.join("snes.dat");
     let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
     assert!(console.titles()?.is_empty());
@@ -1695,7 +1730,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         db.execute_batch(
             "ALTER TABLE games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
              CREATE TABLE collections (name TEXT PRIMARY KEY) STRICT;
-             PRAGMA user_version = 4;",
+             PRAGMA user_version = 5;",
         )?;
         db.execute(
             "INSERT INTO games (id, system, title, extension, size, added, installed)
@@ -1718,7 +1753,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         )?;
         assert!(installed);
         let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         Ok(())
     })?;
     Ok(())
@@ -1836,7 +1871,7 @@ fn a_drive_reported_removed_ends_the_import() -> TestResult {
     let interrupt = Interrupt::new();
     let report = console
         .library
-        .import(&contents.games, &interrupt, |event| {
+        .import(&contents.games, Place::Console, &interrupt, |event| {
             if let ImportEvent::Imported(_) = event {
                 interrupt.drive_removed();
             }
@@ -1875,7 +1910,9 @@ fn a_read_error_before_the_removal_is_reported_ends_the_import() -> TestResult {
     let (console, games) = unreadable_game()?;
     let interrupt = Interrupt::new();
     let report = removed_late(&interrupt, || {
-        console.library.import(&games, &interrupt, |_| {})
+        console
+            .library
+            .import(&games, Place::Console, &interrupt, |_| {})
     });
     assert_eq!(
         report.end,
@@ -2156,7 +2193,7 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
     })?;
     let games = console.library.games()?;
     for game in &games {
-        assert!(game.content.is_file());
+        assert!(game.reachable_files()?.content.is_file());
     }
     let directories = fs::read_dir(console.library_root.join("games"))?.count();
     assert_eq!(directories, games.len());
@@ -2186,6 +2223,6 @@ fn files_are_under_the_library_root() -> TestResult {
         .join("games")
         .join(id_of(b"a").to_string())
         .join("game.gba");
-    assert_eq!(game.content, expected);
+    assert_eq!(game.reachable_files()?.content, expected);
     Ok(())
 }

@@ -1,4 +1,4 @@
-# 0057: A Chromebook with a Snapdragon 7c starts through U-Boot
+# 0082: A Chromebook with a Snapdragon 7c starts through U-Boot
 
 Status: accepted (2026-12-24). Completes [0050](0050-an-image-for-64-bit-arm.md) for its first family. Not tried on a machine.
 

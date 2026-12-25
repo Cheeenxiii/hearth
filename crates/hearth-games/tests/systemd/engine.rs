@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
+use hearth_engine::unit::notify_stopping;
 use signal_hook::consts::{SIGTERM, SIGUSR1};
 use zbus::object_server::SignalEmitter;
 use zbus::{Guid, interface};
@@ -23,7 +24,7 @@ pub const REPORT: &str = "sandbox-report";
 /// Written to the save directory when `Pause` is received.
 pub const PAUSE_RECEIVED: &str = "pause-received";
 /// Holds the settings received last, in the save directory: the picture, the surround,
-/// whether the picture fills the screen, and the vibration.
+/// whether the picture fills the screen, the vibration, and whether the console works.
 pub const SETTINGS_RECEIVED: &str = "settings-received";
 /// The file the probe writes in its cache directory.
 pub const CACHE_FILE: &str = "cache-written";
@@ -40,6 +41,10 @@ pub struct Options {
     /// Ignore SIGTERM, and start a child that ignores it too.
     #[arg(long)]
     stubborn: bool,
+    /// Take this long to write the save after SIGTERM, as on a storage that must first take a
+    /// game being imported.
+    #[arg(long, default_value_t = 0)]
+    save_delay_ms: u64,
     /// Exit with this status before reporting ready.
     #[arg(long)]
     exit: Option<i32>,
@@ -86,6 +91,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
     let ignore_pause = options.ignore_pause;
     let save_dir = options.save_dir.clone();
+    let save_delay = Duration::from_millis(options.save_delay_ms);
     let play = Arc::new(Mutex::new(Play {
         paused: false,
         failure: options.save_error.clone(),
@@ -107,15 +113,15 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     thread::spawn(move || {
         if let Some(signal) = signals.forever().next() {
             if signal == SIGTERM {
-                // Best effort, like a real engine: systemd does not require it.
-                sd_notify::notify(&[sd_notify::NotifyState::Stopping]).ok();
+                notify_stopping();
+                thread::sleep(save_delay);
                 process::exit(if locked(&play).error.is_empty() { 0 } else { 7 });
             }
             process::exit(6);
         }
     });
 
-    thread::sleep(std::time::Duration::from_millis(options.ready_delay_ms));
+    thread::sleep(Duration::from_millis(options.ready_delay_ms));
     let mut ready = vec![sd_notify::NotifyState::Ready];
     ready.extend(
         options
@@ -333,6 +339,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
                 surround: String::new(),
                 fill_screen: false,
                 vibration: false,
+                console_busy: false,
             },
             play: Arc::clone(&play),
             disc: 1,
@@ -368,6 +375,7 @@ struct Settings {
     surround: String,
     fill_screen: bool,
     vibration: bool,
+    console_busy: bool,
 }
 
 impl Settings {
@@ -378,10 +386,11 @@ impl Settings {
             surround,
             fill_screen,
             vibration,
+            console_busy,
         } = self;
         fs::write(
             file,
-            format!("{picture} {surround} {fill_screen} {vibration}"),
+            format!("{picture} {surround} {fill_screen} {vibration} {console_busy}"),
         )
         .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
     }
@@ -487,6 +496,17 @@ impl Game1 {
         self.settings.write()
     }
 
+    #[zbus(property)]
+    fn console_busy(&self) -> bool {
+        self.settings.console_busy
+    }
+
+    #[zbus(property)]
+    fn set_console_busy(&mut self, value: bool) -> zbus::fdo::Result<()> {
+        self.settings.console_busy = value;
+        self.settings.write()
+    }
+
     #[zbus(property(emits_changed_signal = "const"))]
     fn discs(&self) -> u32 {
         2
@@ -505,5 +525,10 @@ impl Game1 {
     #[zbus(property)]
     fn disc_error(&self) -> bool {
         false
+    }
+
+    #[zbus(property)]
+    fn speed(&self) -> &str {
+        ""
     }
 }

@@ -104,6 +104,8 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// What it logs to ask the harness for a television unplugged, or plugged in.
 const UNPLUG_TELEVISION: &str = "unplug the television";
 const PLUG_TELEVISION: &str = "plug the television in";
+const UNPLUG_GAMES_DRIVE: &str = "unplug the drive for games";
+const PLUG_GAMES_DRIVE: &str = "plug the drive for games in";
 /// Start of what it logs to ask for a finger on a key of the on-screen keyboard; the row and
 /// the column of the key follow.
 const TOUCH_PREFIX: &str = "touch ";
@@ -147,7 +149,10 @@ const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 pub const HOME_IMPORTED_PICTURE: &str = "home-imported";
-const IMPORT_PICTURES: [&str; 2] = ["import", HOME_IMPORTED_PICTURE];
+const IMPORT_PICTURES: [&str; 3] = ["import", HOME_IMPORTED_PICTURE, "game-to-remove"];
+/// The pictures it asks for in the games drive scenario that show each another screen: the
+/// question before the drive is erased, then as in the import scenario.
+const GAMES_DRIVE_PICTURES: [&str; 3] = ["drive-to-erase", "import", HOME_IMPORTED_PICTURE];
 /// The pictures it asks for in the two screens scenario, with a button held: before the
 /// television is unplugged, while it is, and once it is plugged in again.
 pub const PANEL_ALONE_PICTURE: &str = "panel-alone";
@@ -247,6 +252,10 @@ pub enum Scenario {
     /// disk then boots as in `boot`, from its own system partition, in French, with the first
     /// boot past its choice of the language.
     Install,
+    /// The compositor boots as in `boot` from the self-test drive, on a machine whose internal
+    /// disk holds the same version. The drive then holds a report on the machine and its
+    /// start, and the disk is as it was.
+    SelfTest,
     /// With a gamepad, the player has the console erase everything from Settings while an
     /// update is being written; the same version then boots as in `boot`, without the
     /// player's data, and the player goes through the first boot again.
@@ -295,11 +304,19 @@ pub enum Scenario {
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
-    /// With a gamepad alone, the first boot of a console without games leads to the import of
-    /// those of a USB drive. A damaged package is refused; the first of the others shows on
-    /// home at once, with its cover, is played, and closed from quick access. After a restart
-    /// of the console, it finds its save, is played again, and ends as the console powers off.
+    /// With a gamepad alone, the first boot of a console without games, in which the player
+    /// chooses the language, the time zone and the time format, leads to the import of those of
+    /// a USB drive. A damaged package is refused; the first of the others shows on home at once,
+    /// with its cover, is played, closed from quick access, removed, and imported again from the
+    /// drive, which stayed plugged in. After a restart of the console, which kept these choices,
+    /// it finds its save, is played again, and ends as the console powers off.
     Import,
+    /// As `import`, but a second drive is plugged in and prepared for games from Settings
+    /// first, and the game goes to it. That drive is unplugged during play, which closes the
+    /// game. The console restarts without it, and asks for it when the player chooses the
+    /// game. Once it is back, the game finds its save and is played until the power key is
+    /// held.
+    GamesDrive,
     /// As `import`, but the drive holds the installer of a Windows game of several files, which
     /// draws with Direct3D: it is installed, and left for home and played on before it is
     /// closed.
@@ -314,7 +331,8 @@ pub enum Scenario {
     /// must have its own save, play time and last play date of the game.
     Profiles,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
-    /// comes back with the gamepad, and the player plays on and goes to home and back.
+    /// comes back with the gamepad, and the player plays on. The game then waits each time the
+    /// gamepad is unplugged, and goes on once it is back; last, a trip to home and back.
     InputPlumberKilled,
 }
 
@@ -335,6 +353,7 @@ impl Scenario {
                 | Self::RoundTrips
                 | Self::ShellKilled
                 | Self::Import
+                | Self::GamesDrive
                 | Self::WindowsGame
                 | Self::TwoDiscs
                 | Self::Profiles
@@ -363,12 +382,10 @@ impl Scenario {
 
     /// Whether the player imports the games of a USB drive.
     pub fn imports(self) -> bool {
-        matches!(self, Self::Import | Self::TwoDiscs | Self::WindowsGame)
-    }
-
-    /// Whether the player closes the game and restarts the console, then plays it again.
-    fn closes_the_game(self) -> bool {
-        matches!(self, Self::Import | Self::WindowsGame)
+        matches!(
+            self,
+            Self::Import | Self::GamesDrive | Self::TwoDiscs | Self::WindowsGame
+        )
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.
@@ -376,6 +393,7 @@ impl Scenario {
         match self {
             Self::RoundTrips | Self::WindowsGame => &ROUND_TRIP_PICTURES,
             Self::Import => &IMPORT_PICTURES,
+            Self::GamesDrive => &GAMES_DRIVE_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
             Self::TwoDiscs => &TWO_DISCS_PICTURES,
             Self::Profiles => &PROFILES_PICTURES,
@@ -409,13 +427,24 @@ impl Scenario {
     pub fn uses_usb_drive(self) -> bool {
         (self.updates() && self != Self::OnlineUpdate)
             || self.imports()
-            || matches!(self, Self::Services | Self::Install)
+            || self.starts_usb_drive()
+            || self == Self::Services
+    }
+
+    /// Whether the firmware starts the USB drive, as the internal disk has no boot files.
+    pub fn starts_usb_drive(self) -> bool {
+        matches!(self, Self::Install | Self::SelfTest)
+    }
+
+    /// Whether it plays a game, restarts the console and plays that game again.
+    pub fn plays_after_restart(self) -> bool {
+        matches!(self, Self::Import | Self::GamesDrive | Self::WindowsGame)
     }
 
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || self.closes_the_game()
+            || self.plays_after_restart()
             || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
@@ -986,7 +1015,7 @@ fn boot_and_unit(
 ///   reported the compositor and shell units started, with no other compositor process,
 ///   core dump, or failure, restart or second start of either unit, and once the report on
 ///   the machine is written and the compositor saw every controller built into the machine.
-///   It fails if that report does.
+///   It fails if that report does. Self-test passes as Boot does.
 /// - Crash passes once a process P1 showed every output and dumped core, and a later
 ///   process P2 showed every output, with each unit started twice, failed and restarted
 ///   at most once, and no third process: the shell, which loses its compositor, comes
@@ -1138,7 +1167,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 verdict => verdict,
             }
         }
-        Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::Boot | Scenario::SelfTest => session(machine, observations, &complete, 1),
         Scenario::NoSession => match observations.boots.as_slice() {
             [.., boot] if boot.last_resort => match observations.session_restarts {
                 SESSION_RESTARTS => Verdict::Passed,
@@ -1174,6 +1203,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Import
+        | Scenario::GamesDrive
         | Scenario::WindowsGame
         | Scenario::TwoDiscs
         | Scenario::Profiles
@@ -1182,7 +1212,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
-            if scenario.closes_the_game() {
+            if scenario.plays_after_restart() {
                 match observations.boot_ids.len() {
                     0 | 1 => return closed_before_restart(machine, observations, &complete),
                     2 => {}
@@ -1753,6 +1783,10 @@ pub enum Request<'a> {
     UnplugTelevision,
     /// `plug the television in`
     PlugTelevision,
+    /// `unplug the drive for games`
+    UnplugGamesDrive,
+    /// `plug the drive for games in`
+    PlugGamesDrive,
     /// `touch <row> <column>`: a finger on that key of the on-screen keyboard. The gamepad waits
     /// until the finger has left it.
     Touch { row: u8, column: u8 },
@@ -1764,6 +1798,8 @@ impl fmt::Display for Request<'_> {
             Self::Capture(name) => write!(f, "take the picture {name}"),
             Self::UnplugTelevision => f.write_str(UNPLUG_TELEVISION),
             Self::PlugTelevision => f.write_str(PLUG_TELEVISION),
+            Self::UnplugGamesDrive => f.write_str(UNPLUG_GAMES_DRIVE),
+            Self::PlugGamesDrive => f.write_str(PLUG_GAMES_DRIVE),
             Self::Touch { row, column } => write!(f, "{TOUCH_PREFIX}{row} {column}"),
         }
     }
@@ -1779,6 +1815,8 @@ pub fn request(entry: &Entry) -> Option<Request<'_>> {
     match entry.text("MESSAGE")? {
         UNPLUG_TELEVISION => Some(Request::UnplugTelevision),
         PLUG_TELEVISION => Some(Request::PlugTelevision),
+        UNPLUG_GAMES_DRIVE => Some(Request::UnplugGamesDrive),
+        PLUG_GAMES_DRIVE => Some(Request::PlugGamesDrive),
         message if let Some(key) = message.strip_prefix(TOUCH_PREFIX) => {
             let (row, column) = key.split_once(' ')?;
             Some(Request::Touch {
@@ -2619,6 +2657,16 @@ mod tests {
                 GAMEPAD_UNIT,
                 "plug the television in",
                 Some(Request::PlugTelevision),
+            ),
+            (
+                GAMEPAD_UNIT,
+                "unplug the drive for games",
+                Some(Request::UnplugGamesDrive),
+            ),
+            (
+                GAMEPAD_UNIT,
+                "plug the drive for games in",
+                Some(Request::PlugGamesDrive),
             ),
             (
                 GAMEPAD_UNIT,

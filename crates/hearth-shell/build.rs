@@ -14,12 +14,13 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 95] = [
+const QML_FILES: [&str; 100] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
+    "qml/Hearth/Shell/FirstFinger.qml",
     "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
@@ -50,6 +51,8 @@ const QML_FILES: [&str; 95] = [
     "qml/Hearth/Shell/AvatarGrid.qml",
     "qml/Hearth/Shell/WhoPlaysDialog.qml",
     "qml/Hearth/Shell/RemoveGameDialog.qml",
+    "qml/Hearth/Shell/DeleteSaveDialog.qml",
+    "qml/Hearth/Shell/StorageUsage.qml",
     "qml/Hearth/Shell/RemoveProfileDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
@@ -68,11 +71,13 @@ const QML_FILES: [&str; 95] = [
     "qml/Hearth/Shell/ControllerTestPage.qml",
     "qml/Hearth/Shell/PlayerOrderStage.qml",
     "qml/Hearth/Shell/ForgetDeviceDialog.qml",
+    "qml/Hearth/Shell/ForgetDriveDialog.qml",
     "qml/Hearth/Shell/PairingStage.qml",
     "qml/Hearth/Shell/CompareCodeDialog.qml",
     "qml/Hearth/Shell/TypeCodeDialog.qml",
     "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
+    "qml/Hearth/Shell/PrepareDriveDialog.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",

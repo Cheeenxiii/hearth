@@ -1,6 +1,6 @@
 # 0049: Updates over the network come from the latest release, by the path of the USB drive
 
-Status: accepted (2026-12-24), extends [0028](0028-updates-and-installation-by-systemd.md), amends [0036](0036-networkmanager-for-an-optional-network.md) (what a connection asks outside), carries out the network updates of [0020](0020-offline-first-and-player-engines.md)
+Status: accepted (2026-12-24), extends [0028](0028-updates-and-installation-by-systemd.md), amends [0036](0036-networkmanager-for-an-optional-network.md) (what a connection asks outside), carries out the network updates of [0020](0020-offline-first-and-player-engines.md), extended by [0060](0060-releases-signed-outside-ci.md) (what a release holds, for both processors)
 
 ## Context
 "Network and wireless" brings updates over the network, beside the USB drive, which stays the reference path. Record 0020 asks for systemd-sysupdate with an HTTPS source and the same signed images; record 0036 has a console ask nothing outside by itself once it is connected. Hearth has no server of its own.
@@ -26,12 +26,12 @@ The switch is named for updates in general, and one schedule in the shell's stat
 - A timer of systemd's with `systemd-sysupdate`: it would look during play, and the shell would have to learn what it found.
 - The files of the newest tested snapshot of `main` ([0033](0033-main-is-the-unstable-line.md)): artifacts of a run need an account to be downloaded and are kept for seven days. A channel for tests can be another component once snapshots have versions of their own.
 - One target whose address the shell changes: the transfers would have to be written at run time, with privileges.
-- Updates that carry only what changed: worth it once the size of a download is a complaint. The whole system is about 1.5 GB today.
+- Updates that carry only what changed: worth it once the size of a download is a complaint. The whole system is about 1.9 GB today.
 
 ## Consequences
 - Consoles find an update online once a first release is published, signed with the key in their image. That key is the project owner's and does not exist yet; until then GitHub has nothing to answer with, and the stage says that the console could not look.
-- A file of a release must stay under 2 GiB on GitHub. `/usr` is at about 1.4 GB; beyond the limit it has to be compressed further or moved elsewhere.
-- A release serves one processor: the kernel image and `SHA256SUMS` do not name theirs. Before images for ARM ([0050](0050-an-image-for-64-bit-arm.md)) are published too, the kernel image needs the processor in its name, and one signed list has to cover both.
+- A file of a release must stay under 2 GiB on GitHub. With Proton in it, `/usr` is at 2.3 GB, so the partitions of an update are compressed: 1.7 GB ([0060](0060-releases-signed-outside-ci.md)).
+- One release serves every processor: each file names its own, and one signed list covers them all ([0060](0060-releases-signed-outside-ci.md)).
 - The address is part of each version: should the repository move, GitHub's redirects must hold until every console has a version with the new one.
 - A console whose clock is far off refuses the certificate of the server, until the network sets it (issue 190).
 - A console that is on and connected tells GitHub its address about once a day, which the switch prevents. The request names neither the console nor its version.

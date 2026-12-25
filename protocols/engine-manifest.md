@@ -36,6 +36,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
+| `requires` | table | Optional. What the engine cannot do without; see [Requirements](#requirements). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
@@ -50,7 +51,9 @@ there, one per core, and the image installs each as
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
+| `{gpu}` | What the GPU and its driver call themselves, as `hearth-machine` read it, or `unknown`. |
 | `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
+| `{vulkan}` | Whether a driver offers Vulkan 1.1 or later, `true` or `false` as `hearth-machine` found, or `unknown`. |
 | `{language}` | The language of the shell, as a code such as `fr`. |
 | `{interface_size}` | The shell's setting "Interface size": `standard`, `large` or `larger`, which it draws at 1, 1.15 and 1.3 times. |
 | `{reduced_motion}` | The shell's setting "Reduced motion": `true` or `false`. |
@@ -105,7 +108,8 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 
 - `"--level", "<scale>:<key>=<value>"`, once for each size: the option that makes
   the core draw `<scale>` times the console's pixels in both directions. `exec` sets
-  no value for that option otherwise.
+  no value for that option otherwise. The core must take a lighter one in play, at its
+  next picture.
 - `"--pixel-power", "<number>"`: the power that a pixel of the game's picture takes, in
   thousands of operations a second. One number per system, measured on a real GPU
   or, until then, estimated.
@@ -113,10 +117,27 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 - `"--console-size", "<width>x<height>"`: the console's screen in its own pixels.
   That of a console with two is in `--screen`, below.
 
-`hearth-emu` reads the size of its windows before it loads the core. A game starts at
-the richest level that needs at most a quarter of the GPU's power, and at none
-richer than the smallest that covers the picture on every screen; when the power
-is unknown or no level fits, at the lightest. The log line `level chosen` tells which.
+`hearth-emu` reads the size of its windows before it loads the core. A game
+starts at the level that its last starts call for, or, when it was never played,
+the last games of its system. When nothing was measured, it starts at the
+richest level that needs at most a quarter of the GPU's power, or at the
+lightest when the power is unknown or no level fits. It never starts at one
+richer than the smallest that covers the picture on every screen. The log line
+`level chosen` tells which level it is.
+
+As the game is played, `hearth-emu` measures how many of its frames were shown
+and the time that the GPU took for each, and picks the level of the next start
+from them. A game goes down in play when it comes back from a pause, or at once
+when it is far behind because of the GPU; the log line is then `level lowered in
+play`. `hearth-emu` keeps its measurements per game, `HEARTH_GAME`, in the
+directory `levels` of `$CACHE_DIRECTORY`, in a file for each system, GPU,
+driver, build of the core and size of the picture.
+
+`hearth-pc` picks the size of the display that a Windows game is offered in the
+same way: 720, 1080, 1440 or 2160 lines, or the real display. It takes
+`"--gpu", "{gpu}"`, under which it keeps its measurements, `--gpu-power`,
+`--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`, Proton draws Direct3D with OpenGL.
+The log line is `size of display chosen`.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
@@ -204,9 +225,11 @@ toplevel of its own, which the compositor places
   button presses nothing else, and the game sees the right stick centred.
 - `"--stylus-shares-stick", "true"` (default `false`) is for a console with a
   stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
-  game has the stick until the button of `--stylus` takes the stylus out, and
-  has it again once the stylus is away. That console also has the triggers, so
-  its button is the left stick's: `"--stylus", "l3", "--stylus-shares-stick", "true"`.
+  game has the stick until the button of `--stylus` or a click of the stick
+  takes the stylus out, and has it again once the stylus is away, which another
+  click does at once. The click presses nothing else. That console also has the
+  triggers, so its button is the left stick's:
+  `"--stylus", "l3", "--stylus-shares-stick", "true"`.
 
 [Engine input](engine-input.md#touch) says how touch behaves. The core's own
 cursor, layouts and touch shortcuts must be off, with `--option` and
@@ -271,6 +294,25 @@ layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
 asks for the table of every system of the cores Hearth ships, and the cores'
 controls test compares it with what a game reads.
+
+## Requirements
+
+```toml
+[requires]
+opengl-es = "3.2"
+processor.x86_64 = ["sse4_1", "sse4_2"]
+```
+
+| Key | Meaning |
+|---|---|
+| `opengl-es` | The oldest version of OpenGL ES with which the engine draws. |
+| `processor` | By architecture, as Rust names it: the extensions of the processor that the engine is compiled for, as `/proc/cpuinfo` names them. |
+
+`hearth-machine` asks the driver and the kernel what the console has
+([ADR 0048](../docs/adr/0048-what-a-machine-can-run.md)). When something is
+missing, the shell says that the console cannot run the games of these systems
+and starts none. What could not be read refuses nothing. An engine lists only
+what it fails without on every game.
 
 ## Saves
 
@@ -437,13 +479,15 @@ The shell drives game units through the `hearth-games` library.
 
 The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
 since the default action does not apply to PID 1, and reaps any process it
-starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
-status 0. It does the same by itself when the game turns its console off, as a
-Nintendo DS game can, or goes back to the console's menu, as a Nintendo 3DS game
-can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where closing the game
-leads. A core that fails must crash instead, so that the
-player is told. It sends `STOPPING=1` before every exit that writes a
-save.
+starts. On SIGTERM it ends the game, sends `STOPPING=1`, then
+`EXTEND_TIMEOUT_USEC=` with one minute, writes its save and exits with status 0.
+The time is for the storage, which may first have to take everything else that
+is pending on it, such as a game being imported; without it, systemd kills the
+unit 5 s after the stop. The engine does the same by itself when the game turns
+its console off, as a Nintendo DS game can, or goes back to the console's menu,
+as a Nintendo 3DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back
+where closing the game leads. A core that fails must crash instead, so that the
+player is told. It sends both before every exit that writes a save.
 
 An engine that can tell that it still runs asks systemd to watch it: with
 `READY=1` it sends `WATCHDOG_USEC=<microseconds>`, then `WATCHDOG=1` from its
@@ -459,9 +503,8 @@ game that waits for it.
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
 exits with status 6. `hearth-pc` and `hearth-native` do the same with a
-connection that they open for that alone; each process of the game opens its own
-besides, so the end of one says nothing of the game, which is gone when its unit
-has ended.
+connection of their own; each process of the game opens one besides, so the end
+of one says nothing of the game, which is gone when its unit has ended.
 
 ## Sandbox
 
@@ -488,6 +531,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup. systemd leaves one file writable, the unit's own `memory.pressure` (`MemoryPressureWatch=`), through which a process only asks to be told of memory pressure |
 | New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
 | `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
+| `/media` | empty (`TemporaryFileSystem=`): the drives for games are mounted there, with the files of other games ([ADR 0057](../docs/adr/0057-games-on-a-second-drive.md)) |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |

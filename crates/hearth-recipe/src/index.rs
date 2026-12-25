@@ -5,8 +5,7 @@ use std::num::NonZeroU64;
 use serde::Deserialize;
 
 use crate::parse::{
-    RawKind, RecipeError, Result, digest, id, invalid, line, need, numbered, path, table, text,
-    unique,
+    RecipeError, Result, digest, id, invalid, line, need, numbered, path, table, text, unique,
 };
 use crate::{Kind, Text, is_id_of_hearth, is_named_hearth};
 
@@ -14,7 +13,7 @@ use crate::{Kind, Text, is_id_of_hearth, is_named_hearth};
 pub const INDEX: &str = "index.toml";
 
 /// Largest index, in bytes.
-const INDEX_LIMIT: usize = 1024 * 1024;
+pub const INDEX_LIMIT: u64 = 1024 * 1024;
 
 /// Recipes that one place publishes, as its `index.toml` describes them.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -55,53 +54,77 @@ struct RawListed {
     id: String,
     title: Text,
     #[serde(rename = "type")]
-    kind: RawKind,
+    kind: RawListedKind,
     revision: NonZeroU64,
     file: String,
     size: NonZeroU64,
     sha256: String,
 }
 
+/// What a place may publish.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum RawListedKind {
+    Game,
+    App,
+    /// One that this Hearth does not know: the rest of the index still holds.
+    #[serde(other)]
+    Unknown,
+}
+
+impl RawListedKind {
+    fn known(self) -> Option<Kind> {
+        match self {
+            Self::Game => Some(Kind::Game),
+            Self::App => Some(Kind::App),
+            Self::Unknown => None,
+        }
+    }
+}
+
 impl Index {
-    /// Reads the text of an `index.toml`. One with a number holds Hearth's own apps and
-    /// nothing else, and one without bears no name of Hearth's
+    /// Reads the text of an `index.toml`, but for the recipes of a type that this Hearth does
+    /// not know. One with a number holds Hearth's own apps and no game, and one without bears
+    /// no name of Hearth's
     /// ([ADR 0052](../../../docs/adr/0052-hearths-own-apps.md)). Whether Hearth published it
     /// is for its signature to tell.
     pub fn parse(text: &str) -> Result<Self> {
-        need(text.len() <= INDEX_LIMIT, || {
+        need(text.len() as u64 <= INDEX_LIMIT, || {
             format!("{INDEX} is over {INDEX_LIMIT} bytes")
         })?;
         let raw = RawIndex::deserialize(table(INDEX, text)?)
             .map_err(|error| RecipeError::Syntax(INDEX, error.to_string()))?;
-        let recipes = numbered("recipe", raw.recipe, RawListed::check)?;
         unique(
-            recipes.iter().map(|recipe| &recipe.id),
+            raw.recipe.iter().map(|recipe| &recipe.id),
             "two recipes have the id",
         )?;
-        let index = Self {
+        raw.check_owner()?;
+        let recipes = numbered("recipe", raw.recipe, RawListed::check)?;
+        Ok(Self {
             name: line("name", raw.name)?,
             number: raw.number.map(NonZeroU64::get),
-            recipes,
-        };
-        index.check_owner()?;
-        Ok(index)
+            recipes: recipes.into_iter().flatten().collect(),
+        })
     }
+}
 
+impl RawIndex {
     fn check_owner(&self) -> Result<()> {
         let is_hearths = self.number.is_some();
         need(is_hearths || !is_named_hearth(&self.name), || {
-            format!("only Hearth's own list may bear its name: {}", self.name)
+            format!("only Hearth's own list may bear its name: {:?}", self.name)
         })?;
-        for recipe in &self.recipes {
+        for recipe in &self.recipe {
             need(is_id_of_hearth(&recipe.id) == is_hearths, || {
                 format!(
                     "ids that start with hearth- are those of the numbered list, and of no \
-                     other: {}",
+                     other: {:?}",
                     recipe.id
                 )
             })?;
-            need(!is_hearths || recipe.kind == Kind::App, || {
-                format!("the numbered list is for apps: {}", recipe.id)
+            let is_game = matches!(recipe.kind, RawListedKind::Game);
+            need(!is_hearths || !is_game, || {
+                format!("the numbered list is for apps: {:?}", recipe.id)
             })?;
         }
         Ok(())
@@ -109,16 +132,21 @@ impl Index {
 }
 
 impl RawListed {
-    fn check(self, at: &str) -> Result<Listed> {
-        Ok(Listed {
-            id: id(&format!("{at}, id"), self.id)?,
-            title: text(&format!("{at}, title"), self.title)?,
-            kind: self.kind.into(),
+    /// None for one of an unknown type.
+    fn check(self, at: &str) -> Result<Option<Listed>> {
+        let id = id(&format!("{at}, id"), self.id)?;
+        let title = text(&format!("{at}, title"), self.title)?;
+        let file = path(&format!("{at}, file"), self.file)?;
+        let sha256 = digest(&self.sha256)
+            .ok_or_else(|| invalid(format!("{at}, sha256 is not 64 hexadecimal digits")))?;
+        Ok(self.kind.known().map(|kind| Listed {
+            id,
+            title,
+            kind,
             revision: self.revision.get(),
-            file: path(&format!("{at}, file"), self.file)?,
+            file,
             size: self.size.get(),
-            sha256: digest(&self.sha256)
-                .ok_or_else(|| invalid(format!("{at}, sha256 is not 64 hexadecimal digits")))?,
-        })
+            sha256,
+        }))
     }
 }

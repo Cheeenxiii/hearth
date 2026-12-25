@@ -5,7 +5,7 @@ ProtectVersion=%A
 [Source]
 Type=url-file
 Path=file:///run/hearth/update
-MatchPattern=%M_@v.usr-%a-verity.@u.raw
+MatchPattern=%M_@v.usr-%a-verity.@u.raw.zst
 
 [Target]
 Type=partition

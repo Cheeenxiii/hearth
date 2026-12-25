@@ -11,6 +11,7 @@
 //! centred: source pixel (x, y) covers screen pixels from (40 + 5x, 5y).
 
 mod hardware;
+mod levels;
 #[path = "../support/mod.rs"]
 mod support;
 mod test_core;
@@ -144,6 +145,17 @@ fn a_game_is_shown_and_heard() -> anyhow::Result<()> {
     );
     ensure!(rms(&tone) > 0.1, "the tone is missing: rms {}", rms(&tone));
     ensure!(is_the_tone(&tone), "the tone is not 1 kHz");
+    Ok(())
+}
+
+#[test]
+fn a_game_does_not_start_with_a_flash() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with(test_core::BLANK_CONTENT)?;
+    game.connect()?;
+    let first = session.capture_until(|f| shows_the_game(f) || source(f, 60, 40)[0] > 100)?;
+    ensure!(shows_the_game(&first), "white came before the game");
     Ok(())
 }
 

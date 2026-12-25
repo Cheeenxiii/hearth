@@ -10,12 +10,15 @@ pub mod layout;
 mod marker;
 mod original;
 mod pass;
+mod power_on;
 mod renderer;
 mod rendering;
 mod screen;
 mod screens;
 mod split;
+mod timer;
 
+pub use self::egl::{Description, Gpu};
 pub use self::hardware::CoreContext;
 pub use self::original::Cache;
 pub use self::rendering::{Game, Kind, frame_period};
@@ -31,8 +34,9 @@ use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};
 
-use self::egl::{Gpu, Surface};
+use self::egl::Surface;
 use self::marker::Marker;
+use self::power_on::PowerOn;
 use self::renderer::Renderer;
 use self::rendering::{Inputs, Level, Rendering, State};
 use self::screen::Panel;
@@ -53,6 +57,7 @@ struct Window {
     requested: (u32, u32),
     size: (u32, u32),
     game: Game,
+    power_on: PowerOn,
     cache: Rc<Cache>,
     /// The rendering of "Original screen", for the inputs it was settled on.
     settled: Option<Settled>,
@@ -133,6 +138,7 @@ impl Window {
             requested: configured.requested,
             size,
             game: presentation.game,
+            power_on: PowerOn::new(),
             cache: Rc::clone(&presentation.cache),
             settled: None,
         })
@@ -245,6 +251,13 @@ impl Window {
 
     /// Takes a frame from the core into the GPU.
     fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        if self.power_on.hides(frame) {
+            let black = Frame {
+                pixels: &vec![0; frame.pixels.len()],
+                ..*frame
+            };
+            return self.renderer.upload(self.surface.gl(), &black);
+        }
         self.renderer.upload(self.surface.gl(), frame)
     }
 
@@ -258,6 +271,7 @@ impl Window {
     /// rate of the display.
     fn frame_passed(&mut self) {
         self.renderer.frame_passed();
+        self.power_on.frame_passed(self.game.frame_period);
     }
 
     /// Tells that the game is paused on its latest frame: slow pixels have
