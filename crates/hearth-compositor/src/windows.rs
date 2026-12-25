@@ -17,6 +17,7 @@ use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::protocol::wl_output::{self, WlOutput};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
@@ -33,7 +34,7 @@ use crate::popups::Popup;
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
-use crate::state::{Hearth, logical_size};
+use crate::state::{ClientState, Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
 pub const GAME_SANDBOX_ENGINE: &str = "org.hearth";
@@ -150,6 +151,12 @@ impl Toplevel {
 pub struct Game {
     connections: usize,
     mapped: bool,
+    /// The most lines of an output that its clients are told of.
+    display_height: Option<u32>,
+    /// It has drawn a picture that no output has shown.
+    drew: bool,
+    /// The pictures of it that were shown.
+    frames: u32,
 }
 
 impl Hearth {
@@ -481,6 +488,76 @@ impl Hearth {
         self.foreground_requested(request);
     }
 
+    /// Shows the game `instance_id` outputs of at most `height` lines from now on.
+    pub fn set_display_height(&mut self, instance_id: &str, height: u32) {
+        if let Some(game) = self.games.get_mut(instance_id)
+            && game.display_height != Some(height)
+        {
+            tracing::info!(instance_id, height, "smaller outputs offered");
+            game.display_height = Some(height);
+        }
+    }
+
+    /// Tells a client of a game that has bound `output` of the size it is offered, as the mode
+    /// that follows the real one.
+    pub fn offer_mode(&self, output: &Output, wl_output: &WlOutput) {
+        let height =
+            wl_output
+                .client()
+                .and_then(|client| match &client.get_data::<ClientState>()?.kind {
+                    ClientKind::Game(id) => self.games.get(id)?.display_height,
+                    ClientKind::Shell | ClientKind::Untrusted => None,
+                });
+        let Some(mode) = output.current_mode().filter(|_| height.is_some()) else {
+            return;
+        };
+        let transform = output.current_transform();
+        let shown = transform.transform_size(mode.size.to_logical(1));
+        let offered = transform
+            .invert()
+            .transform_size(layout::offered(shown, height));
+        wl_output.mode(wl_output::Mode::Current, offered.w, offered.h, mode.refresh);
+        if wl_output.version() >= wl_output::EVT_DONE_SINCE {
+            wl_output.done();
+        }
+    }
+
+    /// A client drew a new picture of the toplevel surface `root`, if it is one of a game.
+    pub fn game_drew(&mut self, root: &WlSurface) {
+        if let Some(ClientKind::Game(id)) = self
+            .toplevels
+            .iter()
+            .find(|t| t.surface() == Some(root))
+            .map(|t| &t.kind)
+            && let Some(game) = self.games.get_mut(id)
+        {
+            game.drew = true;
+        }
+    }
+
+    /// An output showed `layers`: counts the new pictures of games among them.
+    pub fn count_game_frames(&mut self, layers: &[Layer]) {
+        let shown: Vec<String> = self
+            .visible_toplevels(layers)
+            .filter_map(|toplevel| match &toplevel.kind {
+                ClientKind::Game(id) => Some(id.clone()),
+                ClientKind::Shell | ClientKind::Untrusted => None,
+            })
+            .collect();
+        for id in shown {
+            if let Some(game) = self.games.get_mut(&id)
+                && std::mem::take(&mut game.drew)
+            {
+                game.frames = game.frames.wrapping_add(1);
+            }
+        }
+    }
+
+    /// How many new pictures of the game `instance_id` were shown.
+    pub fn game_frames(&self, instance_id: &str) -> u32 {
+        self.games.get(instance_id).map_or(0, |game| game.frames)
+    }
+
     /// Instance ids of the games that have mapped a toplevel.
     pub fn mapped_games(&self) -> impl Iterator<Item = &str> {
         self.games
@@ -767,7 +844,13 @@ impl Hearth {
                         state.size = None;
                         state.states.unset(xdg_toplevel::State::Fullscreen);
                     } else {
-                        state.size = size;
+                        state.size = match &toplevel.kind {
+                            ClientKind::Game(id) => {
+                                let height = self.games.get(id).and_then(|g| g.display_height);
+                                size.map(|size| layout::offered(size, height))
+                            }
+                            ClientKind::Shell | ClientKind::Untrusted => size,
+                        };
                         state.states.set(xdg_toplevel::State::Fullscreen);
                     }
                     if focus == Some(index) {

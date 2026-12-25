@@ -17,8 +17,6 @@ use super::{
 const RECORD: &str = "first-boot.toml";
 /// The time zone of a new console.
 const UTC: &str = "UTC";
-/// From UTC, the last region, up to Europe.
-const REGIONS_UP: usize = 3;
 /// The USB drive plugged in on the last step.
 const DRIVE: &str = "sda";
 /// From the time zone down to Next.
@@ -87,11 +85,10 @@ pub fn capture_all(
     capture("3-clock")?;
     presses(&["ui_accept"])?;
     capture("3-regions")?;
-    presses(&["ui_up"; REGIONS_UP])?;
     presses(&["ui_accept"])?;
     capture("3-cities")?;
     presses(&["ui_accept"])?;
-    logged("zone=\"Europe/")?;
+    logged("zone=\"Europe/Paris\"")?;
     presses(&["ui_down", "ui_accept", "ui_right"])?;
     capture("3-date")?;
     presses(&["ui_back", "ui_down", "ui_accept", "ui_up"])?;

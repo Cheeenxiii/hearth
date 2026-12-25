@@ -48,5 +48,5 @@ pub use interrupt::{Interrupt, Interruption};
 pub use library::{Error, Game, Library, Play, Result};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
 pub use recipe::{RECIPE_EXTENSION, RecipeFileError, read_recipe};
-pub use saves::Save;
+pub use saves::{Save, Usage};
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};

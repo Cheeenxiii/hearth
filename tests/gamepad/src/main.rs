@@ -16,6 +16,7 @@ mod xpad;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -89,9 +90,10 @@ enum Mode {
     /// Starts the first game, kills the shell during play, plays on, and goes
     /// to home and back through the new shell.
     KillShell { recording: PathBuf },
-    /// Imports the games of the USB drive into the empty console, which refuses the damaged one,
-    /// starts the first of them, plays it, closes it and restarts the console; then starts it again
-    /// from home and plays it.
+    /// Chooses the language, the time zone and the time format of a new console, imports the
+    /// games of the USB drive, of which it refuses the damaged one, starts the first of them,
+    /// plays it, closes it and restarts the console; then checks these choices, starts the game
+    /// again from home and plays it.
     Import { recording: PathBuf },
     /// Installs the Windows game of the USB drive on the empty console, starts it, plays it,
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
@@ -127,7 +129,17 @@ enum Mode {
 
 fn main() -> Result<()> {
     let Args { machine, command } = Args::parse();
-    match command {
+    let _controller = drive(machine, command)?;
+    println!("done");
+    // A player's gamepad stays plugged in: a game whose own goes is paused.
+    loop {
+        thread::park();
+    }
+}
+
+/// Does what `command` asks for, and returns the gamepad, still plugged in.
+fn drive(machine: Machine, command: Mode) -> Result<Controller> {
+    let driver = match command {
         Mode::Replay { recording } => {
             let recording = read(&recording)?;
             systemctl(&[], &["stop", INPUT_PLUMBER])?;
@@ -135,12 +147,14 @@ fn main() -> Result<()> {
             controller.check_out_of_reach(machine.wait_time(DRIVER_TIMEOUT))?;
             systemctl(&[], &["start", INPUT_PLUMBER])?;
             controller.replay(&recording)?;
+            return Ok(controller);
         }
         Mode::Play { recording, seconds } => {
             let recording = read(&recording)?;
             let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
+            driver
         }
         Mode::TwoScreens { recording, seconds } => {
             let recording = read(&recording)?;
@@ -155,6 +169,7 @@ fn main() -> Result<()> {
             driver.plug_television_in()?;
             driver.replay(&recording)?;
             driver.capture_play("both-outputs-again")?;
+            driver
         }
         Mode::RoundTrips { recording, count } => {
             let recording = read(&recording)?;
@@ -166,6 +181,7 @@ fn main() -> Result<()> {
             }
             println!("{count} round trips");
             driver.replay(&recording)?;
+            driver
         }
         Mode::KillShell { recording } => {
             let recording = read(&recording)?;
@@ -175,11 +191,13 @@ fn main() -> Result<()> {
             driver.kill_shell()?;
             driver.replay(&recording)?;
             driver.round_trip()?;
+            driver
         }
         Mode::Install => {
             let mut driver = Driver::start_installer(machine)?;
             driver.install()?;
             driver.restart()?;
+            driver
         }
         Mode::FactoryReset => {
             let mut driver = Driver::start_with_update(machine)?;
@@ -188,27 +206,33 @@ fn main() -> Result<()> {
                 driver.write_update()?;
                 driver.erase()?;
             }
+            driver
         }
         Mode::Recover => {
             if Path::new(RESET_COMPLETE).exists() {
-                Driver::start(machine)?;
+                Driver::start(machine)?
             } else {
-                Driver::start_on_failure(machine)?.erase_after_failure()?;
+                let mut driver = Driver::start_on_failure(machine)?;
+                driver.erase_after_failure()?;
+                driver
             }
         }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
             if Driver::is_set_up() {
                 let mut driver = Driver::start(machine)?;
+                Driver::check_choices()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
+                driver
             } else {
-                let mut driver = Driver::start_with_drive(machine)?;
+                let mut driver = Driver::start_with_drive_and_choices(machine)?;
                 driver.import_beside_a_damaged_game()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
                 driver.close_game()?;
                 driver.restart()?;
+                driver
             }
         }
         Mode::WindowsGame { recording } => {
@@ -217,6 +241,7 @@ fn main() -> Result<()> {
                 let mut driver = Driver::start(machine)?;
                 driver.launch_windows_game_again()?;
                 driver.replay(&recording)?;
+                driver
             } else {
                 let mut driver = Driver::start_with_drive(machine)?;
                 driver.import_games()?;
@@ -226,6 +251,7 @@ fn main() -> Result<()> {
                 driver.replay(&recording)?;
                 driver.close_game()?;
                 driver.restart()?;
+                driver
             }
         }
         Mode::TwoDiscs => {
@@ -235,6 +261,7 @@ fn main() -> Result<()> {
             driver.capture_disc("first-disc")?;
             driver.change_to_second_disc()?;
             driver.capture_disc("second-disc")?;
+            driver
         }
         Mode::Update { online, pictured } => {
             let mut driver = if online {
@@ -247,6 +274,7 @@ fn main() -> Result<()> {
                 driver
             };
             driver.restart_updated(pictured)?;
+            driver
         }
         Mode::Profiles { recording } => {
             let recording = read(&recording)?;
@@ -261,6 +289,7 @@ fn main() -> Result<()> {
             driver.change_player(Press::Left)?;
             driver.launch_as_current_player("who-plays-again")?;
             driver.replay(&recording)?;
+            driver
         }
         Mode::KillInputPlumber { recording } => {
             let recording = read(&recording)?;
@@ -270,10 +299,10 @@ fn main() -> Result<()> {
             driver.kill_input_plumber()?;
             driver.replay(&recording)?;
             driver.round_trip()?;
+            driver
         }
-    }
-    println!("done");
-    Ok(())
+    };
+    Ok(driver.into_controller())
 }
 
 fn read(path: &Path) -> Result<Recording> {

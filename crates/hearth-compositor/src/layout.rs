@@ -122,6 +122,21 @@ pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
     centre(size, scale, place)
 }
 
+/// The size at which a game that is offered at most `height` lines sees a place of `size`: of
+/// the same shape, so that its picture fills the place.
+pub fn offered(size: Size<i32, Logical>, height: Option<u32>) -> Size<i32, Logical> {
+    let height = height
+        .and_then(|height| i32::try_from(height).ok())
+        .filter(|&height| height > 0 && height < size.h);
+    let Some(height) = height else {
+        return size;
+    };
+    let width = f64::from(size.w) * f64::from(height) / f64::from(size.h);
+    // Even, as the widths of displays are.
+    let width = 2 * (width / 2.0).round() as i32;
+    (width.max(2), height).into()
+}
+
 /// Fits a dialog of `size` over its main window, of size `main` in the same
 /// `place`: at the scale of that window, so that both read as one picture,
 /// or smaller if it would not fit.
@@ -404,6 +419,20 @@ mod tests {
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
         Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn a_smaller_display_has_the_shape_of_the_real_one() {
+        for (real, height, shown) in [
+            (size(3840, 2160), 1080, size(1920, 1080)),
+            (size(3440, 1440), 1080, size(2580, 1080)),
+            (size(1366, 768), 720, size(1280, 720)),
+            (size(1280, 800), 800, size(1280, 800)),
+            (size(1280, 800), 1080, size(1280, 800)),
+        ] {
+            assert_eq!(offered(real, Some(height)), shown);
+        }
+        assert_eq!(offered(size(3840, 2160), None), size(3840, 2160));
     }
 
     #[test]

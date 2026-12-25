@@ -474,6 +474,8 @@ pub enum TimeZonesError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimeZones {
     regions: Vec<(Region, Vec<City>)>,
+    /// The first time zone listed for the country of the language.
+    of_language: Option<String>,
 }
 
 impl TimeZones {
@@ -492,6 +494,12 @@ impl TimeZones {
             .or_else(|| self.find(|city| canonical_time_zone(&city.id) == canonical))
     }
 
+    /// The place, as [`Self::position`] tells it, of the city most likely for
+    /// a player of the language: the first of its country.
+    pub fn likely(&self) -> Option<(usize, usize)> {
+        self.position(self.of_language.as_deref()?)
+    }
+
     fn find(&self, wanted: impl Fn(&City) -> bool) -> Option<(usize, usize)> {
         self.regions
             .iter()
@@ -506,10 +514,15 @@ pub fn time_zones(language: Language) -> Result<TimeZones, TimeZonesError> {
         path: ZONE_TABLE.into(),
         error,
     })?;
-    let mut ids = listed(&table);
+    let locale = language.locale();
+    let country = locale.split_once('_').map(|(_, country)| country);
+    let of_language = listed(&table)
+        .find(|&(of, _)| Some(of) == country)
+        .map(|(_, id)| id.to_owned());
+    let mut ids: Vec<_> = listed(&table).map(|(_, id)| id.to_owned()).collect();
     ids.push(UTC.to_owned());
     let mut regions = Region::ALL.map(|region| (region, Vec::new()));
-    for city in cities(language.locale(), &ids, now_usec() / 1000)? {
+    for city in cities(locale, &ids, now_usec() / 1000)? {
         let region = Region::of(&city.id);
         if let Some((_, cities)) = regions.iter_mut().find(|(of, _)| Some(*of) == region) {
             cities.push(city);
@@ -517,18 +530,20 @@ pub fn time_zones(language: Language) -> Result<TimeZones, TimeZonesError> {
     }
     Ok(TimeZones {
         regions: regions.into(),
+        of_language,
     })
 }
 
-/// The ids in a table of the tz database: country, coordinates, id and
-/// comments, separated by tabs.
-fn listed(table: &str) -> Vec<String> {
+/// The country and the id of each line in a table of the tz database: country,
+/// coordinates, id and comments, separated by tabs.
+fn listed(table: &str) -> impl Iterator<Item = (&str, &str)> {
     table
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.split('\t').nth(2))
-        .map(str::to_owned)
-        .collect()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            Some((fields.next()?, fields.nth(1)?))
+        })
 }
 
 /// The city of the time zone `id`, whichever it is, named in `language`, with
@@ -704,6 +719,16 @@ mod tests {
         }
         assert_eq!(names(&zones, Region::Utc), ["UTC"]);
         assert!(names(&zones, Region::Europe).contains(&"Longyearbyen"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_likely_city_is_in_the_country_of_the_language() -> TestResult {
+        for (language, city) in [(french(), PARIS), (Language::default(), "Europe/London")] {
+            let zones = time_zones(language)?;
+            assert_eq!(zones.likely(), zones.position(city));
+            assert!(zones.likely().is_some());
+        }
         Ok(())
     }
 

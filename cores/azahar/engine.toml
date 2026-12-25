@@ -52,6 +52,12 @@ exec = [
     "{content}",
 ]
 
+# The context that the core asks for, and what its build is compiled for
+# (ENABLE_SSE42 of its CMakeLists.txt).
+[requires]
+opengl-es = "3.2"
+processor.x86_64 = ["sse4_1", "sse4_2"]
+
 [saves.3ds]
 media = ["system-storage"]
 resume_points = false
