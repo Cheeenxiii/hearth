@@ -185,14 +185,12 @@ impl Encoder {
     }
 
     /// Changes the bits a second from the next picture on. The processor goes on with the
-    /// stream, but for a rate that its level does not allow. The GPU starts it again, with a
-    /// key picture.
+    /// stream; the GPU starts it again, with a key picture.
     pub fn set_bit_rate(&mut self, bit_rate: u32) -> Result<()> {
         match &mut self.backend {
             Backend::Processor(processor) => processor.set_bit_rate(bit_rate)?,
             Backend::Gpu(gpu) => gpu.set_bit_rate(bit_rate),
         }
-        self.settings.bit_rate = bit_rate;
         Ok(())
     }
 }

@@ -81,7 +81,7 @@ jobs:
             ^\.github/actions/(changes|packages|workspace)/
             ^\.github/workflows/tests\.yml$
             ^Cargo\.(lock|toml)$
-            ^crates/hearth-(decoder|gamestream)/
+            ^crates/hearth-(decoder|encoder|ffmpeg|gamestream)/
             ^libraries/
             ^rust-toolchain\.toml$
             ^xtask/src/(cores|licenses)/
@@ -147,6 +147,9 @@ jobs:
         with:
           path: target/libraries-build/built
           key: ${{ steps.kept-libraries.outputs.cache-primary-key }}
+      - name: Check the libraries, and decode what the encoder makes
+        if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
+        run: HEARTH_LIBRARIES_DIR=$PWD/target/libraries/usr/lib/hearth cargo test -p hearth-ffmpeg -p hearth-encoder --test build --test stream --locked
       # Its packages are in its image, for both architectures.
       - name: Install Sunshine
         if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}

@@ -19,15 +19,18 @@ use crate::{Codec, Error, Result, Settings, Source};
 /// The largest picture that OpenH264 takes, one way or the other.
 const LARGEST: (u32, u32) = (3840, 2160);
 const HIGHEST_RATE: u32 = 60;
-/// The parts of a picture that are encoded at the same time, at most. Each costs some bits, and
-/// the game needs the processor too.
+/// The largest picture that is encoded in one part, in pixels. OpenH264 holds the bits of such
+/// a picture close to its share, and misses by up to four times with several parts; a larger
+/// one takes too long without them.
+const LARGEST_SLICE: c_int = 1280 * 720;
+/// The parts that are encoded at the same time, at most: the game needs the processor too.
 const MOST_SLICES: usize = 4;
 /// Of BT.709 in the VUI, for the primaries, the transfer and the matrix.
 const BT709: u8 = 1;
 
 pub struct Processor {
     encoder: OwnedEncoder,
-    settings: Settings,
+    size: (u32, u32),
     planes: Planes,
 }
 
@@ -42,7 +45,7 @@ impl Processor {
         }
         Ok(Self {
             encoder: OwnedEncoder::new(settings)?,
-            settings: *settings,
+            size: settings.size,
             planes: Planes::new(width as usize, height as usize),
         })
     }
@@ -58,16 +61,11 @@ impl Processor {
             return Err(Error::NotOnProcessor);
         };
         self.planes.read(pixels, pitch);
-        self.encoder
-            .encode(&self.planes, self.settings.size, time, key)
+        self.encoder.encode(&self.planes, self.size, time, key)
     }
 
-    pub fn set_bit_rate(&mut self, bit_rate: u32) -> Result<()> {
-        self.settings.bit_rate = bit_rate;
-        if self.encoder.set_bit_rate(bit_rate).is_err() {
-            self.encoder = OwnedEncoder::new(&self.settings)?;
-        }
-        Ok(())
+    pub fn set_bit_rate(&self, bit_rate: u32) -> Result<()> {
+        self.encoder.set_bit_rate(bit_rate)
     }
 }
 
@@ -188,8 +186,11 @@ fn describe(settings: &Settings, parameters: &mut SEncParamExt) {
         .map(|value| c_int::try_from(value).unwrap_or(c_int::MAX));
     // `Processor::new` checked that it is a small number.
     let rate = settings.rate as f32;
-    let slices =
-        std::thread::available_parallelism().map_or(1, |count| count.get().min(MOST_SLICES)) as u16;
+    let slices = if width * height <= LARGEST_SLICE {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |count| count.get().min(MOST_SLICES))
+    };
 
     parameters.iUsageType = CAMERA_VIDEO_REAL_TIME;
     parameters.iPicWidth = width;
@@ -202,7 +203,7 @@ fn describe(settings: &Settings, parameters: &mut SEncParamExt) {
     parameters.bEnableSceneChangeDetect = false;
     parameters.iComplexityMode = LOW_COMPLEXITY;
     parameters.eSpsPpsIdStrategy = CONSTANT_ID;
-    parameters.iMultipleThreadIdc = slices;
+    parameters.iMultipleThreadIdc = slices as u16;
 
     let layer = &mut parameters.sSpatialLayers[0];
     layer.iVideoWidth = width;
@@ -211,7 +212,7 @@ fn describe(settings: &Settings, parameters: &mut SEncParamExt) {
     layer.iSpatialBitrate = bit_rate;
     layer.uiProfileIdc = PRO_BASELINE;
     layer.sSliceArgument.uiSliceMode = SM_FIXEDSLCNUM_SLICE;
-    layer.sSliceArgument.uiSliceNum = slices.into();
+    layer.sSliceArgument.uiSliceNum = slices as u32;
     layer.bVideoSignalTypePresent = true;
     layer.bFullRange = false;
     layer.bColorDescriptionPresent = true;

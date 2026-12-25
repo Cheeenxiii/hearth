@@ -109,3 +109,77 @@ fn chroma(Sums([blue, green, red]): &Sums, samples: &mut [u8], [b, g, r]: [i32; 
         *sample = ((sum + (128 << 18) + (1 << 17)) >> 18) as u8;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Pixels of every kind, the margin of the lines included.
+    fn noise(length: usize) -> Vec<u8> {
+        let mut state = 1_u32;
+        std::iter::repeat_with(|| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            match state >> 28 {
+                0 | 1 => 0,
+                2 | 3 => 255,
+                _ => (state >> 16) as u8,
+            }
+        })
+        .take(length)
+        .collect()
+    }
+
+    /// By the formulas of BT.709, in the narrow range.
+    fn exact([b, g, r]: [f64; 3]) -> [f64; 3] {
+        let light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        [
+            16.0 + 219.0 / 255.0 * light,
+            128.0 + 224.0 / 255.0 * (b - light) / 1.8556,
+            128.0 + 224.0 / 255.0 * (r - light) / 1.5748,
+        ]
+    }
+
+    #[test]
+    fn samples_are_those_of_the_formulas() {
+        for (width, height, pitch) in [(2, 2, 8), (6, 4, 30), (70, 6, 280), (1366, 10, 5500)] {
+            let pixels = noise(pitch * (height - 1) + 4 * width);
+            let mut planes = Planes::new(width, height);
+            planes.read(&pixels, pitch);
+            let mut slow = Planes::new(width, height);
+            slow.convert(&pixels, pitch);
+            assert!(planes.y == slow.y && planes.u == slow.u && planes.v == slow.v);
+
+            let at = |x: usize, y: usize| {
+                let pixel = &pixels[y * pitch + 4 * x..];
+                [0, 1, 2].map(|channel| f64::from(pixel[channel]))
+            };
+            for y in 0..height {
+                for x in 0..width {
+                    let [light, ..] = exact(at(x, y));
+                    let sample = f64::from(planes.y[y * width + x]);
+                    assert!((sample - light).abs() < 0.52, "{sample} for {light}");
+                }
+            }
+            for y in 0..height / 2 {
+                for x in 0..width / 2 {
+                    let middle = 2 * x;
+                    let columns = [middle.saturating_sub(1), middle, middle, middle + 1];
+                    let mut mean = [0.0; 3];
+                    for column in columns {
+                        for line in [2 * y, 2 * y + 1] {
+                            for (mean, value) in mean.iter_mut().zip(at(column, line)) {
+                                *mean += value / 8.0;
+                            }
+                        }
+                    }
+                    let [_, blue, red] = exact(mean);
+                    let index = y * (width / 2) + x;
+                    for (sample, exact) in [(planes.u[index], blue), (planes.v[index], red)] {
+                        let sample = f64::from(sample);
+                        assert!((sample - exact).abs() < 0.52, "{sample} for {exact}");
+                    }
+                }
+            }
+        }
+    }
+}

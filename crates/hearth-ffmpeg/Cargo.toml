@@ -11,5 +11,13 @@ publish.workspace = true
 libloading = "0.9"
 thiserror.workspace = true
 
+[dev-dependencies]
+anyhow.workspace = true
+
+[[test]]
+name = "build"
+# Needs the built library (HEARTH_LIBRARIES_DIR): run with `--test build`.
+test = false
+
 [lints]
 workspace = true

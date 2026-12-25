@@ -50,6 +50,12 @@ png.opt-level = 3
 simd-adler32.opt-level = 3
 zlib-rs.opt-level = 3
 
+# The tests encode what whole screens show, as a game does.
+[profile.dev.package.hearth-encoder]
+opt-level = 3
+[profile.dev.package.openh264-sys2]
+opt-level = 3
+
 # `cargo xtask vm` compares pictures of whole screens while it films them.
 [profile.dev.package.xtask]
 opt-level = 3

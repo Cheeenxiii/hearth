@@ -46,6 +46,8 @@ cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped 
 cargo clippy -p hearth-design -p hearth-controller --no-default-features --all-targets --locked -- -D warnings   # as an application without Qt or controllers uses them
 HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo clippy -p hearth-gamestream --test sunshine --locked -- -D warnings   # skipped too
+cargo clippy -p hearth-ffmpeg -p hearth-encoder --test build --test stream --locked -- -D warnings   # skipped too
+HEARTH_LIBRARIES_DIR=<built libraries> cargo test -p hearth-ffmpeg -p hearth-encoder --test build --test stream --locked   # the build of FFmpeg, and the encoder with the decoder
 HEARTH_LIBRARIES_DIR=<built libraries> xvfb-run -s "-screen 0 1280x720x24 -noreset" cargo test -p hearth-gamestream --test sunshine --locked   # needs Sunshine and Avahi, as `tests.yml` installs them
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`

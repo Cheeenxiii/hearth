@@ -75,3 +75,51 @@ fn sequence_header(mut stream: &[u8]) -> Option<&[u8]> {
         stream = rest;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn those_of_h264_are_the_ones_before_the_first_slice() {
+        let picture = [
+            // An access unit delimiter, an SPS after the shorter code, a PPS and a slice.
+            &[0, 0, 0, 1, 0x09, 0xf0][..],
+            &[0, 0, 1, 0x67, 0x42, 0, 0, 3, 1],
+            &[0, 0, 0, 1, 0x68, 0xce],
+            &[0, 0, 1, 0x65, 0x88],
+            &[0, 0, 1, 0x68, 0xff],
+        ]
+        .concat();
+        let sets = [0, 0, 0, 1, 0x67, 0x42, 0, 0, 3, 1, 0, 0, 0, 1, 0x68, 0xce];
+        assert_eq!(of(Codec::H264, &picture), sets);
+        assert!(of(Codec::H264, &[0, 0, 1]).is_empty());
+        assert!(of(Codec::H264, &[]).is_empty());
+    }
+
+    /// A grey picture of 64x64, by x265.
+    #[test]
+    fn those_of_hevc_are_three() {
+        let picture = [
+            0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60, 0, 0, 3, 0, 0x90, 0, 0, 3,
+            0, 0, 3, 0, 0x1e, 0x95, 0x98, 0x09, 0, 0, 0, 1, 0x42, 0x01, 0x01, 0x01, 0x60, 0, 0, 3,
+            0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x1e, 0xa0, 0x20, 0x81, 0x05, 0x96, 0x56, 0x69, 0x24,
+            0xca, 0xf0, 0x16, 0x80, 0x80, 0, 0, 3, 0, 0x80, 0, 0, 0x0c, 0x84, 0, 0, 0, 1, 0x44,
+            0x01, 0xc1, 0x72, 0xb4, 0x22, 0x40, 0, 0, 1, 0x28, 0x01, 0xaf, 0x1d, 0x80, 0xf7, 0x01,
+            0x5b, 0xd6, 0xbe, 0xcc, 0xf0,
+        ];
+        assert_eq!(of(Codec::Hevc, &picture), picture[..83]);
+    }
+
+    /// The same, by libaom.
+    #[test]
+    fn that_of_av1_is_its_sequence_header() {
+        let picture = [
+            0x12, 0, 0x0a, 0x0a, 0, 0, 0, 2, 0xaf, 0xff, 0x9b, 0x5f, 0x20, 0x08, 0x32, 0x0b, 0x10,
+            0, 0xc0, 0, 0, 2, 0x80, 0, 0, 9, 0xac,
+        ];
+        assert_eq!(of(Codec::Av1, &picture), picture[2..14]);
+        assert!(of(Codec::Av1, &picture[..13]).is_empty());
+        assert!(of(Codec::Av1, &[]).is_empty());
+    }
+}

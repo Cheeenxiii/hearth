@@ -100,6 +100,7 @@ jobs:
       # These targets have `test = false`, which `--all-targets` skips.
       - run: cargo clippy --package hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
       - run: cargo clippy --package hearth-gamestream --test sunshine --locked -- -D warnings
+      - run: cargo clippy --package hearth-ffmpeg --package hearth-encoder --test build --test stream --locked -- -D warnings
       # For the applications without Qt or controllers.
       - run: cargo clippy --package hearth-design --package hearth-controller --no-default-features --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
