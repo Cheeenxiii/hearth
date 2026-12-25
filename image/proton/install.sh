@@ -14,6 +14,9 @@ sha256=169718827d4bfd101de2c2f4612601594cf1ba4f970b85219546d55dc0a263a9
 tag=cachyos-11.0-20261204-native
 commit=7b4cfd8844c7997491950e79653208462776c75e
 wine_commit=deb9b85fce70bf6198128499891cea28a2641978
+# The recipe of the package, in CachyOS/CachyOS-PKGBUILDS: cargo xtask sources reads it.
+# shellcheck disable=SC2034
+recipe_commit=25f044d520cfe6e652f08a804bcecd719d54dcf3
 
 downloads="$BUILDDIR/proton/$sha256"
 package="$downloads/package"

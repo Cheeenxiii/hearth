@@ -194,10 +194,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  sources:
+    name: Sources
+    needs: prepare
+    uses: ./.github/workflows/sources.yml
+    permissions:
+      contents: read
+      packages: write
+      # As above.
+      issues: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      dry-run: ${{ needs.prepare.outputs.rehearsal == 'true' }}
+
   draft:
     name: Leave the files in a draft
     if: ${{ needs.prepare.outputs.rehearsal == 'false' }}
-    needs: [prepare, x86-64, arm64]
+    needs: [prepare, x86-64, arm64, sources]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -218,4 +231,6 @@ jobs:
             exit 1
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Hearth $VERSION" \
-            --notes "Not signed yet: no console accepts these files. See docs/releasing.md." release/*
+            --notes "Not signed yet: no console accepts these files. See docs/releasing.md.
+
+          The sources of this version: [docs/sources.md](https://github.com/$GH_REPO/blob/v$VERSION/docs/sources.md)" release/*

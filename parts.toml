@@ -102,6 +102,15 @@ follow = { nothing = "the commit that Proton records; the build fails when it is
 test = "The scenario `windows-game`"
 
 [[part]]
+name = "Recipe of Proton"
+source = "https://github.com/CachyOS/CachyOS-PKGBUILDS"
+version = { files = ["image/proton/install.sh"], text = " version={}" }
+commit = { files = ["image/proton/install.sh"], text = "recipe_commit={}" }
+images = ["x86-64"]
+follow = { nothing = "the one that the package of Proton was built with" }
+test = "`cargo xtask sources publish`, which fails when it is of another version"
+
+[[part]]
 name = "Game titles of libretro-database"
 source = "https://github.com/libretro/libretro-database"
 version = { files = ["image/fetch-catalogs.sh"], text = "libretro-database/{}" }
@@ -166,7 +175,7 @@ test = "The workflow `arm64-packages`"
 
 [[part]]
 name = "Arch Linux container"
-version = { files = [".github/workflows/image.yml", ".github/workflows/release.yml"], text = "image: archlinux:base-{}" }
+version = { files = [".github/workflows/image.yml", ".github/workflows/release.yml", ".github/workflows/sources.yml"], text = "image: archlinux:base-{}" }
 follow = { nothing = "it only starts pacman, and every tool comes from the snapshot of the packages" }
 test = "The workflow `image`"
 
