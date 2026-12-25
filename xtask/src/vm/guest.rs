@@ -791,7 +791,7 @@ After=boot.automount boot.mount
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/true
-ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s \"$$kernel\" ] && truncate --size=0 \"$$kernel\" && touch {UPDATE_LOST}; done'
+ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/%M_*+3*.efi; do [ -s \"$$kernel\" ] && truncate --size=0 \"$$kernel\" && touch {UPDATE_LOST}; done'
 "
     )
 }

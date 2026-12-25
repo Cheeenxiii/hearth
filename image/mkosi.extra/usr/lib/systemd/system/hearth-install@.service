@@ -6,7 +6,7 @@ AssertKernelCommandLine=hearth.installer
 AssertPathExists=/dev/hearth/install/%I
 # systemd-repart skips the boot files without an error if they are missing.
 WantsMountsFor=/boot
-AssertPathExists=/boot/EFI/Linux/hearth_%A.efi
+AssertPathExists=/boot/EFI/Linux/%M_%A.efi
 
 [Service]
 Type=oneshot

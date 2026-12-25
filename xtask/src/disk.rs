@@ -88,7 +88,7 @@ pub fn copy_to_start(image: &Path, medium: &Path, profile: &str) -> Result<()> {
         .spawn()
         .map_err(|err| spawn_error("mcopy", err))?;
     if let Some(mut stdin) = mcopy.stdin.take() {
-        writeln!(stdin, "{LOADER_CONF}default hearth_*@{profile}")
+        writeln!(stdin, "{LOADER_CONF}default *@{profile}")
             .context("failed to write the boot loader's configuration")?;
     }
     let status = mcopy.wait().context("failed to wait for `mcopy`")?;

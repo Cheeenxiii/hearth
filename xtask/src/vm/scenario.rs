@@ -1764,7 +1764,7 @@ fn compositor_message(entry: &Entry) -> Option<&str> {
 pub fn refuses_kernel(console: &str) -> bool {
     console
         .lines()
-        .any(|line| line.contains(r"\EFI\Linux\hearth_") && line.contains("Access denied"))
+        .any(|line| line.contains(r"\EFI\Linux\hearth") && line.contains("Access denied"))
 }
 
 /// Whether the compositor reports a keyboard in `entry`.
