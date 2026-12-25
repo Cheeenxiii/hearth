@@ -1,4 +1,6 @@
-# Gives the graphics card a name that hearth-session.service waits for. With several
-# cards, the last one that udev has processed has it.
-ACTION!="remove", SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNEL=="card[0-9]*", \
+# Gives a name that hearth-session.service waits for to the graphics card that drives
+# the displays, through its connectors: udev has processed the card by then. A card may
+# only draw, and be ready before the one that has them. With several connectors, the last
+# one that udev has processed has the name.
+ACTION!="remove", SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_connector", \
   TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/hearth/gpu"
