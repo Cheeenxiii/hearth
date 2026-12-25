@@ -37,7 +37,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041, 0051, 0054 and 0055 |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted, amended by 0048 and 0056 |
 | [0033](0033-main-is-the-unstable-line.md) | Main is the unstable line, and only tested snapshots of it are published | accepted, amended |
-| [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted, amended by 0041 and 0044 |
+| [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted, amended by 0041, 0044 and 0071 |
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041, 0042 and 0056, extended by 0058 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted, amended, also by 0049 and 0052 |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 and 0054, amended by 0055 |
@@ -63,3 +63,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
+| [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |
