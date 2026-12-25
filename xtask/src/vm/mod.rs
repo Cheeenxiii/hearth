@@ -474,6 +474,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let machine = Machine {
         outputs: &outputs,
         controllers: twin.as_ref().map_or(0, |twin| twin.controllers),
+        late_graphics: twin.as_ref().is_some_and(|twin| twin.late_graphics),
     };
 
     let television = if args.scenario.unplugs_television() {
@@ -638,7 +639,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }
         _ => None,
     };
-    let kernel_cmdline = guest::kernel_cmdline(Arch::HOST.serial_port(), args.scenario, &outputs);
+    let kernel_cmdline = guest::kernel_cmdline(Arch::HOST.serial_port(), args.scenario, machine);
     let wireless = args.scenario == Scenario::Wireless;
     let keyboard = !wireless;
     let qemu_args = qemu::args(&qemu::Config {
@@ -659,6 +660,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
+        late_graphics: machine.late_graphics,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
         television: television.map(|(head, _)| head),

@@ -63,6 +63,7 @@ impl Gpu {
             Some("amdgpu") => amdgpu(drm::amdgpu_units(&self.open()?)?)?,
             Some("i915") => i915(drm::i915_units(&self.open()?)?, &self.device)?,
             Some("xe") => xe(&drm::xe_topology(&self.open()?)?, &self.device)?,
+            Some("nouveau") => nouveau(drm::nouveau_units(&self.open()?)?)?,
             _ => bail!("no reading for the driver {}", driver.display()),
         };
         shaders.power()
@@ -145,6 +146,32 @@ fn xe(masks: &[u8], device: &Path) -> anyhow::Result<Shaders> {
     })
 }
 
+/// The first chipsets of nouveau whose firmware raises the clock, those of Turing, and the
+/// first whose units are twice as wide, those of Ampere.
+const NOUVEAU_TURING: u64 = 0x160;
+const NOUVEAU_AMPERE: u64 = 0x170;
+
+/// In megahertz. nouveau reports no clock. This one is below the highest clock that the
+/// specifications give for nearly every card since Turing, so a game starts smaller than it
+/// could rather than larger (ADR 0080).
+const NOUVEAU_CLOCK: u32 = 900;
+
+/// A unit of nouveau is a pair of processors, each of which does 64 multiplications and
+/// additions in a cycle, or 128. Earlier cards stay at the clock they start with, which is
+/// unknown.
+fn nouveau((chipset, units): (u64, u64)) -> anyhow::Result<Shaders> {
+    ensure!(
+        chipset >= NOUVEAU_TURING,
+        "nouveau does not raise the clock of the chipset {chipset:#x}"
+    );
+    Ok(Shaders {
+        // The byte before them counts the groups of units.
+        units: u32::try_from(units >> 8 & 0xffff)?,
+        operations: if chipset < NOUVEAU_AMPERE { 256 } else { 512 },
+        clock: NOUVEAU_CLOCK,
+    })
+}
+
 fn number(path: &Path) -> anyhow::Result<u32> {
     fs::read_to_string(path)
         .map_err(anyhow::Error::from)
@@ -220,6 +247,17 @@ mod tests {
         Ok(())
     }
 
+    /// The GeForce GTX 1650, of 7 units, and the GeForce RTX 4060, of 12: 3.0 and 15.1 teraflops
+    /// by their specifications, at clocks of 1.7 and 2.5 GHz.
+    #[test]
+    fn a_card_of_nouveau_is_never_taken_for_a_faster_one() -> anyhow::Result<()> {
+        assert_eq!(nouveau((0x167, 7 << 8 | 2))?.power()?, 1612);
+        assert_eq!(nouveau((0x197, 12 << 8 | 3))?.power()?, 5529);
+        // A GeForce GTX 1080, whose clock stays low.
+        assert!(nouveau((0x134, 20 << 8 | 4)).is_err());
+        Ok(())
+    }
+
     #[test]
     fn a_driver_that_says_too_little_gives_no_power() -> anyhow::Result<()> {
         let unlocked = device("tile0/gt0/freq0/rp0_freq", "2050\n")?;
@@ -227,6 +265,7 @@ mod tests {
         assert!(xe(&geometry, unlocked.path()).is_err());
         assert!(xe(&geometry[..8], unlocked.path()).is_err());
         assert!(amdgpu((0, 0))?.power().is_err());
+        assert!(nouveau((0x197, 0))?.power().is_err());
         assert!(i915(24, unlocked.path()).is_err());
         Ok(())
     }

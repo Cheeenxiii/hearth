@@ -17,7 +17,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, amended, also by 0038 and 0041, extended by 0023, 0035 and 0058 |
 | [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted, amended, also by 0026, extended by 0038, 0041, 0044 and 0058 |
 | [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted, amended, also by 0029 |
-| [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted, with an exception in 0061 |
+| [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted, with an exception in 0061, amended by 0080 |
 | [0015](0015-text-is-a-client-surface.md) | Text is always a client's surface | accepted, amended by 0026 |
 | [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted, amended by 0024 and 0032 |
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted, amended by 0026 |
@@ -51,7 +51,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted, amended by 0050 |
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 |
-| [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
+| [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted, amended by 0080 |
 | [0049](0049-updates-over-the-network.md) | Updates over the network come from the latest release, by the path of the USB drive | accepted, extended by 0060 |
 | [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted |
 | [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted, amended by 0056 |
@@ -67,3 +67,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0063](0063-stores-installed-apart.md) | A store is installed apart and puts its games in the library | proposed |
 | [0064](0064-steam-as-valves-own-client.md) | Steam: Valve's own client, one program in front like a game | proposed |
 | [0065](0065-gog-and-itch-io.md) | GOG and itch.io, two more stores of the same kind | proposed |
+| [0080](0080-the-open-driver-for-nvidia-cards.md) | NVIDIA's cards are drawn by the open driver, from Turing on | accepted |

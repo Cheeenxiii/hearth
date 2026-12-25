@@ -25,6 +25,9 @@ pub struct Twin {
     /// Whether the built-in panel is a touch screen.
     #[serde(default)]
     pub touch_screen: bool,
+    /// Whether the driver of the graphics card loads after the initrd, and slowly.
+    #[serde(default)]
+    pub late_graphics: bool,
     pub outputs: Vec<Output>,
 }
 
@@ -67,6 +70,10 @@ impl Twin {
         ensure!(
             !twin.touch_screen || output::built_in(&twin.outputs).is_some(),
             "a touch screen needs a built-in panel"
+        );
+        ensure!(
+            !twin.late_graphics || twin.outputs.len() == 1,
+            "the card with a late driver has one output"
         );
         Ok(twin)
     }
@@ -142,6 +149,16 @@ mod tests {
         assert_eq!(twin.description, "TV");
         assert_eq!(twin.dmi, None);
         assert_eq!(twin.outputs[0].to_string(), "Virtual-1=1920x1080");
+    }
+
+    #[test]
+    fn a_card_with_a_late_driver_has_one_output() {
+        let output = |number| {
+            format!("[[outputs]]\nconnector = \"Virtual-{number}\"\nmode = \"1920x1080\"\n")
+        };
+        let twin = format!("description = \"PC\"\nlate_graphics = true\n{}", output(1));
+        assert!(Twin::parse(&twin).is_ok_and(|twin| twin.late_graphics));
+        assert!(Twin::parse(&(twin + &output(2))).is_err());
     }
 
     #[test]

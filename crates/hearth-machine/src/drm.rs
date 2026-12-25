@@ -103,3 +103,30 @@ pub fn xe_topology(node: &File) -> io::Result<Vec<u8>> {
     unsafe { ioctl(node, Updater::<XE_DEVICE_QUERY, _>::new(&mut query))? };
     Ok(masks)
 }
+
+/// `struct drm_nouveau_getparam`.
+#[repr(C)]
+struct NouveauGetparam {
+    param: u64,
+    value: u64,
+}
+
+const NOUVEAU_GETPARAM: Opcode = opcode::read_write::<NouveauGetparam>(DRM, DRIVER);
+const NOUVEAU_GETPARAM_CHIPSET_ID: u64 = 11;
+const NOUVEAU_GETPARAM_GRAPH_UNITS: u64 = 13;
+
+/// The chipset that nouveau found, and the units that draw, packed in one number.
+pub fn nouveau_units(node: &File) -> io::Result<(u64, u64)> {
+    Ok((
+        nouveau_parameter(node, NOUVEAU_GETPARAM_CHIPSET_ID)?,
+        nouveau_parameter(node, NOUVEAU_GETPARAM_GRAPH_UNITS)?,
+    ))
+}
+
+fn nouveau_parameter(node: &File, param: u64) -> io::Result<u64> {
+    let mut request = NouveauGetparam { param, value: 0 };
+    // SAFETY: the driver of `node` is nouveau, whose request this is. It writes nothing but
+    // `value`.
+    unsafe { ioctl(node, Updater::<NOUVEAU_GETPARAM, _>::new(&mut request))? };
+    Ok(request.value)
+}

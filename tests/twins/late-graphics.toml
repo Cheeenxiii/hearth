@@ -1,0 +1,6 @@
+description = "PC whose graphics card has a driver that the initrd lacks, connected to a 1080p TV"
+late_graphics = true
+
+[[outputs]]
+connector = "Virtual-1"
+mode = "1920x1080"

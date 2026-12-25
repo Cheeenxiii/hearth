@@ -159,6 +159,8 @@ pub struct Config<'a> {
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
+    /// Whether the driver of the graphics card is one that the initrd lacks.
+    pub late_graphics: bool,
     pub credentials: &'a [Credential],
     pub kernel_cmdline: &'a str,
     /// Index of the output that is unplugged and plugged in again.
@@ -248,7 +250,12 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         format!("virtio-blk-pci,drive={DISK_ID},bootindex=0"),
     );
     push("-vga", "none".to_owned());
-    push("-device", gpu_device(config.arch, config.outputs));
+    let gpu = if config.late_graphics {
+        standard_vga(config.outputs)
+    } else {
+        gpu_device(config.arch, config.outputs)
+    };
+    push("-device", gpu);
     push("-display", "none".to_owned());
     if let Some(head) = config.television {
         push(
@@ -419,6 +426,19 @@ fn gpu_device(arch: Arch, outputs: &[Output]) -> String {
     .to_string()
 }
 
+/// The standard card of QEMU at the mode of the first output, the only one it has. Its driver,
+/// `bochs`, is not in the initrd.
+fn standard_vga(outputs: &[Output]) -> String {
+    let mode = outputs.first().map(|output| output.mode);
+    json!({
+        "driver": "VGA",
+        "id": GPU_ID,
+        "xres": mode.map(|mode| mode.width),
+        "yres": mode.map(|mode| mode.height),
+    })
+    .to_string()
+}
+
 /// Escapes a value for a comma-separated QEMU option list.
 fn escape(value: &str) -> String {
     value.replace(',', ",,")
@@ -472,6 +492,7 @@ mod tests {
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
+            late_graphics: false,
             credentials: &credentials,
             kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
             television: Some(1),
@@ -578,6 +599,7 @@ mod tests {
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
+            late_graphics: false,
             credentials: &[],
             kernel_cmdline: "",
             television: None,
@@ -634,6 +656,7 @@ mod tests {
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
+            late_graphics: false,
             credentials: &[],
             kernel_cmdline: "",
             television: None,

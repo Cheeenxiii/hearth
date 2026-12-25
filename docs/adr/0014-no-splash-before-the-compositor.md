@@ -1,6 +1,6 @@
 # 0014: Nothing draws between the firmware and the compositor
 
-Status: accepted (2026-12-21), but on the drive of [0061](0061-a-drive-that-tests-a-machine.md)
+Status: accepted (2026-12-21), but on the drive of [0061](0061-a-drive-that-tests-a-machine.md); amended by [0080](0080-the-open-driver-for-nvidia-cards.md), for the drivers that load after the initrd
 
 ## Context
 The design asks for no black frame and no flicker between the firmware's logo and the shell's first frame, and for a boot screen that carries the wordmark on every output, sized from each output's height. The compositor is a user unit of a logind session ([0006](0006-in-house-smithay-compositor.md)), so it cannot run in the initrd; something else would have to draw until it starts, then hand the display over.
