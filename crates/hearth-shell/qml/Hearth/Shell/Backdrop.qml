@@ -13,9 +13,8 @@ Image {
 
     source: height > 0 ? shell.themeSource(theme) : ""
     opacity: shell.themeOpacity(theme)
-    // Read at the size it shows, and never larger than its file.
+    // Read at the size it shows, up to that of the files.
     sourceSize.height: Math.min(Tokens.themeHeight, Math.max(height, width * 9 / 16) * Screen.devicePixelRatio)
-    retainWhileLoading: true
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
 }

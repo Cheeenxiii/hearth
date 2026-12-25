@@ -31,7 +31,7 @@ Text over a picture is hard to read when the picture is bright or busy there, an
 
 ## Consequences
 
-- The image grows by 4 MB. The shell holds one picture, at the size of the screen and no larger than its file: 4 MB decoded at 1280x800, 8 MB at 1080p, 15 MB on a 2160-line screen. Like the covers of Home, it stays during a game, so that Home shows at once. The flat theme costs nothing.
+- The image grows by 4 MB. Home holds one picture, at the size of the screen up to 1440 lines, those of the files: 5 MB decoded at 1280x800, 8 MB at 1080p, 15 MB on a 2160-line screen. Like the covers of Home, it stays during a game, so that Home shows at once. The flat theme costs nothing.
 - The [design system](../design/design-system.md#colour) no longer has a single background: a test of the pixels of Home sets its theme.
 - A new picture comes with its licence, its opacity and its name in the interface's languages.
 

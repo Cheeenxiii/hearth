@@ -12337,17 +12337,26 @@ fn a_theme_chosen_in_settings_is_that_of_the_current_profile() -> TestResult {
         theme,
     });
     assert_eq!(console.shell.profiles().theme(), 2);
-    console.press(Action::Accept);
-    console.press(Action::Down);
-    console.press(Action::Accept);
-    assert_eq!(console.shell.profiles().theme(), 3);
-    console.profiles(ProfileReport::Failed(ProfileRequest::SetTheme {
+    let next = |console: &mut Console| {
+        console.press(Action::Accept);
+        console.press(Action::Down);
+        console.press(Action::Accept);
+        console.shell.profiles().theme()
+    };
+    assert_eq!(next(&mut console), 3);
+    assert_eq!(next(&mut console), 4);
+    console.profiles(ProfileReport::ThemeSet {
         profile: profile(0).id,
         theme: THEMES[3].name,
+    });
+    assert_eq!(console.shell.profiles().theme(), 4, "the last one chosen");
+    console.profiles(ProfileReport::Failed(ProfileRequest::SetTheme {
+        profile: profile(0).id,
+        theme: THEMES[4].name,
     }));
-    assert_eq!(console.shell.profiles().theme(), 2, "it was not stored");
+    assert_eq!(console.shell.profiles().theme(), 3, "it was not stored");
     console.press(Action::Accept);
-    assert_eq!(console.place(), on(2));
+    assert_eq!(console.place(), on(3));
     assert_eq!(console.press(Action::Back), [], "B chooses nothing");
 
     console.press(Action::Back);

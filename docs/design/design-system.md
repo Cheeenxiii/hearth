@@ -398,7 +398,7 @@ A spring is a pair of `SpringAnimation` values. Its stiffness is 62.5 times `spr
 | `pressScale`, `rowPressScale` | 0.96, 0.985 |
 | `launchScale` | 1.5 |
 | `coverFillShare` | 0.9, the least part of a cover that shows when it fills its [tile](#components) |
-| `themeHeight` | 1440, the lines of the files of the [themes](content.md#themes), whose pictures are never read larger |
+| `themeHeight` | 1440, the most lines that the picture of a [theme](content.md#themes) is read at: those of the files, but for the smallest |
 | `dialogScale`, `knobScale` | 0.94, 1.22 |
 | `liftEpsilon` | 0.0005, how near its end a change of size stops |
 

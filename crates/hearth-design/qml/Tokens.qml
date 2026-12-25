@@ -71,6 +71,6 @@ QtObject {
     readonly property real knobScale: 1.22
     readonly property int pressTime: 75
 
-    // Lines of the files of the themes' pictures, which are never read larger.
+    // The most lines that the picture of a theme is read at, those of its file
     readonly property int themeHeight: 1440
 }
