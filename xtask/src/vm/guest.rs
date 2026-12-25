@@ -424,16 +424,22 @@ ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
-/// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
-/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
-/// so the shell's own are written `$$`.
+/// may do without a prompt, and checks that a USB drive is mounted writable only when
+/// asked, and that nothing runs from it even so. The shell mounts the drive as soon as it
+/// sees it: the unit checks that mount, then ends it, once the shell no longer reads the
+/// drive, to ask for its own. systemd would expand `$`, so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let read_only = format!(
-        "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
-    );
+    let mounted = |access| {
+        format!(
+            "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options {access},+nosuid,+nodev,+noexec"
+        )
+    };
+    let (read_only, writable) = (mounted("ro"), mounted("rw"));
+    let udisksctl =
+        |verb| format!("/usr/bin/udisksctl {verb} --no-user-interaction --block-device {drive}");
+    let (mount, unmount) = (udisksctl("mount"), udisksctl("unmount"));
     let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
@@ -449,8 +455,11 @@ ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
 ExecStart=/usr/bin/localectl --no-ask-password set-locale LANG=fr_FR.UTF-8
 {wait_for_the_mount}ExecStart={read_only}
 ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
-ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
+ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options exec 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
+ExecStart={mount} --options rw
+ExecStart={writable}
+ExecStart={unmount}
+ExecStart={mount}
 ExecStart={read_only}
 "
     )

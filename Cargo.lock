@@ -1651,6 +1651,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "futures-util",
+ "hearth-album",
  "hearth-design",
  "hearth-games",
  "hearth-library",

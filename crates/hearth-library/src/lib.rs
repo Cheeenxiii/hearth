@@ -46,7 +46,7 @@ pub use hearth_apps::{HearthApps, ListError, LookError, Standing};
 pub use hearth_games::STORAGE_RESERVE;
 pub use import::{ImportEnd, ImportEvent, ImportReport};
 pub use installers::{InstallerFailed, InstallerRun, InstallerRunner};
-pub use interrupt::{Interrupt, Interruption};
+pub use interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 pub use library::{Error, Game, GameFiles, Library, Play, Result};
 pub use places::{GamesDrive, GamesDriveId, InvalidDriveId, Place};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};

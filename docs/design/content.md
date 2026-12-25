@@ -172,7 +172,7 @@ Hints: B Back, A Choose. When the last transfer ends, the list closes and Add sh
 
 ## Import
 
-T4 Stage for the steps, notice for drive events. Milestone: Library and import. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
+T4 Stage for the steps, notice for drive events. Milestone: Library and import. The drive is mounted read-only by udisks2; the import never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
 Entry points: Home > Add > USB drive, a transfer from a drive in [Transfers](#transfers), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 

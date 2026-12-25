@@ -69,12 +69,16 @@ impl FakeUdisks {
         let filesystem = Filesystem {
             mounts_at: drive.mounts_at.map(Path::to_owned),
             mounted: false,
-            is_writable: drive.for_games.is_some(),
+            for_games: drive.for_games.is_some(),
+            mounts: Vec::new(),
+            refused: None,
+            is_busy: false,
         };
         let device = Block {
             drive: path.clone(),
             label: drive.label.into(),
             uuid: drive.for_games.map_or("", |games| games.uuid).into(),
+            size: drive.size,
             symlinks: Vec::new(),
         };
         let games = drive.for_games.map(|games| {
@@ -82,6 +86,7 @@ impl FakeUdisks {
                 drive: path.clone(),
                 label: String::new(),
                 uuid: String::new(),
+                size: drive.size,
                 symlinks: vec![games.link.to_owned()],
             };
             (disk, games.partition.to_owned())
@@ -111,6 +116,7 @@ impl FakeUdisks {
             drive: path.clone(),
             label: String::new(),
             uuid: String::new(),
+            size,
             symlinks: vec![link.to_owned()],
         };
         let server = self.bus.object_server();
@@ -118,6 +124,34 @@ impl FakeUdisks {
             server.at(&path, facts).await?;
             server.at(&block, device).await?;
             Ok(())
+        })
+    }
+
+    /// How the file system of the drive `name` was mounted so far: `ro` or `rw`.
+    pub fn mounts(&self, name: &str) -> zbus::Result<Vec<&'static str>> {
+        self.with_filesystem(name, |filesystem| filesystem.mounts.clone())
+    }
+
+    /// Makes the mounts of a drive with this `access`, `ro` or `rw`, fail from now on.
+    pub fn refuse(&self, name: &str, access: Option<&'static str>) -> zbus::Result<()> {
+        self.with_filesystem(name, |filesystem| filesystem.refused = access)
+    }
+
+    /// Whether something reads the drive `name`, which cannot be unmounted then.
+    pub fn set_busy(&self, name: &str, is_busy: bool) -> zbus::Result<()> {
+        self.with_filesystem(name, |filesystem| filesystem.is_busy = is_busy)
+    }
+
+    fn with_filesystem<T>(
+        &self,
+        name: &str,
+        run: impl FnOnce(&mut Filesystem) -> T,
+    ) -> zbus::Result<T> {
+        let (_, block) = paths(name)?;
+        let server = self.bus.object_server();
+        block_on(async {
+            let filesystem = server.interface::<_, Filesystem>(&block).await?;
+            Ok(run(&mut *filesystem.get_mut().await))
         })
     }
 
@@ -190,6 +224,7 @@ struct Block {
     drive: OwnedObjectPath,
     label: String,
     uuid: String,
+    size: u64,
     symlinks: Vec<PathBuf>,
 }
 
@@ -208,6 +243,11 @@ impl Block {
     #[zbus(property, name = "IdUUID")]
     fn id_uuid(&self) -> &str {
         &self.uuid
+    }
+
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        self.size
     }
 
     #[zbus(property)]
@@ -238,7 +278,11 @@ impl Partition {
 enum Refusal {
     #[zbus(error)]
     Bus(zbus::Error),
+    AlreadyMounted(String),
+    DeviceBusy(String),
     Failed(String),
+    NotMounted(String),
+    OptionNotPermitted(String),
 }
 
 /// A mount under way.
@@ -255,7 +299,24 @@ impl Job {
 struct Filesystem {
     mounts_at: Option<PathBuf>,
     mounted: bool,
-    is_writable: bool,
+    for_games: bool,
+    /// The access of each mount so far.
+    mounts: Vec<&'static str>,
+    /// The access that fails.
+    refused: Option<&'static str>,
+    is_busy: bool,
+}
+
+impl Filesystem {
+    /// The access that `options` ask for, if the image allows them: Hearth reads a drive, or
+    /// writes to it, without running anything from it; those it prepared are for that.
+    fn access(&self, options: &str) -> Option<&'static str> {
+        match (options, self.for_games) {
+            ("ro,nosuid,nodev,noexec", false) => Some("ro"),
+            ("rw,nosuid,nodev,noexec", false) | ("rw,nosuid,nodev,noatime", true) => Some("rw"),
+            _ => None,
+        }
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
@@ -266,8 +327,6 @@ impl Filesystem {
         mounted.map(|at| bytes(at)).into_iter().collect()
     }
 
-    /// Hearth writes to the drives it prepared only: any other mount must be
-    /// read-only.
     async fn mount(
         &mut self,
         options: HashMap<String, OwnedVariant>,
@@ -278,21 +337,23 @@ impl Filesystem {
         let job = format!("{ROOT}/jobs/{block}");
         server.at(job.as_str(), Job).await?;
         server.remove::<Job, _>(job.as_str()).await?;
-        let access = if self.is_writable { "rw" } else { "ro" };
-        let allowed = options
+        if self.mounted {
+            return Err(Refusal::AlreadyMounted("it is mounted".into()));
+        }
+        let access = options
             .get("options")
             .and_then(|options| options.downcast_ref::<&str>().ok())
-            .is_some_and(|options| options.split(',').any(|option| option == access));
-        match &self.mounts_at {
-            Some(at) if allowed => {
-                let at = at.display().to_string();
-                self.mounted = true;
-                self.mount_points_changed(&emitter).await?;
-                Ok(at)
-            }
-            Some(_) => Err(Refusal::Failed("mounted with other options".into())),
-            None => Err(Refusal::Failed("wrong fs type".into())),
-        }
+            .and_then(|options| self.access(options))
+            .ok_or_else(|| Refusal::OptionNotPermitted("other options".into()))?;
+        let at = match &self.mounts_at {
+            Some(at) if self.refused != Some(access) => at.display().to_string(),
+            Some(_) => return Err(Refusal::Failed("it cannot be mounted so".into())),
+            None => return Err(Refusal::Failed("wrong fs type".into())),
+        };
+        self.mounted = true;
+        self.mounts.push(access);
+        self.mount_points_changed(&emitter).await?;
+        Ok(at)
     }
 
     async fn unmount(
@@ -300,6 +361,12 @@ impl Filesystem {
         _options: HashMap<String, OwnedVariant>,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Refusal> {
+        if !self.mounted {
+            return Err(Refusal::NotMounted("it is not mounted".into()));
+        }
+        if self.is_busy {
+            return Err(Refusal::DeviceBusy("target is busy".into()));
+        }
         self.mounted = false;
         Ok(self.mount_points_changed(&emitter).await?)
     }
