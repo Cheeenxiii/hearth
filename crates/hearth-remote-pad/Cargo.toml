@@ -1,0 +1,23 @@
+[package]
+name = "hearth-remote-pad"
+description = "Makes the controllers of other devices controllers of the console."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+evdev = "0.13"
+libc = "0.2"
+rustix = { version = "1", features = ["event", "fs", "net"] }
+sd-listen-fds = "0.2"
+thiserror.workspace = true
+
+[dev-dependencies]
+rustix = { version = "1", features = ["pipe"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

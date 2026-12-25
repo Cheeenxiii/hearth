@@ -1664,6 +1664,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-remote-pad"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "evdev",
+ "libc",
+ "rustix 1.1.6",
+ "sd-listen-fds",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hearth-report"
 version = "0.0.0"
 dependencies = [
@@ -2898,6 +2911,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "sd-listen-fds"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bb51d45a99c1bafff550fd40ce1d2152917dc9908fb3090c283e3f058d39b3f"
 
 [[package]]
 name = "sd-notify"
