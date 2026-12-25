@@ -226,7 +226,7 @@ pub fn run(args: &Args) -> Result<()> {
     let sysupdate = FakeSysupdate::start(
         bus.address(),
         Updates {
-            current: running_version()?,
+            current: os_release("IMAGE_VERSION")?,
             newer: Some(NEXT_VERSION),
             online: Network::Holds(NEXT_VERSION),
             writing: Writing::Waits(42),
@@ -1461,7 +1461,7 @@ impl Session<'_> {
                 bus: "usb",
                 label: "HEARTH",
                 size: 32_000_000_000,
-                mounts_at: Some(&fixture::update_drive(data)?),
+                mounts_at: Some(&fixture::update_drive(data, &os_release("IMAGE_ID")?)?),
                 for_games: None,
             })?;
             let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
@@ -1797,14 +1797,15 @@ impl Drop for Guard {
     }
 }
 
-/// The version that the shell takes for the one that runs: that of this
-/// machine's system, empty if it has none.
-fn running_version() -> Result<String> {
+/// What the shell reads of the system that runs, the version or the image: a
+/// field of this machine's os-release, empty if it has none.
+fn os_release(field: &str) -> Result<String> {
     let release = fs::read_to_string("/etc/os-release").context("cannot read /etc/os-release")?;
-    let version = release
+    let value = release
         .lines()
-        .find_map(|line| line.strip_prefix("IMAGE_VERSION="));
-    Ok(version.unwrap_or_default().trim_matches('"').to_owned())
+        .filter_map(|line| line.split_once('='))
+        .find_map(|(name, value)| (name == field).then_some(value));
+    Ok(value.unwrap_or_default().trim_matches('"').to_owned())
 }
 
 /// Captures `output` into `path` until `ready` holds and the frame stays

@@ -21,12 +21,17 @@ impl About {
     pub fn read() -> Self {
         let read = |path| fs::read_to_string(path).unwrap_or_default();
         Self {
-            version: value(&read(OS_RELEASE), "IMAGE_VERSION", '=')
-                .map(|version| version.trim_matches('"').to_owned()),
+            version: os_release("IMAGE_VERSION"),
             processor: value(&read(CPUINFO), "model name", ':').map(str::to_owned),
             memory_gb: value(&read(MEMINFO), "MemTotal", ':').and_then(marketed_gb),
         }
     }
+}
+
+/// A field of the running system's os-release, unless empty.
+pub fn os_release(field: &str) -> Option<String> {
+    let release = fs::read_to_string(OS_RELEASE).unwrap_or_default();
+    value(&release, field, '=').map(|value| value.trim_matches('"').to_owned())
 }
 
 /// The value of the first line `<key><separator><value>`, unless empty.

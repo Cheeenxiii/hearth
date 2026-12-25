@@ -176,12 +176,12 @@ pub fn usb_drive(data: &Path) -> Result<PathBuf> {
     Ok(drive)
 }
 
-/// Makes a USB drive beside `data` that holds an update, as far as the shell
-/// looks at it. Returns where it is.
-pub fn update_drive(data: &Path) -> Result<PathBuf> {
+/// Makes a USB drive beside `data` that holds an update of `image`, as far
+/// as the shell looks at it. Returns where it is.
+pub fn update_drive(data: &Path, image: &str) -> Result<PathBuf> {
     let drive = data.with_file_name("update");
     fs::create_dir(&drive)?;
-    for file in ["SHA256SUMS", "hearth_next.x86-64.efi"] {
+    for file in ["SHA256SUMS", &format!("{image}_next.x86-64.efi")] {
         fs::write(drive.join(file), "")?;
     }
     Ok(drive)

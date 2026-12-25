@@ -18,7 +18,7 @@ use tracing::{error, info, warn};
 use zbus::proxy::OwnerChangedStream;
 use zbus::{Connection, OwnedObjectPath, proxy};
 
-use crate::about::About;
+use crate::about;
 use crate::drives::DriveId;
 use crate::files;
 use crate::logind;
@@ -29,9 +29,6 @@ pub const SOURCE: &str = "/run/hearth/update";
 /// The file that makes a directory one of updates: the list of the others,
 /// signed.
 const MANIFEST: &str = "SHA256SUMS";
-/// How the names of the other files start; an unrelated drive may hold a
-/// signed list too.
-const FILES: &str = "hearth_";
 /// The longest that a drive or the network is looked at: one that does not
 /// answer holds back the others no longer.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -260,6 +257,10 @@ pub struct Boot {
     pub id: String,
     /// The version that runs.
     pub version: String,
+    /// The identifier of the image that runs, one for each family of machines
+    /// with an image of its own. The files of its updates start with it
+    /// (`docs/adr/0069-a-family-with-a-kernel-of-its-own.md`).
+    pub image: String,
 }
 
 /// Starts the thread that looks for updates and applies them: a drive that
@@ -271,7 +272,8 @@ pub fn start(
 ) -> io::Result<()> {
     let boot = Boot {
         id: fs::read_to_string(BOOT_ID)?.trim().to_owned(),
-        version: About::read().version.unwrap_or_default(),
+        version: about::os_release("IMAGE_VERSION").unwrap_or_default(),
+        image: about::os_release("IMAGE_ID").unwrap_or_default(),
     };
     thread::Builder::new()
         .name("updates".into())
@@ -397,7 +399,8 @@ impl<R: Fn(Report)> Updates<R> {
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
         mounts: Vec<PathBuf>,
     ) -> Result<Option<(Newer, PathBuf)>, Error> {
-        let source = unblock(move || mounts.into_iter().find(|mount| is_source(mount)));
+        let image = self.boot.image.clone();
+        let source = unblock(move || mounts.into_iter().find(|mount| is_source(mount, &image)));
         let Some(source) = source.await else {
             return Ok(None);
         };
@@ -640,13 +643,17 @@ impl<R: Fn(Report)> Updates<R> {
     }
 }
 
-fn is_source(mount: &Path) -> bool {
+/// Whether `mount` holds a signed list and files of updates of `image`: an
+/// unrelated drive, or one for another family of machines, may hold a signed
+/// list too.
+fn is_source(mount: &Path, image: &str) -> bool {
+    let start = format!("{image}_");
     mount.join(MANIFEST).is_file()
         && fs::read_dir(mount).is_ok_and(|files| {
             files.flatten().any(|file| {
                 file.file_name()
                     .as_encoded_bytes()
-                    .starts_with(FILES.as_bytes())
+                    .starts_with(start.as_bytes())
             })
         })
 }
@@ -795,6 +802,8 @@ mod tests {
     struct Console {
         dir: tempfile::TempDir,
         sysupdate: hearth_test_sysupdate::Updates,
+        /// The identifier of its image.
+        image: &'static str,
     }
 
     impl Console {
@@ -804,7 +813,11 @@ mod tests {
             for file in [MANIFEST, "hearth_2.x86-64.efi"] {
                 fs::write(dir.path().join("drive").join(file), "")?;
             }
-            Ok(Self { dir, sysupdate })
+            Ok(Self {
+                dir,
+                sysupdate,
+                image: "hearth",
+            })
         }
 
         fn record(&self) -> PathBuf {
@@ -850,6 +863,7 @@ mod tests {
                 Boot {
                     id: "this".into(),
                     version: "1".into(),
+                    image: self.image.into(),
                 },
                 move |report| {
                     if let Ok(mut reports) = reported.lock() {
@@ -1038,6 +1052,26 @@ mod tests {
             console.run(&[look(&console)])?,
             [Report::NotFound(DriveId(1))]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_with_the_updates_of_another_family_is_left_alone() -> TestResult {
+        let mut console = Console::new(hearth_test_sysupdate::Updates {
+            newer: Some("2"),
+            ..Default::default()
+        })?;
+        let nothing = [Report::NotFound(DriveId(1))];
+        console.image = "hearth-family";
+        assert_eq!(console.run(&[look(&console)])?, nothing);
+
+        let family = console.drive().join("hearth-family_2.arm64.efi");
+        fs::write(&family, "")?;
+        assert_ne!(console.run(&[look(&console)])?, nothing);
+
+        fs::remove_file(console.drive().join("hearth_2.x86-64.efi"))?;
+        console.image = "hearth";
+        assert_eq!(console.run(&[look(&console)])?, nothing);
         Ok(())
     }
 
