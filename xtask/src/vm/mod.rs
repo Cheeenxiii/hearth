@@ -4,7 +4,6 @@ mod budget;
 mod film;
 mod games_drive;
 mod guest;
-mod host;
 mod journal;
 mod output;
 mod picture;
@@ -423,9 +422,8 @@ struct Summary<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     sound: Option<&'a Sound>,
     usage: &'a Usage,
-    /// The model of the host's processor, if its kernel names it.
+    /// Tells a slow runner from a slow Hearth: those of CI are not all the same.
     host_processor: Option<&'a str>,
-    host_load: host::Load,
     passed: bool,
     failure: Option<String>,
 }
@@ -696,7 +694,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .collect::<Vec<_>>()
             .join(" "),
     };
-    let processor = host::processor()?;
+    let processor = host_processor();
     println!(
         "booting {} as {description} with {} on {} ({}s timeout), results in {}",
         image.display(),
@@ -705,7 +703,6 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         timeout.as_secs(),
         results.0.display()
     );
-    let started = host::Time::now()?;
 
     let film = args
         .scenario
@@ -805,7 +802,6 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }))
     };
     vm.kill();
-    let host_load = host::Time::now()?.since(started);
     let filmed = film.map_or(Ok(()), Film::check);
     for record in journal.finish() {
         journal_files.append(&record)?;
@@ -904,7 +900,6 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
         usage: &observations.usage,
         host_processor: processor.as_deref(),
-        host_load,
         passed: failure.is_none(),
         failure,
     };
@@ -916,6 +911,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     .with_context(|| format!("failed to write {}", summary_path.display()))?;
     report(&summary, excerpt, &results.0)?;
     Ok(power_cuts.len() as u32)
+}
+
+/// The model of the host's processor, which Linux does not name on every architecture.
+fn host_processor() -> Option<String> {
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").ok()?;
+    let (_, model) = cpuinfo
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.trim() == "model name")?;
+    Some(model.trim().to_owned())
 }
 
 /// Records the guest journal until the scenario is decided, QEMU exits or `timeout`
@@ -1179,7 +1184,6 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
         println!("compositor {}: dumped core", core_dump.pid);
     }
     println!("{}", summary.usage);
-    println!("{}", summary.host_load);
     println!("journal: {}", results.join(summary.journal_text).display());
     for screenshot in &summary.screenshots {
         println!("screenshot: {}", results.join(screenshot).display());
