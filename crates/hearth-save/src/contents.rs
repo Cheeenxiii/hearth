@@ -194,6 +194,10 @@ impl Contents {
         self.0.iter().map(|(path, entry)| (path.as_str(), entry))
     }
 
+    pub fn get(&self, path: &str) -> Option<&Entry> {
+        self.0.get(path)
+    }
+
     /// The digest and the size of each file, once for those that are the same.
     pub fn files(&self) -> BTreeSet<(Digest, u64)> {
         self.0
