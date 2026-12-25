@@ -11,6 +11,10 @@ Read this before drawing a screen of Hearth, for the console or for one of its a
 7. **Compare** the screen with those of the consoles and applications that players know ([Models](design-system.md#models)). Their pictures stay out of the repositories.
 8. **Show it on the screens that it must hold**: at 1920x1080 and 1280x800, upright for an application on a phone, and in the layout of its own that a very small screen or electronic paper has ([Screens covered](templates.md#screens-covered)).
 
+## A page in a browser
+
+A page that the console serves to a phone or a computer is not a screen of Hearth, but it is seen as one. It has the colours, the sizes of type and the spaces of `Tokens` and `Metrics`, written into it by the build and never copied by hand; the typeface and the pictures come from the console, since the device may have no internet. A message has the content of a [T4 Stage](templates.md#templates), in one column: a title, one sentence, and one button at most. It uses the words of the shell, in the language of the console, and answers a finger as [Touch](interaction.md#touch) says. It has no hints, no status bar and no navigation of its own.
+
 ## The gallery
 
 A mockup is drawn with the components that the product has, never in HTML or in an image editor: what the project owner sees is then what gets built. The gallery holds a page for the new templates, one for a state and those of the elements, with invented titles and free pictures.
