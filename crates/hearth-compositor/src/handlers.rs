@@ -5,22 +5,33 @@
 //! toplevels, and a seat with a keyboard, and with touch while there is a
 //! touch screen. The seat never has a pointer, so no client can show a
 //! cursor. The shell also sees `wp_security_context_manager_v1`, through
-//! which it connects games.
+//! which it connects games. Games do not see `xdg-output`: it would tell the
+//! real size of an output to one that is shown a smaller one.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
+use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1;
+use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Client, Resource};
+use smithay::reexports::wayland_server::{
+    Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource, delegate_dispatch,
+    delegate_global_dispatch,
+};
 use smithay::utils::Serial;
 use smithay::wayland::buffer::BufferHandler;
-use smithay::wayland::compositor::{CompositorClientState, CompositorHandler, CompositorState};
+use smithay::wayland::compositor::{
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+    with_states,
+};
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
-use smithay::wayland::output::OutputHandler;
+use smithay::wayland::output::{
+    OutputHandler, OutputManagerState, OutputUserData, WlOutputData, XdgOutputUserData,
+};
 use smithay::wayland::security_context::{
     SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
 };
@@ -29,8 +40,8 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
-    delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat,
-    delegate_security_context, delegate_shm, delegate_viewporter, delegate_xdg_shell,
+    delegate_compositor, delegate_dmabuf, delegate_seat, delegate_security_context, delegate_shm,
+    delegate_viewporter, delegate_xdg_shell,
 };
 
 use crate::accept::Resilient;
@@ -52,13 +63,28 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        let drawn = attaches_buffer(surface);
         on_commit_buffer_handler::<Self>(surface);
 
         self.hearth.popup_committed(surface);
         let toplevel = self.hearth.toplevel_surface(surface);
         self.hearth.toplevel_committed(&toplevel, surface);
+        if drawn {
+            self.hearth.game_drew(&toplevel);
+        }
         self.snapshot_home(&toplevel);
     }
+}
+
+/// Whether the commit of `surface` under way gives it a new picture.
+fn attaches_buffer(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+        matches!(
+            attributes.current().buffer,
+            Some(BufferAssignment::NewBuffer(_))
+        )
+    })
 }
 
 impl BufferHandler for State {
@@ -167,6 +193,28 @@ impl SeatHandler for State {
 impl OutputHandler for State {
     fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
         shell_protocol::output_bound(&self.hearth, &output, &wl_output);
+        self.hearth.offer_mode(&output, &wl_output);
+    }
+}
+
+impl GlobalDispatch<ZxdgOutputManagerV1, ()> for State {
+    fn bind(
+        state: &mut Self,
+        handle: &DisplayHandle,
+        client: &Client,
+        resource: New<ZxdgOutputManagerV1>,
+        data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        <OutputManagerState as GlobalDispatch<ZxdgOutputManagerV1, (), Self>>::bind(
+            state, handle, client, resource, data, data_init,
+        );
+    }
+
+    fn can_view(client: Client, (): &()) -> bool {
+        !client
+            .get_data::<ClientState>()
+            .is_some_and(|data| matches!(data.kind, ClientKind::Game(_)))
     }
 }
 
@@ -193,5 +241,8 @@ delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
 delegate_viewporter!(State);
 delegate_seat!(State);
-delegate_output!(State);
+delegate_global_dispatch!(State: [WlOutput: WlOutputData] => OutputManagerState);
+delegate_dispatch!(State: [WlOutput: OutputUserData] => OutputManagerState);
+delegate_dispatch!(State: [ZxdgOutputManagerV1: ()] => OutputManagerState);
+delegate_dispatch!(State: [ZxdgOutputV1: XdgOutputUserData] => OutputManagerState);
 delegate_security_context!(State);

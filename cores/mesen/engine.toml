@@ -16,6 +16,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.nes]
 media = ["battery-ram", "command-chip"]
 resume_points = false

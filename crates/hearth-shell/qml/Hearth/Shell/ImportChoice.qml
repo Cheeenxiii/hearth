@@ -25,7 +25,7 @@ Item {
     function entry(scan, index) {
         return {
             text: scan > 0 ? shell.foundTitle(index) : "",
-            value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : Strings.size(shell.foundBytes(index))
+            value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : !shell.foundRuns(index) ? qsTr("Can't run on this console") : Strings.size(shell.foundBytes(index))
         };
     }
 

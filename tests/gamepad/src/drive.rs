@@ -334,6 +334,11 @@ impl Driver {
         Ok(driver)
     }
 
+    /// The gamepad, still plugged in.
+    pub fn into_controller(self) -> Controller {
+        self.controller
+    }
+
     /// Whether an earlier boot went through the first steps of a new console.
     pub fn is_set_up() -> bool {
         Path::new(FIRST_BOOT_RECORD).exists()

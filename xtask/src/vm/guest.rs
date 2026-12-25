@@ -356,10 +356,12 @@ ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /
 ";
 
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
-/// dummy host controller once InputPlumber runs, and replays a recording through it or
-/// drives the console with it. Play lasts minutes, so the start has no time limit. An update
-/// is applied in every boot until the new version starts, but once in rollback. The restart
-/// that a drive ends with may stop it right after its last press, which is not a failure.
+/// dummy host controller and replays a recording through it or drives the console with it.
+/// The gamepad stays plugged in once that is done: like the saves' unit, this one starts
+/// before the player's user manager and stops after it. Unplugged while the console stops,
+/// it would make the compositor set an intercept mode that InputPlumber refuses without
+/// polkit. An update is applied in every boot until the new version starts, but once in
+/// rollback.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     let options = if machine.controllers > 0 {
         "--handheld "
@@ -408,13 +410,10 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
 {condition}RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
-Wants=inputplumber.service
-After=inputplumber.service
+Before=hearth-session.service user@1000.service
 
 [Service]
-Type=oneshot
-TimeoutStartSec=infinity
-SuccessExitStatus=SIGTERM
+Type=exec
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 {before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
