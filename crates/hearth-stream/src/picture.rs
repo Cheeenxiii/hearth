@@ -3,8 +3,10 @@
 
 mod av1;
 mod nal;
+#[cfg(test)]
+mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,10 +17,12 @@ use str0m::media::{Frequency, Pt};
 pub const PATIENCE: Duration = Duration::from_millis(100);
 /// How often a whole picture is asked for, while none comes.
 pub const ASKING: Duration = Duration::from_millis(300);
-/// Largest picture that is received, in bytes: more than a second of the fastest stream.
+/// Most bytes that wait for a part that is missing: more than a second of the fastest stream.
 const LARGEST: usize = 8 * 1024 * 1024;
-/// Most packets that wait for one that is missing.
+/// Most packets that do, with those that are missing.
 const MOST_PACKETS: usize = 8192;
+/// How many of those before the first one that comes may still come.
+const BEFORE_FIRST: u64 = 256;
 
 /// The constrained baseline profile, which every browser decodes, at level 5.1.
 const H264_PROFILE: u32 = 0x42_e0_33;
@@ -92,13 +96,15 @@ struct Packet {
 /// missing.
 pub(crate) struct Assembler {
     codec: Codec,
-    /// Those that wait, by their number.
-    packets: BTreeMap<u64, Packet>,
+    /// Those that wait, each in its place, from the number `base`. Those before are not wanted
+    /// any more.
+    packets: VecDeque<Option<Packet>>,
+    base: u64,
     bytes: usize,
+    /// When the last one came.
+    latest: Option<Instant>,
     /// The number of the first packet of the next picture, unless a whole one is needed.
     next: Option<u64>,
-    /// The packets before this one are not wanted any more.
-    done: u64,
     asked: Option<Instant>,
 }
 
@@ -106,33 +112,47 @@ impl Assembler {
     pub fn new(codec: Codec) -> Self {
         Self {
             codec,
-            packets: BTreeMap::new(),
+            packets: VecDeque::new(),
+            base: 0,
             bytes: 0,
+            latest: None,
             next: None,
-            done: 0,
             asked: None,
         }
     }
 
     /// Takes a packet: `number` counts them without a gap, and `last` ends a picture.
     pub fn push(&mut self, now: Instant, number: u64, time: u64, last: bool, data: Arc<[u8]>) {
-        if number < self.done || self.packets.contains_key(&number) {
+        if number < self.base {
             return;
         }
-        self.bytes += data.len();
-        let packet = Packet {
-            time,
-            last,
-            came: now,
-            data,
-        };
-        self.packets.insert(number, packet);
-        if self.packets.len() > MOST_PACKETS || self.bytes > LARGEST {
+        if number - self.base >= MOST_PACKETS as u64 || self.bytes + data.len() > LARGEST {
             self.packets.clear();
             self.bytes = 0;
             self.next = None;
-            self.done = number + 1;
+            self.base = number.saturating_sub(BEFORE_FIRST);
         }
+        // Below `MOST_PACKETS`.
+        let place = (number - self.base) as usize;
+        if self.packets.len() <= place {
+            self.packets.resize_with(place + 1, || None);
+        }
+        let place = &mut self.packets[place];
+        if place.is_none() {
+            self.bytes += data.len();
+            self.latest = Some(now);
+            *place = Some(Packet {
+                time,
+                last,
+                came: now,
+                data,
+            });
+        }
+    }
+
+    fn get(&self, number: u64) -> Option<&Packet> {
+        let place = number.checked_sub(self.base)?;
+        self.packets.get(usize::try_from(place).ok()?)?.as_ref()
     }
 
     /// The next picture that can be decoded: its bytes, whether it is whole, and its time.
@@ -156,25 +176,27 @@ impl Assembler {
 
     /// The packets that a whole picture can start with, the latest first.
     fn starts(&self) -> impl Iterator<Item = u64> {
-        self.packets
-            .iter()
-            .rev()
-            .filter(|&(&number, packet)| self.begins(number, packet))
+        let end = self.base + self.packets.len() as u64;
+        let numbers = (self.base..end).rev();
+        numbers
+            .zip(self.packets.iter().rev())
+            .filter_map(|(number, packet)| Some((number, packet.as_ref()?)))
+            .filter(|&(number, packet)| self.begins(number, packet))
             .filter(|(_, packet)| self.starts_whole(&packet.data))
-            .map(|(&number, _)| number)
+            .map(|(number, _)| number)
     }
 
     /// Whether this packet is not known to go on with the picture of the one before.
     fn begins(&self, number: u64, packet: &Packet) -> bool {
-        let before = number.checked_sub(1).and_then(|n| self.packets.get(&n));
+        let before = number.checked_sub(1).and_then(|number| self.get(number));
         before.is_none_or(|before| before.last || before.time != packet.time)
     }
 
     /// The last packet of the picture that starts with `first`, when none is missing.
     fn complete(&self, first: u64) -> Option<u64> {
-        let time = self.packets.get(&first)?.time;
+        let time = self.get(first)?.time;
         for number in first.. {
-            let packet = self.packets.get(&number)?;
+            let packet = self.get(number)?;
             if packet.time != time {
                 return None;
             }
@@ -186,19 +208,24 @@ impl Assembler {
     }
 
     fn take(&mut self, first: u64, last: u64) -> Option<(Vec<u8>, bool, u64)> {
-        let after = self.packets.split_off(&(last + 1));
-        let picture = std::mem::replace(&mut self.packets, after).split_off(&first);
-        self.bytes = self.packets.values().map(|packet| packet.data.len()).sum();
-        self.done = last + 1;
         self.next = None;
-        let time = picture.get(&first)?.time;
-        let parts = picture.values().map(|packet| &*packet.data);
+        let time = self.get(first)?.time;
+        // Both are among those that wait.
+        let (skipped, end) = (
+            (first - self.base) as usize,
+            (last + 1 - self.base) as usize,
+        );
+        let taken: Vec<_> = self.packets.drain(..end).collect();
+        self.base = last + 1;
+        let taken_bytes = taken.iter().flatten().map(|packet| packet.data.len());
+        self.bytes -= taken_bytes.sum::<usize>();
+        let parts = taken[skipped..].iter().flatten().map(|p| &*p.data);
         let (data, whole) = match self.codec {
             Codec::H264 => nal::join::<nal::H264>(parts),
             Codec::Hevc => nal::join::<nal::Hevc>(parts),
             Codec::Av1 => av1::join(parts),
         }?;
-        self.next = Some(self.done);
+        self.next = Some(self.base);
         self.asked = None;
         Some((data, whole, time))
     }
@@ -243,12 +270,12 @@ impl Assembler {
 
     /// Until when the picture that starts with `first` may miss a part.
     fn overdue(&self, first: u64) -> Option<Instant> {
-        let missing = (first..).find(|number| !self.packets.contains_key(number))?;
-        let after = self.packets.range(missing..).map(|(_, packet)| packet.came);
+        let missing = (first..).find(|&number| self.get(number).is_none())?;
+        let place = missing.saturating_sub(self.base) as usize;
+        let after = self.packets.iter().skip(place).flatten();
         // Nothing after it tells that the end of a picture is lost, but the silence.
-        let since = after
-            .min()
-            .or_else(|| self.packets.values().map(|packet| packet.came).max())?;
+        let silence = || self.latest.filter(|_| missing > first);
+        let since = after.map(|packet| packet.came).min().or_else(silence)?;
         Some(since + PATIENCE)
     }
 }
