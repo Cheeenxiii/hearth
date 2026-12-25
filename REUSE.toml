@@ -110,6 +110,14 @@ precedence = "override"
 SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-only"
 
+# Changes to U-Boot: three from its mailing list, which name their pages, and one by
+# way of https://github.com/Jacob-Matthew-Cook/distribution (9e3f863).
+[[annotations]]
+path = "image/arm64/h700/loaders/patches/*"
+precedence = "override"
+SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
 # A change to alsa-ucm-conf, whose licence it takes.
 [[annotations]]
 path = "image/arm64/chromebook/alsa-ucm-conf.patch"
