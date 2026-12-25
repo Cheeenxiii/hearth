@@ -63,10 +63,7 @@ const DATABASES_DIR: &str = "out/mkosi/databases";
 pub fn run(args: &Args) -> Result<()> {
     let root = repo_root();
     let family = args.family.as_deref();
-    let output_dir = root
-        .join("out/image")
-        .join(family.unwrap_or_default())
-        .join(args.variant.name());
+    let output_dir = output_dir(&root, family, args.variant.name());
     build(
         &root,
         &output_dir,
@@ -76,6 +73,13 @@ pub fn run(args: &Args) -> Result<()> {
         None,
         None,
     )
+}
+
+/// Where the build `name` of the image goes, or of that of `family` if there is one.
+pub fn output_dir(root: &Path, family: Option<&str>, name: &str) -> PathBuf {
+    root.join("out/image")
+        .join(family.unwrap_or_default())
+        .join(name)
 }
 
 /// Builds the image, that of `family` if there is one, into `output_dir`, as `version` instead of

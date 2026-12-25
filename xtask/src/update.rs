@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::arch::Arch;
+use crate::family::image_id;
 use crate::image::{self, Variant};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
@@ -15,14 +16,18 @@ use crate::{recreate_dir, repo_root, run_command, spawn_error};
 pub const CHECKSUMS: &str = "SHA256SUMS";
 pub const SIGNATURE: &str = "SHA256SUMS.gpg";
 
-/// What mkosi built, and the update made from it, relative to the repository root.
-pub const BUILD_DIR: &str = "out/image/update";
+/// The build of the image that an update is made from, as `image::output_dir` names it.
+pub const BUILD: &str = "update";
+/// The update, relative to the repository root.
 pub const UPDATE_DIR: &str = "out/update";
 
 #[derive(clap::Args)]
 pub struct Args {
     /// Version of the system in the update, newer than the one it replaces.
     version: String,
+    /// Family of machines whose image is updated, as in `cargo xtask image`.
+    #[arg(long, value_name = "NAME")]
+    family: Option<String>,
     /// Directory for mkosi's temporary files, as in `cargo xtask image`.
     #[arg(long, value_name = "DIR")]
     workspace_dir: Option<PathBuf>,
@@ -43,13 +48,14 @@ pub fn run(args: &Args) -> Result<()> {
         installed.trim(),
     ]))
     .with_context(|| format!("{} is not newer than {}", args.version, installed.trim()))?;
-    let output_dir = root.join(BUILD_DIR);
+    let family = args.family.as_deref();
+    let output_dir = image::output_dir(&root, family, BUILD);
     image::build(
         &root,
         &output_dir,
         args.workspace_dir.as_deref(),
         Variant::Prod,
-        None,
+        family,
         Some(&args.version),
         args.update_keyring.as_deref(),
     )?;
@@ -57,7 +63,7 @@ pub fn run(args: &Args) -> Result<()> {
     let update_dir = root.join(UPDATE_DIR);
     recreate_dir(&update_dir)?;
     let names = file_names(&output_dir)?;
-    let files = update_files(&names, Arch::HOST, &args.version)?;
+    let files = update_files(&names, &image_id(family), Arch::HOST, &args.version)?;
     for (built, published) in &files {
         let (built, published) = (output_dir.join(built), update_dir.join(published));
         if published
@@ -127,16 +133,21 @@ pub fn file_names(dir: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// The name of the kernel image of `version` for `arch` in an update.
-pub fn kernel_image(version: &str, arch: Arch) -> String {
-    format!("hearth_{version}.{}.efi", arch.name())
+/// The name of the kernel image of `version` for `arch` in an update of `image`.
+pub fn kernel_image(image: &str, version: &str, arch: Arch) -> String {
+    format!("{image}_{version}.{}.efi", arch.name())
 }
 
-/// The built files that make up the update to `version` for `arch`, with their names in the
-/// update, where the partitions are compressed. They are those that `SplitName=` names after
-/// their type.
-fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(String, String)>> {
-    let mut files = vec![("hearth.efi".to_owned(), kernel_image(version, arch))];
+/// The built files that make up the update of `image` to `version` for `arch`, with their names
+/// in the update, where the partitions are compressed. They are those that `SplitName=` names
+/// after their type.
+fn update_files(
+    built: &[String],
+    image: &str,
+    arch: Arch,
+    version: &str,
+) -> Result<Vec<(String, String)>> {
+    let mut files = vec![("hearth.efi".to_owned(), kernel_image(image, version, arch))];
     let system = format!("usr-{}", arch.name());
     for partition in [format!("{system}-verity"), system] {
         let prefix = format!("hearth.{partition}.");
@@ -148,7 +159,7 @@ fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(Stri
             name.clone(),
             format!(
                 "{}.zst",
-                name.replacen("hearth.", &format!("hearth_{version}."), 1)
+                name.replacen("hearth.", &format!("{image}_{version}."), 1)
             ),
         ));
     }
@@ -240,14 +251,16 @@ mod tests {
             files.into_iter().map(|(_, published)| published).collect()
         };
         assert_eq!(
-            update_files(&built, Arch::X86_64, "1.2").map(names).ok(),
+            update_files(&built, "hearth-f", Arch::X86_64, "1.2")
+                .map(names)
+                .ok(),
             Some(vec![
-                "hearth_1.2.x86-64.efi".to_owned(),
-                "hearth_1.2.usr-x86-64-verity.f0.raw.zst".to_owned(),
-                "hearth_1.2.usr-x86-64.a2.raw.zst".to_owned(),
+                "hearth-f_1.2.x86-64.efi".to_owned(),
+                "hearth-f_1.2.usr-x86-64-verity.f0.raw.zst".to_owned(),
+                "hearth-f_1.2.usr-x86-64.a2.raw.zst".to_owned(),
             ])
         );
-        assert!(update_files(&built[..4], Arch::X86_64, "1.2").is_err());
-        assert!(update_files(&built, Arch::Arm64, "1.2").is_err());
+        assert!(update_files(&built[..4], "hearth", Arch::X86_64, "1.2").is_err());
+        assert!(update_files(&built, "hearth", Arch::Arm64, "1.2").is_err());
     }
 }

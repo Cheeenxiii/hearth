@@ -19,7 +19,7 @@ Both series are longer than the 20 patches of 0045, and a fault in them would re
 - **`cargo xtask image --family <family>` builds both before mkosi runs**, in the container of the ARM image, and again only when their recipes or the date of the packages change. `cargo xtask card <family> <machine>` then makes the image to write to a card: the disk image with the loader of that machine.
 - **The kernel is recent and its source is pinned**: a release of Linux with a series kept in the repository or, if the family has a maintained tree, a commit of that tree. Never the old kernel of a manufacturer. Each patch keeps its author, origin and licence.
 - **Which patches enter**: what the machine needs to start, show, sound, be played, sleep and connect. The limits of 0045 hold but for the number: a fault that is understood, no setting forced to please one program, no driver where the kernel's own drivers do the work.
-- **The updates of a family are its own.** `ImageId=` is `hearth-<family>`, and the files of an update carry it, so a console never takes another's. One release and one signed list hold them all.
+- **The updates of a family are its own.** `ImageId=` is `hearth-<family>`, and the files of an update carry it, so a console never takes another's. `cargo xtask update --family <family>` makes one. One release and one signed list hold them all.
 - **A family ends** when the kernel of the ARM image is enough: its last version takes the files of the ARM image.
 - **A family that nobody has tried on a machine is not in a release.** Its image is built, and offered as a trial only.
 

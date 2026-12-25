@@ -15,7 +15,8 @@ use tempfile::TempDir;
 
 use crate::arch::Arch;
 use crate::disk::{self, BOOT_PARTITION};
-use crate::{installer, recreate_dir, repo_root, run_command, spawn_error, update};
+use crate::family::IMAGE_ID;
+use crate::{image, installer, recreate_dir, repo_root, run_command, spawn_error, update};
 
 /// GitHub refuses larger files in a release.
 const MAX_FILE_SIZE: u64 = (2 << 30) - 1;
@@ -87,7 +88,8 @@ fn pack(version: &str) -> Result<()> {
         }
     }
     let medium = release.join("medium.raw");
-    installer::make(&root.join(update::BUILD_DIR).join("hearth.raw"), &medium)?;
+    let built = image::output_dir(&root, None, update::BUILD);
+    installer::make(&built.join("hearth.raw"), &medium)?;
     update::compress(&medium, &release.join(medium_name(version, Arch::HOST)))?;
     fs::remove_file(&medium).with_context(|| format!("failed to remove {}", medium.display()))?;
 
@@ -189,7 +191,7 @@ fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
     decompress(&args.dir.join(&files.medium), &medium)?;
     let boot = BootPartition::open(&medium)?;
 
-    let kernel_on_medium = format!("EFI/Linux/hearth_{}.efi", args.version);
+    let kernel_on_medium = format!("EFI/Linux/{IMAGE_ID}_{}.efi", args.version);
     let copy = work.join("kernel.efi");
     boot.read(&kernel_on_medium, &copy)?;
     if fs::read(&copy)? != fs::read(args.dir.join(&files.kernel))? {
@@ -391,7 +393,8 @@ impl BootPartition {
     }
 }
 
-/// The names of the files of a release for one processor.
+/// The names of the files of a release for one processor. The image of a family is in no release
+/// until its machines are tried (ADR 0069).
 #[derive(Debug, PartialEq, Eq)]
 struct ReleaseFiles {
     arch: Arch,
@@ -413,10 +416,10 @@ impl ReleaseFiles {
                 _ => bail!("there is not exactly one file {prefix}*{suffix}"),
             }
         };
-        let system = format!("hearth_{version}.usr-{}", arch.name());
+        let system = format!("{IMAGE_ID}_{version}.usr-{}", arch.name());
         Ok(Self {
             arch,
-            kernel: only(update::kernel_image(version, arch), "")?,
+            kernel: only(update::kernel_image(IMAGE_ID, version, arch), "")?,
             hash_tree: only(format!("{system}-verity."), ".raw.zst")?,
             system: only(format!("{system}."), ".raw.zst")?,
             medium: only(medium_name(version, arch), "")?,
@@ -475,6 +478,15 @@ mod tests {
         assert!(ReleaseFiles::find(&repeated, "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names()[..7], "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names(), "1.2", Arch::X86_64).is_err());
+    }
+
+    #[test]
+    fn a_release_takes_no_file_of_a_family() {
+        let family: Vec<_> = names()
+            .iter()
+            .map(|name| name.replacen("hearth_", "hearth-family_", 1))
+            .collect();
+        assert!(ReleaseFiles::find(&family, "1.2.0", Arch::Arm64).is_err());
     }
 
     #[test]

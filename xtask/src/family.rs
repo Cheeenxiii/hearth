@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::{recreate_dir, repo_root, run_command, spawn_error};
+use crate::{image, recreate_dir, repo_root, run_command, spawn_error};
 
 #[derive(clap::Args)]
 pub struct CardArgs {
@@ -35,11 +35,10 @@ pub fn card(args: &CardArgs) -> Result<()> {
             loader.display()
         );
     }
-    let image = args.image.clone().unwrap_or_else(|| {
-        root.join("out/image")
-            .join(&args.family)
-            .join("prod/hearth.raw")
-    });
+    let image = args
+        .image
+        .clone()
+        .unwrap_or_else(|| image::output_dir(&root, Some(&args.family), "prod").join("hearth.raw"));
     let dir = root.join("out/card");
     fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
     let card = dir.join(format!("hearth-{}.raw", args.machine));
@@ -52,6 +51,18 @@ pub fn card(args: &CardArgs) -> Result<()> {
     )?;
     println!("card: {}", card.display());
     Ok(())
+}
+
+/// The identifier of the image that has no family, `ImageId=` in mkosi's configuration.
+pub const IMAGE_ID: &str = "hearth";
+
+/// The identifier of the image, that of `family` if there is one. The files of an update start
+/// with it, so a console takes its own only.
+pub fn image_id(family: Option<&str>) -> String {
+    match family {
+        Some(family) => format!("{IMAGE_ID}-{family}"),
+        None => IMAGE_ID.to_owned(),
+    }
 }
 
 pub struct Family {
@@ -165,6 +176,26 @@ mod tests {
 
         family.build("date 2")?;
         assert_eq!(runs()?, "packages\nloaders\nloaders\npackages\nloaders\n");
+        Ok(())
+    }
+
+    #[test]
+    fn an_image_has_the_identifier_that_its_updates_have() -> Result<()> {
+        let image = repo_root().join("image");
+        let check = |config: PathBuf, family: Option<&str>| -> Result<()> {
+            let config = fs::read_to_string(config)?;
+            let line = format!("ImageId={}", image_id(family));
+            assert!(config.lines().any(|found| found == line), "{line}");
+            Ok(())
+        };
+        check(image.join("mkosi.conf"), None)?;
+        for entry in fs::read_dir(image.join("arm64"))? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if Family::open(&repo_root(), &name).is_ok() {
+                let profile = image.join("mkosi.profiles").join(&name);
+                check(profile.join("mkosi.conf"), Some(&name))?;
+            }
+        }
         Ok(())
     }
 
