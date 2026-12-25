@@ -10,7 +10,7 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::release;
 use super::scenario::{
-    COMPOSITOR_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
+    COMPOSITOR_UNIT, CONSOLES, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
     FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT,
     MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
     VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
@@ -148,13 +148,16 @@ const DAMAGED_PACKAGE: &str = "import/damaged.hearth";
 const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
 const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
+const GAME_GEAR_ROM: &str = "several-consoles/Game Gear.gg";
+const MASTER_SYSTEM_ROM: &str = "several-consoles/Master System.sms";
 
 /// Folders of the payload that hold the games to import, and those of the import, two
-/// screens, two discs and Windows game scenarios.
+/// screens, two discs, several consoles and Windows game scenarios.
 const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_IMPORT: &str = "import";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
+const PAYLOAD_SEVERAL_CONSOLES: &str = "several-consoles";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
@@ -220,6 +223,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             VULKAN_DRIVER,
         ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
+        Scenario::SeveralConsoles => &[GAMEPAD_BINARY, GAME_GEAR_ROM, MASTER_SYSTEM_ROM],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -240,6 +244,7 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
     match scenario {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
+        Scenario::SeveralConsoles => PAYLOAD_SEVERAL_CONSOLES,
         Scenario::WindowsGame => PAYLOAD_WINDOWS_INSTALLER,
         Scenario::Import => PAYLOAD_IMPORT,
         _ => PAYLOAD_GAMES,
@@ -380,6 +385,10 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
+        Scenario::SeveralConsoles => {
+            let names = CONSOLES.map(|console| console.first_picture);
+            format!("several-consoles {}", names.join(" "))
+        }
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         Scenario::OnlineUpdate => "update --online --pictured".to_owned(),
@@ -1022,13 +1031,14 @@ pub fn credentials(
                 session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
             ),
         ]),
-        Scenario::Controller | Scenario::TwoDiscs => credentials.extend([
-            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
-            Credential::new(
-                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                gamepad_unit(scenario, machine),
-            ),
-        ]),
+        Scenario::Controller | Scenario::TwoDiscs | Scenario::SeveralConsoles => credentials
+            .extend([
+                Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+                Credential::new(
+                    format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                    gamepad_unit(scenario, machine),
+                ),
+            ]),
         Scenario::Play
         | Scenario::TwoScreens
         | Scenario::RoundTrips
@@ -1180,7 +1190,10 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                 " systemd.wants={PAYLOAD_SERVICE} systemd.wants={VULKAN_SERVICE}"
             );
         }
-        Scenario::Controller | Scenario::Install | Scenario::TwoDiscs => {
+        Scenario::Controller
+        | Scenario::Install
+        | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Wireless => {
@@ -1468,6 +1481,8 @@ mod tests {
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
+            (Scenario::SeveralConsoles, GAME_GEAR_ROM),
+            (Scenario::SeveralConsoles, MASTER_SYSTEM_ROM),
             (Scenario::WindowsGame, WINDOWS_INSTALLER),
         ] {
             assert!(payload_files(scenario).contains(&game));

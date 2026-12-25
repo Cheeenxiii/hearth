@@ -7,8 +7,9 @@ use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 use hearth_games::{GameButton, Position};
+use hearth_test_sega_8_bit::System;
 
-use crate::games::{self, GameBoy, GameBoyBoard, Region, Sega8Bit};
+use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout, Side};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{Controller, Memory};
@@ -367,7 +368,7 @@ const MASTER_SYSTEM: Console = Console {
             0x3D,             // dec a
             0x32, 0x00, 0xC0, // ld [$c000], a
         ];
-        sega_8_bit(&pause, &paused, Sega8Bit::MasterSystem, region)
+        sega_8_bit(&pause, &paused, System::MasterSystem, region)
     },
     buttons: |ram, port| {
         let pads = u32::from(u16::from_le_bytes([ram[0], ram[1]]));
@@ -418,7 +419,7 @@ const GAME_GEAR: Console = Console {
             0x2F,       // cpl
             0xE6, 0x80, // and $80
         ];
-        sega_8_bit(&[], &start, Sega8Bit::GameGear, region)
+        sega_8_bit(&[], &start, System::GameGear, region)
     },
     players: 1,
     first_player_only: 0,
@@ -888,8 +889,8 @@ fn nintendo_ds_speed_and_sound() -> anyhow::Result<()> {
 /// Tone channel 0 plays 440 Hz; the first two bytes of the battery RAM are the
 /// two ports of the controllers, and the third what `third` leaves in a, once a
 /// frame. `pause` runs when the Pause button is pressed.
-fn sega_8_bit(pause: &[u8], third: &[u8], console: Sega8Bit, region: Region) -> Vec<u8> {
-    const LOOP: u16 = games::SEGA_8_BIT_ENTRY + 0x11;
+fn sega_8_bit(pause: &[u8], third: &[u8], console: System, region: Region) -> Vec<u8> {
+    const LOOP: u16 = hearth_test_sega_8_bit::ENTRY + 0x11;
     let [loop_lo, loop_hi] = LOOP.to_le_bytes();
     #[rustfmt::skip]
     let program = [

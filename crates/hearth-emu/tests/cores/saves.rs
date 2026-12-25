@@ -5,8 +5,9 @@
 //! gets what the game saved.
 
 use anyhow::{Context as _, ensure};
+use hearth_test_sega_8_bit::System;
 
-use crate::games::{self, Region, Sega8Bit};
+use crate::games::{self, Region};
 use crate::libretro::Memory;
 use crate::machine::Machine;
 use crate::{Core, GEARSYSTEM_GAME_GEAR, MESEN, MESEN_S, SERIAL};
@@ -274,7 +275,7 @@ fn a_game_gear_game_saved_in_an_eeprom_is_saved() -> anyhow::Result<()> {
         &[0x18, 0xFE], // spin: jr spin
     ]
     .concat();
-    let mut rom = games::sega_8_bit_rom(&[], &program, Sega8Bit::GameGear, Region::America);
+    let mut rom = games::sega_8_bit_rom(&[], &program, System::GameGear, Region::America);
     games::set_crc32(&mut rom, WITH_EEPROM);
     // The save memory has the low byte of a word first.
     check(
