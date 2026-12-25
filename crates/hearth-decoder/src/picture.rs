@@ -1,48 +1,11 @@
 //! A decoded picture.
 
 use std::os::fd::BorrowedFd;
-use std::ptr::NonNull;
-use std::sync::Arc;
 
-use crate::library::{DrmFrame, DrmPlane, Frame, MAP_READ};
-use crate::{Error, Library, Result};
+use hearth_ffmpeg::OwnedFrame;
+use hearth_ffmpeg::library::{DrmFrame, DrmPlane, MAP_READ};
 
-/// A frame of the library's, with what it refers to.
-pub(crate) struct OwnedFrame {
-    library: Arc<Library>,
-    frame: NonNull<Frame>,
-}
-
-// SAFETY: the frame belongs to this value alone, and what it refers to is counted atomically.
-unsafe impl Send for OwnedFrame {}
-
-impl OwnedFrame {
-    pub(crate) fn new(library: &Arc<Library>) -> Result<Self> {
-        // SAFETY: it has no conditions.
-        let frame = unsafe { (library.codecs.new_frame)() };
-        Ok(Self {
-            library: Arc::clone(library),
-            frame: NonNull::new(frame).ok_or(Error::Memory)?,
-        })
-    }
-
-    pub(crate) fn as_ptr(&self) -> *mut Frame {
-        self.frame.as_ptr()
-    }
-
-    fn fields(&self) -> &Frame {
-        // SAFETY: the frame is valid as long as this value, which nothing else writes to.
-        unsafe { self.frame.as_ref() }
-    }
-}
-
-impl Drop for OwnedFrame {
-    fn drop(&mut self) {
-        let mut frame = self.frame.as_ptr();
-        // SAFETY: the frame is this value's, and is freed once.
-        unsafe { (self.library.codecs.free_frame)(&raw mut frame) };
-    }
-}
+use crate::{Error, Result};
 
 /// A decoded picture. The decoder does not write in it again until it is dropped.
 pub struct Picture {
@@ -84,7 +47,8 @@ impl Picture {
     /// Takes what the decoder gave. It turns to the processor by itself when the GPU refuses a
     /// stream, which is an error for one that was to be decoded `on_gpu`.
     pub(crate) fn new(frame: OwnedFrame, on_gpu: bool) -> Result<Self> {
-        let codecs = &frame.library.codecs;
+        let library = frame.library();
+        let codecs = &library.codecs;
         // SAFETY: the names are C strings.
         let [in_memory, vaapi, drm] = unsafe {
             [c"yuv420p", c"vaapi", c"drm_prime"].map(|name| (codecs.format)(name.as_ptr()))
@@ -100,10 +64,10 @@ impl Picture {
         if format != vaapi {
             return Err(Error::NotOnGpu);
         }
-        let mapped = OwnedFrame::new(&frame.library)?;
+        let mapped = OwnedFrame::new(library)?;
         // SAFETY: `mapped` is empty but for the format asked for, and once mapped it holds a
         // reference to the decoder's frame. Reading waits until the picture is decoded.
-        frame.library.check(unsafe {
+        library.check(unsafe {
             (*mapped.as_ptr()).format = drm;
             (codecs.map_frame)(mapped.as_ptr(), frame.as_ptr(), MAP_READ)
         })?;

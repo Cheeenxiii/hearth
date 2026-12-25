@@ -1,0 +1,20 @@
+[package]
+name = "hearth-encoder"
+description = "Encodes the pictures of a game, with the GPU where it can."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-ffmpeg = { path = "../hearth-ffmpeg" }
+openh264-sys2 = "0.9"
+thiserror.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+hearth-decoder = { path = "../hearth-decoder" }
+
+[lints]
+workspace = true

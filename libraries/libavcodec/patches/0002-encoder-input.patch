@@ -1,0 +1,43 @@
+Add a function that sets what a hardware encoder takes
+
+A caller has to write it in AVCodecContext otherwise, as for the device that decodes.
+
+diff --git a/libavcodec/avcodec.h b/libavcodec/avcodec.h
+index 363e27f..a29effa 100644
+--- a/libavcodec/avcodec.h
++++ b/libavcodec/avcodec.h
+@@ -2139,4 +2139,13 @@ AVCodecContext *avcodec_alloc_context3(const AVCodec *codec);
+ int avcodec_set_hw_device(AVCodecContext *avctx, const AVBufferRef *device);
+ 
++/**
++ * Set what a hardware encoder takes, before it is opened: pictures of the pool frames,
++ * an AVHWFramesContext that a reference of its own is kept to as hw_frames_ctx, at rate
++ * pictures a second, whose timestamps count them.
++ *
++ * @return 0 on success, a negative AVERROR code otherwise
++ */
++int avcodec_set_hw_input(AVCodecContext *avctx, const AVBufferRef *frames, int rate);
++
+ /**
+  * Free the codec context and everything associated with it and write NULL to
+diff --git a/libavcodec/options.c b/libavcodec/options.c
+index a7a1768..19d7bad 100644
+--- a/libavcodec/options.c
++++ b/libavcodec/options.c
+@@ -167,4 +167,16 @@ int avcodec_set_hw_device(AVCodecContext *avctx, const AVBufferRef *device)
+ }
+ 
++int avcodec_set_hw_input(AVCodecContext *avctx, const AVBufferRef *frames, int rate)
++{
++    const AVHWFramesContext *pool = (const AVHWFramesContext *)frames->data;
++
++    avctx->pix_fmt   = pool->format;
++    avctx->width     = pool->width;
++    avctx->height    = pool->height;
++    avctx->framerate = (AVRational){ rate, 1 };
++    avctx->time_base = (AVRational){ 1, rate };
++    return av_buffer_replace(&avctx->hw_frames_ctx, frames);
++}
++
+ void avcodec_free_context(AVCodecContext **pavctx)
+ {

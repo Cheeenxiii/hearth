@@ -1,17 +1,21 @@
-# The decoder of the picture of a computer's game (ADR 0066): FFmpeg's libavcodec and
-# libavutil, at the release 8.1.4, with three decoders and VA-API alone.
+# What decodes the picture of a computer's game (ADR 0066), and what encodes that of this
+# console for another screen (ADR 0092) and for clips: FFmpeg's libavcodec, libavutil,
+# libavfilter and libavformat, at the release 8.1.4. In them:
+# - the decoders of H.264, HEVC and AV1, with VA-API, and their encoders with VA-API alone;
+# - `scale_vaapi`, which turns the RGB of a screen into the samples that an encoder takes;
+# - for the clips, AAC both ways, and files of MP4 written and read (`mp4`, on that of `mov`).
 #
-# None of FFmpeg's GPL or non-free parts is in it. The two libraries are linked as one,
-# whose symbols are bound to itself: its assembly needs that.
+# None of FFmpeg's GPL or non-free parts is in it. The libraries are linked as one, whose
+# symbols are bound to itself: its assembly needs that.
 #
 # Nothing repairs a picture that is damaged inside: the library of the protocol gives whole
 # ones alone, and asks the computer for another when a part is lost. Without
 # `error-resilience` and `faan`, nothing of the Independent JPEG Group's is built.
 #
-# FFmpeg is LGPL-2.1-or-later. Built with it are the film grain of AV1 (BSD-2-Clause), the
-# fixed point arithmetic and the UUIDs (BSD-3-Clause), an arithmetic of Boost's (BSL-1.0),
-# musl's `sscanf` (MIT), the base of the assembly for x86 (ISC), Adler-32 (Zlib), and SHA-1
-# (public domain).
+# FFmpeg is LGPL-2.1-or-later, all that encodes, filters and handles files included. Built
+# with it are the film grain of AV1 (BSD-2-Clause), the fixed point arithmetic and the UUIDs
+# (BSD-3-Clause), an arithmetic of Boost's (BSL-1.0), musl's `sscanf` (MIT), the base of the
+# assembly for x86 (ISC), Adler-32 (Zlib), and SHA-1 (public domain).
 source = "https://github.com/FFmpeg/FFmpeg"
 commit = "b591b1fc0f69af869a2462963b96ef8aeeb456b6"
 license = "LGPL-2.1-or-later AND MIT AND ISC AND Zlib AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND LicenseRef-public-domain"
@@ -22,17 +26,21 @@ build = [
         "--disable-everything", "--disable-autodetect", "--disable-programs", "--disable-doc",
         "--disable-debug", "--disable-network", "--disable-faan",
         "--disable-error-resilience",
-        "--disable-avdevice", "--disable-avfilter", "--disable-avformat",
-        "--disable-swresample", "--disable-swscale",
+        "--disable-avdevice", "--disable-swresample", "--disable-swscale",
         "--enable-libdrm", "--enable-vaapi",
         "--enable-decoder=h264", "--enable-decoder=hevc", "--enable-decoder=av1",
         "--enable-hwaccel=h264_vaapi", "--enable-hwaccel=hevc_vaapi", "--enable-hwaccel=av1_vaapi",
+        "--enable-encoder=h264_vaapi", "--enable-encoder=hevc_vaapi", "--enable-encoder=av1_vaapi",
+        "--enable-filter=scale_vaapi",
+        "--enable-encoder=aac", "--enable-decoder=aac",
+        "--enable-muxer=mp4", "--enable-demuxer=mov", "--enable-protocol=file",
     ],
     ["make", "-j{jobs}"],
     [
         "cc", "-shared", "-o", "libavcodec.so",
         "-Wl,-soname,libavcodec.so", "-Wl,-Bsymbolic", "-Wl,--no-undefined", "-Wl,-z,noexecstack",
-        "-Wl,--whole-archive", "libavcodec/libavcodec.a", "libavutil/libavutil.a",
+        "-Wl,--whole-archive", "libavfilter/libavfilter.a", "libavformat/libavformat.a",
+        "libavcodec/libavcodec.a", "libavutil/libavutil.a",
         "-Wl,--no-whole-archive",
         "-lva-drm", "-lva", "-ldrm", "-lm", "-pthread",
     ],
