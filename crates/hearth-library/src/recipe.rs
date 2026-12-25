@@ -16,7 +16,7 @@ use crate::package::{self, Archive, PackageError};
 pub const RECIPE_EXTENSION: &str = "hearth-recipe";
 
 /// Largest recipe file, in bytes, and largest total of what it holds.
-const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 const CONTENT_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Largest `recipe.toml` read, in bytes.
