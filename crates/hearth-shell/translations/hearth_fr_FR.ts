@@ -2451,6 +2451,11 @@ Leaves out a file that a program can do without.</extracomment>
         <translation>Fermez-le avant de le remplacer</translation>
     </message>
     <message>
+        <source>Not enough space to install it</source>
+        <extracomment>About a game or an app that the player wants to install.</extracomment>
+        <translation>Pas assez d’espace pour l’installer</translation>
+    </message>
+    <message>
         <source>There is no such file on the USB drive or the console</source>
         <translation>Aucun fichier de ce type sur la clé USB ni sur la console</translation>
     </message>

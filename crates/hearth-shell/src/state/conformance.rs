@@ -66,7 +66,7 @@ use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::recipes::tests::with_recipes;
-use crate::recipes::{self, Find};
+use crate::recipes::{self, Find, Look};
 use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::storage::DriveReport;
 use crate::updates::{self, Failure};
@@ -5034,7 +5034,7 @@ struct World {
     bluetooth: Option<Radio>,
     saves: Vec<(ProfileId, GameId)>,
     /// The recipe whose page waits for what the console has of it.
-    looking: Option<Find>,
+    looking: Option<Look>,
     /// The recipe whose program was asked for, until its transfer is added.
     asked: Option<Find>,
     /// On a console with a drive for games.
@@ -5200,9 +5200,7 @@ impl World {
                         updates::Source::Online => Origin::Online,
                     });
                 }
-                Effect::Recipe(recipes::Command::Look(find, _)) => {
-                    self.looking = Some(find.clone())
-                }
+                Effect::Recipe(recipes::Command::Look(look)) => self.looking = Some(look.clone()),
                 Effect::Recipe(recipes::Command::Ask { find, .. }) => {
                     self.asked = Some(find.clone());
                 }
@@ -7168,9 +7166,9 @@ impl State {
                 return Some(Happening::Unseen);
             }
             Symbol::Looked => {
-                let find = self.world.looking.take()?;
+                let look = self.world.looking.take()?;
                 let prospect = Prospect {
-                    known: (find.position == 1).then(|| KnownProgram {
+                    known: (look.find.position == 1).then(|| KnownProgram {
                         kind: hearth_recipe::Kind::App,
                         revision: 1,
                         installed: true,
@@ -7178,7 +7176,7 @@ impl State {
                     }),
                     ..Prospect::default()
                 };
-                let report = recipes::Report::Prospect(find, Some(prospect));
+                let report = recipes::Report::Prospect(look, Some(prospect));
                 self.handle(Input::Recipe(report));
                 return Some(Happening::Unseen);
             }

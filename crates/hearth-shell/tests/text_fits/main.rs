@@ -1396,7 +1396,12 @@ fn recipes(check: &mut Check, scale: UiScale) -> Result<()> {
                 room: 98_765_432_100,
             },
         };
-        let report = recipes::Report::Prospect(find, Some(prospect));
+        let first = recipes::Look {
+            find,
+            place: Place::Console,
+            number: 1,
+        };
+        let report = recipes::Report::Prospect(first, Some(prospect));
         console.input(Input::Recipe(report));
         Ok::<_, Box<dyn Error>>(console)
     };

@@ -524,10 +524,10 @@ impl Copying<'_> {
 }
 
 impl Library {
-    /// Installs the program of `found` at `place`, or where a version of it is, which it
-    /// replaces. `supplied` has what the player supplies, a file or a folder for each id.
-    /// The program must not run: the files under it would go. Blocks for as long as the copies take: call it off
-    /// the UI thread.
+    /// Installs the program of `found` at `place`, which [`Library::install_sizes`] tells. It
+    /// replaces the version that the console has, wherever that is. `supplied` has what the
+    /// player supplies, a file or a folder for each id. The program must not run: the files
+    /// under it would go. Blocks for as long as the copies take: call it off the UI thread.
     pub fn install_program(
         &self,
         found: &FoundRecipe,
@@ -539,8 +539,8 @@ impl Library {
         let _import = lock(&self.import_lock);
         self.importing.store(true, Ordering::Relaxed);
         let installed = self
-            .root_for(&found.recipe, place)
-            .map_err(NotInstalled::from)
+            .root_of(place)
+            .ok_or(NotInstalled::from(Error::DriveAway))
             .and_then(|root| {
                 self.assemble(found, supplied, &root, interrupt, &mut progress)
                     .map_err(|failure| {
@@ -661,8 +661,8 @@ impl Library {
         })
     }
 
-    /// Where [`Library::install_program`] puts a program asked for at `place`, and the bytes
-    /// that it takes. Blocks on the drives.
+    /// Where to install a program asked for at `place`, which is where a version of it is if
+    /// that is within reach, and the bytes that it takes. Blocks on the drives.
     pub fn install_sizes(
         &self,
         recipe: &Recipe,

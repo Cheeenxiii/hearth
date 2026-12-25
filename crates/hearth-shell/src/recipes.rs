@@ -48,10 +48,19 @@ impl Hash for Find {
     }
 }
 
+/// A look at what the console has for a recipe.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Look {
+    pub find: Find,
+    /// Where its program is to go.
+    pub place: Place,
+    /// It tells its answer from that of an earlier one, which may come later.
+    pub number: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
-    /// Reads what the console has for a recipe, whose program is to go there.
-    Look(Find, Place),
+    Look(Look),
     /// Asks for the transfer that installs its program.
     Ask {
         find: Find,
@@ -67,8 +76,8 @@ pub enum Command {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
-    /// What the console has for a recipe; none when it cannot be read.
-    Prospect(Find, Option<Prospect>),
+    /// What the console has for the recipe; none when it cannot be read.
+    Prospect(Look, Option<Prospect>),
     NotAsked(Find, NotAsked),
     /// Its program refused the files of the player, and said why.
     Refused(TransferId, String),
@@ -128,16 +137,15 @@ where
 
 fn answer(library: &Library, command: Command) -> Input {
     match command {
-        Command::Look(find, place) => {
-            let prospect = find
-                .recipe()
-                .map(|found| library.prospect(&found.recipe, place));
+        Command::Look(look) => {
+            let found = look.find.recipe();
+            let prospect = found.map(|found| library.prospect(&found.recipe, look.place));
             let prospect = prospect.and_then(|prospect| {
                 prospect
                     .inspect_err(|error| error!(%error, "cannot read what the console has"))
                     .ok()
             });
-            Input::Recipe(Report::Prospect(find, prospect))
+            Input::Recipe(Report::Prospect(look, prospect))
         }
         Command::Ask {
             find,

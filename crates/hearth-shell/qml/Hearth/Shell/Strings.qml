@@ -642,6 +642,9 @@ QtObject {
             return qsTr("It can't replace what the console has under the same name");
         case Shell.RecipeOpen:
             return qsTr("Close it before you replace it");
+        case Shell.RecipeNoRoom:
+            //: About a game or an app that the player wants to install.
+            return qsTr("Not enough space to install it");
         case Shell.NothingToSupply:
             return qsTr("There is no such file on the USB drive or the console");
         case Shell.BeingInstalled:

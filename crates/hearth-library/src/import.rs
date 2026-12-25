@@ -153,7 +153,6 @@ impl Library {
             .iter()
             .map(Candidate::size)
             .fold(0, u64::saturating_add);
-        *lock(&self.import_left) = (place, total);
         let mut copied = 0u64;
         let mut kept = 0u64;
         let mut report = ImportReport {
@@ -167,6 +166,7 @@ impl Library {
             report.end = ImportEnd::Interrupted(Interruption::DriveRemoved);
             return report;
         };
+        *lock(&self.import_left) = (place, total);
         // Since a read last succeeded.
         let mut waited_for_removal = false;
         for (index, candidate) in candidates.iter().enumerate() {

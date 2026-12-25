@@ -228,3 +228,26 @@ fn a_transfer_leaves_a_running_import_its_room() -> TestResult {
     assert!(during.ok_or("nothing was copied")? < before - before / 8);
     Ok(())
 }
+
+#[test]
+fn an_import_to_a_drive_that_is_away_leaves_its_room() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let library = open(dir.path())?;
+    let (drive, root) = (dir.path().join("drive"), dir.path().join("games-drive"));
+    fs::create_dir(&drive)?;
+    fs::create_dir(&root)?;
+    let id = GamesDriveId::from_bytes([7; 16]);
+    let place = Place::Drive(id);
+    library.add_drive(&id, &fs::File::open(&root)?, "Fast", 1_000)?;
+    let size = free(&library)? / 2;
+    fs::File::create(drive.join("game.gba"))?.set_len(size)?;
+    let interrupt = Interrupt::new();
+    let found = library
+        .scan(&[drive], &[SystemId::Gba], &interrupt, |_| {})?
+        .ok_or("interrupted")?;
+    library.import(&found.games, place, &interrupt, |_| {});
+    library.connect_drive(&id, &root, fs::File::open(&root)?)?;
+    let left = library.free_space(place)?.ok_or("the drive is away")?;
+    assert!(left > size);
+    Ok(())
+}

@@ -5296,6 +5296,18 @@ fn program_transfer(
     Ok(transfer)
 }
 
+/// The look at what the console has for a recipe among `effects`, for its program to go to
+/// `place`.
+fn look_in(effects: &[Effect], place: GamesPlace) -> recipes::Look {
+    let look = effects.iter().find_map(|effect| match effect {
+        Effect::Recipe(recipes::Command::Look(look)) => Some(look.clone()),
+        _ => None,
+    });
+    let look = look.unwrap_or_else(|| panic!("nothing looks for a recipe in {effects:?}"));
+    assert_eq!(look.place, place);
+    look
+}
+
 impl Console {
     fn recipe_page(&self) -> &RecipePage {
         let page = self.shell.import().recipe();
@@ -5311,10 +5323,11 @@ impl Console {
         }
         let effects = self.press(Action::Accept);
         let find = self.recipe_page().find().clone();
-        let look = Effect::Recipe(recipes::Command::Look(find.clone(), GamesPlace::Console));
-        assert_eq!(effects, [look, Effect::ReadFreeSpace]);
+        let look = look_in(&effects, GamesPlace::Console);
+        assert_eq!(look.find, find);
+        assert!(effects.contains(&Effect::ReadFreeSpace));
         self.import(Report::FreeSpace(vec![(GamesPlace::Console, u64::MAX)]));
-        let report = recipes::Report::Prospect(find.clone(), Some(prospect));
+        let report = recipes::Report::Prospect(look, Some(prospect));
         self.input(Input::Recipe(report));
         self.settle();
         find
@@ -5478,10 +5491,10 @@ fn a_program_refused_for_its_files_takes_the_place_of_its_first_transfer() -> Im
     console.press(Action::Accept);
     let options = console.shell.transfer_options().map(|(_, focus)| focus);
     assert_eq!(options, Some(TransferAction::GoOn));
-    console.press(Action::Accept);
+    let look = look_in(&console.press(Action::Accept), GamesPlace::Console);
     assert_eq!(console.step(), Some(ImportStep::Recipe));
     assert_eq!(console.shell.recipe_said(), Some("Not this copy"));
-    let report = recipes::Report::Prospect(find.clone(), Some(Prospect::default()));
+    let report = recipes::Report::Prospect(look, Some(Prospect::default()));
     console.input(Input::Recipe(report));
     console.settle();
     assert!(Console::asks(&console.press(Action::Accept)));
@@ -16086,6 +16099,30 @@ fn a_transfer_waits_for_the_drive_where_it_goes() -> ImportResult {
 }
 
 #[test]
+fn a_drive_is_forgotten_with_the_transfers_that_go_there() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive; 2])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    let ids = [kept[0].id, kept[1].id];
+    console.input(Input::Transfers(kept));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::Transfer(transfers::Order::Remove(ids[0])),
+            Effect::Transfer(transfers::Order::Start(ids[1])),
+            Effect::Storage(storage::Command::Forget(DRIVE)),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn the_page_of_a_recipe_follows_the_drive_where_its_program_goes() -> ImportResult {
     let mut console = with_a_drive()?;
     console.shell.preferences.new_games_drive = Some(DRIVE);
@@ -16098,15 +16135,13 @@ fn the_page_of_a_recipe_follows_the_drive_where_its_program_goes() -> ImportResu
         assert_ne!(console.shell.sound(), Some(Sound::Boundary));
     }
     let effects = console.press(Action::Accept);
-    let find = console.recipe_page().find().clone();
-    let look = |place| Effect::Recipe(recipes::Command::Look(find.clone(), place));
     let on_drive = GamesPlace::Drive(DRIVE);
-    assert_eq!(effects, [look(on_drive), Effect::ReadFreeSpace]);
-    let prospect = |place, room| {
+    let first = look_in(&effects, on_drive);
+    let prospect = |look: &recipes::Look, room| {
         let report = recipes::Report::Prospect(
-            find.clone(),
+            look.clone(),
             Some(Prospect {
-                place,
+                place: look.place,
                 sizes: hearth_library::InstallSizes { copied: 10, room },
                 ..Prospect::default()
             }),
@@ -16117,13 +16152,15 @@ fn the_page_of_a_recipe_follows_the_drive_where_its_program_goes() -> ImportResu
         (GamesPlace::Console, STORAGE_RESERVE + 10),
         (on_drive, 5),
     ]));
-    console.input(prospect(on_drive, 10));
+    console.input(prospect(&first, 10));
     assert_eq!(console.shell.recipe_refusal(), Some(RecipeRefusal::NoRoom));
 
     let effects = console.disconnect_drive();
-    assert!(effects.contains(&look(GamesPlace::Console)), "{effects:?}");
+    let second = look_in(&effects, GamesPlace::Console);
+    let late = recipes::Report::Prospect(first, None);
+    console.input(Input::Recipe(late));
     assert_eq!(console.shell.recipe_refusal(), Some(RecipeRefusal::Busy));
-    console.input(prospect(GamesPlace::Console, 10));
+    console.input(prospect(&second, 10));
     assert_eq!(console.shell.recipe_refusal(), None);
     Ok(())
 }

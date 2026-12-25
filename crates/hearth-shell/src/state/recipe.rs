@@ -14,7 +14,7 @@ use super::add::vertical;
 use super::import::Import;
 use super::{Act, Confirm, Dialog, Effect, NoticeKind, Screen, Shell, Subject as NoticeSubject};
 use crate::importer::Found;
-use crate::recipes::{Command, Find, NotAsked, Report, Subject};
+use crate::recipes::{Command, Find, Look, NotAsked, Report, Subject};
 
 /// An element of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -106,6 +106,8 @@ enum Reading {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecipePage {
     find: Find,
+    /// The number of the last look, the only one whose answer counts.
+    look: u64,
     reading: Reading,
     /// What is chosen, by the ids of the recipe.
     files: BTreeMap<String, PathBuf>,
@@ -123,6 +125,7 @@ impl RecipePage {
     fn new(find: Find, from_transfer: bool) -> Self {
         Self {
             find,
+            look: 0,
             reading: Reading::UnderWay,
             files: BTreeMap::new(),
             focus: RecipeRow::Install,
@@ -343,20 +346,24 @@ impl Import {
 
 impl Shell {
     pub(super) fn open_recipe(&mut self, find: Find, from_transfer: bool) -> Vec<Effect> {
-        self.import.recipe = Some(RecipePage::new(find.clone(), from_transfer));
-        vec![
-            Effect::Recipe(Command::Look(find, self.new_games_place())),
-            Effect::ReadFreeSpace,
-        ]
+        self.import.recipe = Some(RecipePage::new(find, from_transfer));
+        let look = self.look_again();
+        look.into_iter().chain([Effect::ReadFreeSpace]).collect()
     }
 
-    /// Where the program of the page goes, or its files come from, is out of reach: what
-    /// the console has for it is read again.
+    /// Reads what the console has for the recipe of the page, also again when where its
+    /// program goes, or its files come from, is out of reach.
     pub(super) fn look_again(&mut self) -> Option<Effect> {
         let place = self.new_games_place();
         let page = self.import.recipe.as_mut()?;
+        self.import.looks += 1;
+        page.look = self.import.looks;
         page.reading = Reading::UnderWay;
-        Some(Effect::Recipe(Command::Look(page.find.clone(), place)))
+        Some(Effect::Recipe(Command::Look(Look {
+            find: page.find.clone(),
+            place,
+            number: page.look,
+        })))
     }
 
     /// Why the program of the page cannot be installed; none when it can.
@@ -610,10 +617,9 @@ impl Shell {
 
     pub(super) fn recipe_reported(&mut self, report: Report) -> Vec<Effect> {
         match report {
-            Report::Prospect(find, prospect) => {
+            Report::Prospect(look, prospect) => {
                 if let Some(page) = &mut self.import.recipe
-                    && page.found() == find.recipe()
-                    && page.reading == Reading::UnderWay
+                    && page.look == look.number
                 {
                     page.reading = prospect.map_or(Reading::Failed, Reading::Read);
                     page.choose_at_first();

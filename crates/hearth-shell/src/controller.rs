@@ -4368,7 +4368,7 @@ fn recipe_refusal(refusal: &RecipeRefusal) -> ffi::NoticeKind {
         RecipeRefusal::Installed => ffi::NoticeKind::RecipeInstalled,
         RecipeRefusal::OtherKind => ffi::NoticeKind::RecipeOtherKind,
         RecipeRefusal::Open => ffi::NoticeKind::RecipeOpen,
-        RecipeRefusal::NoRoom => ffi::NoticeKind::NotEnoughSpace,
+        RecipeRefusal::NoRoom => ffi::NoticeKind::RecipeNoRoom,
     }
 }
 

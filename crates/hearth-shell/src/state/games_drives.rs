@@ -331,7 +331,10 @@ impl Shell {
 
     pub(super) fn forget_drive(&mut self, id: GamesDriveId) -> Vec<Effect> {
         self.dismiss_dialog();
-        vec![Effect::Storage(Command::Forget(id))]
+        let place = GamesPlace::Drive(id);
+        let mut effects = self.change_transfers(|transfers| transfers.remove_to(place));
+        effects.push(Effect::Storage(Command::Forget(id)));
+        effects
     }
 
     /// A on a disk that can be prepared.

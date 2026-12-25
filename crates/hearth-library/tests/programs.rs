@@ -832,15 +832,15 @@ fn a_program_on_a_drive_is_updated_there() -> TestResult {
         .get("original")
         .ok_or("no file of the player's")?;
     let inode = fs::metadata(kept)?.ino();
+    let console = hearth_library::Place::Console;
+    let sizes = place
+        .library
+        .install_sizes(&found.recipe, &known.files, console);
+    let (asked, _) = sizes.map_err(|error| format!("{error:?}"))?;
+    assert_eq!(asked, on_drive);
     let new = place
         .library
-        .install_program(
-            &found,
-            &known.files,
-            hearth_library::Place::Console,
-            &Interrupt::new(),
-            |_| {},
-        )
+        .install_program(&found, &known.files, asked, &Interrupt::new(), |_| {})
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!((new.place, &new.cover), (on_drive, &None));
     assert!(!cover.exists());
@@ -852,8 +852,19 @@ fn a_program_on_a_drive_is_updated_there() -> TestResult {
     let here = place
         .install(&files)?
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(here.place, hearth_library::Place::Console);
+    assert_eq!(here.place, console);
     assert!(connect()?);
+    assert_eq!(fs::read_dir(root.join("games"))?.count(), 0);
+
+    // One asked for at a place goes there, even when that of the old version is back.
+    let moved = place
+        .install_at(on_drive, &files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(moved.place, on_drive);
+    let moved = place
+        .install_at(console, &files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(moved.place, console);
     assert_eq!(fs::read_dir(root.join("games"))?.count(), 0);
     Ok(())
 }

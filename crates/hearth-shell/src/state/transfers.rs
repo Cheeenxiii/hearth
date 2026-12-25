@@ -192,6 +192,16 @@ impl Transfers {
         self.then_turns(vec![Order::Remove(id)])
     }
 
+    /// Removes those that go to `place`, which is no more.
+    pub fn remove_to(&mut self, place: Place) -> Vec<Order> {
+        let (gone, kept) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition::<Vec<_>, _>(|entry| entry.transfer.place == place);
+        self.entries = kept;
+        let removed = gone.iter().map(|entry| Order::Remove(entry.transfer.id));
+        self.then_turns(removed.collect())
+    }
+
     /// Transfers over the network wait while a program that uses it is in front.
     pub fn set_network_taken(&mut self, taken: bool) -> Vec<Order> {
         self.network_taken = taken;
