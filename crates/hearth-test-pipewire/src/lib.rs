@@ -94,10 +94,16 @@ impl PipeWire {
     /// Adds a null sink called `name`, which WirePlumber prefers to the one
     /// in use, as it does Bluetooth headphones that connect.
     pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
+        self.add_sink_of(name, "FL FR")
+    }
+
+    /// The same, with the channels `position`: `FL FR FC LFE RL RR` is a 5.1
+    /// receiver.
+    pub fn add_sink_of(&self, name: &str, position: &str) -> anyhow::Result<()> {
         let props = format!(
             "{{ factory.name = support.null-audio-sink, node.name = {name}, \
              node.description = {name}, \
-             media.class = Audio/Sink, audio.position = [ FL FR ], \
+             media.class = Audio/Sink, audio.position = [ {position} ], \
              priority.session = 2000, object.linger = true }}"
         );
         self.run("pw-cli", &["create-node", "adapter", &props])
@@ -163,8 +169,8 @@ impl PipeWire {
         })
     }
 
-    /// A command of the graph's tools, aimed at this graph only.
-    fn command(&self, program: &str) -> Command {
+    /// A command that talks to this graph only: one of its tools, or a client.
+    pub fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
         command
             .env("XDG_RUNTIME_DIR", &self.runtime_dir)

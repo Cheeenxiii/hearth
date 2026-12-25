@@ -1,0 +1,25 @@
+[package]
+name = "hearth-capture"
+description = "What another program of the console gets of the open game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+rtrb = "0.4"
+rustix = { version = "1", features = ["event"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rustix = { version = "1", features = ["process", "time"] }
+anyhow.workspace = true
+hearth-test-pipewire = { path = "../hearth-test-pipewire" }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
