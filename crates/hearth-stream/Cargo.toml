@@ -18,6 +18,17 @@ anyhow.workspace = true
 openh264 = "0.9"
 openh264-sys2 = "0.9"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
+serde_json.workspace = true
+
+[[test]]
+name = "session"
+path = "tests/session/main.rs"
+
+[[test]]
+name = "browser"
+path = "tests/browser/main.rs"
+# Needs node, Playwright and its Chromium: run with `--test browser`.
+test = false
 
 [lints]
 workspace = true
