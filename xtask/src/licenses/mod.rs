@@ -27,6 +27,7 @@ const PROGRAMS: [&str; 9] = [
     "hearth-native",
     "hearth-pc",
     "hearth-recovery",
+    "hearth-report",
     "hearth-shell",
 ];
 
@@ -40,6 +41,7 @@ const PACKAGES: [&str; 9] = [
     "hearth-native",
     "hearth-pc",
     "hearth-recovery",
+    "hearth-report",
     "hearth-shell",
 ];
 

@@ -4,12 +4,13 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 
 | Document | Content |
 |---|---|
+| [charter.md](charter.md) | Read first: the rules of every screen in short, and how to draw a mockup |
 | [experience.md](experience.md) | Principles (including the one place of each setting), screens, quick access, user journeys, every visible state and transition |
 | [interaction.md](interaction.md) | Controller actions, button glyphs, navigation repeat |
 | [navigation.md](navigation.md) | The navigation model: button grammar, stack, focus on entry, layers, Back and HOME and their exceptions |
 | [navigation.toml](navigation.toml) | The navigation graph of every screen and layer, walked by the shell's tests |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens |
-| [templates.md](templates.md) | The nine screen templates and four layers every screen is built from |
+| [templates.md](templates.md) | The twelve screen templates, the states each has, and four layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, avatars, button glyphs and sounds, with sources and licences |
 | [keyboard.md](keyboard.md) | The on-screen keyboard: text entry, keys, controller, touch, sizes, latency |
 | [multi-screen.md](multi-screen.md) | Display modes, hotplug, secondary outputs, two-screen games, layouts, the compositor contract |
@@ -20,7 +21,7 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [technical-needs.md](technical-needs.md) | What the shell needs from the compositor, the game host, the system image and services, and the library, with the current state of each |
 | [review-checklist.md](review-checklist.md) | The review list every design change is checked against |
 
-Mockups are rendered at 1280x800, 1920x1080 and on two outputs (1920x1080 above 1240x1080). They are kept outside the repository; the values in these documents and in `Hearth.Design` are the reference, and a mockup that disagrees with them is wrong.
+Mockups are drawn with the [gallery](charter.md#the-gallery), at 1920x1080 and 1280x800, and at 640x480 for the layouts of very small screens; for two outputs, one picture is drawn at the size of each (1920x1080 above 1240x1080). They are kept outside the repository; the values in these documents and in `Hearth.Design` are the reference, and a mockup that disagrees with them is wrong.
 
 ## Open questions
 

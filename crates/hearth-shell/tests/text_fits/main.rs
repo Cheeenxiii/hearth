@@ -9,17 +9,14 @@ mod console;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
-use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use cxx::UniquePtr;
-use cxx_qt::QObject;
-use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{
-    QGuiApplication, QMap, QMapPair_QString_QVariant, QObjectMutPtr, QQmlApplicationEngine,
-    QString, QStringList, QUrl, QVariant,
+    QGuiApplication, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QString, QStringList,
+    QUrl, QVariant,
 };
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
@@ -29,7 +26,6 @@ use hearth_library::{
     KnownProgram, Library, MAX_PROFILES, Need, NotImported, Prospect, STORAGE_RESERVE, Save,
     Transfer, TransferFailure, TransferProgress, TransferRequest,
 };
-use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
@@ -186,10 +182,7 @@ impl Check {
         };
         let mut properties = QMap::<QMapPair_QString_QVariant>::default();
         for (name, value) in [
-            (
-                "shell",
-                QVariant::from(&object(console.controller.pin_mut())),
-            ),
+            ("shell", QVariant::from(&console.object())),
             ("view", QVariant::from(&QString::from(view))),
             ("shows", QVariant::from(&QString::from(shows))),
             ("scene", QVariant::from(&QString::from(scene))),
@@ -224,19 +217,6 @@ impl Check {
     /// The companion of home with a title focused, whose art must show.
     fn companion_title(&mut self, console: &mut Console, scene: &str) {
         self.view(console, "Companion", "GameTile", scene);
-    }
-}
-
-/// The controller as QML takes it.
-fn object(controller: Pin<&mut ShellController>) -> QObjectMutPtr {
-    let model: Pin<&mut hearth_shell::bridge::controller::ffi::QAbstractListModel> =
-        controller.upcast_pin();
-    let object: Pin<&mut QObject> = model.upcast_pin();
-    // SAFETY: the only engine that gets it goes before the console does, and uses it
-    // while the console runs nothing else.
-    #[allow(unsafe_code)]
-    unsafe {
-        QObjectMutPtr::from_raw(std::ptr::from_mut(object.get_unchecked_mut()))
     }
 }
 

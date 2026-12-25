@@ -8,6 +8,7 @@
 `caret-left-bold.svg`, `caret-left-fill.svg`, `caret-right-bold.svg`,
 `caret-right-fill.svg`, `check-bold.svg`, `circle-notch-bold.svg`,
 `device-tablet-fill.svg`, `devices-fill.svg`, `disc-fill.svg`,
+`dots-three-bold.svg`,
 `download-simple-bold.svg`, `eye-fill.svg`, `eye-slash-fill.svg`,
 `game-controller-fill.svg`, `gear-six-fill.svg`, `globe-bold.svg`,
 `hard-drive-fill.svg`, `headphones-fill.svg`, `info-fill.svg`, `keyboard-fill.svg`,

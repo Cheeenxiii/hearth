@@ -31,7 +31,7 @@ One grammar, on every screen, in every state where the shell has input.
 | B | `back` | Goes back exactly one level: closes the top layer, returns to the screen that opened this one, or returns to the previous step of a flow. During play the game receives it | Confirms, destroys, powers off or opens anything. Where it does nothing: [Exceptions to B](#exceptions-to-b) |
 | HOME, pressed | `guide`, released before 500 ms | Goes to Home from every place of the shell and from a game, which stays suspended ([HOME](#home)). Where it does otherwise: [Exceptions to HOME](#exceptions-to-home) | Confirms, destroys or opens a menu |
 | HOME, held; `quick` | `guide`, still held at 500 ms; `quick` | Opens [quick access](experience.md#quick-access) over the place; in quick access it closes it. Where it does otherwise: [Exceptions to quick access](#exceptions-to-quick-access) | Anything else |
-| ≡ | `option` | Opens the game options panel of the focused game, and closes it while it is open | Does anything where focus is not on a game, and shows no hint there |
+| ≡ | `option` | Opens the options of what has the focus, and closes them while they are open: those of a game, of a film or a book in an application, and "More" from the actions of a [T11 Item](templates.md#t11-item) | Does anything where what has the focus has no options, and shows no hint there |
 | Y | `action` | The screen's single action (the library: sort and filter; Profiles: edit the focused profile), which closes the panel it opened | Does anything on a screen without one, and shows no hint there |
 | L1, R1 | `l1`, `r1` | Previous, next tab of the current screen; they stop at the first and last tab | Change screen |
 | L2, R2 | `l2`, `r2` | Jump: by letter in a long grid or list sorted by name, such as the library, the city lists and the licences (by page in the library under another sort; the language list only when it is longer than one screen); by page on a text page and on a [read-only list](#within-a-screen) | Anything else |
@@ -51,6 +51,8 @@ An A action with an `on` value ([Schema](#schema)) reads one of these labels, by
 |---|---|
 | A game (`game`) | "Play" or "Resume", by the game's state |
 | A tile (`tile`), "Add a profile" included | "Open" |
+| A game that is not on the console, in a T10 Browse | What A does with it: "Download" |
+| An action of a T11 Item | The verb of the main action; "Choose" on a round button, whose name is under it |
 | A key of the on-screen keyboard (`key`) | "Hold for accents" on a letter that has variants, else nothing: the key shows what it types |
 | An empty slot of Home's row (`slot`) | Nothing: A has no action there ([Home](experience.md#home)) |
 | An entry of a menu or panel (`entry`) | "Choose" |
@@ -301,7 +303,7 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 |---|---|
 | `id` | Required. The state name of [experience.md](experience.md#states-and-transitions) (`Home Recent`, `Confirm (close)`), or a new name in the same style: `Flow: step` for the states of a flow |
 | `kind` | Required. `screen`, `layer` (a panel, a dialog, the no-controller layer, a field being edited), `step` (a state of a flow) or `overlay` (a notice, the level indicator, the companion: never on the stack, no input, [Layers](#layers)). An overlay has only the keys `id`, `kind`, `template`, `phase`, `trigger`, `event` (both required), `spec`, `entry` and its actions: the events that withdraw it, without a target |
-| `template` | `T1` to `T9` ([templates.md](templates.md)), or `boot` (boot scene), `recovery` (the recovery client), `plymouth` (the last-resort sentence), `layer` (a layer of [templates.md](templates.md#layers)), `none` (a full-screen game, idle or sleep: no shell template). Absent when the node is drawn in the screen it belongs to (a launch, a field being edited) |
+| `template` | `T1` to `T12` ([templates.md](templates.md)), or `boot` (boot scene), `recovery` (the recovery client), `plymouth` (the last-resort sentence), `layer` (a layer of [templates.md](templates.md#layers)), `none` (a full-screen game, idle or sleep: no shell template). Absent when the node is drawn in the screen it belongs to (a launch, a field being edited) |
 | `phase` | A phase or a list of phases in which the node can appear: `shell` (default), `first-boot`, `installer`, `boot`, `sleep`, `shutdown` or `failure` ([Phases](#system-events)). A node of several phases takes the current one |
 | `trigger` | `action` (default: opened by an action of another node) or `event` (opened by a system event) |
 | `event` | Present with `trigger = "event"`: the event that opens the node, a global event's name or a description |

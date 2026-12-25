@@ -18,13 +18,15 @@ on:
   # Only the runs of main save the caches that the others use.
   schedule:
     - cron: "17 3,15 * * *"
-  # What the keys of the packages, the third-party software and Proton are made
-  # from. Until these are saved again, every other run gets or compiles them anew.
+  # What the keys of the packages, the third-party software, Proton and the game
+  # titles are made from. Until these are saved again, every other run gets or
+  # compiles them anew.
   push:
     branches: [main]
     paths:
       - cores/*/patches/*
       - cores/*/recipe.toml
+      - image/fetch-catalogs.sh
       - image/inputplumber/**
       - image/mkosi.conf
       - image/mkosi.conf.d/x86-64/**
@@ -116,7 +118,7 @@ jobs:
           save: ${{ matrix.save-cache || false }}
       - name: Install the interface typeface
         run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
+          install -D --mode=0644 --target-directory="$HOME/.local/share/fonts" image/typeface/Manrope.ttf
           fc-cache --force
       # The shell starts a game on the systemd user manager, as in the image.
       - name: Start a user service manager
@@ -234,6 +236,13 @@ jobs:
           key: image-proton-${{ hashFiles('image/proton/*.sh', 'image/proton/patches/*') }}
           restore-keys: image-proton-
 
+      - name: Restore the game titles
+        id: catalogs
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &catalogs out/mkosi/build/catalogs
+          key: image-catalogs-${{ hashFiles('image/fetch-catalogs.sh') }}
+
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
@@ -272,6 +281,13 @@ jobs:
         with:
           path: *proton
           key: ${{ steps.proton.outputs.cache-primary-key }}
+
+      - name: Save the game titles
+        if: ${{ github.ref == 'refs/heads/main' && steps.catalogs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *catalogs
+          key: ${{ steps.catalogs.outputs.cache-primary-key }}
 
       - name: Build the game unit checks
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
@@ -321,7 +337,7 @@ jobs:
           install -D --mode=0644 --target-directory="$radios" \
             tests/radios/bluetooth.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
             tests/radios/dnsd.conf
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
+          curl --fail --silent --show-error --location --proto '=https' --retry 8 --output "$radios/bumble.whl" \
             https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
           echo "e31b0f9fc49112538638040f38bfb19feefd7a5038340fc33f1607372f342052  $radios/bumble.whl" \
             | sha256sum --check --strict --quiet
@@ -379,6 +395,10 @@ jobs:
       - name: Installation from a USB drive to the internal disk
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --payload out/payload --timeout 600
+
+      - name: The self-test drive starts the console, reports on the machine and leaves its disk alone
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario self-test --label self-test
 
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}

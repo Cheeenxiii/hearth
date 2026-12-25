@@ -8,7 +8,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 |---|---|---|
 | `accept` | A | Activate the focused element. The bottom face button, or the right one of a Nintendo controller ([Confirm button](#confirm-button)) |
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)). The other one of these two buttons |
-| `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
+| `option` | ≡ | Options of what has the focus ([Button grammar](navigation.md#button-grammar)); nothing where it has none |
 | `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
 | `context`, `select` | | No effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |

@@ -1,9 +1,9 @@
 # 0052: Hearth offers its own apps, from a signed list
 
-Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Built: [the format](../../protocols/recipe-index.md) of the list, the tool that writes it, and in `hearth-library` the check of its signature and the look for a newer one. The rest is part of "Developer mode and polish".
+Status: accepted (2026-12-24), amended (2026-12-25: the apps for films, books and music share one repository). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Built: [the format](../../protocols/recipe-index.md) of the list, the tool that writes it, and in `hearth-library` the check of its signature and the look for a newer one. The rest is part of "Developer mode and polish".
 
 ## Context
-The project makes apps of its own, in repositories of their own: a film client today, others later. Under 0041 a player would have to add a source to get them.
+The project makes apps of its own, in repositories apart, those for films, books and music in one ([0042](0042-a-shared-interface-library.md)): a film client today, others later. Under 0041 a player would have to add a source to get them.
 
 The rules of 0041 and [0020](0020-offline-first-and-player-engines.md) exist for programs that Hearth does not review: it does not want to answer for them, nor lead to one that circumvents a protection. Neither reason holds for code the project writes, reviews and publishes itself. The project owner decided that Hearth offers these apps to every player. Every other catalogue, the owner's [own](0041-recipes.md#a-catalogue-by-the-project-owner) included, is neither shipped, named nor suggested: the player adds it ([0053](0053-catalogues-for-every-player.md)).
 
@@ -19,7 +19,7 @@ The project owner also decided that the console looks for updates periodically, 
 The list is a source in the format of 0041, with a signature.
 
 - **The image holds** its address, the public key and a copy of the list and its recipes, as they were when the image was built. So the page shows the apps on a console that never had a network, and says how to get them: online, or from a drive.
-- **Online**, it is in a repository of the project made for it, read at the latest release of that repository on GitHub, as "Network and wireless" plans for the system. The programs are in the releases of their own repositories.
+- **Online**, it is in a repository of the project made for it, read at the latest release of that repository on GitHub, as "Network and wireless" plans for the system. The programs are in the releases of the repository of each app, one release for each app and version.
 - **From a drive**, each release offers one archive to unpack on it, with the signed list, the recipe and its downloads. The shell takes a recipe of a drive as one of Hearth's when its SHA-256 is in a list with a good signature: the one it has, or the one beside it. The app then installs without a network, and without the warning of 0053. Any other recipe follows 0041.
 - **One origin.** An app of the list comes from the list, whatever carried it. The dialogs of 0041 for a recipe from a drive, about its saves or an older revision, do not apply: an older one is not installed.
 

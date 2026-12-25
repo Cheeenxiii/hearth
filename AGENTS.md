@@ -18,6 +18,7 @@ Working rules for agents and humans.
 
 - Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- Before drawing a screen, in a mockup or in code, read [the charter](docs/design/charter.md): start from one of its templates, name it, and draw with the real components. A new template or shared element is agreed on before the screen that needs it.
 - A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
 - Commit messages and PR texts carry no link to an agent's session. CI refuses them.
@@ -52,6 +53,7 @@ cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: instal
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
 cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
+python3 -B tools/design/check.py crates/*/qml crates/hearth-shell/examples   # no literal colour, size or duration
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
@@ -63,6 +65,7 @@ cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
 cargo xtask installer             # the installation medium, from the built image
+cargo xtask self-test             # the drive that tests a machine, from the built image
 ```
 
 `main` is the unstable line, and only snapshots of it that pass every scenario are published (ADR 0033). CI has four stages:
