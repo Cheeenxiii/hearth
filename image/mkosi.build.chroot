@@ -69,6 +69,11 @@ for file in "$avatars"/*.md "$avatars"/*/*; do
 done
 install -D --mode=0644 LICENSES/CC-BY-4.0.txt "$DESTDIR/usr/share/licenses/hearth-avatars/birds-and-cats/CC-BY-4.0.txt"
 
+# The pictures of the themes, with their credits and licence.
+themes=crates/hearth-design/assets/themes
+install -D --mode=0644 --target-directory="$DESTDIR/usr/share/hearth/themes" "$themes"/*.jpg
+install -D --mode=0644 --target-directory="$DESTDIR/usr/share/licenses/hearth-themes" "$themes/README.md" LICENSES/CC-BY-SA-4.0.txt
+
 # The licences of the icons, button glyphs, drawings and sounds compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"

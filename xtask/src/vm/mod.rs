@@ -1078,8 +1078,8 @@ fn check_headphones(results: &ResultsDir) -> Result<()> {
 }
 
 /// Checks that every output shows what it must at the end of the scenario and in each
-/// picture taken during it, and that these are of different screens where what they must show
-/// does not tell.
+/// picture taken during it, that these are of different screens where what they must show
+/// does not tell, and that a screen kept through a restart is the same after it.
 fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output]) -> Result<()> {
     for output in outputs {
         let read = |name: Option<&str>| {
@@ -1106,6 +1106,14 @@ fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output
                 );
             }
             screens.push((name, content, picture));
+        }
+        for &[before, after] in scenario.kept_screens() {
+            let ((content, picture), (_, kept)) = (read(Some(before))?, read(Some(after))?);
+            ensure!(
+                content == Content::Off || !kept.shows_other_screen(&picture),
+                "{before} on {} is no longer the same screen in {after}",
+                output.connector
+            );
         }
     }
     Ok(())

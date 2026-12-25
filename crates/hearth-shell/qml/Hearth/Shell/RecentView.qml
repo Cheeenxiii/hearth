@@ -33,8 +33,10 @@ Item {
     readonly property real rowTop: metrics.narrow ? metrics.homeTop + metrics.homeTile + metrics.space5 : systemRowTop - metrics.homeRowGap - tile
     readonly property real step: tile + metrics.homeTileGap
     readonly property real tileRadius: metrics.narrow ? metrics.radiusMedium : metrics.radiusLarge
-    // Whether every cover is loaded, or cannot be.
-    readonly property bool ready: loadingCovers === 0
+    // Whether the backdrop and every cover are loaded, or cannot be.
+    readonly property bool ready: loadingCovers === 0 && !backdrop.loading
+    // Whether a picture is behind the view.
+    readonly property bool overPicture: shell.themeOpacity(shell.themeIndex) > 0
     // Tiles that fit whole between the margins.
     readonly property int fit: Math.max(1, Math.floor((width - 2 * metrics.marginX + metrics.homeTileGap) / step))
     // The tile at `marginX`. The row scrolls by whole tiles, so a tile
@@ -108,6 +110,14 @@ Item {
             if (!root.shell.touchActs)
                 root.followFocus();
         }
+    }
+
+    Backdrop {
+        id: backdrop
+
+        anchors.fill: parent
+        shell: root.shell
+        theme: root.shell.themeIndex
     }
 
     Flickable {
@@ -197,6 +207,7 @@ Item {
                             anchors.fill: parent
                             visible: slot.game >= 0 && slot.game !== root.away
                             radius: root.tileRadius
+                            color: Tokens.bgTile
                             showsTitle: !root.metrics.narrow
                             metrics: root.metrics
                             name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
@@ -243,6 +254,7 @@ Item {
             shell: root.shell
             metrics: root.metrics
             away: root.away
+            overPicture: root.overPicture
             game: root.focusIndex < root.shell.recentGames.length ? root.shell.recentGames[root.focusIndex] : -1
             library: root.shell.libraryTile && root.focusIndex === root.tiles - 1
         }

@@ -1,6 +1,6 @@
 # 0029: Player profiles: saves in a directory per profile, play history in the library database
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (data that several games share) and [0046](0046-saves-and-profiles-across-consoles.md) (the same player on several consoles)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (data that several games share), [0046](0046-saves-and-profiles-across-consoles.md) (the same player on several consoles) and [0087](0087-a-theme-for-each-profile.md) (a theme for each profile)
 
 ## Context
 Several people share a console. Each expects their own saves, and a home that shows what they play. On the Switch a console holds up to eight users, most games keep one save per user, and starting a game asks who plays ([Nintendo Support](https://www.nintendo.com/sg/support/switch/user/index.html)).
@@ -28,7 +28,7 @@ Until now a save was keyed by game alone (`/var/lib/hearth/saves/<game id>/`), a
 - **Deleting one save**, never of a game that is starting, open or closing, moves its directory there the same way, so that a crash never leaves half a save in place. `Library::open` empties `.removed/`. The history is kept.
 - **Saves or a history without a profile row** (a lost or damaged database, [0018](0018-game-library.md)) get one: `Library::open` creates a profile named by default for each such profile id, even past eight, before the shell creates a first profile. Save directories come first, in the order they were created: with the whole database lost, that is the only trace of who was "Profile 1", and it is a guess when the second player saved first. An interrupted recovery goes on at the next opening. Any other entry among the saves is left in place and logged.
 - **Damage to the database deletes no save.** An index of the removed profiles lets SQLite's integrity check notice a mark that damage made up, and the new database marks none removed: a removal that damage undoes can be asked for again. A profile whose own row is lost comes back under a default name if it has saves or a history. A damaged id in a history can give that history to a profile nobody created, which the player can remove.
-- **Settings stay the console's.** Picture, sound, language and controllers do not depend on the profile. Profiles carry no password: they separate histories, they do not protect them.
+- **Settings stay the console's.** Picture, sound, language and controllers do not depend on the profile; the theme alone does ([0087](0087-a-theme-for-each-profile.md)). Profiles carry no password: they separate histories, they do not protect them.
 
 ## Alternatives rejected
 - **`saves/<game id>/<profile id>/`**: removing or, later, copying a profile would touch every game's directory.

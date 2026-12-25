@@ -28,6 +28,7 @@ use hearth_shell::importer::{Found, Report};
 use hearth_shell::installation::Found as Installation;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
+use hearth_shell::paths::Pictures;
 use hearth_shell::settings::{Settings, UiScale};
 use hearth_shell::sounds;
 use hearth_shell::state::{
@@ -64,6 +65,7 @@ pub fn profile(index: usize) -> Result<Profile, Box<dyn Error>> {
             ProfileName::Chosen(PROFILE.to_owned())
         },
         avatar: avatars::DEFAULT.to_owned(),
+        theme: String::new(),
         created: SystemTime::UNIX_EPOCH,
     })
 }
@@ -259,11 +261,8 @@ optional = true
 
 /// The entries of quick access over a game, on a console with every one.
 pub const MENU_ENTRIES: usize = 7;
-/// The pictures of the profiles.
-const AVATARS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../hearth-design/assets/avatars"
-);
+/// The pictures of the profiles and of the themes.
+const PICTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../hearth-design/assets");
 
 /// The device in sysfs of the controller `id`.
 fn device(id: u32) -> PathBuf {
@@ -449,7 +448,14 @@ impl Console {
             network: async_channel::unbounded().0,
         };
         let mut console = Self {
-            controller: ShellController::create(shell, services, AVATARS.into()),
+            controller: ShellController::create(
+                shell,
+                services,
+                Pictures {
+                    avatars: Path::new(PICTURES).join("avatars"),
+                    themes: Path::new(PICTURES).join("themes"),
+                },
+            ),
             now: 10_000,
         };
         // The controllers are no longer waited for.

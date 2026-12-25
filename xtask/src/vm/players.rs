@@ -14,6 +14,9 @@ use super::scenario::Scenario;
 /// and the times each started the game and played the recording. The first also played last.
 const PLAYERS: [(&str, u32); 2] = [("Ada", 2), ("Zoe", 1)];
 
+/// The themes they choose in the profiles scenario, in the same order.
+const THEMES: [&str; 2] = ["canyon", "coast"];
+
 /// What the first of them types into the native game with the on-screen keyboard: the letter
 /// that has the focus, then Enter.
 const TYPED: &str = "g\n";
@@ -39,6 +42,13 @@ pub fn check(scenario: Scenario, data: &Path) -> Result<u32> {
         names == expected.iter().collect::<Vec<_>>(),
         "the profiles are {names:?}, expected {expected:?}"
     );
+    if scenario == Scenario::Profiles {
+        let themes: Vec<_> = profiles.iter().map(|profile| &profile.theme).collect();
+        ensure!(
+            themes == THEMES,
+            "the themes of the profiles are {themes:?}, expected {THEMES:?}"
+        );
+    }
 
     let mut ran = 0;
     let mut dates: Vec<SystemTime> = Vec::new();

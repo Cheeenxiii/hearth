@@ -24,7 +24,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use crate::controller::{Controller, Press};
-use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
+use crate::drive::{CANYON, COAST, Driver, INPUT_PLUMBER, systemctl};
 use crate::recording::Recording;
 
 /// Made by systemd in the boot that carried out a factory reset.
@@ -101,11 +101,12 @@ enum Mode {
     /// Erases everything from the failure screen, then goes through the first boot of the
     /// console made new again.
     Recover,
-    /// Names the player of the console with the gamepad and a second one by touch. The first
-    /// plays the first game, then the second, then the first again.
+    /// Names the player of the console with the gamepad and a second one by touch, chooses a
+    /// theme as each and restarts the console. The first then plays the first game, then the
+    /// second, then the first again.
     Profiles { recording: PathBuf },
     /// Installs the program of the recipe on the USB drive on the empty console, then goes on as
-    /// `profiles` does, and types into the program.
+    /// `profiles` does, without a theme nor a restart, and types into the program.
     NativeGame { recording: PathBuf },
     /// Starts the first game, kills InputPlumber during play, plays on once it is
     /// back, and goes to home and back.
@@ -262,16 +263,29 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
         }
         Mode::Profiles { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
-            play_in_turn(&mut driver, &recording)?;
-            driver
+            if Driver::is_set_up() {
+                let mut driver = Driver::start(handheld)?;
+                driver.capture("first-theme-kept")?;
+                play_in_turn(&mut driver, &recording, Some("second-theme-kept"))?;
+                driver
+            } else {
+                let mut driver = Driver::start(handheld)?;
+                add_the_players(&mut driver)?;
+                driver.choose_theme(CANYON, "first-theme")?;
+                driver.choose_player(Press::Right)?;
+                driver.choose_theme(COAST, "second-theme")?;
+                driver.choose_player(Press::Left)?;
+                driver.restart()?;
+                driver
+            }
         }
         Mode::NativeGame { recording } => {
             let recording = read(&recording)?;
             let mut driver = Driver::start_with_drive(handheld)?;
             listeners::ensure_none()?;
             driver.install_program()?;
-            play_in_turn(&mut driver, &recording)?;
+            add_the_players(&mut driver)?;
+            play_in_turn(&mut driver, &recording, None)?;
             driver.type_into_the_program()?;
             driver
         }
@@ -289,14 +303,25 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
     Ok(driver.into_controller())
 }
 
-/// Names the player of the console and adds a second one. The first plays the first game, then
-/// the second, then the first again.
-fn play_in_turn(driver: &mut Driver, recording: &Recording) -> Result<()> {
+/// Names the player of the console and adds a second one. The first stays the current one.
+fn add_the_players(driver: &mut Driver) -> Result<()> {
     driver.name_the_first_player()?;
-    driver.add_a_player_by_touch()?;
+    driver.add_a_player_by_touch()
+}
+
+/// The first player plays the first game, then the second, then the first again. `second_home`
+/// names the picture taken of the home of the second, if any.
+fn play_in_turn(
+    driver: &mut Driver,
+    recording: &Recording,
+    second_home: Option<&str>,
+) -> Result<()> {
     driver.launch_as_current_player("who-plays-first")?;
     driver.replay(recording)?;
     driver.change_player(Press::Right)?;
+    if let Some(name) = second_home {
+        driver.capture(name)?;
+    }
     driver.launch_as_current_player("who-plays-second")?;
     driver.replay(recording)?;
     driver.change_player(Press::Left)?;

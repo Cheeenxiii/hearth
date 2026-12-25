@@ -32,7 +32,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted, amended by 0047 |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted, extended by 0049 and 0061 |
-| [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 and 0046 |
+| [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041, 0046 and 0087 |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041, 0051, 0054 and 0055 |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted, amended by 0048 and 0056 |
@@ -64,3 +64,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0059](0059-the-network-of-a-program.md) | The network of a program is its own, joined to the console's by pasta | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
 | [0074](0074-layouts-of-their-own-for-small-screens.md) | Small screens have layouts of their own, at a scale that follows the real size of the panel | accepted |
+| [0087](0087-a-theme-for-each-profile.md) | A theme for each profile: a picture behind Home | accepted |

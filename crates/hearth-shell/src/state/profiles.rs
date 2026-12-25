@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, HashMap};
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::sounds::Sound;
 use hearth_design::text_entry::{self, Charset, Kind, Limit};
+use hearth_design::themes;
 use hearth_games::{GameId, ProfileId};
 use hearth_library::{MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName};
 
@@ -200,6 +201,14 @@ impl Profiles {
             .iter()
             .position(|&tile| tile == self.tile)
             .unwrap_or(tiles.len().saturating_sub(1))
+    }
+
+    /// The theme of the current profile, by its place in [`themes::THEMES`].
+    pub fn theme(&self) -> usize {
+        let current = self.current();
+        self.listed()
+            .find(|profile| Some(profile.id) == current)
+            .map_or(0, |profile| themes::position(&profile.theme))
     }
 
     /// The profile whose tile is focused, or whose page shows.
@@ -669,6 +678,22 @@ impl Shell {
         vec![Effect::Profile(request)]
     }
 
+    /// Gives the current profile the theme at `index`.
+    pub(super) fn choose_theme(&self, index: usize) -> Vec<Effect> {
+        let theme = themes::THEMES.get(index);
+        self.profiles
+            .current()
+            .zip(theme)
+            .map(|(profile, theme)| {
+                Effect::Profile(Request::SetTheme {
+                    profile,
+                    theme: theme.name,
+                })
+            })
+            .into_iter()
+            .collect()
+    }
+
     /// Asks for the name of the focused profile, from the one that shows.
     pub(super) fn ask_name(&mut self) {
         let request = text_entry::Request {
@@ -773,6 +798,14 @@ impl Shell {
                 }
                 Vec::new()
             }
+            Report::ThemeSet { profile, theme } => {
+                for listed in &mut self.profiles.list {
+                    if listed.id == profile {
+                        theme.clone_into(&mut listed.theme);
+                    }
+                }
+                Vec::new()
+            }
             Report::Removed { profile, player } => {
                 self.profiles.list.retain(|listed| listed.id != profile);
                 self.profiles.removing.remove(&profile);
@@ -827,7 +860,9 @@ impl Shell {
                 profiles.adding = None;
                 NoticeKind::ProfileNotAdded
             }
-            Request::SetAvatar { .. } | Request::Rename { .. } => NoticeKind::ProfileNotChanged,
+            Request::SetAvatar { .. } | Request::SetTheme { .. } | Request::Rename { .. } => {
+                NoticeKind::ProfileNotChanged
+            }
             Request::Remove(profile) => {
                 profiles.removing.remove(&profile);
                 NoticeKind::ProfileNotRemoved

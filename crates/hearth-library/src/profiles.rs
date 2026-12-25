@@ -36,6 +36,9 @@ pub struct Profile {
     /// The name of a picture of the set Hearth ships. Empty for a profile recovered from
     /// its saves; a newer version may have stored one this version does not know.
     pub avatar: String,
+    /// The name of a theme of Hearth. Empty until the player chooses one; a newer version may
+    /// have stored one this version does not know.
+    pub theme: String,
     pub created: SystemTime,
 }
 
@@ -48,7 +51,7 @@ impl Library {
     /// The current profile; `None` only while the console has no profile.
     pub fn current_profile(&self) -> Result<Option<Profile>> {
         // Damage can leave several marked, or none.
-        let profiles = select(&self.db(), "current DESC, rowid")?;
+        let profiles = select(&self.db(), "current DESC, profiles.rowid")?;
         Ok(profiles.into_iter().next())
     }
 
@@ -125,6 +128,16 @@ impl Library {
         Ok(changed == 1)
     }
 
+    /// Changes the theme of a profile. False when the console has no such profile.
+    pub fn set_theme(&self, id: &ProfileId, theme: &str) -> Result<bool> {
+        let changed = self.db().execute(
+            "INSERT OR REPLACE INTO themes (profile, theme)
+             SELECT id, ?2 FROM profiles WHERE id = ?1 AND removed = 0",
+            params![id.to_string(), theme],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Removes a profile with its saves and history, which the caller makes sure no open
     /// game belongs to. If it was current, the oldest of the others becomes current. False
     /// when the console has no such profile; [`Error::LastProfile`] when it has no other.
@@ -180,6 +193,7 @@ impl Library {
         let mut db = self.db();
         let transaction = db.transaction()?;
         transaction.execute("DELETE FROM plays WHERE profile = ?1", [id.to_string()])?;
+        transaction.execute("DELETE FROM themes WHERE profile = ?1", [id.to_string()])?;
         transaction.execute("DELETE FROM profiles WHERE id = ?1", [id.to_string()])?;
         transaction.commit()?;
         Ok(())
@@ -204,14 +218,15 @@ impl Library {
 /// The profiles that are not removed, in the order they were created.
 fn listed(db: &Connection) -> rusqlite::Result<Vec<Profile>> {
     // The clock can be set back between two creations; row ids only grow.
-    select(db, "rowid")
+    select(db, "profiles.rowid")
 }
 
 /// The profiles that are not removed, ordered by `order`. A row whose id does not decode is
 /// left out.
 fn select(db: &Connection, order: &str) -> rusqlite::Result<Vec<Profile>> {
     db.prepare(&format!(
-        "SELECT id, name, number, avatar, created FROM profiles
+        "SELECT id, name, number, avatar, theme, created
+         FROM profiles LEFT JOIN themes ON profile = id
          WHERE removed = 0 ORDER BY {order}"
     ))?
     .query_map([], |row| decoded(profile_of_row(row)))?
@@ -235,6 +250,7 @@ fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profil
         id,
         name: ProfileName::Default(number),
         avatar: avatar.to_owned(),
+        theme: String::new(),
         created: from_unix_seconds(created),
     })
 }
@@ -271,6 +287,9 @@ fn profile_of_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
         id: profile_id(row)?,
         name,
         avatar: decoded(row.get("avatar"))?.unwrap_or_default(),
+        theme: decoded(row.get::<_, Option<String>>("theme"))?
+            .flatten()
+            .unwrap_or_default(),
         created: from_unix_seconds(row.get("created")?),
     })
 }

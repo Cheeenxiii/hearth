@@ -16,7 +16,7 @@ A built-in panel smaller than 7 inches is held at the same distance, so its unit
 
 ## Colour
 
-Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art, never made up for a game without any, from the avatars that players choose and from status (failure, success, warning), never from decoration. One theme means one baseline per screenshot test.
+Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art, never made up for a game without any, from the avatars that players choose and from status (failure, success, warning), never from decoration. The one exception is the player's: the picture of a [theme](content.md#themes) behind Home ([ADR 0087](../adr/0087-a-theme-for-each-profile.md)). A theme changes no colour of the interface, so every other screen has one baseline per screenshot test.
 
 | Token | Value | Use |
 |---|---|---|
@@ -27,6 +27,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panel it opens itself (sort and filter); under quick access the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
 | `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under quick access, so that the game under it, which goes on, stays readable; also over the blurred ground of a [cover](#components) |
 | `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks; `stroke` also fills a button at rest, the tile of a game without art and the disc of an avatar whose picture is not read or missing, on any surface |
+| `bgTile` | `stroke` over `bgBase`, opaque | The tile of a game without art on Home, over which the picture of a theme does not show |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#c3c6cc` | Values, secondary text |
 | `textTertiary` | `#9a9ea5` | Captions and section headers |
@@ -51,6 +52,8 @@ Contrast of each text colour on the surfaces it is used on (WCAG 2 ratio; `bgOve
 | `textOnFocus` on `focusFill` | 17.0 | | |
 
 On `focusFill` only `textOnFocus` is used.
+
+Over the picture of a theme, all the text of Home is `textPrimary`. Each picture has an opacity over `bgBase` that leaves it 4.5:1 at least on the brightest place, which a test computes (`crates/hearth-shell/tests/themes.rs`).
 
 `textDisabled` (2.9 on `bgBase`, 2.7 on `bgOverlay`, 2.4 on `bgElevated`) marks a button or row that cannot act yet (it stays focusable, and A on it shows the reason in a notice), always next to a line in `textSecondary` that says why. Colour is never the only signal: focus also adds a frame or a ring, or inverts the fill, and a destructive entry names its action and asks for confirmation.
 

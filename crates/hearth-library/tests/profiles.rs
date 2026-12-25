@@ -254,6 +254,43 @@ fn a_profile_changes_name_and_avatar() -> TestResult {
 }
 
 #[test]
+fn a_profile_keeps_its_theme_until_it_is_removed() -> TestResult {
+    let console = Console::new(&[])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    let themes = |console: &Console| -> Result<Vec<String>, Error> {
+        let profiles = console.library.profiles()?.into_iter();
+        Ok(profiles.map(|profile| profile.theme).collect())
+    };
+    assert_eq!(themes(&console)?, ["", ""], "until it chooses one");
+    assert!(console.library.set_theme(&ada, "canyon")?);
+    assert!(console.library.set_theme(&alan, "coast")?);
+    assert!(console.library.set_theme(&alan, "forest")?);
+    let console = console.reopen_after(|_| Ok(()))?;
+    assert_eq!(themes(&console)?, ["canyon", "forest"]);
+
+    assert!(console.library.remove_profile(&ada)?);
+    assert_eq!(themes(&console)?, ["forest"]);
+    for gone in [ada, ProfileId::generate()] {
+        assert!(!console.library.set_theme(&gone, "coast")?);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_damaged_theme_costs_no_profile() -> TestResult {
+    let console = Console::new(&[])?;
+    let ada = console.profile("Ada")?;
+    assert!(console.library.set_theme(&ada, "canyon")?);
+    let console = console.change_row(
+        "UPDATE themes SET theme = CAST(x'ff' AS TEXT) WHERE profile = ?1",
+        &ada,
+    )?;
+    let profile = console.library.current_profile()?.ok_or("no profile")?;
+    assert_eq!((profile.name, profile.theme.as_str()), (chosen("Ada"), ""));
+    Ok(())
+}
+
+#[test]
 fn each_profile_has_its_own_history() -> TestResult {
     let console = Console::new(&["a", "b"])?;
     let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);

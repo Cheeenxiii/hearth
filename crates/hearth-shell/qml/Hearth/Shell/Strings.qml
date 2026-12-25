@@ -388,6 +388,51 @@ QtObject {
         }
     }
 
+    // The name of a theme, one of `ShellController.themes`.
+    function theme(name) {
+        switch (name) {
+        case "ribbons":
+            //: A theme: ribbons that cross.
+            return qsTr("Ribbons");
+        case "canyon":
+            //: A theme: the walls of a canyon.
+            return qsTr("Canyon");
+        case "coast":
+            //: A theme: a coast made of coils.
+            return qsTr("Coast");
+        case "forest":
+            //: A theme: fir trees by a lake.
+            return qsTr("Forest");
+        case "meteors":
+            //: A theme: meteors that fall.
+            return qsTr("Meteors");
+        case "stardust":
+            //: A theme: specks of light.
+            return qsTr("Stardust");
+        case "river":
+            //: A theme: a river of coloured tiles.
+            return qsTr("River");
+        case "honeycomb":
+            //: A theme: the cells of a honeycomb.
+            return qsTr("Honeycomb");
+        case "mountain":
+            //: A theme: a mountain at dusk.
+            return qsTr("Mountain");
+        case "nebula":
+            //: A theme: a cloud of gas among stars.
+            return qsTr("Nebula");
+        case "city-lights":
+            //: A theme: cities at night, seen from space.
+            return qsTr("City lights");
+        case "great-wave":
+            //: A theme: the print by Hokusai; use the name that it is known by.
+            return qsTr("The Great Wave");
+        default:
+            //: A theme: the plain dark grey of the interface.
+            return qsTr("Graphite");
+        }
+    }
+
     function surround(surround) {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }

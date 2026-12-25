@@ -212,6 +212,7 @@ pub mod ffi {
         AtPairing,
         AtStorageGames,
         AtKeptSaves,
+        AtTheme,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -234,6 +235,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum SettingsRow {
+        ThemeRow,
         InterfaceSizeRow,
         ScreenOffRow,
         SleepAfterRow,
@@ -1026,6 +1028,8 @@ pub mod ffi {
         #[qproperty(i32, installer_chosen, READ = installer_chosen, NOTIFY = installer_changed)]
         #[qproperty(i32, installer_percent, READ = installer_percent, NOTIFY = installer_changed)]
         #[qproperty(bool, installation_needs_charger, READ = installation_needs_charger, NOTIFY = installer_changed)]
+        #[qproperty(QStringList, themes, READ = themes, CONSTANT)]
+        #[qproperty(i32, theme_index, READ = theme_index, NOTIFY = theme_changed)]
         #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
@@ -1409,6 +1413,10 @@ pub mod ffi {
         fn installer_percent(self: &ShellController) -> i32;
         /// Whether the battery is too low to start an installation.
         fn installation_needs_charger(self: &ShellController) -> bool;
+        /// The themes, by their names in `hearth_design::themes`.
+        fn themes(self: &ShellController) -> QStringList;
+        /// The one of `themes` that the current profile has.
+        fn theme_index(self: &ShellController) -> i32;
         /// The languages of the interface, each in itself.
         fn languages(self: &ShellController) -> QStringList;
         /// The one of `languages` in use.
@@ -1723,6 +1731,8 @@ pub mod ffi {
         /// `locale` and `translation` changed.
         #[qsignal]
         fn language_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn theme_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -2073,6 +2083,13 @@ pub mod ffi {
         /// version does not know.
         #[qinvokable]
         fn avatar_source(self: &ShellController, name: &QString) -> QUrl;
+        /// The file of the picture of a theme, by its place in `themes`; empty for
+        /// one without a picture.
+        #[qinvokable]
+        fn theme_source(self: &ShellController, theme: i32) -> QUrl;
+        /// The opacity of that picture over the background of the screens.
+        #[qinvokable]
+        fn theme_opacity(self: &ShellController, theme: i32) -> f64;
         /// The columns the view lays out in the library grid, and the rows that
         /// show in full.
         #[qinvokable]

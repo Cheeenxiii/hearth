@@ -16,6 +16,8 @@ QtObject {
     readonly property color scrimLight: Qt.rgba(0, 0, 0, 0.3)
     readonly property color stroke: Qt.rgba(1, 1, 1, 0.08)
     readonly property color strokeStrong: Qt.rgba(1, 1, 1, 0.16)
+    // `stroke` over `bgBase`, for a tile that a picture must not show through
+    readonly property color bgTile: Qt.tint(bgBase, stroke)
     readonly property color textPrimary: "#f2f3f5"
     readonly property color textSecondary: "#c3c6cc"
     readonly property color textTertiary: "#9a9ea5"

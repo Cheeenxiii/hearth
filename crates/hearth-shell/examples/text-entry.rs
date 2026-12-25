@@ -4,6 +4,7 @@
 //! or system services.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
@@ -20,15 +21,13 @@ use hearth_shell::covers::Covers;
 use hearth_shell::input::now_ms;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
+use hearth_shell::paths::Pictures;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell, TextSubject};
 use hearth_system::journal;
 
-/// The pictures of the profiles.
-const AVATARS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../hearth-design/assets/avatars"
-);
+/// The pictures of the profiles and of the themes.
+const PICTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../hearth-design/assets");
 
 #[derive(Debug, Parser)]
 struct Cli {
@@ -77,6 +76,7 @@ fn main() -> anyhow::Result<()> {
         id: ProfileId::generate(),
         name: ProfileName::Default(1),
         avatar: avatars::DEFAULT.to_owned(),
+        theme: String::new(),
         created: SystemTime::now(),
     };
     let mut shell = Shell::new(Settings::default());
@@ -138,7 +138,14 @@ fn main() -> anyhow::Result<()> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, AVATARS.into());
+    let controller = ShellController::create(
+        shell,
+        services,
+        Pictures {
+            avatars: Path::new(PICTURES).join("avatars"),
+            themes: Path::new(PICTURES).join("themes"),
+        },
+    );
     let mut host = Host::bind(controller, Covers::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to

@@ -46,6 +46,61 @@ precedence = "override"
 SPDX-FileCopyrightText = "Ohara Koson (1877-1945)"
 SPDX-License-Identifier = "CC-PDM-1.0"
 
+# The pictures of the themes.
+[[annotations]]
+path = [
+    "crates/hearth-design/assets/themes/ribbons.jpg",
+    "crates/hearth-design/assets/themes/canyon.jpg",
+    "crates/hearth-design/assets/themes/coast.jpg",
+    "crates/hearth-design/assets/themes/forest.jpg",
+    "crates/hearth-design/assets/themes/meteors.jpg",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["Krystian Zajdel", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/stardust.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = ["ruvkr", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/river.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = ["Sandra Smukaste", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/honeycomb.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = ["Ken Vermette", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/mountain.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = ["Andy Betts", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/nebula.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = "NASA, ESA, CSA, and STScI"
+SPDX-License-Identifier = "CC-PDM-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/city-lights.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = "NASA"
+SPDX-License-Identifier = "CC-PDM-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/themes/great-wave.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = "The Metropolitan Museum of Art"
+SPDX-License-Identifier = "CC0-1.0"
+
 [[annotations]]
 path = "crates/hearth-design/assets/kenney-input-prompts/**"
 precedence = "override"

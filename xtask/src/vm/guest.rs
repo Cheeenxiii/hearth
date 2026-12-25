@@ -377,7 +377,8 @@ ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{games}
 
 /// System unit that exports the player's saves and library when the VM shuts down, in the scenarios
 /// that play. The game runs under the player's user manager, so the unit starts before
-/// that manager and stops after it, once the game has written its save.
+/// that manager and stops after it, once the game has written its save. What an earlier boot
+/// exported goes first: its write-ahead log would be read as that of the newer database.
 const SAVES_SERVICE: &str = "hearth-vm-saves.service";
 
 const SAVES_SERVICE_UNIT: &str = "\
@@ -390,6 +391,7 @@ Before=hearth-session.service user@1000.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStop=/usr/bin/rm --recursive --force /run/hearthvm/saves /run/hearthvm/library
 ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /var/lib/hearth/library /run/hearthvm/
 ";
 

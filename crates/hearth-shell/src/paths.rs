@@ -1,5 +1,5 @@
 //! Where the shell finds engines, the player's data, the catalog and the
-//! pictures of profiles, and keeps settings.
+//! pictures of profiles and of themes, and keeps settings.
 
 use std::path::{Path, PathBuf};
 
@@ -7,6 +7,17 @@ use std::path::{Path, PathBuf};
 pub const CATALOG_DIR: &str = "/usr/share/hearth/catalog";
 /// Pictures of profiles installed by the image (`hearth_design::avatars`).
 pub const AVATARS_DIR: &str = "/usr/share/hearth/avatars";
+/// Pictures of themes installed by the image (`hearth_design::themes`).
+pub const THEMES_DIR: &str = "/usr/share/hearth/themes";
+
+/// The files of the pictures that the view shows by their name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pictures {
+    /// Those that profiles have.
+    pub avatars: PathBuf,
+    /// Those of the themes.
+    pub themes: PathBuf,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -19,8 +30,7 @@ pub struct Paths {
     pub catalog: PathBuf,
     /// The program that reads discs for the library.
     pub disc_reader: PathBuf,
-    /// The files of the pictures that profiles have.
-    pub avatars: PathBuf,
+    pub pictures: Pictures,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
     /// The update of the system applied last.
@@ -37,7 +47,7 @@ impl Paths {
         engines: PathBuf,
         catalog: PathBuf,
         disc_reader: PathBuf,
-        avatars: PathBuf,
+        pictures: Pictures,
         data: &Path,
     ) -> Self {
         Self {
@@ -45,7 +55,7 @@ impl Paths {
             engines,
             catalog,
             disc_reader,
-            avatars,
+            pictures,
             settings: data.join("settings.toml"),
             update: data.join("update.toml"),
             first_boot: data.join("first-boot.toml"),

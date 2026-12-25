@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
 
+use hearth_design::themes::THEMES;
+
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
 use crate::language::Language;
@@ -133,6 +135,8 @@ impl Section {
 /// A row, in the order of its section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SettingsRow {
+    /// What is behind Home for the current profile.
+    Theme,
     InterfaceSize,
     ReducedMotion,
     ScreenOff,
@@ -231,6 +235,8 @@ pub enum RowKind {
 /// A page opened from a row, in place of the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// The themes, one of which is chosen.
+    Theme,
     /// The languages, one of which is chosen.
     Language,
     /// The date and the time, edited there.
@@ -242,7 +248,8 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks, the controllers and the devices.
-    const ALL: [Self; 36] = [
+    const ALL: [Self; 37] = [
+        Self::Theme,
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -283,7 +290,8 @@ impl SettingsRow {
 
     fn section(self) -> Section {
         match self {
-            Self::InterfaceSize
+            Self::Theme
+            | Self::InterfaceSize
             | Self::ReducedMotion
             | Self::ScreenOff
             | Self::SleepAfter
@@ -355,6 +363,7 @@ impl SettingsRow {
             Self::GamesOnConsole => RowKind::StorageGames,
             Self::KeptSaves => RowKind::KeptSaves,
             Self::Saves | Self::SystemData | Self::FreeSpace => RowKind::ReadOnly,
+            Self::Theme => RowKind::Page(Page::Theme),
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
@@ -404,7 +413,8 @@ impl Preferences {
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::LookForUpdates => self.look_for_updates = !self.look_for_updates,
-            SettingsRow::Screen
+            SettingsRow::Theme
+            | SettingsRow::Screen
             | SettingsRow::Volume
             | SettingsRow::PairHeadphones
             | SettingsRow::Headphones(_)
@@ -467,6 +477,8 @@ pub enum Place {
     StorageGames(usize),
     /// On the list of the saves without a game, on one of its rows.
     KeptSaves(usize),
+    /// On the page of the themes, on one of them by its place in [`THEMES`].
+    Theme(usize),
     /// On the page of the languages, on one of them.
     Language(Language),
     /// On the page of the date and the time, on one of them.
@@ -493,6 +505,7 @@ impl Place {
             | Self::Controller(_)
             | Self::StorageGames(_)
             | Self::KeptSaves(_)
+            | Self::Theme(_)
             | Self::Language(_)
             | Self::DateAndTime(_)
             | Self::About => true,
@@ -559,9 +572,10 @@ impl SettingsScreen {
         self.place
     }
 
-    /// Opens a page, on the `language` in use or its first row.
-    pub(super) fn open(&mut self, page: Page, language: Language) {
+    /// Opens a page, on the `theme` or the `language` in use or its first row.
+    pub(super) fn open(&mut self, page: Page, theme: usize, language: Language) {
         self.place = match page {
+            Page::Theme => Place::Theme(theme),
             Page::Language => Place::Language(language),
             Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
             Page::About => Place::About,
@@ -575,6 +589,10 @@ impl SettingsScreen {
             return false;
         }
         let moved = match self.place {
+            Place::Theme(theme) => {
+                let themes: Vec<_> = (0..THEMES.len()).collect();
+                step_in(&themes, Some(theme), direction).map(Place::Theme)
+            }
             Place::Language(language) => {
                 let languages: Vec<_> = Language::all().collect();
                 step_in(&languages, Some(language), direction).map(Place::Language)
@@ -777,13 +795,13 @@ mod tests {
     #[test]
     fn each_section_keeps_its_row() {
         let mut screen = SettingsScreen::default();
-        assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSize));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::Theme));
         assert!(!screen.move_row(Direction::Up, FEW));
         assert!(screen.move_row(Direction::Down, FEW));
         assert!(screen.move_section(Direction::Down, FEW));
         assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSounds));
         assert!(screen.move_section(Direction::Up, FEW));
-        assert_eq!(screen.row(FEW), Some(SettingsRow::ReducedMotion));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSize));
         assert!(!screen.move_section(Direction::Up, FEW));
     }
 

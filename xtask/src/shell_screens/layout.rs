@@ -165,13 +165,13 @@ pub const NETWORK_SECTION: usize = 3;
 /// The rows of Language and region.
 const REGION_ROWS: usize = 5;
 /// The rows of Display on a console that cannot sleep, without a second
-/// display: Interface size, Reduced motion, Screen off after, Picture, Fill
-/// the screen and Around the picture.
-const DISPLAY_ROWS: usize = 6;
+/// display: Theme, Interface size, Reduced motion, Screen off after, Picture,
+/// Fill the screen and Around the picture.
+const DISPLAY_ROWS: usize = 7;
 /// The place of Screen off after among them.
-pub const SCREEN_OFF_ROW: usize = 2;
+pub const SCREEN_OFF_ROW: usize = 3;
 /// The place of Fill the screen, the last row while it is on.
-pub const FILL_ROW: usize = 4;
+pub const FILL_ROW: usize = 5;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
 
@@ -961,14 +961,15 @@ impl Home {
     }
 
     /// The top of each row of Display on a console without a second display:
-    /// Interface size, Reduced motion, Screen off after, then the header of
-    /// "Game picture" and its rows.
+    /// Theme, Interface size, Reduced motion, Screen off after, then the header
+    /// of "Game picture" and its rows.
     fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
-        let picture = FIRST_ROW_TOP + 3.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        let picture = FIRST_ROW_TOP + 4.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
         [
             FIRST_ROW_TOP,
             FIRST_ROW_TOP + ROW_HEIGHT,
             FIRST_ROW_TOP + 2.0 * ROW_HEIGHT,
+            FIRST_ROW_TOP + 3.0 * ROW_HEIGHT,
             picture,
             picture + ROW_HEIGHT,
             picture + 2.0 * ROW_HEIGHT,

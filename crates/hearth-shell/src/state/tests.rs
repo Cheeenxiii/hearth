@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_INTERVAL_MS};
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
+use hearth_design::themes::THEMES;
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
     Game, ImportEnd, ImportReport, Interruption, KnownProgram, MAX_PROFILES, NotImported, Prospect,
@@ -4841,6 +4842,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
 fn a_setting_changes_once_a_press_and_is_stored() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_settings();
+    console.focus_setting(SettingsRow::InterfaceSize);
     let mut effects = console.input(Input::Pressed(Action::Right));
     effects.extend(console.wait(5_000));
     effects.extend(console.input(Input::Released(Action::Right)));
@@ -4877,7 +4879,7 @@ fn quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
     assert_eq!(console.place(), place);
     assert_eq!(
         console.shell.settings_row(),
-        Some(SettingsRow::ReducedMotion)
+        Some(SettingsRow::InterfaceSize)
     );
 
     console.press(Action::Quick);
@@ -4970,16 +4972,13 @@ fn the_sections_of_settings_are_tabs_that_keep_their_row() -> TestResult {
     let mut console = Console::new(1)?;
     console.open_settings();
     let focus = |console: &Console| (console.place(), console.shell.settings_row());
-    let size = (
-        (Section::Display, Place::Rows),
-        Some(SettingsRow::InterfaceSize),
-    );
-    assert_eq!(focus(&console), size, "it opens on a row");
+    let theme = ((Section::Display, Place::Rows), Some(SettingsRow::Theme));
+    assert_eq!(focus(&console), theme, "it opens on a row");
     assert_eq!(
         console.press(Action::L1),
         [Effect::Boundary(Some(Direction::Left))]
     );
-    console.press(Action::Down);
+    console.presses(Action::Down, 2);
     assert_eq!(
         console.press(Action::Left),
         [Effect::Boundary(Some(Direction::Left))]
@@ -9228,6 +9227,13 @@ fn what_the_library_could_not_do_shows_a_notice_and_changes_nothing() -> TestRes
             NoticeKind::ProfileNotChanged,
         ),
         (
+            ProfileRequest::SetTheme {
+                profile: profile(0).id,
+                theme: "canyon",
+            },
+            NoticeKind::ProfileNotChanged,
+        ),
+        (
             ProfileRequest::Rename {
                 profile: profile(0).id,
                 name: "Ada".into(),
@@ -11903,6 +11909,7 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
         (Action::Right, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
         (Action::L1, Some(Sound::Boundary)),
+        (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
         (Action::Accept, None),
         (Action::Left, Some(Sound::Move)),
@@ -12292,6 +12299,58 @@ fn region_setting(row: SettingsRow) -> Result<Console, InvalidGameId> {
     console.open_section(Section::Region);
     console.focus_setting(row);
     Ok(console)
+}
+
+#[test]
+fn a_theme_chosen_in_settings_is_that_of_the_current_profile() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_settings();
+    let on = |theme| (Section::Display, Place::Theme(theme));
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(0));
+    assert_eq!(
+        console.press(Action::Up),
+        [Effect::Boundary(Some(Direction::Up))]
+    );
+    console.presses(Action::Down, 2);
+    assert_eq!(console.place(), on(2));
+    console.press(Action::Quick);
+    console.press(Action::Back);
+    assert_eq!(
+        console.place(),
+        on(0),
+        "the current one has the focus again"
+    );
+
+    console.presses(Action::Down, 2);
+    let theme = THEMES[2].name;
+    let set = ProfileRequest::SetTheme {
+        profile: profile(0).id,
+        theme,
+    };
+    assert_eq!(console.press(Action::Accept), [Effect::Profile(set)]);
+    assert_eq!(console.place(), (Section::Display, Place::Rows));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Theme));
+    assert_eq!(
+        console.shell.profiles().theme(),
+        0,
+        "not before it is stored"
+    );
+    console.profiles(ProfileReport::ThemeSet {
+        profile: profile(0).id,
+        theme,
+    });
+    assert_eq!(console.shell.profiles().theme(), 2);
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(2));
+    assert_eq!(console.press(Action::Back), [], "B chooses nothing");
+
+    console.press(Action::Back);
+    console.open_profiles();
+    console.choose_after(1);
+    console.made_current(1, &[])?;
+    assert_eq!(console.shell.profiles().theme(), 0, "each has its own");
+    Ok(())
 }
 
 #[test]

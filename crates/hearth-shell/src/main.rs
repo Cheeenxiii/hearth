@@ -29,7 +29,7 @@ use hearth_shell::installers::{Installers, Preparers, Unpackers};
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
-use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
+use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths, Pictures, THEMES_DIR};
 use hearth_shell::profiles;
 use hearth_shell::recipes::{self, Recipes};
 use hearth_shell::settings::Settings;
@@ -58,6 +58,10 @@ struct Cli {
     /// Pictures that profiles have.
     #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
     avatars: PathBuf,
+
+    /// Pictures of the themes.
+    #[arg(long, value_name = "DIR", default_value = THEMES_DIR)]
+    themes: PathBuf,
 
     /// The program that reads discs.
     #[arg(long, value_name = "FILE", default_value = hearth_library::DISC_READER)]
@@ -112,7 +116,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         cli.engines,
         cli.catalog,
         cli.disc_reader,
-        cli.avatars,
+        Pictures {
+            avatars: cli.avatars,
+            themes: cli.themes,
+        },
         &cli.data_dir,
     );
     let installs = installation::is_offered(&cli.kernel_command_line)
@@ -124,7 +131,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         warn!("cannot tell a start from a restart: {error:#}");
         false
     });
-    let avatars = paths.avatars.clone();
+    let pictures = paths.pictures.clone();
     let settings = Settings::load(&paths.settings);
 
     // The supervisor thread opens the library and connects to systemd while
@@ -365,7 +372,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         bluetooth,
         network,
     };
-    let controller = ShellController::create(shell, services, avatars);
+    let controller = ShellController::create(shell, services, pictures);
     let mut host = Host::bind(controller, covers)?;
     let qt_thread = host
         .qt_thread()

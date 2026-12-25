@@ -20,6 +20,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
+use hearth_design::themes::THEMES;
 use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
     Carrier, DISC_READER, FromGame, Hold, ImportEnd, ImportReport, InstallSizes, Interruption,
@@ -297,7 +298,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
-        ("Display", 9),
+        ("Display", 10),
         ("Sound", 2),
         ("Controllers", 6),
         ("Storage", 1),
@@ -329,6 +330,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "ResetDialog", "confirming the factory reset");
     console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
+    themes(check, scale)?;
     region(check, scale)?;
     storage(check, scale)
 }
@@ -517,6 +519,22 @@ fn cable() -> Input {
             link: network::WiredLink::Connected,
         }),
     })))
+}
+
+/// The page of the themes, on each of them.
+fn themes(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(1, scale)?;
+    console.open_section(0);
+    console.press(Action::Accept);
+    for theme in &THEMES {
+        check.home(
+            &mut console,
+            "ChoicePage",
+            &format!("settings, the theme {}", theme.name),
+        );
+        console.press(Action::Down);
+    }
+    Ok(())
 }
 
 /// The pages of Settings > Language and region.

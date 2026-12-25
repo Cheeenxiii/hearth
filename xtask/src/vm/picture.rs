@@ -16,7 +16,7 @@ use crate::cover;
 use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
 use super::scenario::{
     FIRST_DISC_PICTURE, GAME_PICTURE, HOME_IMPORTED_PICTURE, PANEL_ALONE_PICTURE,
-    SECOND_DISC_PICTURE, Scenario,
+    SECOND_DISC_PICTURE, Scenario, THEMED_HOMES,
 };
 
 /// Percentage of the pixels from which one colour makes a picture flat. The commonest
@@ -110,6 +110,8 @@ pub enum Content {
     Screen,
     /// The same, with the test cover on a tile of home.
     Cover,
+    /// Home over the picture of a theme, which hides the background.
+    Themed,
     /// The test game, upright. The upper screen of the two-screen one is like it.
     Game,
     /// The Windows test game, or the native one: white, and as wide as the output.
@@ -169,6 +171,8 @@ impl Content {
             }
         } else if scenario == Scenario::Import && name == Some(HOME_IMPORTED_PICTURE) {
             Self::Cover
+        } else if name.is_some_and(|name| THEMED_HOMES.as_flattened().contains(&name)) {
+            Self::Themed
         } else {
             Self::Screen
         }
@@ -317,6 +321,12 @@ impl Picture {
             Content::Cover => (
                 self.shows_cover(),
                 "it does not show the cover of the test game",
+            ),
+            Content::Themed => (
+                self.flat_colour().is_none()
+                    && self.share(WHOLE, WHOLE, |pixel| !differ(pixel, BG_BASE))
+                        < SCREEN_GROUND_SHARE,
+                "it does not show home over the picture of a theme",
             ),
             Content::White => (
                 self.flat_colour().is_some_and(|flat| !differ(flat, WHITE)),
@@ -669,6 +679,15 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_hides_the_background() {
+        let row = ([6, 60, 160, 90], PANEL);
+        let themed = upright([0x3c, 0x25, 0x50], &[row]);
+        assert!(themed.check(Content::Themed).is_ok());
+        assert!(upright(HOME, &[row]).check(Content::Themed).is_err());
+        assert!(upright(BLACK, &[]).check(Content::Themed).is_err());
+    }
+
+    #[test]
     fn tells_the_boot_scene_from_other_pictures() {
         let word = [70, 48, 90, 52];
         for (picture, shown) in [
@@ -819,6 +838,10 @@ mod tests {
         assert_eq!(
             contents(Scenario::Import, &docked[..1], Some(HOME_IMPORTED_PICTURE)),
             [Content::Cover]
+        );
+        assert_eq!(
+            contents(Scenario::Profiles, &docked[..1], Some(THEMED_HOMES[1][1])),
+            [Content::Themed]
         );
         assert_eq!(
             contents(Scenario::WindowsGame, &docked, None),

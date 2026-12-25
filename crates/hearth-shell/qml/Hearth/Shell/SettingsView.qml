@@ -24,6 +24,7 @@ Item {
     // Over the rows of a section, one of which has the focus if any takes it.
     readonly property bool inSection: [Shell.AtNoRow, Shell.AtRows].includes(shell.settingsPlace) && !inZones
     readonly property bool inRows: shell.settingsPlace === Shell.AtRows && !inZones
+    readonly property bool inThemes: shell.settingsPlace === Shell.AtTheme
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
@@ -68,6 +69,8 @@ Item {
         }
         if (inRows)
             return label(focusedRow, network, device, controllerAt(shell.settingsFocus));
+        if (inThemes)
+            return Strings.theme(shell.themes[shell.settingsPageFocus] ?? "");
         if (inLanguages)
             return shell.languages[shell.settingsPageFocus] ?? "";
         if (inClock)
@@ -97,6 +100,8 @@ Item {
     readonly property Component focusPicture: {
         if (inZones || inClock)
             return clockPicture;
+        if (inThemes)
+            return themePicture;
         if (inStorageGames)
             return coverPicture;
         if (inController)
@@ -106,6 +111,8 @@ Item {
         if (shell.settingsPlace === Shell.AtAbout)
             return wordmarkPicture;
         switch (focusedRow) {
+        case Shell.ThemeRow:
+            return themePicture;
         case Shell.PictureRow:
         case Shell.SurroundRow:
         case Shell.FillScreenRow:
@@ -156,7 +163,7 @@ Item {
             return Strings.clockHints(shell.editedField !== Shell.NoField);
         if (inSection && focusedRow < 0)
             return [back];
-        if (inZones || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
+        if (inZones || inThemes || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -317,6 +324,9 @@ Item {
             return qsTr("System and other data");
         case Shell.FreeSpaceRow:
             return qsTr("Free space");
+        case Shell.ThemeRow:
+            //: What a player has behind home.
+            return qsTr("Theme");
         case Shell.InterfaceSizeRow:
             return qsTr("Interface size");
         case Shell.ScreenOffRow:
@@ -396,6 +406,8 @@ Item {
             return qsTr("Joins a network that doesn't show its name.");
         case Shell.DateAndTimeRow:
             return qsTr("Set here by hand, or by the network while the console is connected.");
+        case Shell.ThemeRow:
+            return qsTr("What is behind home. Each profile has its own.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -510,6 +522,8 @@ Item {
             return measured(shell.storageOther);
         case Shell.FreeSpaceRow:
             return measured(shell.storageFree);
+        case Shell.ThemeRow:
+            return Strings.theme(shell.themes[shell.themeIndex] ?? "");
         case Shell.InterfaceSizeRow:
             return Strings.interfaceSize(shell.interfaceSize);
         case Shell.ScreenOffRow:
@@ -587,7 +601,17 @@ Item {
         if (row === Shell.StorageGamesRow)
             return shell.storageGames.length > 0;
         return [Shell.PairHeadphonesRow, Shell.HeadphonesRow, Shell.KeptSavesRow, Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow,
-            Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+            Shell.ThemeRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+    }
+
+    Component {
+        id: themePicture
+
+        ThemePreview {
+            shell: root.shell
+            metrics: root.metrics
+            theme: root.inThemes ? root.shell.settingsPageFocus : root.shell.themeIndex
+        }
     }
 
     Component {
@@ -925,6 +949,21 @@ Item {
                 metrics: root.metrics
                 controller: root.shell.focusedController
                 visible: root.inControllerTest
+            }
+
+            ChoicePage {
+                y: root.rowsTop
+                width: parent.width
+                height: root.rowsBottom - y
+                metrics: root.metrics
+                title: qsTr("Theme")
+                rows: root.shell.themes.map((name, i) => ({
+                            text: Strings.theme(name),
+                            checked: i === root.shell.themeIndex
+                        }))
+                focusIndex: root.inThemes ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inThemes
             }
 
             ChoicePage {

@@ -12,6 +12,7 @@ Column {
     required property list<string> facts
     property int nameStyle: UiText.Title
     required property int nameLines
+    property color factsColor: Tokens.textSecondary
 
     // The lines of a name in title type that leave the facts their place in `room`.
     function linesIn(room: real): int {
@@ -44,7 +45,7 @@ Column {
                 width: parent.width
                 metrics: root.metrics
                 textStyle: UiText.Label
-                color: Tokens.textSecondary
+                color: root.factsColor
                 wrapMode: Text.Wrap
                 text: modelData
             }

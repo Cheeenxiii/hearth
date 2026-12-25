@@ -293,12 +293,13 @@ Saves of removed games are listed in [Storage](#storage) ("Saves without a game"
 
 ## Settings
 
-T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The tabs are the sections, with their icons: Display `monitor`, Sound `speaker-high`, Controllers `game-controller`, Network `network`, Games `squares-four`, Storage `hard-drive`, Language and region `globe`, System `gear-six`. Every value applies immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)). Brightness is not here: it is set in [quick access](experience.md#quick-access). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
+T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The tabs are the sections, with their icons: Display `monitor`, Sound `speaker-high`, Controllers `game-controller`, Network `network`, Games `squares-four`, Storage `hard-drive`, Language and region `globe`, System `gear-six`. Every value applies immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)). Brightness is not here: it is set in [quick access](experience.md#quick-access). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Every value is that of the console, but for the theme, which each profile has. Rows marked † appear only when the condition in their description holds.
 
 ### Display
 
 | Row | Control and values | Default | Description under the row | Milestone | Owner |
 |---|---|---|---|---|---|
+| Theme `caret-right` | Page, [Themes](#themes); value: the name of the current one | Graphite | "What is behind home. Each profile has its own." | Themes | library ([ADR 0087](../adr/0087-a-theme-for-each-profile.md)) |
 | Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on all screens." | One game | shell (`uiScale`) |
 | Reduced motion | Toggle | Off | "Replaces movement with short fades." | One game | shell |
 | Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | One game | shell, [lifecycle.md](lifecycle.md#idle) |
@@ -312,6 +313,12 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Screen arrangement † `caret-right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | Breadth and dual screen | shell |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
+
+### Themes
+
+T3 List, opened by Settings > Display > Theme: one row per theme, in the order of `crates/hearth-design/src/themes.rs`, the current one with the mark and the focus. At the right, where the previews of Settings are, a small Home shows the player's first tiles over the picture of the focused theme, then its name. Under it, nothing: the names say what the pictures show. A applies the theme to the current profile and returns to the row; B changes nothing. When the library cannot store it, the notice of a [profile](#profiles) that could not be changed shows.
+
+A theme is a picture behind Home, or none for Graphite, the first one ([ADR 0087](../adr/0087-a-theme-for-each-profile.md)); the pictures and their sources are in [assets.md](assets.md#themes). On a small screen the list has no preview, as in all of Settings.
 
 ### Sound
 

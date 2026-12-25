@@ -166,7 +166,20 @@ const TWO_DISCS_PICTURES: [&str; 4] = [
 ];
 
 /// The pictures it asks for in the profiles scenario that show each another screen.
-const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
+const PROFILES_PICTURES: [&str; 5] = [
+    "profile-pictures",
+    "name-by-touch",
+    THEMED_HOMES[0][0],
+    THEMED_HOMES[1][0],
+    "who-plays-first",
+];
+
+/// The pictures of home that it asks for with the theme of each player: once the player has
+/// chosen it, then after a restart.
+pub const THEMED_HOMES: [[&str; 2]; 2] = [
+    ["first-theme", "first-theme-kept"],
+    ["second-theme", "second-theme-kept"],
+];
 
 /// The pictures it asks for in the native game scenario that show each another screen. That of
 /// the recipes of the drive differs from the page of one by a few words and a button only.
@@ -325,9 +338,11 @@ pub enum Scenario {
     /// The game has no sound and keeps no save.
     TwoDiscs,
     /// With a gamepad, the player gives the profile of the console a name, then adds another
-    /// one, whose name a finger types on the touch screen. The first plays the game of the
-    /// library, then the second, then the first again, until the power key is held. Each profile
-    /// must have its own save, play time and last play date of the game.
+    /// one, whose name a finger types on the touch screen. Each chooses a theme in Settings, and
+    /// the player restarts the console. The first then plays the game of the library, then the
+    /// second, then the first again, until the power key is held. Each profile must have its own
+    /// theme, on home after the restart too, and its own save, play time and last play date of
+    /// the game.
     Profiles,
     /// As `profiles`, on a console without games: with the gamepad, the player first installs a
     /// native game from the recipe of a USB drive, which asks for a file that the drive has and
@@ -397,9 +412,23 @@ impl Scenario {
         )
     }
 
-    /// Whether the player closes the game and restarts the console, then plays it again.
-    fn closes_the_game(self) -> bool {
-        matches!(self, Self::Import | Self::WindowsGame)
+    /// Times the game is started, then closed, before the player restarts the console, if the
+    /// player does.
+    fn starts_before_restart(self) -> Option<usize> {
+        match self {
+            Self::Import | Self::WindowsGame => Some(1),
+            Self::Profiles => Some(0),
+            _ => None,
+        }
+    }
+
+    /// The pictures of one screen, before and after the player restarts the console.
+    pub fn kept_screens(self) -> &'static [[&'static str; 2]] {
+        if self == Self::Profiles {
+            &THEMED_HOMES
+        } else {
+            &[]
+        }
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.
@@ -453,7 +482,7 @@ impl Scenario {
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || self.closes_the_game()
+            || self.starts_before_restart().is_some()
             || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
@@ -1067,11 +1096,12 @@ fn boot_and_unit(
 ///   drive is done and the game was resumed as often as the scenario goes home; the shell
 ///   starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
-///   Profiles passes the same way, with three starts of the game and an exit after each of the
-///   first two.
-/// - Import and Windows game pass once the gamepad's drive closed the game and restarted the
-///   guest, and the second boot passes as Play does. They fail in the first boot if a game
-///   unit fails, the game is launched twice, or the session fails as in Play.
+///   Native game passes the same way, with three starts of the game and an exit after each of
+///   the first two.
+/// - Import, Windows game and profiles pass once the gamepad's drive restarted the guest, and
+///   the second boot passes as Play does, or as Native game in profiles. They fail in the first
+///   boot if a game unit fails, the game is launched twice, or at all in profiles, or the
+///   session fails as in Play.
 /// - No session passes once the sentence shows, after the restarts that the session is
 ///   allowed.
 ///
@@ -1219,9 +1249,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
-            if scenario.closes_the_game() {
+            if let Some(starts) = scenario.starts_before_restart() {
                 match observations.boot_ids.len() {
-                    0 | 1 => return closed_before_restart(machine, observations, &complete),
+                    0 | 1 => return before_restart(machine, observations, &complete, starts),
                     2 => {}
                     boots => {
                         return Verdict::Failed(format!(
@@ -1535,19 +1565,23 @@ fn reported(observations: &Observations) -> Verdict {
     }
 }
 
-/// Judges the boot in which the gamepad's drive closes the game, then restarts the guest: it
-/// never passes, since the next boot decides.
-fn closed_before_restart(
+/// Judges the boot in which the gamepad's drive starts the game `starts` times and closes it,
+/// then restarts the guest: it never passes, since the next boot decides.
+fn before_restart(
     machine: Machine<'_>,
     observations: &Observations,
     complete: &[u32],
+    starts: usize,
 ) -> Verdict {
     let play = &observations.play;
     if play.game_unit_failed {
         return Verdict::Failed("a game unit failed".to_owned());
     }
-    if play.games_launched > 1 || play.engines.len() > 1 {
-        return Verdict::Failed("the game was launched more than once".to_owned());
+    if play.games_launched > starts || play.engines.len() > starts {
+        return Verdict::Failed(format!(
+            "the game was launched more than {} before the restart",
+            times(starts as u32)
+        ));
     }
     match session(machine, observations, complete, 1) {
         Verdict::Passed => Verdict::Pending,
@@ -3428,7 +3462,7 @@ mod tests {
     }
 
     #[test]
-    fn profiles_need_three_starts_of_the_game_and_its_save_after_each() {
+    fn players_in_turn_need_three_starts_of_the_game_and_its_save_after_each() {
         for (scenario, identifier, exiting) in [
             (Scenario::Profiles, ENGINE_IDENTIFIER, ENGINE_EXITING),
             (
@@ -3438,7 +3472,20 @@ mod tests {
             ),
         ] {
             let host = |pid, message| logged(GAME_UNIT, identifier, pid, message);
-            let mut entries = after_boot(vec![]);
+            let mut entries = Vec::new();
+            if scenario == Scenario::Profiles {
+                entries.push(entry(&[("_BOOT_ID", "a"), ("MESSAGE", "Linux version")]));
+                entries.extend(after_boot(vec![gamepad_done()]));
+                assert_eq!(verdict(scenario, &entries), Verdict::Pending);
+                let mut launched_early = entries.clone();
+                launched_early.push(launched());
+                assert!(matches!(
+                    verdict(scenario, &launched_early),
+                    Verdict::Failed(reason) if reason.contains("before the restart")
+                ));
+                entries.push(entry(&[("_BOOT_ID", "b"), ("MESSAGE", "Linux version")]));
+            }
+            entries.extend(after_boot(vec![]));
             for pid in ["1200", "1300"] {
                 entries.extend([launched(), host(pid, ENGINE_STARTING), host(pid, exiting)]);
             }

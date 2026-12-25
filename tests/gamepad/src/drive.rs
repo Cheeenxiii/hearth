@@ -218,6 +218,10 @@ const O: Key = (1, 8);
 const Z: Key = (3, 2);
 const DONE: Key = (4, 10);
 
+/// The places of the themes that the players choose, on the list that Settings opens on the first.
+pub const CANYON: usize = 2;
+pub const COAST: usize = 3;
+
 /// More than a list or the tabs of the settings hold, so that Down or R1 as many times ends on
 /// the last one.
 const LIST_END: usize = 10;
@@ -537,6 +541,30 @@ impl Driver {
         self.press_all(&[Press::B, Press::Down])
     }
 
+    /// From home, gives the current profile the theme at `place` in place of the first one, then
+    /// takes the picture `name` of home.
+    pub fn choose_theme(&mut self, place: usize, name: &str) -> Result<()> {
+        self.open_settings()?;
+        // Theme is the first row.
+        self.controller.press(Press::A)?;
+        for _ in 0..place {
+            self.controller.press(Press::Down)?;
+        }
+        self.controller.press(Press::A)?;
+        // To the system row, then to the recent row.
+        self.press_all(&[Press::B, Press::B])?;
+        self.capture(name)
+    }
+
+    /// From home, without an open game, to the home of the profile that is beside the current
+    /// one on Profiles.
+    pub fn choose_player(&mut self, side: Press) -> Result<()> {
+        self.press_all(&[Press::Up, Press::A, side, Press::A])?;
+        // The shell stores the choice, and home shows.
+        thread::sleep(REST_TIME);
+        Ok(())
+    }
+
     /// As `launch_first_game`, on a console with several profiles, which asks who plays: the
     /// current one has the focus. `picture` names the picture of the question.
     pub fn launch_as_current_player(&mut self, picture: &str) -> Result<()> {
@@ -645,9 +673,14 @@ impl Driver {
 
     /// From home: Settings, its last section, the first row of it.
     fn open_system_settings(&mut self) -> Result<()> {
-        // Settings is under the recent row, right of Add.
-        self.press_all(&[Press::Down, Press::Right, Press::A])?;
+        self.open_settings()?;
         self.press_all(&[Press::R1; LIST_END])
+    }
+
+    /// From home: Settings, its first section, the first row of it.
+    fn open_settings(&mut self) -> Result<()> {
+        // Settings is under the recent row, right of Add.
+        self.press_all(&[Press::Down, Press::Right, Press::A])
     }
 
     /// From home: the last row of Settings, Factory reset, the button that erases, then the
@@ -679,7 +712,7 @@ impl Driver {
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
-    fn capture(&mut self, name: &str) -> Result<()> {
+    pub fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
         self.ask(&format!("capture {name}"), &format!("captured-{name}"))
     }

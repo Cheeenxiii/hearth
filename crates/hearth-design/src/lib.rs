@@ -27,6 +27,7 @@ mod svg;
 pub mod text_entry;
 #[cfg(feature = "qt")]
 mod text_entry_bridge;
+pub mod themes;
 
 /// Registers the `Hearth.Design` module with Qt; called once, before Qt
 /// starts.
