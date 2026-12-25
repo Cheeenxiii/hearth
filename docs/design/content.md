@@ -26,7 +26,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 | Not running, another game suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)). With two profiles or more, Play first asks ["Who's playing?"](experience.md#whos-playing), in a dialog beside the panel, and B there returns to the panel with Play focused; Resume never asks. While another game is suspended, Play then opens the switch dialog, which stands there too.
-- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database, for the current profile. Milestone: Library and import.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games and apps or fewer, since the Favourites tab cannot show then, and for an app. Stored in the library database, for the current profile. Milestone: Library and import.
 - **Game details** and **Buttons**, the rows with `caret-right`, open [Game details](#game-details) and [Buttons of a game](#buttons-of-a-game); B there returns to this panel with the row focused. Buttons is [hidden](navigation.md#within-a-screen) for a game whose engine places no buttons.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
@@ -37,11 +37,11 @@ A console can lack what every game of a system needs, such as a feature of its g
 
 ### Focus and hints
 
-Focus starts on the first entry every time (Resume, Play, or Game details without either). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Back, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME closes it and goes to home's recent row; held, quick access over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
+Focus starts on the first entry every time (Resume or Play where one shows). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Back, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME closes it and goes to home's recent row; held, quick access over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). Milestone: Library and import. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"), on the tabs All, Favourites and Two screens, which share its values. Milestone: Library and import. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
@@ -50,10 +50,10 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 | Original platform | All · then one row per platform that has at least one game, in alphabetical order | One choice | All |
 | — | Reset (last, after the sections) | A restores the defaults; shown only when a value differs from its default | — |
 
-- The original platform section exists only when the library holds games of two platforms or more. It is the last section and the only place outside game details where platform names appear ([experience.md](experience.md#principles)). Names are the plain product names of the system table, translated where the product had a regional name (unverified: list of names and the regional rule, such as "Mega Drive" or "Genesis", needs a decision).
+- The original platform section exists only when the library holds games of two platforms or more. It is the last section and the only place outside game details where platform names appear ([experience.md](experience.md#principles)). Names are the plain product names of the system table, translated where the product had a regional name (unverified: list of names and the regional rule, such as "Mega Drive" or "Genesis", needs a decision). A native game has no original platform: it shows under "All" alone.
 - Changes apply at once; the grid updates behind the panel without moving the focused game if it is still shown, otherwise focus goes to the first tile.
 - The count "<n> games shown" is a caption line at the end of the list, after the last section and Reset.
-- The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
+- The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise; the total is that of the tab.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.
 - Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
 - **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Nothing is focusable: the hint bar shows B only, and Y, drawn in the library header, reopens sort and filter.

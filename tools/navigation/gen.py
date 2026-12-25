@@ -341,7 +341,7 @@ HOME = [
                     accept("button:Power", "Open", when="write-in-progress", effect=WAIT_NOTICE)]),
     screen("Home Library", "T2", "experience.md#library", ret="opener",
            actions=[*GAME_ACTIONS,
-                    press("Y", "Sort and filter", "Sort and filter", hint_in="header"),
+                    press("Y", "Sort and filter", "Sort and filter", hint_in="header", when="tab-sorted"),
                     press("L1", "", effect="previous tab; focus on its first tile", hint_in="header"),
                     press("R1", "", effect="next tab; focus on its first tile", hint_in="header"),
                     press("L2", "", effect="previous letter, or page when the sort is not by name"),

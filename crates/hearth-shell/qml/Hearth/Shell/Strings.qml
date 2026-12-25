@@ -22,12 +22,24 @@ QtObject {
     readonly property string close: qsTr("Close")
     //: The name of a player who chose none: %1 is a number, from 1.
     readonly property string defaultName: qsTr("Profile %1")
+    //: The panel, and the button that opens it, for the order and the filters of the library.
+    readonly property string sortAndFilter: qsTr("Sort and filter")
     readonly property string enterName: qsTr("Enter a name")
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
 
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
+    }
+
+    function gamesShown(count) {
+        return qsTr("%Ln games shown", "", count);
+    }
+
+    // How many of the games of a tab the filters leave.
+    function filteredCount(shown, total) {
+        //: %L1 is how many games the filters leave, of all those there are.
+        return qsTr("%L1 of %Ln games", "", total).arg(shown);
     }
 
     function titleCount(games, apps) {

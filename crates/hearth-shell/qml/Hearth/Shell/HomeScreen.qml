@@ -57,7 +57,7 @@ WindowContent {
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.transferOptionsOpen && !shell.textEntry.open
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && shell.sortingFocus < 0 && !shell.transferOptionsOpen && !shell.textEntry.open
     // Whether a dialog or quick access is over what the window shows.
     readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.systemLayerOpen
 
@@ -303,7 +303,14 @@ WindowContent {
                     metrics: metrics
                     textStyle: UiText.Label
                     color: Tokens.textTertiary
-                    text: root.shell.libraryTab === Shell.AppsTab ? Strings.titleCount(0, root.shell.libraryApps) : Strings.gameCount(root.shell.libraryGames)
+                    text: {
+                        const total = root.shell.libraryTotal;
+                        if (root.shell.libraryTab === Shell.AppsTab)
+                            return Strings.titleCount(0, total);
+                        if (root.shell.libraryFiltered && root.shell.sortingOffered)
+                            return Strings.filteredCount(root.shell.libraryOrder.length, total);
+                        return Strings.gameCount(total);
+                    }
                 }
             }
 
@@ -398,6 +405,13 @@ WindowContent {
                 shell: root.shell
                 metrics: metrics
                 open: root.shell.optionsOpen && !root.gamePageOpen
+                showsFocus: !root.layered
+            }
+
+            SortingPanel {
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
                 showsFocus: !root.layered
             }
 

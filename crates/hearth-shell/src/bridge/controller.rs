@@ -422,7 +422,22 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum LibraryTab {
         GamesTab,
+        FavouritesTab,
+        RecentlyAddedTab,
+        TwoScreensTab,
         AppsTab,
+    }
+
+    /// The rows of the panel that sorts and filters the library.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SortingRow {
+        LastPlayedRow,
+        NameRow,
+        PlayTimeRow,
+        NeverPlayedRow,
+        PlatformRow,
+        ResetRow,
     }
 
     /// The entries of quick access.
@@ -445,6 +460,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum GameOption {
         PlayOption,
+        FavouriteOption,
         DetailsOption,
         ButtonsOption,
         CloseOption,
@@ -919,6 +935,12 @@ pub mod ffi {
         #[qproperty(QList_i32, library_tabs, READ = library_tabs, NOTIFY = library_tabs_changed)]
         #[qproperty(LibraryTab, library_tab, READ = library_tab, NOTIFY = library_tab_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
+        #[qproperty(QList_i32, library_order, READ = library_order, NOTIFY = library_order_changed)]
+        #[qproperty(i32, library_total, READ = library_total, NOTIFY = library_total_changed)]
+        #[qproperty(bool, library_filtered, READ = library_filtered, NOTIFY = sorting_changed)]
+        #[qproperty(bool, sorting_offered, READ = sorting_offered, NOTIFY = sorting_changed)]
+        #[qproperty(QList_QVariant, sorting_rows, READ = sorting_rows, NOTIFY = sorting_changed)]
+        #[qproperty(i32, sorting_focus, READ = sorting_focus, NOTIFY = sorting_changed)]
         #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
@@ -1170,6 +1192,20 @@ pub mod ffi {
         fn library_tabs(self: &ShellController) -> QList_i32;
         fn library_tab(self: &ShellController) -> LibraryTab;
         fn library_focus(self: &ShellController) -> i32;
+        /// The games that the tab shows, in its order.
+        fn library_order(self: &ShellController) -> QList_i32;
+        /// How many games the tab holds, those that the filters hide included.
+        fn library_total(self: &ShellController) -> i32;
+        /// Whether the filters may hide some games.
+        fn library_filtered(self: &ShellController) -> bool;
+        /// Whether the tab can be sorted and filtered.
+        fn sorting_offered(self: &ShellController) -> bool;
+        /// The rows of the panel "Sort and filter": `{ row: SortingRow,
+        /// platform: System, chosen: bool }`, `platform` -1 for a row that is
+        /// about none; once it has closed, those it showed last.
+        fn sorting_rows(self: &ShellController) -> QList_QVariant;
+        /// The focused one of `sortingRows`; -1 while the panel is closed.
+        fn sorting_focus(self: &ShellController) -> i32;
         /// The game at `library_focus`; -1 without one.
         fn library_game(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
@@ -1207,7 +1243,8 @@ pub mod ffi {
         /// The focused entry of `optionEntries`.
         fn option_focus(self: &ShellController) -> i32;
         /// What the panel and the details page tell of the game: `{ system:
-        /// System, size: int, added: int, playSeconds: int, lastPlayed: int }`,
+        /// System, size: int, added: int, playSeconds: int, lastPlayed: int,
+        /// favourite: bool }`,
         /// sizes in bytes and moments in milliseconds since the Unix epoch,
         /// without `lastPlayed` for a game never played.
         fn option_title(self: &ShellController) -> QMap_QString_QVariant;
@@ -1701,6 +1738,15 @@ pub mod ffi {
         #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_order_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn library_total_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sorting_changed(self: Pin<&mut ShellController>);
+        /// `Effect::ShowLetter`.
+        #[qsignal]
+        fn letter_reached(self: Pin<&mut ShellController>, letter: &QString);
+        #[qsignal]
         fn library_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
@@ -2021,9 +2067,16 @@ pub mod ffi {
         /// version does not know.
         #[qinvokable]
         fn avatar_source(self: &ShellController, name: &QString) -> QUrl;
-        /// The number of columns the view lays out in the library grid.
+        /// The columns the view lays out in the library grid, and the rows that
+        /// show in full.
         #[qinvokable]
-        fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+        fn set_library_grid(self: Pin<&mut ShellController>, columns: i32, rows: i32);
+        /// Every `System`.
+        #[qinvokable]
+        fn systems(self: &ShellController) -> QList_i32;
+        /// The systems that have a name, in the order of their names.
+        #[qinvokable]
+        fn set_platform_order(self: Pin<&mut ShellController>, platforms: &QList_i32);
         /// The number of columns the view lays out in the grid of pictures.
         #[qinvokable]
         fn set_avatar_columns(self: Pin<&mut ShellController>, columns: i32);

@@ -481,6 +481,7 @@ target = "Game options"
 hint = "Options"
 [[node.action]]
 button = "Y"
+when = "tab-sorted"
 target = "Sort and filter"
 hint = "Sort and filter"
 hint_in = "header"

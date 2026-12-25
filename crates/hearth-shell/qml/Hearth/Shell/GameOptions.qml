@@ -14,8 +14,17 @@ OptionsPanel {
     focusIndex: shell.optionFocus
     pages: [Shell.DetailsOption, Shell.ButtonsOption]
     apart: [Shell.CloseOption, Shell.RemoveOption]
+    toggle: Shell.FavouriteOption
+    on: title.favourite ?? false
+    acceptLabel: {
+        if (entries[focusIndex] !== toggle)
+            return qsTr("Choose");
+        return on ? qsTr("Remove from favourites") : qsTr("Add to favourites");
+    }
     icon: entry => {
         switch (entry) {
+        case Shell.FavouriteOption:
+            return "star";
         case Shell.DetailsOption:
             return "info";
         case Shell.ButtonsOption:
@@ -31,6 +40,9 @@ OptionsPanel {
 
     label: entry => {
         switch (entry) {
+        case Shell.FavouriteOption:
+            //: A row that is on for a game that the player marked as a favourite.
+            return qsTr("Favourite");
         case Shell.DetailsOption:
             return app ? qsTr("App details") : qsTr("Game details");
         case Shell.ButtonsOption:
@@ -45,7 +57,7 @@ OptionsPanel {
         }
     }
 
-    PanelGameHeader {
+    header: PanelGameHeader {
         width: parent.width
         shell: root.shell
         metrics: root.metrics

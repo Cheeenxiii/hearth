@@ -413,6 +413,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `orphan-saves` | A save belongs to no game on the console (Settings > Storage > Saves without a game) |
 | `game-runs` | The console has what the engine of the game needs, or does not know that it lacks it ([Games beyond the console](content.md#games-beyond-the-console)) |
 | `buttons-placed` | The game's buttons can be moved ([Buttons of a game](content.md#buttons-of-a-game)) |
+| `tab-sorted` | The library shows a tab that the player can sort and filter ([Library](experience.md#library)) |
 | `more-than-row` | The console holds more games than the recent row shows ([Home](experience.md#home)) |
 | `several-profiles` | The console has two profiles or more |
 | `profiles-full` | The console has eight profiles or more, so none can be added |

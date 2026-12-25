@@ -107,9 +107,10 @@ impl Shell {
     }
 
     /// Whether a finger can do without a controller: on home, but for the
-    /// options of a game, and during a launch.
+    /// options of a game and "Sort and filter", and during a launch.
     pub(super) fn touch_is_enough(&self) -> bool {
         self.touch.screen
+            && self.home.sorting.is_none()
             && matches!(
                 self.screen,
                 Screen::Home { options: None, .. } | Screen::Launching(_)
@@ -238,7 +239,9 @@ impl Shell {
                 } => matches!(dialog.confirm, Confirm::Switch { .. }),
                 Screen::Home { options, .. } => {
                     self.who_plays.is_some()
-                        || options.is_none() && self.home.view == HomeView::Library
+                        || options.is_none()
+                            && self.home.sorting.is_none()
+                            && self.home.view == HomeView::Library
                 }
                 Screen::Launching(_) => true,
                 _ => false,
@@ -250,6 +253,7 @@ impl Shell {
             return Vec::new();
         }
         self.touch.misses_controller = false;
+        self.home.sorting = None;
         if let Screen::QuickAccess { over, .. } = self.screen {
             self.close_menu(over);
         }
@@ -299,6 +303,7 @@ impl Shell {
             return list == List::WhoPlays && self.focus_who_plays(index);
         }
         options.is_none()
+            && self.home.sorting.is_none()
             && match (list, self.home.view) {
                 (List::RecentRow, HomeView::Recent) if index < self.recent().elements() => {
                     self.home.show_recent(index);
@@ -310,7 +315,7 @@ impl Shell {
                     let other = tabs.get(index).filter(|&&tab| tab != self.home.library_tab);
                     other.inspect(|&&tab| self.home.show_tab(tab)).is_some()
                 }
-                (List::Library, HomeView::Library) if index < self.titles().len() => {
+                (List::Library, HomeView::Library) if index < self.in_tab().len() => {
                     self.home.library_focus = index;
                     true
                 }

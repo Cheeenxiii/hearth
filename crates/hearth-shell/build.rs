@@ -19,7 +19,7 @@ const PROTOCOLS: [&str; 4] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 105] = [
+const QML_FILES: [&str; 107] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -52,6 +52,8 @@ const QML_FILES: [&str; 105] = [
     "qml/Hearth/Shell/ReplaceProgramDialog.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
     "qml/Hearth/Shell/OptionsPanel.qml",
+    "qml/Hearth/Shell/SidePanel.qml",
+    "qml/Hearth/Shell/SortingPanel.qml",
     "qml/Hearth/Shell/PanelHeader.qml",
     "qml/Hearth/Shell/RemoveTransferDialog.qml",
     "qml/Hearth/Shell/TransferOptions.qml",

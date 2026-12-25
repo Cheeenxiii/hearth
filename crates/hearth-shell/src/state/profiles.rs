@@ -870,6 +870,7 @@ impl Shell {
         let focused = self.recent().slot(self.home.recent_focus);
         let in_tab = self.focused_in_library();
         self.library.set_history(history);
+        self.home.library_focus = 0;
         self.follow_in_tab(in_tab);
         if let Some(super::Slot::Game(_)) = focused {
             self.home.recent_focus = 0;

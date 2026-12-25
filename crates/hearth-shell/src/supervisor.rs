@@ -82,6 +82,12 @@ pub enum Command {
     TakeInhibitor,
     /// Changes the profiles.
     Profile(profiles::Request),
+    /// Marks a game as a favourite of a profile, or no longer does.
+    SetFavourite {
+        profile: ProfileId,
+        game: GameId,
+        favourite: bool,
+    },
     /// Gives the open game the buttons of the controller last used.
     TellController(ControllerHints),
     /// Stores the settings, and gives the open game those of games.
@@ -473,6 +479,14 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.change_profiles(request).await;
                 false
             }
+            Command::SetFavourite {
+                profile,
+                game,
+                favourite,
+            } => {
+                self.set_favourite(profile, game, favourite).await;
+                false
+            }
             Command::TellController(controller) => self.tell_controller(controller).await,
             Command::StoreSettings(settings) => self.store(settings).await,
             Command::RecordFirstBoot(step) => {
@@ -516,6 +530,19 @@ impl<R: Fn(Input)> Supervisor<R> {
         if is_removal {
             let (library, caches) = (Arc::clone(&self.library), self.games.engines_cache());
             blocking::unblock(move || clear_caches(&library, &caches)).detach();
+        }
+    }
+
+    async fn set_favourite(&self, profile: ProfileId, game: GameId, favourite: bool) {
+        let library = Arc::clone(&self.library);
+        match blocking::unblock(move || library.set_favourite(&profile, &game, favourite)).await {
+            Ok(Some(play)) => (self.report)(Input::Marked {
+                profile,
+                game,
+                play,
+            }),
+            Ok(None) => error!(%game, "no such game to mark"),
+            Err(error) => error!(%error, "cannot record a favourite"),
         }
     }
 

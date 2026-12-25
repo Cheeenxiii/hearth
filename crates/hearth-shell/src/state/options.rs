@@ -25,6 +25,8 @@ const RIGHT_SIDE: [Position; 8] = [
 pub enum GameOption {
     /// Resumes the game when it is the suspended one. Shows for a game that the console runs.
     Play,
+    /// Shows for a game while the library shows.
+    Favourite,
     Details,
     /// Shows for a game whose engine places the buttons of its console.
     Buttons,
@@ -41,6 +43,7 @@ pub(super) struct GameConditions {
     /// The machine runs its system.
     pub(super) runs: bool,
     pub(super) removable: bool,
+    pub(super) markable: bool,
     pub(super) has_buttons: bool,
 }
 
@@ -131,18 +134,20 @@ pub struct Options {
 
 impl Options {
     pub(super) fn new(game: usize, conditions: GameConditions) -> Self {
-        let mut options = Self {
+        Self {
             game,
-            focus: GameOption::Play,
+            focus: Self::entries(conditions)
+                .first()
+                .copied()
+                .unwrap_or(GameOption::Details),
             page: None,
-        };
-        options.settle(conditions);
-        options
+        }
     }
 
     pub(super) fn entries(conditions: GameConditions) -> Vec<GameOption> {
         [
             (GameOption::Play, conditions.runs || conditions.suspended),
+            (GameOption::Favourite, conditions.markable),
             (GameOption::Details, true),
             (GameOption::Buttons, conditions.has_buttons),
             (GameOption::Close, conditions.suspended),

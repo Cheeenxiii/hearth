@@ -68,6 +68,11 @@ impl SystemId {
             Self::Native => "native",
         }
     }
+
+    /// Whether its console has two screens.
+    pub fn has_two_screens(self) -> bool {
+        matches!(self, Self::Nds | Self::N3ds)
+    }
 }
 
 impl fmt::Display for SystemId {

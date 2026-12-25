@@ -29,9 +29,33 @@ Item {
     // for their rings.
     readonly property real gridLength: Math.ceil(grid.count / columns) * cellHeight - metrics.libraryGap + 2 * ringRoom
     readonly property real lastScroll: Math.max(0, gridLength - grid.height)
+    // The rows that show in full.
+    readonly property int fullRows: Math.floor((grid.height - 2 * ringRoom + metrics.libraryGap) / cellHeight)
+    readonly property var platforms: shell.systems().filter(system => Strings.platform(system) !== "").sort((one, other) => Strings.platform(one).localeCompare(Strings.platform(other)))
     readonly property bool tabbed: shell.libraryTabs.length > 1
     // What stays behind fades while a game takes the screen.
     readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
+
+    function tabLabel(tab) {
+        switch (tab) {
+        case Shell.FavouritesTab:
+            return qsTr("Favourites");
+        case Shell.RecentlyAddedTab:
+            return qsTr("Recently added");
+        case Shell.TwoScreensTab:
+            //: The games made for a console with two screens.
+            return qsTr("Two screens");
+        case Shell.AppsTab:
+            return qsTr("Apps");
+        default:
+            //: Every game, beside the tab of the apps.
+            return shell.libraryApps > 0 ? qsTr("Games") : qsTr("All", "games");
+        }
+    }
+
+    function reportGrid() {
+        shell.setLibraryGrid(columns, fullRows);
+    }
 
     // The focused row stays fully visible, with part of the next row
     // showing below it when there is one.
@@ -51,8 +75,13 @@ Item {
 
     // A game imported before the focused one may add a grid row.
     onLastScrollChanged: Qt.callLater(followFocus)
-    onColumnsChanged: shell.setLibraryColumns(columns)
-    Component.onCompleted: shell.setLibraryColumns(columns)
+    onColumnsChanged: reportGrid()
+    onFullRowsChanged: reportGrid()
+    onPlatformsChanged: shell.setPlatformOrder(platforms)
+    Component.onCompleted: {
+        reportGrid();
+        shell.setPlatformOrder(platforms);
+    }
 
     Connections {
         target: root.shell
@@ -70,17 +99,24 @@ Item {
         function onLibraryTabChanged() {
             root.followFocus();
         }
+
+        function onLetterReached(letter) {
+            jump.letter = letter;
+            jumpEnd.restart();
+        }
     }
 
     Tabs {
+        id: tabs
+
         visible: root.tabbed
         x: root.metrics.marginX
         y: root.metrics.tabBarTop
-        width: parent.width - 2 * x
+        width: parent.width - 2 * x - (sorting.visible ? sorting.width + root.metrics.space5 : 0)
         opacity: root.restOpacity
         shell: root.shell
         metrics: root.metrics
-        labels: root.shell.libraryTabs.map(tab => tab === Shell.AppsTab ? qsTr("Apps") : qsTr("Games"))
+        labels: root.shell.libraryTabs.map(root.tabLabel)
         current: Math.max(0, root.shell.libraryTabs.indexOf(root.shell.libraryTab))
         takesTouch: root.active
         onTapped: (finger, index) => root.shell.touchTapped(finger, Shell.LibraryTabs, index)
@@ -91,6 +127,49 @@ Item {
                 easing.type: Tokens.easingMove
             }
         }
+    }
+
+    Row {
+        id: sorting
+
+        visible: root.shell.sortingOffered && root.shell.buttonLabels !== Controller.Remote
+        anchors.right: parent.right
+        anchors.rightMargin: root.metrics.marginX
+        y: tabs.y + (tabs.height - height) / 2
+        spacing: root.metrics.hintGlyphGap
+        opacity: root.restOpacity
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+
+        ControllerGlyph {
+            anchors.verticalCenter: parent.verticalCenter
+            place: Controller.TopButton
+            buttonLabels: root.shell.buttonLabels
+            size: root.metrics.glyphSize
+            color: Tokens.textPrimary
+        }
+
+        UiText {
+            anchors.verticalCenter: parent.verticalCenter
+            metrics: root.metrics
+            textStyle: UiText.Label
+            text: Strings.sortAndFilter
+        }
+    }
+
+    UiText {
+        visible: grid.count === 0
+        x: root.metrics.marginX
+        y: grid.y + root.ringRoom
+        width: parent.width - 2 * x
+        metrics: root.metrics
+        wrapMode: Text.Wrap
+        text: qsTr("No games match these filters.")
     }
 
     GridView {
@@ -133,7 +212,7 @@ Item {
         }
         model: LibraryTab {
             sourceModel: root.shell
-            apps: root.shell.libraryTab === Shell.AppsTab
+            order: root.shell.libraryOrder
         }
         cellWidth: root.cellWidth
         cellHeight: root.cellHeight
@@ -230,6 +309,45 @@ Item {
             GradientStop {
                 position: 1
                 color: Tokens.bgBase
+            }
+        }
+    }
+
+    // The letter that a jump reached, for a moment over the grid.
+    Item {
+        id: jump
+
+        property string letter: ""
+
+        x: 0
+        y: grid.y
+        width: parent.width
+        height: grid.height
+        visible: jumpEnd.running
+
+        Timer {
+            id: jumpEnd
+
+            interval: Tokens.jumpLetterDuration
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.alpha(Tokens.bgBase, 0.4)
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: root.metrics.jumpLetter
+            height: width
+            radius: root.metrics.radiusLarge
+            color: Tokens.bgOverlay
+
+            UiText {
+                anchors.centerIn: parent
+                metrics: root.metrics
+                textStyle: UiText.Display
+                text: jump.letter
             }
         }
     }

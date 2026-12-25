@@ -10,7 +10,7 @@ Flickable {
 
     required property Metrics metrics
     required property int focusIndex
-    // The rows, in order; one may have a `gapAbove` and a `headerHeight`.
+    // The rows, in order; one may have a `gapAbove`, a `headerHeight` and a `footerHeight`.
     readonly property var items: Array.from(contentItem.children).filter(item => !(item instanceof Repeater))
     // A `{ top, bottom, stop }` for each row.
     property var places: {
@@ -18,7 +18,7 @@ Flickable {
         return items.map(item => {
             const stop = end + (item.gapAbove ?? 0);
             const top = stop + (item.headerHeight ?? 0);
-            end = top + item.height;
+            end = top + item.height + (item.footerHeight ?? 0);
             return {
                 top: top,
                 bottom: end,

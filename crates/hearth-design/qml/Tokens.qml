@@ -37,6 +37,7 @@ QtObject {
     readonly property int durationLeave: 90
     readonly property int durationBase: 160
     readonly property int durationSlow: 240
+    readonly property int jumpLetterDuration: 600
     readonly property int easingEnter: Easing.OutCubic
     readonly property int easingExit: Easing.InCubic
     readonly property int easingMove: Easing.InOutCubic

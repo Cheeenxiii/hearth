@@ -40,7 +40,7 @@ OptionsPanel {
         }
     }
 
-    PanelHeader {
+    header: PanelHeader {
         width: parent.width
         metrics: root.metrics
         name: root.transfer.title ?? ""

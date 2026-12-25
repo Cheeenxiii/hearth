@@ -32,7 +32,7 @@ use crate::library::tests::{added, game, library, library_of_apps, library_with_
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::recipes::{self, Find};
-use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
+use crate::settings::{AirplaneMode, LibrarySort, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::storage;
 use crate::updates::{self, Failure, Update};
 
@@ -83,6 +83,19 @@ fn panel(game: usize) -> Options {
         suspended: false,
         runs: true,
         removable: true,
+        markable: false,
+        has_buttons: false,
+    };
+    Options::new(game, conditions)
+}
+
+/// [`panel`], in a library with enough games for favourites.
+fn markable(game: usize) -> Options {
+    let conditions = GameConditions {
+        suspended: false,
+        runs: true,
+        removable: true,
+        markable: true,
         has_buttons: false,
     };
     Options::new(game, conditions)
@@ -147,7 +160,11 @@ impl Console {
             milestones: Vec::new(),
             lights: Vec::new(),
         };
-        console.input(Input::LibraryColumns(COLUMNS));
+        console.input(Input::LibraryGrid {
+            columns: COLUMNS,
+            rows: 2,
+        });
+        console.input(Input::PlatformOrder(vec![SystemId::Nds, SystemId::Gba]));
         console.input(Input::DefaultName("Profile %1".into()));
         console.input(Input::Foreground(None));
         console.input(Input::Recovered(None));
@@ -259,6 +276,35 @@ impl Console {
         self.press(Action::Accept)
     }
 
+    /// Shows a tab of the library.
+    fn focus_tab(&mut self, tab: LibraryTab) {
+        for _ in LibraryTab::ALL {
+            self.press(Action::L1);
+        }
+        for _ in self.shell.library_tabs() {
+            if self.shell.home().library_tab == tab {
+                break;
+            }
+            self.press(Action::R1);
+        }
+        assert_eq!(self.shell.home().library_tab, tab);
+    }
+
+    /// Moves to an entry of the options panel.
+    fn focus_option(&mut self, option: GameOption) {
+        for _ in self.shell.option_entries() {
+            if self.focused_option() == Some(option) {
+                break;
+            }
+            self.press(Action::Down);
+        }
+        assert_eq!(self.focused_option(), Some(option));
+    }
+
+    fn focused_option(&self) -> Option<GameOption> {
+        self.shell.options().map(|options| options.focus)
+    }
+
     /// The notices about games, and the games they are about.
     fn notices(&self) -> Vec<(NoticeKind, usize)> {
         self.shell
@@ -312,12 +358,12 @@ impl Console {
             self.open_library();
         }
         assert_eq!(self.shell.home().view, HomeView::Library);
-        if !self.shell.in_tab().contains(&game) {
-            self.press(match self.shell.home().library_tab {
-                LibraryTab::Games => Action::R1,
-                LibraryTab::Apps => Action::L1,
-            });
-        }
+        let is_app = self.shell.library().get(game).is_some_and(Game::is_app);
+        self.focus_tab(if is_app {
+            LibraryTab::Apps
+        } else {
+            LibraryTab::Games
+        });
         let tab = self.shell.in_tab();
         let place = tab.iter().position(|&title| title == game);
         let place = place.unwrap_or_default();
@@ -1006,7 +1052,7 @@ fn games_and_apps_have_a_tab_each_in_the_library() -> TestResult {
     let left = Effect::Boundary(Some(Direction::Left));
     assert_eq!(console.press(Action::L1), [left]);
     console.press(Action::Right);
-    console.press(Action::R1);
+    console.focus_tab(LibraryTab::Apps);
     assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
 
     console.press(Action::Right);
@@ -1020,23 +1066,25 @@ fn games_and_apps_have_a_tab_each_in_the_library() -> TestResult {
         "the last opened comes first, and keeps the focus"
     );
     assert_eq!(console.shell.focused_game(), Some(12));
-    assert_eq!(console.shell.titles(), [&games[..], &[12, 11, 13]].concat());
     let right = Effect::Boundary(Some(Direction::Right));
     assert_eq!(console.press(Action::R1), [right]);
-    console.press(Action::L1);
+    console.focus_tab(LibraryTab::Games);
     assert_eq!(tab(&console), (LibraryTab::Games, games, 0));
     Ok(())
 }
 
 #[test]
-fn a_tab_that_empties_gives_way_to_the_other() -> TestResult {
+fn a_tab_that_empties_gives_way_to_the_first() -> TestResult {
     let mut console = library_with_apps(13, 14)?;
-    console.press(Action::R1);
+    console.focus_tab(LibraryTab::Apps);
     assert_eq!(
         remove_focused(&mut console),
         [Effect::RemoveGame(game(13)?.id)]
     );
-    assert_eq!(console.shell.library_tabs(), [LibraryTab::Games]);
+    assert_eq!(
+        console.shell.library_tabs(),
+        [LibraryTab::Games, LibraryTab::RecentlyAdded]
+    );
     assert_eq!(tab(&console), (LibraryTab::Games, (0..13).collect(), 0));
     assert_eq!(console.shell.home().view, HomeView::Library);
     Ok(())
@@ -1047,6 +1095,425 @@ fn a_console_with_apps_alone_opens_the_library_on_them() -> TestResult {
     let console = library_with_apps(0, 13)?;
     assert_eq!(console.shell.library_tabs(), [LibraryTab::Apps]);
     assert_eq!(tab(&console).0, LibraryTab::Apps);
+    Ok(())
+}
+
+/// The library open on `len` games, one of three made for two screens. The
+/// greater its index, the later a game was added; the first `favourites` ones
+/// are marked, and `history` holds seconds after the epoch.
+fn arranged(
+    len: usize,
+    favourites: usize,
+    history: &[(usize, u64)],
+) -> Result<Console, InvalidGameId> {
+    let mut titles = Vec::new();
+    for index in 0..len {
+        let mut title = super::super::library::tests::added(index, index as u64)?;
+        if index % 3 == 0 {
+            title.system = SystemId::Nds;
+        }
+        titles.push(title);
+    }
+    let mut plays = HashMap::new();
+    for title in &titles[..favourites] {
+        let play = Play {
+            favourite: true,
+            ..Play::default()
+        };
+        plays.insert(title.id, play);
+    }
+    for &(index, seconds) in history {
+        let favourite = index < favourites;
+        let play = Play {
+            favourite,
+            ..played(seconds)
+        };
+        plays.insert(titles[index].id, play);
+    }
+    let mut console = Console::with(opened(Library::new(titles, plays), attended()));
+    console.open_library();
+    Ok(console)
+}
+
+impl Console {
+    /// Opens "Sort and filter" and chooses a row, which stays focused.
+    fn arrange(&mut self, row: SortingRow) -> Vec<Effect> {
+        if self.shell.sorting().is_none() {
+            self.press(Action::Action);
+        }
+        let rows = self.shell.sorting_rows();
+        self.presses(Action::Up, rows.len());
+        for _ in rows {
+            if self.shell.sorting() == Some(row) {
+                break;
+            }
+            self.press(Action::Down);
+        }
+        assert_eq!(self.shell.sorting(), Some(row));
+        self.press(Action::Accept)
+    }
+}
+
+#[test]
+fn a_game_marked_as_a_favourite_has_its_tab() -> TestResult {
+    let mut console = arranged(13, 0, &[])?;
+    assert!(
+        !console
+            .shell
+            .library_tabs()
+            .contains(&LibraryTab::Favourites)
+    );
+    console.press(Action::Option);
+    console.focus_option(GameOption::Favourite);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetFavourite {
+            game: 0,
+            favourite: true
+        }]
+    );
+    let play = Play {
+        favourite: true,
+        ..Play::default()
+    };
+    let game = game(0)?.id;
+    assert_eq!(
+        console.input(Input::Marked {
+            profile: profile(0).id,
+            game,
+            play,
+        }),
+        []
+    );
+    assert_eq!(console.focused_option(), Some(GameOption::Favourite));
+    console.press(Action::Option);
+    console.focus_tab(LibraryTab::Favourites);
+    assert_eq!(tab(&console), (LibraryTab::Favourites, vec![0], 0));
+
+    console.press(Action::Option);
+    console.focus_option(GameOption::Favourite);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetFavourite {
+            game: 0,
+            favourite: false
+        }]
+    );
+    let play = Play::default();
+    console.input(Input::Marked {
+        profile: profile(0).id,
+        game,
+        play,
+    });
+    assert_eq!(tab(&console).0, LibraryTab::Games, "its tab is empty");
+    assert_eq!(console.focused_option(), Some(GameOption::Favourite));
+    Ok(())
+}
+
+#[test]
+fn a_mark_leaves_the_time_of_the_open_game_to_record() -> TestResult {
+    let mut console = Console::new(13)?;
+    console.suspend(0, UNIT);
+    let unrecorded = Duration::from_secs(5);
+    console.input(Input::SessionLength {
+        length: unrecorded,
+        unrecorded,
+    });
+    let before = console.shell.play_time();
+    let play = Play {
+        favourite: true,
+        ..console.shell.library().play(0)
+    };
+    console.input(Input::Marked {
+        profile: profile(0).id,
+        game: game(0)?.id,
+        play,
+    });
+    assert_eq!(console.shell.play_time(), before);
+    Ok(())
+}
+
+#[test]
+fn a_mark_is_for_the_profile_that_made_it() -> TestResult {
+    let mut console = arranged(13, 0, &[])?;
+    let game = game(0)?.id;
+    let play = Play {
+        favourite: true,
+        ..Play::default()
+    };
+    let profile = profile(1).id;
+    console.input(Input::Marked {
+        profile,
+        game,
+        play,
+    });
+    assert!(!console.shell.library().play(0).favourite);
+    Ok(())
+}
+
+#[test]
+fn the_library_shows_its_first_tile_when_another_profile_hides_the_focused_one() -> TestResult {
+    let titles = (0..14).map(game).collect::<Result<Vec<_>, _>>()?;
+    let marked = |games: &[usize]| {
+        let play = Play {
+            favourite: true,
+            ..Play::default()
+        };
+        let marks = games.iter().map(|&game| (titles[game].id, play));
+        marks.collect::<HashMap<_, _>>()
+    };
+    let library = Library::new(titles.clone(), marked(&[1, 2, 3]));
+    let shell = ready(Shell::new(attended()), library, players(2));
+    let mut console = Console::with(shell);
+    console.open_library();
+    console.focus_tab(LibraryTab::Favourites);
+    console.presses(Action::Right, 2);
+    assert_eq!(tab(&console).2, 2);
+    let history = marked(&[5, 6, 7]);
+    console.profiles(ProfileReport::MadeCurrent(Player {
+        profile: profile(1).id,
+        history,
+    }));
+    assert_eq!(tab(&console), (LibraryTab::Favourites, vec![5, 6, 7], 0));
+    Ok(())
+}
+
+#[test]
+fn sort_and_filter_closes_when_the_console_sleeps_or_the_menu_closes_the_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.open_library();
+    console.press(Action::Action);
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.sorting(), None);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.open_library();
+    console.press(Action::Action);
+    assert!(console.shell.sorting().is_some());
+    console.press(Action::Quick);
+    console.choose(MenuEntry::CloseGame);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StopGame, Effect::UnmapMenu]
+    );
+    assert_eq!(console.shell.sorting(), None);
+    Ok(())
+}
+
+#[test]
+fn sort_and_filter_stays_when_the_paused_game_ends() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.open_library();
+    console.press(Action::Action);
+    let row = console.shell.sorting();
+    assert!(row.is_some());
+    console.end(Exit::Normal);
+    assert_eq!(console.shell.sorting(), row);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn favourites_need_a_library_and_a_game() -> TestResult {
+    let mut few = Console::new(ROW_SLOTS)?;
+    few.press(Action::Option);
+    assert!(!few.shell.option_entries().contains(&GameOption::Favourite));
+    let mut console = library_with_apps(11, 14)?;
+    console.focus_tab(LibraryTab::Apps);
+    console.press(Action::Option);
+    assert!(
+        !console
+            .shell
+            .option_entries()
+            .contains(&GameOption::Favourite)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_tabs_hold_the_last_added_and_the_games_for_two_screens() -> TestResult {
+    let mut console = arranged(14, 0, &[(1, 9)])?;
+    console.focus_tab(LibraryTab::RecentlyAdded);
+    let newest: Vec<_> = (2..14).rev().collect();
+    assert_eq!(tab(&console).1, newest);
+    console.press(Action::Action);
+    assert_eq!(console.shell.sorting(), None, "its order is its own");
+
+    console.focus_tab(LibraryTab::TwoScreens);
+    assert_eq!(tab(&console).1, [0, 3, 6, 9, 12]);
+    Ok(())
+}
+
+#[test]
+fn the_player_chooses_the_order_of_the_library() -> TestResult {
+    let mut console = arranged(14, 0, &[(4, 30), (9, 20), (2, 10)])?;
+    assert_eq!(tab(&console).1[..5], [4, 9, 2, 0, 1], "the last played");
+    console.press(Action::Right);
+    assert_eq!(
+        console.arrange(SortingRow::Sort(LibrarySort::Name)),
+        [Effect::StoreSettings]
+    );
+    assert_eq!(
+        tab(&console),
+        (LibraryTab::Games, (0..14).collect(), 9),
+        "the focus stays on its game"
+    );
+    assert_eq!(
+        console.arrange(SortingRow::Sort(LibrarySort::Name)),
+        [],
+        "already so"
+    );
+    console.press(Action::Action);
+    assert_eq!(console.shell.sorting(), None);
+    console.press(Action::Back);
+    console.press(Action::Accept);
+    assert_eq!(tab(&console).1[0], 0, "the order is kept");
+    Ok(())
+}
+
+#[test]
+fn the_filters_hide_games_until_the_player_leaves_the_library() -> TestResult {
+    let mut console = arranged(14, 0, &[(0, 30), (1, 20)])?;
+    let nds = SortingRow::Platform(Some(SystemId::Nds));
+    assert_eq!(console.arrange(SortingRow::NeverPlayed), []);
+    assert_eq!(tab(&console), (LibraryTab::Games, (2..14).collect(), 0));
+    console.arrange(nds);
+    assert_eq!(tab(&console).1, [3, 6, 9, 12]);
+    assert_eq!(console.shell.titles_in_tab(), 14);
+    assert!(console.shell.is_filtered());
+
+    console.arrange(SortingRow::Reset);
+    assert_eq!(tab(&console).1.len(), 14);
+    assert_eq!(
+        console.shell.sorting(),
+        Some(SortingRow::Platform(Some(SystemId::Gba))),
+        "the last row, as Reset went"
+    );
+    console.arrange(nds);
+    console.presses(Action::Back, 2);
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+    console.press(Action::Accept);
+    assert!(!console.shell.is_filtered());
+    Ok(())
+}
+
+#[test]
+fn filters_may_leave_nothing_to_focus() -> TestResult {
+    let history: Vec<_> = (0..13).map(|index| (index, 1)).collect();
+    let mut console = arranged(13, 0, &history)?;
+    console.arrange(SortingRow::NeverPlayed);
+    console.press(Action::Back);
+    assert_eq!(tab(&console), (LibraryTab::Games, vec![], 0));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.press(Action::Option), []);
+    assert_eq!(*console.screen(), Screen::HOME);
+    assert_eq!(
+        console.press(Action::R2),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.press(Action::R1);
+    assert_eq!(tab(&console).1.len(), ROW_SLOTS, "a tab that has no filter");
+    Ok(())
+}
+
+#[test]
+fn a_platform_goes_with_its_last_game() -> TestResult {
+    let mut titles = (0..14).map(game).collect::<Result<Vec<_>, _>>()?;
+    titles[13].system = SystemId::Nds;
+    let library = Library::new(titles, HashMap::new());
+    let mut console = Console::with(opened(library, attended()));
+    console.open_library();
+    let platforms = |console: &Console| {
+        let mut rows = console.shell.sorting_rows();
+        rows.retain(|row| matches!(row, SortingRow::Platform(_)));
+        rows
+    };
+    assert_eq!(
+        platforms(&console),
+        [None, Some(SystemId::Nds), Some(SystemId::Gba)].map(SortingRow::Platform)
+    );
+    console.arrange(SortingRow::Platform(Some(SystemId::Nds)));
+    console.press(Action::Back);
+    remove_focused(&mut console);
+    assert_eq!(platforms(&console), []);
+    assert!(!console.shell.is_filtered());
+    assert_eq!(tab(&console).1.len(), 13);
+    Ok(())
+}
+
+#[test]
+fn a_jump_goes_by_letter_by_name_and_by_page_otherwise() -> TestResult {
+    let mut titles = (0..20).map(game).collect::<Result<Vec<_>, _>>()?;
+    for (index, title) in titles.iter_mut().enumerate() {
+        let letter = if index < 7 { "Alpha" } else { "Beta" };
+        title.title = format!("{letter} {index:02}");
+    }
+    let library = Library::new(titles, HashMap::new());
+    let mut console = Console::with(opened(library, attended()));
+    console.open_library();
+    assert_eq!(console.press(Action::R2), []);
+    assert_eq!(tab(&console).2, 2 * COLUMNS, "a page of two rows");
+    console.press(Action::L2);
+    assert_eq!(tab(&console).2, 0);
+
+    console.arrange(SortingRow::Sort(LibrarySort::Name));
+    assert_eq!(console.press(Action::R2), [], "the panel has the input");
+    console.press(Action::Back);
+    assert_eq!(
+        console.press(Action::R2),
+        [Effect::ShowLetter("B".to_owned())]
+    );
+    assert_eq!(tab(&console).2, 7);
+    let down = Effect::Boundary(Some(Direction::Down));
+    assert_eq!(console.press(Action::R2), [down]);
+    assert_eq!(
+        console.press(Action::L2),
+        [Effect::ShowLetter("A".to_owned())]
+    );
+    assert_eq!(tab(&console).2, 0);
+    Ok(())
+}
+
+#[test]
+fn a_held_jump_repeats() -> TestResult {
+    let mut console = Console::new(80)?;
+    console.open_library();
+    console.input(Input::Pressed(Action::R2));
+    console.wait(REPEAT_DELAY_MS);
+    assert_eq!(tab(&console).2, 4 * COLUMNS);
+    console.input(Input::Released(Action::R2));
+    console.wait(2 * REPEAT_DELAY_MS);
+    assert_eq!(tab(&console).2, 4 * COLUMNS);
+    Ok(())
+}
+
+#[test]
+fn sort_and_filter_is_a_layer_of_the_library() -> TestResult {
+    let mut console = arranged(13, 0, &[])?;
+    let first = Some(SortingRow::Sort(LibrarySort::LastPlayed));
+    assert_eq!(console.sound(Action::Action), Some(Sound::PanelOpen));
+    assert_eq!(console.shell.sorting(), first);
+    console.press(Action::Option);
+    assert_eq!(*console.screen(), Screen::HOME, "≡ does nothing");
+    console.press(Action::R1);
+    assert_eq!(console.shell.home().library_tab, LibraryTab::Games);
+    assert_eq!(console.shell.sorting(), first);
+    assert_eq!(console.sound(Action::Action), Some(Sound::PanelClose));
+    assert_eq!(console.shell.sorting(), None);
+
+    console.press(Action::Action);
+    console.press(Action::Quick);
+    console.press(Action::Action);
+    console.press(Action::Quick);
+    assert_eq!(console.shell.sorting(), first, "under quick access");
+    console.press(Action::Guide);
+    assert_eq!(console.shell.sorting(), None);
+    assert_eq!(console.shell.home().view, HomeView::Recent);
     Ok(())
 }
 
@@ -1094,13 +1561,17 @@ fn a_game_that_the_console_lacks_something_for_has_no_play() -> TestResult {
     console.input(beyond());
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Details, GameOption::Remove]
+        [
+            GameOption::Favourite,
+            GameOption::Details,
+            GameOption::Remove
+        ]
     );
     let focus = |console: &Console| console.shell.options().map(|options| options.focus);
     assert_eq!(focus(&console), Some(GameOption::Details));
     console.press(Action::Option);
     console.press(Action::Option);
-    assert_eq!(focus(&console), Some(GameOption::Details), "opened again");
+    assert_eq!(focus(&console), Some(GameOption::Favourite), "opened again");
     Ok(())
 }
 
@@ -2660,7 +3131,10 @@ fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
 #[test]
 fn the_grid_follows_the_columns_the_view_lays_out() -> TestResult {
     let mut console = Console::new(20)?;
-    console.input(Input::LibraryColumns(5));
+    console.input(Input::LibraryGrid {
+        columns: 5,
+        rows: 2,
+    });
     console.open_library();
     console.press(Action::Down);
     assert_eq!(console.shell.home().library_focus, 5);
@@ -4458,10 +4932,15 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
 fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     let mut console = Console::new(20)?;
     assert_eq!(console.press(Action::Option), []);
-    assert_eq!(console.shell.options(), Some(panel(0)));
+    assert_eq!(console.shell.options(), Some(markable(0)));
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Play, GameOption::Details, GameOption::Remove]
+        [
+            GameOption::Play,
+            GameOption::Favourite,
+            GameOption::Details,
+            GameOption::Remove
+        ]
     );
     console.press(Action::Option);
     assert_eq!(console.screen(), &home(), "the button closes the panel too");
@@ -4476,7 +4955,7 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Right);
     console.press(Action::Option);
-    assert_eq!(console.shell.options(), Some(panel(1)));
+    assert_eq!(console.shell.options(), Some(markable(1)));
 
     let mut empty = Console::new(0)?;
     empty.press(Action::Option);
@@ -4488,7 +4967,7 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
 fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     let mut console = Console::new(20)?;
     console.press(Action::Option);
-    console.press(Action::Down);
+    console.focus_option(GameOption::Details);
     assert_eq!(console.press(Action::Accept), []);
     let details = Some(Options {
         game: 0,
@@ -4552,9 +5031,14 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
     console.press(Action::Option);
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Play, GameOption::Details, GameOption::Close]
+        [
+            GameOption::Play,
+            GameOption::Favourite,
+            GameOption::Details,
+            GameOption::Close
+        ]
     );
-    console.presses(Action::Down, 2);
+    console.focus_option(GameOption::Close);
     console.press(Action::Accept);
     let on_close = Options {
         focus: GameOption::Close,
@@ -4594,11 +5078,16 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(0, UNIT);
     console.press(Action::Option);
-    console.presses(Action::Down, 2);
+    console.focus_option(GameOption::Close);
     console.end(Exit::Normal);
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Play, GameOption::Details, GameOption::Remove]
+        [
+            GameOption::Play,
+            GameOption::Favourite,
+            GameOption::Details,
+            GameOption::Remove
+        ]
     );
     assert_eq!(
         console.shell.options().map(|options| options.focus),
@@ -4624,11 +5113,7 @@ fn home_dialog(console: &Console) -> Option<Dialog> {
 /// Asks to remove the focused game, and confirms.
 fn remove_focused(console: &mut Console) -> Vec<Effect> {
     console.press(Action::Option);
-    console.presses(Action::Down, 2);
-    assert_eq!(
-        console.shell.options().map(|options| options.focus),
-        Some(GameOption::Remove)
-    );
+    console.focus_option(GameOption::Remove);
     console.press(Action::Accept);
     console.press(Action::Right);
     console.press(Action::Accept)
@@ -4638,7 +5123,7 @@ fn remove_focused(console: &mut Console) -> Vec<Effect> {
 fn a_game_leaves_the_console_only_once_confirmed() -> TestResult {
     let mut console = Console::new(20)?;
     console.press(Action::Option);
-    console.press(Action::Down);
+    console.focus_option(GameOption::Details);
     console.press(Action::Accept);
     let details = *console.screen();
     assert_eq!(console.press(Action::Accept), []);
@@ -4711,7 +5196,7 @@ fn a_game_that_has_a_unit_cannot_be_removed() -> TestResult {
     console.suspend(0, UNIT);
     assert!(!console.shell.is_removable(0));
     console.press(Action::Option);
-    console.press(Action::Down);
+    console.focus_option(GameOption::Details);
     console.press(Action::Accept);
     console.press(Action::Accept);
     assert_eq!(home_dialog(&console), None, "its details offer nothing");
@@ -4719,7 +5204,7 @@ fn a_game_that_has_a_unit_cannot_be_removed() -> TestResult {
 
     console.press(Action::Right);
     console.press(Action::Option);
-    console.presses(Action::Down, 2);
+    console.focus_option(GameOption::Remove);
     console.press(Action::Accept);
     let asks = home_dialog(&console);
     assert!(asks.is_some(), "another game can go");
@@ -8115,8 +8600,7 @@ fn the_options_ask_who_plays_and_back_leads_to_them() -> TestResult {
 fn a_failed_stop_closes_who_plays_about_that_game() -> TestResult {
     let mut console = Console::with_a_game_suspended()?;
     console.press(Action::Option);
-    console.press(Action::Down);
-    console.press(Action::Down);
+    console.focus_option(GameOption::Close);
     console.press(Action::Accept);
     console.press(Action::Right);
     assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
@@ -10012,9 +10496,9 @@ fn text_entry_takes_the_buttons_of_the_options_panel() -> TestResult {
 #[test]
 fn text_entry_opens_over_the_details_of_a_game() -> TestResult {
     let mut console = Console::new(20)?;
-    for action in [Action::Option, Action::Down, Action::Accept] {
-        console.press(action);
-    }
+    console.press(Action::Option);
+    console.focus_option(GameOption::Details);
+    console.press(Action::Accept);
     let details = *console.screen();
     assert!(
         console
@@ -11036,7 +11520,7 @@ fn on_the_buttons_page() -> Result<Console, Box<dyn std::error::Error>> {
     console.shell.library = library_with_buttons(20)?;
     console.input(Input::Marks(ButtonMarks::Xbox));
     console.press(Action::Option);
-    console.presses(Action::Down, 2);
+    console.focus_option(GameOption::Buttons);
     console.press(Action::Accept);
     Ok(console)
 }
@@ -11258,7 +11742,7 @@ fn an_open_game_sees_its_own_layout_at_once() -> Result<(), Box<dyn std::error::
     console.presses(Action::Back, 2);
     console.suspend(0, UNIT);
     console.press(Action::Option);
-    console.presses(Action::Down, 2);
+    console.focus_option(GameOption::Buttons);
     console.press(Action::Accept);
     console.go_to(Action::Right, 1);
     console.press(Action::Accept);
@@ -15394,6 +15878,26 @@ fn the_last_controller_gone_from_home_is_missed_until_a_tap() -> TestResult {
     assert!(console.disconnect(1).contains(&Effect::MapNoController));
     console.tap_no_controller();
     assert_eq!(console.screen(), &Screen::HOME);
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn no_finger_uses_the_sort_and_the_filters() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.connect(1, None);
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.press(Action::Action);
+    let sorting = console.shell.home().sorting;
+    assert!(sorting.is_some());
+    assert_eq!(console.tap(List::Library, 3), []);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.shell.home().sorting, sorting);
+
+    assert!(console.disconnect(1).contains(&Effect::MapNoController));
+    console.tap_no_controller();
+    assert_eq!(console.shell.home().sorting, None);
+    assert_eq!(console.shell.home().view, HomeView::Library);
     assert_eq!(console.prompt(), None);
     Ok(())
 }

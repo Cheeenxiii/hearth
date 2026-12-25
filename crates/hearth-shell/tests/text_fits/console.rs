@@ -147,6 +147,9 @@ fn titles(games: usize, apps: usize) -> Result<Vec<Game>, Box<dyn Error>> {
     apps_first.collect()
 }
 
+/// Platforms of long and short names, one of two screens among them.
+pub const PLATFORMS: [SystemId; 4] = [SystemId::Ps1, SystemId::Nds, SystemId::Snes, SystemId::Md];
+
 /// The history of game `index`: the first two were played.
 fn play(index: usize) -> Play {
     Play {
@@ -299,6 +302,40 @@ impl Console {
         scale: UiScale,
     ) -> Result<Self, Box<dyn Error>> {
         Self::started(titles(games, apps)?, profiles, scale, None, |_| {})
+    }
+
+    /// The same as [`Console::new`], with a game of each of [`PLATFORMS`] first,
+    /// and every game a favourite.
+    pub fn with_platforms(games: usize, scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        let mut titles = titles(games, 0)?;
+        for (title, system) in titles.iter_mut().zip(PLATFORMS) {
+            title.system = system;
+        }
+        let ids: Vec<_> = titles.iter().map(|title| title.id).collect();
+        let mut console = Self::started(titles, 1, scale, None, |_| {})?;
+        let profile = profile(0)?.id;
+        for (index, game) in ids.into_iter().enumerate() {
+            let play = Play {
+                favourite: true,
+                ..play(index)
+            };
+            console.input(Input::Marked {
+                profile,
+                game,
+                play,
+            });
+        }
+        Ok(console)
+    }
+
+    /// The end of a session of game `index`.
+    pub fn record(&mut self, index: usize) -> Result<(), Box<dyn Error>> {
+        let game = game(index)?.id;
+        self.input(Input::Played {
+            game,
+            play: play(0),
+        });
+        Ok(())
     }
 
     /// The same as [`Console::new`], its state `prepare`d.

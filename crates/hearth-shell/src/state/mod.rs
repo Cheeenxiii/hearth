@@ -45,6 +45,7 @@ mod profiles;
 mod program_keyboard;
 mod recipe;
 mod settings;
+mod sorting;
 mod sound;
 mod sound_output;
 mod storage;
@@ -132,6 +133,7 @@ pub use recipe::{RecipePage, RecipeRefusal, RecipeRow, Supply, SupplyFrom};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
+pub use sorting::{Filter, SortingRow};
 pub use sound_output::{SETTLE_MS, SoundOutput};
 pub use storage::Room;
 pub use touch::{Element, List, Touch};
@@ -178,8 +180,9 @@ pub const SCENE_WAIT_MS: u64 = 1000;
 pub enum Action {
     Accept,
     Back,
-    /// Y: puts back the buttons of a game, on their page, and opens the page
-    /// of the focused profile. It types, in text entry.
+    /// Y: opens and closes "Sort and filter" in the library, puts back the
+    /// buttons of a game, on their page, and opens the page of the focused
+    /// profile. It types, in text entry.
     Action,
     Up,
     Down,
@@ -196,9 +199,12 @@ pub enum Action {
     L1,
     /// The next tab; it moves the caret to the right, in text entry.
     R1,
-    /// The buttons that only type, in text entry.
+    /// It only types, in text entry.
     Context,
+    /// The previous letter or page of the library; it only types, in text
+    /// entry.
     L2,
+    /// The next one.
     R2,
 }
 
@@ -304,8 +310,14 @@ pub enum Input {
     /// The boot scene of a console that restarts or powers off covers the
     /// primary output.
     SceneShown,
-    /// The number of columns the view gives the library grid.
-    LibraryColumns(usize),
+    /// The columns the view gives the library grid, and its rows.
+    LibraryGrid {
+        columns: usize,
+        /// Those that show in full.
+        rows: usize,
+    },
+    /// The platforms of games in the order of their names.
+    PlatformOrder(Vec<SystemId>),
     /// The number of columns the view gives the pictures of profiles.
     AvatarColumns(usize),
     /// How the view words the name of a player who chose none, `%1` its number.
@@ -328,6 +340,13 @@ pub enum Input {
     EndedUnwatched {
         game: usize,
         exit: Exit,
+    },
+    /// The history that `profile` has of a game it marked as a favourite, or no
+    /// longer does.
+    Marked {
+        profile: ProfileId,
+        game: GameId,
+        play: Play,
     },
     /// The profile's history of a game after a pause or the end of a session
     /// of it recorded its play time; arrives before the end is reported.
@@ -543,6 +562,14 @@ pub enum Effect {
     TitleChanged {
         game: usize,
     },
+    /// Marks a game as a favourite of the current profile, or no longer does.
+    /// `Input::Marked` answers it once it is recorded.
+    SetFavourite {
+        game: usize,
+        favourite: bool,
+    },
+    /// Shows for a moment the letter that a jump in the library reached.
+    ShowLetter(String),
     /// The library's history of every game changed, with the current profile.
     HistoryChanged,
     /// Asks the library to change the profiles, after the game effects issued
@@ -1209,6 +1236,10 @@ enum Accepts {
     },
     Library,
     GamePage(GameOption),
+    /// Marks the game as a favourite, or no longer does.
+    Favourite(usize),
+    /// Sorts or filters the library.
+    Sorting(SortingRow),
     /// Lists what the button can do.
     ChooseFor(Position),
     /// Has the button do that of the game's console.
@@ -1271,7 +1302,7 @@ struct SpinnerShown {
     since_ms: u64,
 }
 
-/// A held direction or level key, until it is released or reaches an edge.
+/// A held direction, jump or level key, until it is released or reaches an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Held<T> {
     what: T,
@@ -1312,6 +1343,9 @@ pub type GameButtons = [(ButtonMarks, SeenButtons); ButtonMarks::ALL.len()];
 #[derive(Debug, Clone)]
 pub struct Shell {
     library: Library,
+    /// The platforms of games in the order of their names, in the language of
+    /// the interface.
+    platform_order: Vec<SystemId>,
     home: Home,
     settings_screen: SettingsScreen,
     networks: Networks,
@@ -1423,7 +1457,7 @@ pub struct Shell {
     no_controller: NoController,
     touch: Touched,
     displays: Displays,
-    held: Option<Held<Direction>>,
+    held: Option<Held<Action>>,
     /// The level key that repeats; it does so whatever has the focus.
     held_level_key: Option<Held<LevelKey>>,
     /// The first A before this time is swallowed.
@@ -1458,6 +1492,7 @@ impl Shell {
     pub fn new(settings: Settings) -> Self {
         Self {
             library: Library::default(),
+            platform_order: Vec::new(),
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
             networks: Networks::default(),
@@ -1710,6 +1745,8 @@ impl Shell {
             suspended: self.suspended_game() == Some(game),
             runs: self.runs(game),
             removable: self.is_removable(game),
+            markable: self.recent().library_tile()
+                && !self.library.get(game).is_some_and(Game::is_app),
             has_buttons: self.library.buttons(game).is_some(),
         }
     }
@@ -2804,11 +2841,11 @@ impl Shell {
     }
 
     /// Which layers are open: the options panel, a page over it, the list of
-    /// what a button does over that, "Who's playing?", a dialog over home,
+    /// what a button does over that, "Sort and filter", "Who's playing?", a dialog over home,
     /// quick access, a dialog over it, the options of a transfer, the power
     /// menu, the no-controller layer, the dialog about lost controllers, and
     /// that of a critical battery.
-    fn layers(&self) -> [bool; 13] {
+    fn layers(&self) -> [bool; 14] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -2837,6 +2874,7 @@ impl Shell {
             options.is_some(),
             options.is_some_and(|options| options.page.is_some()),
             self.button_choice().is_some(),
+            self.home.sorting.is_some(),
             self.who_plays.is_some(),
             over_home,
             menu,
@@ -2983,8 +3021,13 @@ impl Shell {
                 self.scene_due_ms = None;
                 Vec::new()
             }
-            Input::LibraryColumns(columns) => {
+            Input::LibraryGrid { columns, rows } => {
                 self.home.columns = columns.max(1);
+                self.home.rows = rows.max(1);
+                Vec::new()
+            }
+            Input::PlatformOrder(platforms) => {
+                self.platform_order = platforms;
                 Vec::new()
             }
             Input::AvatarColumns(columns) => {
@@ -3015,15 +3058,21 @@ impl Shell {
                 }
                 Vec::new()
             }
+            Input::Marked {
+                profile,
+                game,
+                play,
+            } => {
+                // Another profile may have become the current one since.
+                if self.profiles.current() == Some(profile) {
+                    self.history_changed(game, play);
+                }
+                Vec::new()
+            }
             Input::Played { game, play } => {
-                self.profiles.played(game, play);
-                let in_row = self.recent().slot(self.home.recent_focus);
-                let in_tab = self.focused_in_library();
-                let Some(game) = self.library.set_play(game, play) else {
+                let Some(game) = self.history_changed(game, play) else {
                     return Vec::new();
                 };
-                self.follow_in_tab(in_tab);
-                self.follow_in_row(in_row);
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
                     session.unrecorded = Duration::ZERO;
                 }
@@ -3239,6 +3288,22 @@ impl Shell {
         }
     }
 
+    /// The profile's history of a game changed. The focus stays on the same
+    /// game, in the recent row and in the library: on that of the options panel
+    /// while it is open. Returns the game if it is listed.
+    fn history_changed(&mut self, game: GameId, play: Play) -> Option<usize> {
+        self.profiles.played(game, play);
+        let in_row = self.recent().slot(self.home.recent_focus);
+        let in_tab = match self.options() {
+            Some(options) => Some(options.game),
+            None => self.focused_in_library(),
+        };
+        let game = self.library.set_play(game, play)?;
+        self.follow_in_tab(in_tab);
+        self.follow_in_row(in_row);
+        Some(game)
+    }
+
     /// Lists a game just imported, or updates the one it completes. The focus
     /// stays on the same game, in the recent row and in the library.
     fn add_game(&mut self, game: hearth_library::Game) -> Vec<Effect> {
@@ -3272,6 +3337,7 @@ impl Shell {
         let Some((id, _)) = self.library.remove(game) else {
             return Vec::new();
         };
+        self.forget_gone_platform();
         self.follow_in_tab(in_tab);
         self.follow_in_row(in_row);
         let row = self.recent();
@@ -3280,7 +3346,7 @@ impl Shell {
             self.home.recent_focus = self.home.recent_focus.min(last);
         }
         if self.home.view == HomeView::Library && !row.library_tile() {
-            self.home.view = HomeView::Recent;
+            self.home.leave_library();
         }
         if let Some(row) = listed {
             self.storage_game_removed(row);
@@ -3542,8 +3608,10 @@ impl Shell {
             let button = action.text_button().map(text_entry::Input::Pressed);
             return button.map_or_else(Vec::new, |input| self.type_in_program(input));
         }
-        if let Some(direction) = action.direction() {
-            self.held = Some(Held::new(direction, self.now_ms));
+        if action.direction().is_some()
+            || matches!(action, Action::L2 | Action::R2) && self.library_in_front()
+        {
+            self.held = Some(Held::new(action, self.now_ms));
         }
         match action.act() {
             Some(act) => self.act(act, false),
@@ -3555,13 +3623,18 @@ impl Shell {
                     Vec::new()
                 }
                 Action::Action => {
+                    let before = self.scene();
+                    self.toggle_sorting();
                     let effects = self.reset_buttons();
                     let acted = self.edit_profile() || !effects.is_empty();
-                    self.sound = acted.then_some(Sound::Accept);
+                    self.sound = self
+                        .options_answer(&before)
+                        .or(acted.then_some(Sound::Accept));
                     effects
                 }
                 Action::L1 => self.change_tab(Direction::Left),
                 Action::R1 => self.change_tab(Direction::Right),
+                Action::L2 | Action::R2 => self.jump(action == Action::R2, false),
                 _ => Vec::new(),
             },
         }
@@ -3581,10 +3654,7 @@ impl Shell {
                 None => Vec::new(),
             };
         }
-        if self
-            .held
-            .is_some_and(|held| Some(held.what) == action.direction())
-        {
+        if self.held.is_some_and(|held| held.what == action) {
             self.held = None;
         }
         if self.is_typing() {
@@ -3678,6 +3748,9 @@ impl Shell {
             Screen::Home { dialog: None, .. } if self.who_plays.is_some() => {
                 self.profiles_accepts()
             }
+            Screen::Home { dialog: None, .. } if let Some(row) = self.home.sorting => {
+                Accepts::Sorting(row)
+            }
             Screen::Home {
                 options: Some(options),
                 dialog: None,
@@ -3698,6 +3771,7 @@ impl Shell {
                     game: options.game,
                     open: self.suspended_game(),
                 },
+                GameOption::Favourite => Accepts::Favourite(options.game),
                 GameOption::Details | GameOption::Buttons => Accepts::GamePage(options.focus),
                 GameOption::Close => Accepts::Close { game: options.game },
                 GameOption::Remove => Accepts::RemoveGame(options.game),
@@ -3783,47 +3857,55 @@ impl Shell {
         self.in_tab().get(self.home.library_focus).copied()
     }
 
-    /// The tabs of the library that hold something.
+    /// The tabs of the library that hold something, whatever the filters.
     pub fn library_tabs(&self) -> Vec<LibraryTab> {
         let holds = |&tab: &LibraryTab| !self.titles_of(tab).is_empty();
         LibraryTab::ALL.into_iter().filter(holds).collect()
     }
 
-    /// What the tab of the library holds, in its order.
+    /// What the tab of the library shows, in its order.
     pub fn in_tab(&self) -> Vec<usize> {
-        self.titles_of(self.home.library_tab)
+        let tab = self.home.library_tab;
+        let titles = self.titles_of(tab);
+        if tab.is_sorted() {
+            self.filtered(self.library.sorted(titles, self.preferences.library_sort))
+        } else {
+            titles
+        }
     }
 
-    /// Every title, those of each tab in its order.
-    pub fn titles(&self) -> Vec<usize> {
-        let tabs = [LibraryTab::Games, LibraryTab::Apps];
-        tabs.into_iter()
-            .flat_map(|tab| self.titles_of(tab))
-            .collect()
+    /// How many titles the tab of the library holds, shown or not.
+    pub fn titles_in_tab(&self) -> usize {
+        self.titles_of(self.home.library_tab).len()
     }
 
+    /// What a tab of the library holds, whatever the sort and the filters.
     fn titles_of(&self, tab: LibraryTab) -> Vec<usize> {
+        let games = |kept: &dyn Fn(usize) -> bool| {
+            let mut games = self.library.games();
+            games.retain(|&game| kept(game));
+            games
+        };
         match tab {
-            LibraryTab::Games => {
-                let is_game = |&&index: &&usize| !self.library.get(index).is_some_and(Game::is_app);
-                self.library
-                    .rows()
-                    .iter()
-                    .filter(is_game)
-                    .copied()
-                    .collect()
+            LibraryTab::Games => self.library.games(),
+            LibraryTab::Favourites => games(&|game| self.library.play(game).favourite),
+            LibraryTab::RecentlyAdded => {
+                let mut games = self.library.games_by_date_added();
+                games.truncate(ROW_SLOTS);
+                games
             }
+            LibraryTab::TwoScreens => games(&|game| {
+                self.library
+                    .get(game)
+                    .is_some_and(|title| title.system.has_two_screens())
+            }),
             LibraryTab::Apps => self.library.apps_by_opening(),
         }
     }
 
     /// L1 and R1 show the tab on the side `direction`.
     fn change_tab(&mut self, direction: Direction) -> Vec<Effect> {
-        let in_library = self.screen == Screen::HOME
-            && self.home.view == HomeView::Library
-            && self.who_plays.is_none()
-            && !self.system_layer_open();
-        if !in_library {
+        if !self.library_in_front() {
             return self.change_avatar_tab(direction);
         }
         let tabs = self.library_tabs();
@@ -4091,8 +4173,7 @@ impl Shell {
                 over: MenuOver::Home { options, .. },
                 ..
             } => {
-                self.who_plays = None;
-                self.screen = Screen::home(Self::without_layers(options));
+                self.close_layers_of_home(options);
                 Vec::new()
             }
             Screen::Settings { .. }
@@ -4402,8 +4483,11 @@ impl Shell {
     fn repeat(&mut self) -> Vec<Effect> {
         let now_ms = self.now_ms;
         let mut effects = Vec::new();
-        if let Some(direction) = self.held.as_mut().and_then(|held| held.due(now_ms)) {
-            effects.extend(self.act(Act::Move(direction), true));
+        if let Some(action) = self.held.as_mut().and_then(|held| held.due(now_ms)) {
+            effects.extend(match action.act() {
+                Some(act) => self.act(act, true),
+                None => self.jump(action == Action::R2, true),
+            });
         }
         if let Some(key) = self
             .held_level_key
@@ -4460,6 +4544,9 @@ impl Shell {
                 options: Some(options),
                 ..
             } => self.act_options(options, action, repeat),
+            Screen::Home { .. } if let Some(row) = self.home.sorting => {
+                self.act_sorting(row, action, repeat)
+            }
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::FirstBoot => self.act_first_boot(action, repeat),
@@ -4705,7 +4792,7 @@ impl Shell {
         }
     }
 
-    /// The held direction acts again only once pressed again.
+    /// The held button acts again only once pressed again.
     fn stop_repeat(&mut self) {
         self.held = None;
     }
@@ -4717,6 +4804,7 @@ impl Shell {
             dialog: None,
         } = self.screen
             && self.who_plays.is_none()
+            && self.home.sorting.is_none()
             && !self.system_layer_open()
         {
             match options {
@@ -4753,6 +4841,10 @@ impl Shell {
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Accept => match options.focus {
                 GameOption::Play => self.activate(options.game),
+                GameOption::Favourite => vec![Effect::SetFavourite {
+                    game: options.game,
+                    favourite: !self.library.play(options.game).favourite,
+                }],
                 GameOption::Details => {
                     options.page = Some(GamePage::Details);
                     self.screen = Screen::home(Some(options));
@@ -5016,7 +5108,7 @@ impl Shell {
                 None => Vec::new(),
             },
             (HomeView::Library, Act::Back) => {
-                self.home.view = HomeView::Recent;
+                self.home.leave_library();
                 Vec::new()
             }
             _ => Vec::new(),
@@ -6031,8 +6123,7 @@ impl Shell {
                 effects
             }
             MenuOver::Home { options, .. } => {
-                self.who_plays = None;
-                self.screen = Screen::home(Self::without_layers(options));
+                self.close_layers_of_home(options);
                 stop
             }
             MenuOver::Launching(_) => stop,
@@ -6061,6 +6152,13 @@ impl Shell {
                 stop
             }
         }
+    }
+
+    /// Home stays, on the page of `options` if one is open.
+    fn close_layers_of_home(&mut self, options: Option<Options>) {
+        self.who_plays = None;
+        self.home.sorting = None;
+        self.screen = Screen::home(Self::without_layers(options));
     }
 
     /// The player closes the suspended game; home shows, without the layers

@@ -1,6 +1,6 @@
 //! Home: the recent row and the library grid, and the focus on each.
 
-use super::Direction;
+use super::{Direction, Filter, SortingRow};
 
 /// Slots of the recent row: games first, then empty slots. Past this many
 /// games, the Library tile follows them.
@@ -17,15 +17,35 @@ pub enum HomeView {
 /// A tab of the library, which shows while it holds something.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum LibraryTab {
-    /// In title order.
     #[default]
     Games,
+    /// The games that the current profile marked.
+    Favourites,
+    /// The [`ROW_SLOTS`] games added last, the newest first.
+    RecentlyAdded,
+    /// The games made for two screens.
+    TwoScreens,
     /// The last opened first.
     Apps,
 }
 
 impl LibraryTab {
-    pub const ALL: [Self; 2] = [Self::Games, Self::Apps];
+    pub const ALL: [Self; 5] = [
+        Self::Games,
+        Self::Favourites,
+        Self::RecentlyAdded,
+        Self::TwoScreens,
+        Self::Apps,
+    ];
+
+    /// Whether the player chooses its order and its filters; the others have an
+    /// order of their own.
+    pub(super) fn is_sorted(self) -> bool {
+        match self {
+            Self::Games | Self::Favourites | Self::TwoScreens => true,
+            Self::RecentlyAdded | Self::Apps => false,
+        }
+    }
 }
 
 /// A round button of home: the current profile's, above the recent row, then
@@ -114,14 +134,20 @@ pub struct Home {
     pub library_tab: LibraryTab,
     /// A place in the tab of the library.
     pub library_focus: usize,
+    pub filter: Filter,
+    /// The focused row of the panel that sorts and filters the library, while
+    /// it is open.
+    pub sorting: Option<SortingRow>,
     /// Columns of the library grid, as the view lays it out.
     pub columns: usize,
+    /// The rows of the grid that show in full.
+    pub rows: usize,
 }
 
 impl Home {
     /// Shows the recent row with `focus` focused.
     pub fn show_recent(&mut self, focus: usize) {
-        self.view = HomeView::Recent;
+        self.leave_library();
         self.system_focus = None;
         self.recent_focus = focus;
     }
@@ -138,6 +164,13 @@ impl Home {
     pub fn open_library(&mut self, tab: LibraryTab) {
         self.view = HomeView::Library;
         self.show_tab(tab);
+    }
+
+    /// Shows the recent row as it was. The library forgets its filters.
+    pub fn leave_library(&mut self) {
+        self.view = HomeView::Recent;
+        self.filter = Filter::default();
+        self.sorting = None;
     }
 
     /// Shows a tab of the library on its first tile.
@@ -201,6 +234,25 @@ impl Home {
         step_in_grid(self.library_focus, len, self.columns.max(1), direction)
             .inspect(|&focus| self.library_focus = focus)
             .is_some()
+    }
+
+    /// Moves by a page in the grid of a tab of `len` tiles, in the same column,
+    /// or on the last tile when the last row does not reach it; false on the
+    /// first and on the last row.
+    pub fn turn_page(&mut self, forward: bool, len: usize) -> bool {
+        let columns = self.columns.max(1);
+        let page = self.rows.max(1);
+        let (row, column) = (self.library_focus / columns, self.library_focus % columns);
+        let Some(last) = len.checked_sub(1) else {
+            return false;
+        };
+        let to = if forward {
+            (row + page).min(last / columns)
+        } else {
+            row.saturating_sub(page)
+        };
+        self.library_focus = (to * columns + column).min(last);
+        to != row
     }
 
     /// Keeps both focuses on an existing element after the row or the tab of
@@ -373,8 +425,29 @@ mod tests {
     }
 
     #[test]
+    fn a_page_keeps_the_column_and_stops_at_the_ends() {
+        let mut home = Home {
+            columns: 6,
+            rows: 2,
+            library_focus: 5,
+            ..Home::default()
+        };
+        assert!(home.turn_page(true, 28));
+        assert_eq!(home.library_focus, 17);
+        assert!(home.turn_page(true, 28));
+        assert_eq!(home.library_focus, 27, "the last row holds four games");
+        assert!(!home.turn_page(true, 28));
+        assert!(home.turn_page(false, 28));
+        assert_eq!(home.library_focus, 15);
+        assert!(home.turn_page(false, 28));
+        assert_eq!(home.library_focus, 3);
+        assert!(!home.turn_page(false, 28));
+    }
+
+    #[test]
     fn an_empty_library_has_no_focus_to_move() {
         let mut home = Home::default();
+        assert!(!home.turn_page(true, 0) && !home.turn_page(false, 0));
         for direction in [
             Direction::Up,
             Direction::Down,

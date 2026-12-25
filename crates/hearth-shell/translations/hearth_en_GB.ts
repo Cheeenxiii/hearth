@@ -134,6 +134,21 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln games shown</source>
+        <translation>
+            <numerusform>%Ln game shown</numerusform>
+            <numerusform>%Ln games shown</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%L1 of %Ln games</source>
+        <extracomment>%L1 is how many games the filters leave, of all those there are.</extracomment>
+        <translation>
+            <numerusform>%L1 of %Ln game</numerusform>
+            <numerusform>%L1 of %Ln games</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln apps</source>
         <translation>
             <numerusform>%Ln app</numerusform>

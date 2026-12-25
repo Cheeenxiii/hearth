@@ -21,9 +21,11 @@ Rectangle {
     property color tint: held ? Tokens.textDisabled : Tokens.textPrimary
     // The height of its lines of text.
     property real textHeight: metrics.bodyLine
-    // For a RowList: the gap above the row, then the header above it.
+    // For a RowList: the gap above the row, then the header above it, and what
+    // is under it.
     property real gapAbove: 0
     property real headerHeight: 0
+    property real footerHeight: 0
     // Where the content starts, past what leads it.
     readonly property real contentX: metrics.rowPadding + (leadingWidth > 0 ? leadingWidth + metrics.iconGap : 0)
 

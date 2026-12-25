@@ -11,6 +11,7 @@ use super::profiles::ProfilesAccept;
 use super::{
     Accepts, Act, CriticalDialog, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode,
     Outcome, PowerRequest, ProfileRow, ProfilesPlace, RowKind, Screen, SettingsScreen, Shell,
+    SortingRow,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -68,14 +69,15 @@ impl Scene {
         matches!(self.screen, Screen::QuickAccess { .. })
     }
 
-    fn options(&self) -> bool {
+    /// Whether a panel is over home: the options of a game, or "Sort and filter".
+    fn panel(&self) -> bool {
         matches!(
             self.screen,
             Screen::Home {
                 options: Some(_),
                 ..
             }
-        )
+        ) || self.screen == Screen::HOME && self.home.sorting.is_some()
     }
 
     fn launching(&self) -> bool {
@@ -89,10 +91,10 @@ impl Scene {
         )
     }
 
-    /// Whether quick access or the options of a game closed since.
+    /// Whether quick access or a panel closed since.
     fn closed_a_panel(&self, after: &Self) -> bool {
         self.quick_access() && !after.quick_access()
-            || self.options() && after.screen == Screen::HOME
+            || self.panel() && after.screen == Screen::HOME && !after.panel()
     }
 
     /// Whether another element has the focus, on another screen or not.
@@ -193,7 +195,9 @@ impl Shell {
                     None
                 }
                 Accepts::Row(row) if row.kind() == RowKind::Toggle => Some(Sound::Toggle),
-                Accepts::Import(ImportAccept::Toggle(_)) => Some(Sound::Toggle),
+                Accepts::Import(ImportAccept::Toggle(_))
+                | Accepts::Favourite(_)
+                | Accepts::Sorting(SortingRow::NeverPlayed) => Some(Sound::Toggle),
                 _ => Some(Sound::Accept),
             },
             Act::Back if before.closed_a_panel(&after) => Some(Sound::PanelClose),
@@ -248,7 +252,7 @@ impl Shell {
     /// The sound of the button that opens the options panel of a game and
     /// closes it.
     pub(super) fn options_answer(&self, before: &Scene) -> Option<Sound> {
-        match (before.options(), self.scene().options()) {
+        match (before.panel(), self.scene().panel()) {
             (false, true) => Some(Sound::PanelOpen),
             (true, false) => Some(Sound::PanelClose),
             _ => None,

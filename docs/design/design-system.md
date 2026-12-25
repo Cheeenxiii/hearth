@@ -386,7 +386,7 @@ Sounds with the same peak are not equally loud, so the peak is what gives each t
 | back | `navigation-cancel.wav` | 150 ms | −33 LUFS | −19.8 dB | B, or HOME that leaves a screen or a game |
 | tab | `navigation_hover-tap.wav` | 22 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |
 | toggle | `state-change_confirm-up.wav` | 342 ms | −33 LUFS | −25.4 dB | A toggle switches, or a game to import is chosen or left out |
-| panel open, close | `ui_unlock.wav`, `ui_lock.wav` | 70 ms, 90 ms | −33 LUFS | −22.9 dB, −18.4 dB | Quick access, the options of a game, and the power menu, which closes with `back` |
+| panel open, close | `ui_unlock.wav`, `ui_lock.wav` | 70 ms, 90 ms | −33 LUFS | −22.9 dB, −18.4 dB | Quick access, the options of a game, sort and filter, and the power menu, which closes with `back` |
 | launch | `hero_simple-celebration-03.wav` | 268 ms | −29 LUFS | −20.0 dB | Launch begins |
 | notice | `notification_simple-02.wav` | 360 ms | −30 LUFS | −21.4 dB | A notice of information or warning appears |
 | error | `alert_error-03.wav` | 112 ms | −30 LUFS | −19.3 dB | A notice of failure appears |
