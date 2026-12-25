@@ -1,6 +1,6 @@
 # 0064: Steam: Valve's own client, one program in front like a game
 
-Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-epic-games-through-legendary.md)). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (the network of a store), [0051](0051-one-place-to-add-games-and-apps.md) (its downloads are not in the list) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
+Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-stores-installed-apart.md)). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (the network of a store), [0051](0051-one-place-to-add-games-and-apps.md) (its downloads are not in the list) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
 
 ## Context
 [0020](0020-offline-first-and-player-engines.md) chose Valve's official client, downloaded when the player turns Steam on. Left open: the terms, signing in with a controller, the sandbox, and how the client and its games fit Hearth.
@@ -47,7 +47,7 @@ So there is no other client than Valve's, and none in the image.
 
 ### The sandbox
 - **That of a game, with the network and user namespaces**, once the conditions of 0020 for a network are proven. It sees its own directory only.
-- **It listens in a network of its own.** The ports on the local address are how the parts of the client talk to each other, and the other serves to be found by devices. The unit gets a network namespace made without privileges, with `pasta`, which forwards nothing inwards: the client reaches the Internet, and nothing reaches the client. The rule of 0020 then holds for the console. Unverified. If it cannot be done, Steam waits for a design that can.
+- **It listens in a network of its own.** The ports on the local address are how the parts of the client talk to each other, and the other serves to be found by devices. The unit gets a network namespace made without privileges, with `pasta`, which forwards nothing inwards and is told not to lead to the console's own local address, as it does by default: the client reaches the Internet, and nothing reaches the client. The address filter of 0020 closes the local address to a unit, whose parts need it here: it opens it for this namespace only. The rule of 0020 then holds for the console. Unverified. If it cannot be done, Steam waits for a design that can.
 
 ## Alternatives rejected
 - **SteamCMD, or a free client that speaks Steam's protocols**: the agreement forbids it, the player's password would go through it, and most games ask for the client anyway.
