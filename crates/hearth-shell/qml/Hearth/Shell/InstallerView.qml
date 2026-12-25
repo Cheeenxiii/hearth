@@ -205,7 +205,7 @@ Item {
         step: 2
         icon: "hard-drive"
         title: qsTr("Installation failed")
-        body: qsTr("The internal storage couldn't be written.")
+        body: qsTr("The system couldn't be copied. The USB drive or the internal storage may be damaged.")
 
         InstallButtons {
             anchors.verticalCenter: parent.verticalCenter

@@ -1162,8 +1162,8 @@
         <translation>L’installation a échoué</translation>
     </message>
     <message>
-        <source>The internal storage couldn&apos;t be written.</source>
-        <translation>Impossible d’écrire sur le stockage interne.</translation>
+        <source>The system couldn&apos;t be copied. The USB drive or the internal storage may be damaged.</source>
+        <translation>Impossible de copier le système. La clé USB ou le stockage interne est peut-être endommagé.</translation>
     </message>
 </context>
 <context>
