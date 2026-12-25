@@ -408,6 +408,17 @@ impl Driver {
         Ok(())
     }
 
+    /// As `launch_first_game`, for the game `tiles` to the right of it. A game that has just
+    /// been closed comes first on home.
+    pub fn launch_game_after(&mut self, tiles: usize) -> Result<()> {
+        // The shell stores the time played, by which home orders the games.
+        thread::sleep(REST_TIME);
+        for _ in 0..tiles {
+            self.controller.press(Press::Right)?;
+        }
+        self.launch_first_game()
+    }
+
     /// As `launch_first_game`, for a Windows game, the first of the console: the environment
     /// it needs is prepared first.
     pub fn launch_first_windows_game(&mut self) -> Result<()> {
@@ -815,7 +826,7 @@ impl Driver {
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
-    fn capture(&mut self, name: &str) -> Result<()> {
+    pub fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
         self.ask(&format!("capture {name}"), &format!("captured-{name}"))
     }

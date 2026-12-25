@@ -44,12 +44,15 @@ The game host owns the map from system id to screen, since it owns the picture. 
 
 | System | Screen | Rendering |
 |---|---|---|
-| `nes`, `snes`, `md`, `ps1` | NTSC television on composite video | cathode-retro's composite signal (encode, artifacts, decode), then a television level from the ladder below |
+| `nes`, `snes`, `md`, `sms`, `ps1` | NTSC television on composite video | cathode-retro's composite signal (encode, artifacts, decode), then a television level from the ladder below |
 | `gba` | Game Boy Advance LCD, unlit | gba-color colours, LCD grid, response time |
 | `gb`, `gbc` | Game Boy Color LCD, unlit | the colours as the core corrects them, response time, the subpixels of authentic_gbc |
+| `gg` | Game Gear LCD | the game's own colours, LCD grid, response time |
 | `nds` | Nintendo DS LCD, for each of the two screens | nds-color colours, LCD grid, response time |
 
 A Game Boy Color plays the games of both consoles, so both have its screen; those of the Game Boy are drawn in greys, as their core gives them. authentic_gbc is drawn at its highest brightness: lower ones, closer to the console, darken a picture that has no sun to light it. Even so its stripes leave white with about 60 % of the light, which no shader can give back in SDR.
+
+No shader under a free licence has the colours of the Game Gear's screen, as far as is known (unverified), so they stay as the game gives them.
 
 Later rows: PSP (its colour shader and grid), Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
 

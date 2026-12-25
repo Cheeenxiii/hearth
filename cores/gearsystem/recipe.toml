@@ -1,0 +1,21 @@
+systems = ["sms", "gg"]
+source = "https://github.com/drhelius/Gearsystem"
+# The release 3.9.28.
+commit = "7191b4357f31cc113c3a898c6880e65e04ce9cd8"
+# Gearsystem is GPL-3.0-or-later. The build includes Stereo_Buffer
+# (GPL-2.0-or-later), Blip_Buffer and Sms_Snd_Emu (LGPL-2.1-or-later), and miniz
+# (MIT and Unlicense). Two patches leave out what has a licence that Hearth does
+# not accept: `emu2413.c` and `Eeprom93C46MemoryRule.cpp`.
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND Unlicense"
+# Made from the top, so that the compiler names each source from there. Without a
+# version the makefile asks Git, which would describe the patches as well.
+build = [
+    [
+        "make", "-I", "platforms/libretro", "-f", "platforms/libretro/Makefile",
+        "CORE_DIR=platforms/libretro", "SOURCE_DIR=src",
+        "DEPS_DIR=platforms/shared/dependencies", "GIT_VERSION=unknown", "CC=cc -MMD",
+        "CXX=c++ -MMD", "-j{jobs}",
+    ],
+]
+output = "gearsystem_libretro.so"
+license_files = ["LICENSE", "src/audio/COPYING.LESSER"]

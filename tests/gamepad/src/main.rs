@@ -93,6 +93,13 @@ enum Mode {
     /// Imports the game of two discs of the USB drive into the empty console, starts it and
     /// changes to its second disc.
     TwoDiscs,
+    /// Imports the games of the USB drive into the empty console, then starts each, closes it,
+    /// and starts it again, with a picture of each start.
+    SeveralConsoles {
+        /// The names of the pictures of the games' first starts, in the order of home.
+        #[arg(required = true)]
+        names: Vec<String>,
+    },
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
         /// Downloads the update instead, without a USB drive.
@@ -274,6 +281,21 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
             driver.capture_disc("first-disc")?;
             driver.change_to_second_disc()?;
             driver.capture_disc("second-disc")?;
+            driver
+        }
+        Mode::SeveralConsoles { names } => {
+            let mut driver = Driver::start_with_drive(handheld)?;
+            driver.import_games()?;
+            for (played, name) in names.iter().enumerate() {
+                if played > 0 {
+                    driver.close_game()?;
+                }
+                driver.launch_game_after(played)?;
+                driver.capture(name)?;
+                driver.close_game()?;
+                driver.launch_game_after(0)?;
+                driver.capture(&format!("{name}-again"))?;
+            }
             driver
         }
         Mode::Update { online, pictured } => {
