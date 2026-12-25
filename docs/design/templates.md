@@ -47,7 +47,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 
 - **Picture.** The cover at `marginX` from `contentTop`: `homeTile` wide when it is square, `uprightCover` when it is upright. A film or a series has its backdrop behind the page instead.
 - **Words**, `space6` beside the cover, or at `marginX` over the backdrop: the name in display type on at most two lines, or its logo; its facts as in T10; its progress when it is under way; a summary on at most four lines in body type, `readingWidth` at most.
-- **Actions**, on one line, an [ActionRow](design-system.md#components): the main one, then at most four round buttons with their names. What is rarely used is behind the last, "More", which ≡ opens too.
+- **Actions**, on one line, an [ActionRow](design-system.md#components): the main one, then at most four round buttons with their names. When there are more, the last is "More", which holds what is rarely used and which ≡ opens too.
 - **What it holds**, under them: volumes in a row, episodes or songs as Rows; then what is like it, as one row of T10.
 - **Focus on entry**: the main action. Down goes to what it holds.
 - **Buttons.** B goes back; ≡ opens "More" from the actions, and the options of what has the focus below them.
