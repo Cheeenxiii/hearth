@@ -8,6 +8,9 @@
 # `compatible` of its device tree, and to the system by the `model`, which U-Boot
 # writes to the SMBIOS table as the name of the product.
 #
+# One model can have LPDDR3 or LPDDR4, which the patches make the loader find out
+# when it starts, as the maker's does. They are dropped once U-Boot can do it.
+#
 # The sources come from their repositories at build time, checked by their commit
 # hashes.
 set -eu
@@ -29,6 +32,7 @@ export BL31="$work/trusted-firmware/build/sun50i_h616/release/bl31.bin"
 
 "$arm64/fetch-u-boot.sh" "$work/u-boot"
 cd "$work/u-boot"
+git apply "$here"/patches/*.patch
 cp "$here/u-boot.config" board/sunxi/hearth.config
 cp "$here/u-boot.env" board/sunxi/hearth.env
 make anbernic_rg35xx_h700_defconfig hearth.config
@@ -45,6 +49,12 @@ grep -v '^#' "$here/machines" | while read -r machine compatible; do
 / {
 	model = "$machine";
 	compatible = "$compatible", "allwinner,sun50i-h700";
+};
+
+/* 1.2 V for LPDDR3 and 1.1 V for LPDDR4: as the loader set it. */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1200000>;
 };
 DTS
     make --jobs "$(nproc)"

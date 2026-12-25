@@ -1,0 +1,34 @@
+From fa9af62c89454d3e7b4b17451298a3940c25e1c9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:56:18 +0000
+Subject: [PATCH] arm64: dts: allwinner: h700: exchange the pins of X and Y
+
+The upper button, X, is on PA2 and the left one, Y, on PA3: seen on an RG35XX SP
+by TetsuOS, and what the button tables of ROCKNIX correct on every model.
+
+Link: https://github.com/iDentitY4/TetsuOS/tree/245dc63cc195464bdb8c3293ba02299735d21a7e/board/h700/patches/linux
+---
+ .../boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts   | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+index 9a24fa579..90eed5eda 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+@@ -147,14 +147,14 @@ button-up {
+ 
+ 		button-x {
+ 			label = "Action-Pad X";
+-			gpios = <&pio 0 3 GPIO_ACTIVE_LOW>; /* PA3 */
++			gpios = <&pio 0 2 GPIO_ACTIVE_LOW>; /* PA2 */
+ 			linux,input-type = <EV_KEY>;
+ 			linux,code = <BTN_NORTH>;
+ 		};
+ 
+ 		button-y {
+ 			label = "Action Pad Y";
+-			gpios = <&pio 0 2 GPIO_ACTIVE_LOW>; /* PA2 */
++			gpios = <&pio 0 3 GPIO_ACTIVE_LOW>; /* PA3 */
+ 			linux,input-type = <EV_KEY>;
+ 			linux,code = <BTN_WEST>;
+ 		};

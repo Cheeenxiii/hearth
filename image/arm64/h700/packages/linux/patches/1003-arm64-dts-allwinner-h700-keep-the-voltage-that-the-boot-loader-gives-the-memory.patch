@@ -1,0 +1,25 @@
+From dbb5ad6f0217957ba42c3ec903b4f2b8d06f373d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:56:18 +0000
+Subject: [PATCH] arm64: dts: allwinner: h700: keep the voltage that the boot
+ loader gives the memory
+
+These handhelds have either LPDDR4, which takes 1.1 V, or LPDDR3, which takes
+1.2 V. The boot loader sets it, and Linux lowered it to 1.1 V on both.
+---
+ .../boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts     | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+index 8eaef69d2..9a24fa579 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+@@ -430,7 +430,7 @@ reg_dcdc2: dcdc2 {
+ 			reg_dcdc3: dcdc3 {
+ 				regulator-always-on;
+ 				regulator-min-microvolt = <1100000>;
+-				regulator-max-microvolt = <1100000>;
++				regulator-max-microvolt = <1200000>;
+ 				regulator-name = "vdd-dram";
+ 			};
+ 

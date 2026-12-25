@@ -1,0 +1,41 @@
+From f98da8ad1a05ef1e98c47366d5cf7d147d4a4ecd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:56:20 +0000
+Subject: [PATCH] Input: ff-memless - stop an effect that was updated while
+ playing
+
+Uploading new parameters for a playing effect clears FF_EFFECT_PLAYING and
+leaves the change to the timer. A stop that comes before the timer finds the
+effect not playing and never tells the driver, so the motor runs on.
+
+Found by TetsuOS with pwm-vibrator, a game that changes its rumble at every
+frame and a motor that never stopped. Unlike its patch, this one also aborts an
+effect with a delay at once, so that the abort never reaches a later start.
+
+Link: https://github.com/iDentitY4/TetsuOS/tree/245dc63cc195464bdb8c3293ba02299735d21a7e/board/h700/patches/linux
+---
+ drivers/input/ff-memless.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/ff-memless.c b/drivers/input/ff-memless.c
+index 306943614..fa42af305 100644
+--- a/drivers/input/ff-memless.c
++++ b/drivers/input/ff-memless.c
+@@ -447,10 +447,14 @@ static int ml_ff_playback(struct input_dev *dev, int effect_id, int value)
+ 	} else {
+ 		pr_debug("initiated stop\n");
+ 
+-		if (test_bit(FF_EFFECT_PLAYING, &state->flags))
++		/*
++		 * An upload clears FF_EFFECT_PLAYING until the timer runs, so the
++		 * device may be playing any effect that was started.
++		 */
++		if (test_bit(FF_EFFECT_STARTED, &state->flags)) {
+ 			__set_bit(FF_EFFECT_ABORTING, &state->flags);
+-		else
+-			__clear_bit(FF_EFFECT_STARTED, &state->flags);
++			state->play_at = jiffies;
++		}
+ 	}
+ 
+ 	ml_play_effects(ml);

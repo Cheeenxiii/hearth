@@ -103,12 +103,21 @@ SPDX-FileCopyrightText = ["2019 Google LLC", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 
 # Changes to Linux, from the authors that each one names, by way of ROCKNIX
-# (https://github.com/ROCKNIX/distribution, 39580f6) but for 1000 to 1002.
+# (https://github.com/ROCKNIX/distribution, 39580f6) but for 1000 to 1005,
+# 1007 and 1008.
 [[annotations]]
 path = "image/arm64/h700/packages/linux/patches/*"
 precedence = "override"
 SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-only"
+
+# Changes to U-Boot: three from its mailing list, which name their pages, and one by
+# way of https://github.com/Jacob-Matthew-Cook/distribution (9e3f863).
+[[annotations]]
+path = "image/arm64/h700/loaders/patches/*"
+precedence = "override"
+SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
 
 # A change to alsa-ucm-conf, whose licence it takes.
 [[annotations]]
