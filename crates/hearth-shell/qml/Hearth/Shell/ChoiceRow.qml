@@ -11,23 +11,30 @@ RowFrame {
     property int player: 0
     property alias text: label.text
     property alias detail: detail.text
+    // The file of the picture of the profile that the detail names; null without one.
+    property var avatar: null
     property alias value: value.text
     property bool checked: false
     property color checkColor: tint
 
     readonly property real room: width - contentX - metrics.rowPadding
     readonly property real besideTrailing: room - trailing.width - metrics.space3
-    // With the value at the size it has beside the label.
-    readonly property bool stacked: value !== "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth + (checked ? trailing.spacing + metrics.chevronSize : 0) > room
+    readonly property bool stacked: stacks(root.text, root.value, root.checked)
+
+    // Whether this row would put `value` under the label `text`.
+    function stacks(text: string, value: string, checked: bool): bool {
+        // A call does not make a binding follow the font.
+        void body.font;
+        return value !== "" && body.advanceWidth(text) + metrics.space3 + body.advanceWidth(value) + (checked ? trailing.spacing + metrics.chevronSize : 0) > room;
+    }
 
     leadingWidth: player > 0 || icon !== "" ? metrics.iconRow : 0
-    textHeight: metrics.bodyLine + (detail.visible || stacked ? metrics.captionLine : 0)
+    textHeight: metrics.bodyLine + (root.detail !== "" || stacked ? metrics.captionLine : 0)
 
-    TextMetrics {
-        id: valueSize
+    FontMetrics {
+        id: body
 
         font: label.font
-        text: root.value
     }
 
     PlayerDot {
@@ -58,12 +65,23 @@ RowFrame {
 
             anchors.top: label.bottom
             visible: text !== ""
-            width: root.besideTrailing
+            x: picture.visible ? picture.width + root.metrics.space2 : 0
+            width: root.besideTrailing - x
             height: root.metrics.captionLine
             metrics: root.metrics
             textStyle: UiText.Caption
             elide: Text.ElideRight
             color: Tokens.textSecondary
+        }
+
+        Avatar {
+            id: picture
+
+            anchors.top: label.bottom
+            visible: root.avatar !== null
+            width: root.metrics.captionLine
+            metrics: root.metrics
+            picture: root.avatar ?? ""
         }
     }
 
@@ -82,7 +100,7 @@ RowFrame {
             anchors.verticalCenter: parent.verticalCenter
             metrics: root.metrics
             textStyle: root.stacked ? UiText.Caption : UiText.Body
-            color: root.focused ? root.tint : Tokens.textSecondary
+            color: root.focused || root.held ? root.tint : Tokens.textSecondary
         }
 
         Icon {

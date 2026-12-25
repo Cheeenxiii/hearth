@@ -878,6 +878,7 @@ impl State {
                 }
             }
             self.hearth.send_frame_callbacks(&output, &layers);
+            self.hearth.count_game_frames(&layers);
         }
         // While the display is not ours nothing is drawn, so nothing is
         // queued again; the backend queues a redraw on its return.

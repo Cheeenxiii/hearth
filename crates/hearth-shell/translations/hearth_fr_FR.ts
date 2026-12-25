@@ -311,6 +311,27 @@
     </message>
 </context>
 <context>
+    <name>DeleteSaveDialog</name>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the save.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete the save of %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Supprimer la sauvegarde de %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be recovered.</source>
+        <translation>Elle ne pourra pas être récupérée.</translation>
+    </message>
+    <message>
+        <source>Delete the save of an unknown game?</source>
+        <translation>Supprimer la sauvegarde d’un jeu inconnu&#xa0;?</translation>
+    </message>
+</context>
+<context>
     <name>DiscMenu</name>
     <message>
         <source>Back</source>
@@ -628,6 +649,10 @@
         <translation>Taille</translation>
     </message>
     <message>
+        <source>Runs slower than it should on this console</source>
+        <translation>Tourne plus lentement que prévu sur cette console</translation>
+    </message>
+    <message>
         <source>Back</source>
         <translation>Retour</translation>
     </message>
@@ -684,6 +709,10 @@
     <message>
         <source>Back</source>
         <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
     </message>
     <message>
         <source>Remove game</source>
@@ -771,6 +800,10 @@
     <message>
         <source>Already on the console</source>
         <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
     </message>
 </context>
 <context>
@@ -1903,6 +1936,62 @@
         <extracomment>The header of the headphones and speakers paired.</extracomment>
         <translation>Casques</translation>
     </message>
+    <message>
+        <source>Storage</source>
+        <extracomment>The section of the settings about the room left on the console.</extracomment>
+        <translation>Stockage</translation>
+    </message>
+    <message>
+        <source>Games on the console</source>
+        <translation>Jeux sur la console</translation>
+    </message>
+    <message>
+        <source>Saves</source>
+        <extracomment>The saves of the games, in a list of what fills the storage.</extracomment>
+        <translation>Sauvegardes</translation>
+    </message>
+    <message>
+        <source>Saves without a game</source>
+        <extracomment>The saves of the games that were removed from the console.</extracomment>
+        <translation>Sauvegardes sans jeu</translation>
+    </message>
+    <message>
+        <source>System and other data</source>
+        <translation>Système et autres données</translation>
+    </message>
+    <message>
+        <source>Free space</source>
+        <translation>Espace libre</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · %Ln games</source>
+        <extracomment>%1 is the size of the games, such as &quot;42 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>%1 · %Ln&#xa0;jeu</numerusform>
+            <numerusform>%1 · %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln saves · %1</source>
+        <extracomment>%1 is the size of the saves, such as &quot;36 MB&quot;.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;sauvegarde · %1</numerusform>
+            <numerusform>%Ln&#xa0;sauvegardes · %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Calcul…</translation>
+    </message>
+    <message>
+        <source>Games, largest first. Choose one to remove it.</source>
+        <translation>Jeux, du plus gros au plus petit. Choisissez-en un pour le supprimer.</translation>
+    </message>
+    <message>
+        <source>Unknown game</source>
+        <extracomment>A save whose game is not on the console, and whose title is lost.</extracomment>
+        <translation>Jeu inconnu</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -1918,6 +2007,22 @@
     <message>
         <source>Games already copied stay on the console.</source>
         <translation>Les jeux déjà copiés restent sur la console.</translation>
+    </message>
+</context>
+<context>
+    <name>StorageUsage</name>
+    <message>
+        <source>%1 used of %2</source>
+        <extracomment>Two sizes, such as &quot;420 GB used of 512 GB&quot;.</extracomment>
+        <translation>%1 utilisés sur %2</translation>
+    </message>
+    <message>
+        <source>Storage is full. Games can&apos;t save until you make room.</source>
+        <translation>Le stockage est plein. Les jeux ne peuvent plus sauvegarder tant que vous ne libérez pas de place.</translation>
+    </message>
+    <message>
+        <source>Storage is almost full. Remove games you no longer play.</source>
+        <translation>Le stockage est presque plein. Supprimez les jeux auxquels vous ne jouez plus.</translation>
     </message>
 </context>
 <context>
@@ -2706,6 +2811,10 @@
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
     </message>
     <message>
+        <source>This console can&apos;t run this game</source>
+        <translation>Cette console ne peut pas lancer ce jeu</translation>
+    </message>
+    <message>
         <source>The network sets the clock</source>
         <translation>Le réseau règle l’horloge</translation>
     </message>
@@ -2743,6 +2852,15 @@
         <source>About %1</source>
         <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
         <translation>Environ %1</translation>
+    </message>
+    <message>
+        <source>Close %1 first</source>
+        <extracomment>Why the open game can&apos;t be removed: %1 is its title.</extracomment>
+        <translation>Fermez d’abord %1</translation>
+    </message>
+    <message>
+        <source>The save couldn&apos;t be deleted</source>
+        <translation>Impossible de supprimer la sauvegarde</translation>
     </message>
 </context>
 <context>

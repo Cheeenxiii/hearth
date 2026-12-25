@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use anyhow::Context as _;
+use glow::HasContext as _;
 use khronos_egl as egl;
 use wayland_client::Connection;
 use wayland_client::Proxy;
@@ -20,6 +21,14 @@ use super::hardware::functions;
 const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Instance = egl::Instance<egl::Static>;
+
+/// What the driver says of the GPU.
+pub struct Description {
+    /// The GPU and its driver, in their own words.
+    pub name: String,
+    /// The longest side of a picture that it draws, in pixels.
+    pub largest_picture: u32,
+}
 
 /// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
@@ -82,6 +91,23 @@ impl Gpu {
         })
     }
 
+    /// Asks the driver about the GPU. The context is current without a surface afterwards.
+    pub fn description(&self) -> anyhow::Result<Description> {
+        self.egl
+            .make_current(self.display, None, None, Some(self.context))
+            .context("cannot make the OpenGL ES context current")?;
+        // SAFETY: the context is current on this thread, and the functions are called
+        // only now.
+        let gl = unsafe { functions(&self.egl) };
+        let (renderer, version) = gpu_strings(&gl);
+        // SAFETY: the context is current.
+        let largest = unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) };
+        Ok(Description {
+            name: format!("{renderer}, {version}"),
+            largest_picture: u32::try_from(largest)?,
+        })
+    }
+
     /// Whether the context is current and draws to `surface`.
     fn is_current(&self, surface: egl::Surface) -> bool {
         self.egl.get_current_context() == Some(self.context)
@@ -108,6 +134,17 @@ impl Drop for Gpu {
         // Errors are irrelevant here: the process is leaving the display.
         let _ = self.egl.destroy_context(self.display, self.context);
         let _ = self.egl.terminate(self.display);
+    }
+}
+
+/// What the current context reports of the GPU and its driver.
+pub fn gpu_strings(gl: &glow::Context) -> (String, String) {
+    // SAFETY: the context is current on this thread.
+    unsafe {
+        (
+            gl.get_parameter_string(glow::RENDERER),
+            gl.get_parameter_string(glow::VERSION),
+        )
     }
 }
 

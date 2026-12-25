@@ -26,8 +26,8 @@ include!(concat!(env!("OUT_DIR"), "/translations.rs"));
 pub struct Language(usize);
 
 impl Default for Language {
-    /// The language of the source text, and of a console that has not been
-    /// given one.
+    /// The language of the source text, for a console whose language is
+    /// unknown or not offered.
     fn default() -> Self {
         Self(SOURCE)
     }
@@ -96,7 +96,7 @@ impl Language {
     }
 }
 
-/// The language of the system.
+/// The language of the system, or of the firmware until one is chosen.
 pub async fn current() -> zbus::Result<Language> {
     read(&localed(&system().await?).await?).await
 }
@@ -246,6 +246,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
         let localed = FakeLocaled::start(bus.address())?;
+        localed.set_locale("en_GB.UTF-8")?;
         let connection = block_on(Builder::address(bus.address()).build())?;
         let (sender, reports) = mpsc::channel();
         thread::spawn(move || {

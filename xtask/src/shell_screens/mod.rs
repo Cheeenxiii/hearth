@@ -72,7 +72,7 @@ use crate::cover;
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, FILL_ROW, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SCREEN_OFF_ROW,
-    SETTINGS_SECTIONS, SUCCESS, WARNING,
+    SETTINGS_SECTIONS, STORAGE_SECTION, SUCCESS, WARNING,
 };
 use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
@@ -692,7 +692,40 @@ impl Session<'_> {
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
         self.timedated.set_time_zone(TIME_ZONE)?;
-        for _ in 0..REGION_SECTION {
+        for _ in 0..STORAGE_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-storage",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, STORAGE_SECTION, true)
+                    .is_empty()
+            },
+            "the Storage section",
+        )?;
+        if games > 0 {
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-games",
+                STILL,
+                &|frame| layout.shows_settings_list(frame, 0),
+                "the games that fill the storage",
+            )?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-remove",
+                STILL,
+                &|frame| layout.check_dialog(frame, 0).is_empty(),
+                "the dialog that removes a game",
+            )?;
+            for _ in ["the games", "the row", "the section"] {
+                press(plumber, "ui_back")?;
+            }
+        }
+        for _ in STORAGE_SECTION..REGION_SECTION {
             press(plumber, "ui_down")?;
         }
         capture(

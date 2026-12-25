@@ -229,6 +229,10 @@ pub struct ClientState {
     pub global_events: Vec<GlobalEvent>,
     /// Outputs bound with `Client::bind_outputs`, in binding order.
     pub outputs: Vec<OutputInfo>,
+    /// The answers to `Client::count_frames`.
+    game_frames: Vec<u32>,
+    /// The display a game is told it is shown on.
+    pub display_size: Option<(u32, u32)>,
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
     popups: Vec<PopupInfo>,
@@ -751,6 +755,20 @@ impl Client {
 
     fn game(&self) -> anyhow::Result<&hearth_game_v1::HearthGameV1> {
         self.game.as_ref().context("hearth_game_v1 is not bound")
+    }
+
+    /// Has the clients of the game that connect from now on see displays of at most `height`
+    /// lines.
+    pub fn set_display_height(&mut self, height: u32) -> anyhow::Result<()> {
+        self.game()?.set_display_height(height);
+        self.roundtrip()
+    }
+
+    /// How many pictures of the game were shown.
+    pub fn count_frames(&mut self) -> anyhow::Result<u32> {
+        self.game()?.count_frames();
+        self.roundtrip()?;
+        self.state.game_frames.pop().context("no answer")
     }
 
     /// Asks the compositor, as the shell, to let clients connect to a new
@@ -1459,6 +1477,24 @@ impl Dispatch<wl_output::WlOutput, usize> for ClientState {
     }
 }
 
+impl Dispatch<hearth_game_v1::HearthGameV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &hearth_game_v1::HearthGameV1,
+        event: hearth_game_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            hearth_game_v1::Event::Frames { count } => state.game_frames.push(count),
+            hearth_game_v1::Event::DisplaySize { width, height } => {
+                state.display_size = Some((width, height));
+            }
+        }
+    }
+}
+
 impl Dispatch<wl_surface::WlSurface, ()> for ClientState {
     fn event(
         state: &mut Self,
@@ -1950,7 +1986,6 @@ ignore_events!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
-    hearth_game_v1::HearthGameV1,
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     wp_viewporter::WpViewporter,

@@ -31,7 +31,8 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{
-    audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
+    audio, backlight, clock, drives, first_boot, installation, logind, machine, sounds, storage,
+    updates, upower,
 };
 use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
@@ -116,6 +117,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (network, network_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    let (storage, storage_commands) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
     let (installer, disks) = async_channel::unbounded();
     let under_way = installer.clone();
@@ -231,15 +233,17 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let network_time_report = report.clone();
+                let storage_report = report.clone();
                 let follow_system = future::join5(
                     future::join3(
                         logind::serve(power_commands, report.clone()),
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
                     ),
-                    future::join(
+                    future::join3(
                         backlight::serve(brightnesses, report.clone()),
                         upower::watch(report.clone()),
+                        machine::watch(engines.clone(), report.clone()),
                     ),
                     future::join(
                         language::serve(languages, language_games, move |language, taken| {
@@ -257,11 +261,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                     ),
                     future::join4(
-                        async {
-                            // An installation of a shell before this one may still write.
-                            let _ = recovery.recv().await;
-                            importer.serve(imports).await;
-                        },
+                        future::join(
+                            async {
+                                // An installation of a shell before this one may still write.
+                                let _ = recovery.recv().await;
+                                importer.serve(imports).await;
+                            },
+                            storage::serve(Arc::clone(&store), storage_commands, move |report| {
+                                storage_report(Input::Storage(report))
+                            }),
+                        ),
                         future::join(
                             installation::serve(cli.installation, disks, move |report| {
                                 install_report(Input::Installation(report));
@@ -305,6 +314,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         language: language_choice,
         clock,
         importer,
+        storage,
         updates,
         installer,
         bluetooth,

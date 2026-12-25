@@ -1096,6 +1096,7 @@ fn a_password_is_never_printed() {
     );
 }
 
+#[cfg(feature = "qt")]
 #[test]
 fn the_keys_of_a_hardware_keyboard_type() {
     let left = |pressed| Input::Edit {
