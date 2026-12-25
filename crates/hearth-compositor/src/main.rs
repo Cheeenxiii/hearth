@@ -12,6 +12,7 @@ mod decoration_protocol;
 mod display_source;
 mod displays;
 mod game_protocol;
+mod guards;
 mod handlers;
 mod input;
 mod layout;

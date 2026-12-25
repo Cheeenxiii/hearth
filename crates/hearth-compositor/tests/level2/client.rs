@@ -1155,6 +1155,11 @@ impl Client {
         })
     }
 
+    /// Asks for `child` to be just above itself.
+    pub fn place_above_itself(&self, child: &Subsurface) {
+        child.subsurface.place_above(&child.surface);
+    }
+
     /// Creates a child of `parent` that commits on its own, and commits it.
     pub fn create_desynchronized_child(&mut self, parent: &Window) -> anyhow::Result<Subsurface> {
         let surface = self.create_surface();
