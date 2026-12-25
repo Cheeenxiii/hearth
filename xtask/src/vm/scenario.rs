@@ -298,10 +298,12 @@ pub enum Scenario {
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
-    /// With a gamepad alone, the first boot of a console without games leads to the import of
-    /// those of a USB drive. A damaged package is refused; the first of the others shows on
+    /// With a gamepad alone, the first boot of a console without games, in which the player
+    /// chooses the language, the time zone and the time format, leads to the import of those of
+    /// a USB drive. A damaged package is refused; the first of the others shows on
     /// home at once, with its cover, is played, and closed from quick access. After a restart
-    /// of the console, it finds its save, is played again, and ends as the console powers off.
+    /// of the console, which kept these choices, it finds its save, is played again, and ends as
+    /// the console powers off.
     Import,
     /// As `import`, but the drive holds the installer of a Windows game of several files, which
     /// draws with Direct3D: it is installed, and left for home and played on before it is

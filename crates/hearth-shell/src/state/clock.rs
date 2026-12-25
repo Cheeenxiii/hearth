@@ -149,6 +149,8 @@ pub struct ZoneLists {
     city: Option<usize>,
     /// The region and the city of the time zone in use.
     current: Option<(usize, usize)>,
+    /// Those that the lists open on.
+    start: Option<(usize, usize)>,
 }
 
 impl ZoneLists {
@@ -160,7 +162,22 @@ impl ZoneLists {
             region: current.map_or(0, |(region, _)| region),
             city: None,
             current,
+            start: current,
         }
+    }
+
+    /// The same for a new console, whose clock is still on UTC, the time of no
+    /// place: that of the most likely city focused.
+    pub(super) fn of_new_console(zones: TimeZones, current: &str) -> Self {
+        let mut lists = Self::new(zones, current);
+        let placed = lists
+            .current
+            .is_some_and(|(region, _)| lists.zones.regions()[region].0 != Region::Utc);
+        if !placed && let Some(likely) = lists.zones.likely() {
+            lists.start = Some(likely);
+            lists.region = likely.0;
+        }
+        lists
     }
 
     pub fn regions(&self) -> impl Iterator<Item = Region> {
@@ -186,7 +203,12 @@ impl ZoneLists {
     /// The city of the open region that is in use.
     pub fn current_city(&self) -> Option<usize> {
         self.city?;
-        self.current
+        self.in_region(self.current)
+    }
+
+    /// The city of `place`, when it is in the focused region.
+    fn in_region(&self, place: Option<(usize, usize)>) -> Option<usize> {
+        place
             .filter(|&(region, _)| region == self.region)
             .map(|(_, city)| city)
     }
@@ -205,21 +227,21 @@ impl ZoneLists {
         next.inspect(|&next| *focus = next).is_some()
     }
 
-    /// Opens the focused region, on the city in use or its first; the time
+    /// Opens the focused region, on the city it starts on or its first; the time
     /// zone of the focused city once one is.
     pub(super) fn accept(&mut self) -> Option<String> {
         if let Some(city) = self.city {
             return Some(self.zones.regions()[self.region].1[city].id.clone());
         }
         self.city = Some(0);
-        self.focus_current_city();
+        self.focus_start_city();
         None
     }
 
-    /// Focuses the city in use, or the first, once a region is open.
-    pub(super) fn focus_current_city(&mut self) {
+    /// Focuses the city the lists start on, or the first, once a region is open.
+    pub(super) fn focus_start_city(&mut self) {
         if self.city.is_some() {
-            self.city = Some(self.current_city().unwrap_or(0));
+            self.city = Some(self.in_region(self.start).unwrap_or(0));
         }
     }
 
@@ -302,6 +324,22 @@ mod tests {
     }
 
     #[test]
+    fn a_new_console_starts_on_the_likely_city() -> Result<(), crate::clock::TimeZonesError> {
+        let zones = crate::clock::time_zones(Language::default())?;
+        for current in ["UTC", ""] {
+            let mut lists = ZoneLists::of_new_console(zones.clone(), current);
+            assert_eq!(lists.regions().nth(lists.region()), Some(Region::Europe));
+            assert_eq!(lists.accept(), None);
+            assert_eq!(lists.current_city(), None, "it is not in use");
+            assert_eq!(lists.accept().as_deref(), Some("Europe/London"));
+        }
+        let mut lists = ZoneLists::of_new_console(zones, "Asia/Tokyo");
+        assert_eq!(lists.accept(), None);
+        assert_eq!(lists.accept().as_deref(), Some("Asia/Tokyo"));
+        Ok(())
+    }
+
+    #[test]
     fn a_date_past_the_range_or_the_month_starts_within_them() {
         let date = Date { year: 2150, ..DATE };
         assert_eq!(Editor::new(Edited::Date, date, TIME).date.year, 2099);
@@ -339,11 +377,11 @@ mod tests {
     fn the_cities_focus_the_one_in_use_again() -> Result<(), crate::clock::TimeZonesError> {
         let zones = crate::clock::time_zones(Language::default())?;
         let mut lists = ZoneLists::new(zones, "Europe/Paris");
-        lists.focus_current_city();
+        lists.focus_start_city();
         assert_eq!(lists.city(), None, "no region is open");
         lists.accept();
         assert!(lists.step(Direction::Down));
-        lists.focus_current_city();
+        lists.focus_start_city();
         assert_eq!(lists.accept().as_deref(), Some("Europe/Paris"));
         Ok(())
     }

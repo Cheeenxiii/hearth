@@ -2936,7 +2936,12 @@ impl Shell {
             }
             Input::TimeZones(zones) => {
                 if self.focused_clock_row() == Some(ClockRow::TimeZone) {
-                    self.zone_lists = Some(ZoneLists::new(zones, self.time_zone()));
+                    let open = if self.first_boot.is_some() {
+                        ZoneLists::of_new_console
+                    } else {
+                        ZoneLists::new
+                    };
+                    self.zone_lists = Some(open(zones, self.time_zone()));
                     self.stop_repeat();
                 }
                 Vec::new()
@@ -5005,7 +5010,7 @@ impl Shell {
             installer.focus_language(language);
         }
         if let Some(lists) = &mut self.zone_lists {
-            lists.focus_current_city();
+            lists.focus_start_city();
         }
     }
 

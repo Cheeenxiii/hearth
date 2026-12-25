@@ -6194,6 +6194,28 @@ fn a_time_zone_applies_from_its_city_and_b_changes_nothing()
     Ok(())
 }
 
+#[test]
+fn a_new_console_offers_the_city_of_its_language() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(Input::Language(french()));
+    console.input(Input::TimeZone("UTC".into()));
+    console.press(Action::Accept);
+    console.input(Input::TimeZones(crate::clock::time_zones(french())?));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.shell.time_zone(),
+        "UTC",
+        "the focus applies nothing"
+    );
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTimeZone(
+            "Europe/Paris".into()
+        ))]
+    );
+    Ok(())
+}
+
 fn clock_answer(zone: &str, taken: bool) -> Input {
     Input::ClockAnswered {
         command: ClockCommand::SetTimeZone(zone.into()),
