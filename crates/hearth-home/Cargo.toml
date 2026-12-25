@@ -1,0 +1,28 @@
+[package]
+name = "hearth-home"
+description = "The optional service of a home that keeps the saves and the games of its consoles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+hearth-id = { path = "../hearth-id" }
+hearth-library = { path = "../hearth-library" }
+hearth-save = { path = "../hearth-save" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustix = { version = "1", features = ["fs", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

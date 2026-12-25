@@ -1429,6 +1429,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-home"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hearth-id",
+ "hearth-library",
+ "hearth-save",
+ "rusqlite",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "hearth-id"
 version = "0.0.0"
 dependencies = [
