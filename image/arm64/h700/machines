@@ -1,0 +1,20 @@
+# The machines of the family: what a card is written for, and the first `compatible`
+# of the device tree that the kernel image has for it.
+rg28xx anbernic,rg28xx
+rg34xx anbernic,rg34xx
+rg34xx-sp anbernic,rg34xx-sp
+rg34xx-sp-v2 anbernic,rg34xx-sp-v2-panel
+rg35xx-2024 anbernic,rg35xx-2024
+rg35xx-2024-rev6 anbernic,rg35xx-2024-rev6-panel
+rg35xx-h anbernic,rg35xx-h
+rg35xx-h-rev6 anbernic,rg35xx-h-rev6-panel
+rg35xx-plus anbernic,rg35xx-plus
+rg35xx-plus-rev6 anbernic,rg35xx-plus-rev6-panel
+rg35xx-pro anbernic,rg35xx-pro
+rg35xx-sp anbernic,rg35xx-sp
+rg35xx-sp-v2 anbernic,rg35xx-sp-v2-panel
+rg40xx-h anbernic,rg40xx-h
+rg40xx-h-v2 anbernic,rg40xx-h-v2-panel
+rg40xx-v anbernic,rg40xx-v
+rg40xx-v-v2 anbernic,rg40xx-v-v2-panel
+rgcubexx anbernic,rgcubexx

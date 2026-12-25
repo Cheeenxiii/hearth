@@ -26,7 +26,7 @@ Both series are longer than the 20 patches of 0045, and a fault in them would re
 - **The kernel** is that of Arch Linux ARM, the same version and configuration, with the drivers it leaves out, without the processors of other makers, and with the series of `image/arm64/h700`.
 - **The buttons and the sticks use the kernel's own drivers** (`gpio-keys`, `adc-joystick`), as in the official device trees. The range and the direction of the sticks are those of ROCKNIX's driver, which contradicts the official tree on the vertical axes (unverified). ROCKNIX replaces them with a driver of its own, which is left out.
 - **U-Boot is written 128 KiB into the card**, where the chip looks after 8 KiB, which the partition table covers. With UEFI and without display or network it takes 723 KB, so it ends before the first partition.
-- **The model is chosen when the card is written.** Nothing the chip can read tells the models apart, nor the panels that one model got over time. The first stage of U-Boot then names the device tree of the model.
+- **The model is chosen when the card is written.** Nothing the chip can read tells the models apart, nor the panels that one model got over time. There is one loader file for each model and panel, which differ only in the name U-Boot gives the machine. Whether a panel answers when the kernel asks for its identifier is to be tried on a machine: it would spare the player the choice of the panel.
 - **It runs from the card.** Hearth never writes to another card or to the system the console came with.
 
 ## What it costs
