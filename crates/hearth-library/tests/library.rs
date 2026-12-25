@@ -1606,7 +1606,7 @@ fn a_database_of_a_newer_version_is_never_set_aside() -> TestResult {
             ))
         };
         database(root)?
-            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 5;")?;
+            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 6;")?;
         rewrite("(name TEXT) STRICT", "(name TEXT) TIMELESS")?;
         let before = fs::read(root.join("library.sqlite"))?;
         assert!(open(root, root).is_err());
@@ -1730,7 +1730,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         db.execute_batch(
             "ALTER TABLE games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
              CREATE TABLE collections (name TEXT PRIMARY KEY) STRICT;
-             PRAGMA user_version = 5;",
+             PRAGMA user_version = 6;",
         )?;
         db.execute(
             "INSERT INTO games (id, system, title, extension, size, added, installed)
@@ -1753,7 +1753,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         )?;
         assert!(installed);
         let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         Ok(())
     })?;
     Ok(())

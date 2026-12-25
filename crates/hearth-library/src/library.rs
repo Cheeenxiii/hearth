@@ -83,6 +83,10 @@ pub enum Error {
     TooManyProfiles,
     #[error("the console's last profile cannot be removed")]
     LastProfile,
+    #[error("a digest of the service of achievements is made of letters and digits")]
+    InvalidDigest,
+    #[error("the service of achievements gave an account that cannot be kept")]
+    InvalidAccount,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -218,6 +222,7 @@ impl Library {
         library.empty_removed_saves()?;
         library.complete_profile_removals()?;
         library.recover_profiles()?;
+        library.delete_stray_achievements()?;
         library.report_unknown_saves()?;
         Ok(library)
     }
@@ -234,9 +239,14 @@ impl Library {
     /// The games of the library, those of a drive that is away included, in no particular
     /// order.
     pub fn games(&self) -> Result<Vec<Game>> {
+        self.games_where("TRUE")
+    }
+
+    /// The games of the library whose row meets the SQL `condition`.
+    pub(crate) fn games_where(&self, condition: &str) -> Result<Vec<Game>> {
         let db = self.db();
         let mut statement = db.prepare(&format!(
-            "SELECT {GAME_COLUMNS} FROM games WHERE {IN_LIBRARY}"
+            "SELECT {GAME_COLUMNS} FROM games WHERE {IN_LIBRARY} AND {condition}"
         ))?;
         let rows = statement.query_map([], |row| decoded(self.game_of_row(row)))?;
         let mut games = Vec::new();
@@ -802,7 +812,8 @@ fn write_place(db: &Connection, id: &GameId, place: Option<Place>) -> Result<()>
 }
 
 /// Writes the row of a game, installed if it was, whether an installer wrote its files, and
-/// the digests of its disc files.
+/// the digests of its disc files. The digest of its achievements, which depends on the files,
+/// is to be computed again.
 fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
     let id = game.id.to_string();
     db.execute(
@@ -826,6 +837,7 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
     if game.is_setup {
         db.execute("INSERT INTO setups (game) VALUES (?1)", [&id])?;
     }
+    db.execute("DELETE FROM achievement_digests WHERE game = ?1", [&id])?;
     db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
     if !game.disc_files.is_empty() {
         db.execute(

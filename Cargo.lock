@@ -1443,6 +1443,7 @@ version = "0.0.0"
 dependencies = [
  "chd",
  "flate2",
+ "hearth-achievements",
  "hearth-games",
  "hearth-recipe",
  "libc",

@@ -750,7 +750,7 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
     console.save(&grace, "a", b"save")?;
     console = console.reopen_after(|database| {
-        set_version(database, 5)?;
+        set_version(database, 6)?;
         flip_flag(database, &grace, 0, 1)
     })?;
     assert_eq!(console.names()?, [chosen("Ada")]);

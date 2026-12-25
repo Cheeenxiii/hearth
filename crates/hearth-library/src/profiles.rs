@@ -11,6 +11,7 @@ use rusqlite::types::{Type, ValueRef};
 use rusqlite::{Connection, Row, params};
 use tracing::{error, info, warn};
 
+use crate::achievements;
 use crate::database;
 use crate::library::{Error, Library, Result, decoded, from_unix_seconds, lock, unix_seconds};
 
@@ -125,7 +126,7 @@ impl Library {
         Ok(changed == 1)
     }
 
-    /// Removes a profile with its saves and history, which the caller makes sure no open
+    /// Removes a profile with its saves, history and achievements, which the caller makes sure no open
     /// game belongs to. If it was current, the oldest of the others becomes current. False
     /// when the console has no such profile; [`Error::LastProfile`] when it has no other.
     ///
@@ -180,6 +181,7 @@ impl Library {
         let mut db = self.db();
         let transaction = db.transaction()?;
         transaction.execute("DELETE FROM plays WHERE profile = ?1", [id.to_string()])?;
+        achievements::delete_profile(&transaction, id)?;
         transaction.execute("DELETE FROM profiles WHERE id = ?1", [id.to_string()])?;
         transaction.commit()?;
         Ok(())

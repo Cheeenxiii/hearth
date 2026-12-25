@@ -1,5 +1,5 @@
 //! Hearth's game library: the games on the console, their titles and covers, import from
-//! USB drives, and the player profiles with their play history and saves.
+//! USB drives, and the player profiles with their play history, achievements and saves.
 //!
 //! A game is identified by its game id, the SHA-256 of its data
 //! (`protocols/engine-manifest.md`). Games come from a mounted drive as raw game files,
@@ -8,10 +8,12 @@
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
 //! games of several files in `docs/adr/0031-games-of-several-files.md`,
 //! recipes in `docs/adr/0041-recipes.md`,
-//! profiles in `docs/adr/0029-player-profiles.md`.
+//! profiles in `docs/adr/0029-player-profiles.md`,
+//! achievements in `docs/adr/0090-achievements.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
+mod achievements;
 mod catalog;
 mod chd;
 mod cover;
@@ -39,6 +41,9 @@ mod scan;
 mod title;
 mod windows;
 
+pub use achievements::{
+    Achievement, AchievementAccount, AchievementCount, AchievementProgress, AchievementState,
+};
 pub use chd::{DISC_READER, read_disc};
 pub use fetch::{FetchFailed, Fetcher};
 pub use format::{PACKAGE_EXTENSION, extensions};
