@@ -1,6 +1,6 @@
 [package]
 name = "hearth-prepare"
-description = "What the preparation tool does on the player's computer to make their files ready for Hearth."
+description = "The preparation tool: makes the player's games ready for Hearth, on their computer."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,26 @@ publish.workspace = true
 
 [dependencies]
 adler2 = "2"
+anyhow.workspace = true
+clap.workspace = true
 crc32fast = "1"
+ctrlc = "3"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hearth-game = { path = "../hearth-game" }
+hearth-game-files = { path = "../hearth-game-files" }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "xz"] }
-thiserror.workspace = true
-
-[dev-dependencies]
+serde.workspace = true
+sha1 = "0.11"
+sha2 = "0.11"
 tempfile.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing-subscriber.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+hearth-library = { path = "../hearth-library" }
 
 [lints]
 workspace = true

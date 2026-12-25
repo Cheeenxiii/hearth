@@ -24,18 +24,18 @@ use crate::title;
 use crate::windows;
 
 /// Name of the manifest inside a package.
-const MANIFEST: &str = "hearth.toml";
+pub const MANIFEST: &str = "hearth.toml";
 
 /// The package format this version reads.
-const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 1;
 
 /// Largest manifest read, in bytes.
 const MANIFEST_LIMIT: u64 = 64 * 1024;
 
 /// Largest central directory read: the ZIP reader keeps every entry of it in memory, so
 /// an archive declaring more is refused before it is parsed.
-const CENTRAL_DIRECTORY_LIMIT: u64 = 16 * 1024 * 1024;
-const ENTRY_LIMIT: u64 = 65_535;
+pub const CENTRAL_DIRECTORY_LIMIT: u64 = 16 * 1024 * 1024;
+pub const ENTRY_LIMIT: u64 = 65_535;
 /// Largest total of the extra fields and of the comments of an archive's headers, which
 /// the reader expands in memory (one record per extra field, decoded text per comment).
 const EXTRA_LIMIT: u64 = 1024 * 1024;
