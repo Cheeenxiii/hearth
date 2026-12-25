@@ -94,8 +94,8 @@ enum StartError {
     NoEngine(SystemId),
     #[error("the console has no profile {0}")]
     NoProfile(ProfileId),
-    #[error("cannot create the save directory: {0}")]
-    SaveDir(#[from] hearth_library::Error),
+    #[error(transparent)]
+    Library(#[from] hearth_library::Error),
     #[error(transparent)]
     Games(#[from] hearth_games::Error),
 }
@@ -108,6 +108,8 @@ enum Event {
     Discs(zbus::Result<DiscDrive>),
     /// Whether the console keeps up with it, if its engine can tell.
     Speed(zbus::Result<Option<Speed>>),
+    /// It has begun to end by itself, and may still write its save.
+    Ending(hearth_games::Result<()>),
     Ended(hearth_games::Result<Exit>),
 }
 
@@ -297,6 +299,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             game: index,
             instance: game.unit().to_string(),
             paused,
+            ending: false,
         };
         self.session = Some(Session::new(game.profile(), game.id(), !paused));
         self.current = Some(game);
@@ -306,7 +309,7 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     /// Serves commands until the channel closes, and reports what happens to
     /// the game by itself: its saves failing or reaching the storage again,
-    /// and its end.
+    /// the start of its end, and its end.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
         let mut waiting = VecDeque::new();
         let mut events = self.watch().await;
@@ -344,6 +347,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 Either::Right(Event::Speed(Err(error))) => {
                     warn!(%error, "cannot read whether the console keeps up with the game");
                 }
+                Either::Right(Event::Ending(Ok(()))) => (self.report)(Input::GameEnding),
+                Either::Right(Event::Ending(Err(error))) => {
+                    warn!(%error, "cannot tell whether the game is ending");
+                }
                 Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
@@ -368,8 +375,11 @@ impl<R: Fn(Input)> Supervisor<R> {
         let saves = game.save_errors().await.map(Event::Save);
         let discs = game.disc_drive().await.map(Event::Discs);
         let speed = game.speed().await.map(Event::Speed);
+        let ending = game.clone();
+        let ending = async move { Event::Ending(ending.ending().await) }.into_stream();
         let ended = async move { Event::Ended(game.ended().await) }.into_stream();
-        stream::select(stream::select(saves, discs), stream::select(speed, ended))
+        let end = stream::select(ending, ended);
+        stream::select(stream::select(saves, discs), stream::select(speed, end))
             .boxed()
             .fuse()
     }
@@ -589,8 +599,10 @@ impl<R: Fn(Input)> Supervisor<R> {
         let library = Arc::clone(&self.library);
         let id = game.id();
         let numbers = blocking::unblock(move || {
-            let game = library.game(&id)?;
-            Ok::<_, hearth_library::Error>(game.map(|game| game.disc_numbers()).transpose()?)
+            let Some(game) = library.game(&id)? else {
+                return Ok(None);
+            };
+            Ok::<_, hearth_library::Error>(Some(game.reachable_files()?.disc_numbers()?))
         })
         .await;
         let places = 1..=drive.discs;
@@ -619,6 +631,10 @@ impl<R: Fn(Input)> Supervisor<R> {
             return true;
         }
         error!(%error, "cannot control the game");
+        // The event may still wait behind the command that failed.
+        if matches!(error, hearth_games::Error::Ending) {
+            (self.report)(Input::GameEnding);
+        }
         (self.report)(Input::GameEffectFailed);
         false
     }
@@ -767,6 +783,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             .engines
             .for_system(title.system)
             .ok_or(StartError::NoEngine(title.system))?;
+        let files = title.reachable_files()?;
         let library = Arc::clone(&self.library);
         let game = title.id;
         let save_dir = blocking::unblock(move || library.create_save_dir(&profile, &game))
@@ -785,8 +802,8 @@ impl<R: Fn(Input)> Supervisor<R> {
                     system: title.system,
                     game: title.id,
                     profile,
-                    content: &title.content,
-                    content_dir: title.content_dir.as_deref(),
+                    content: &files.content,
+                    content_dir: files.content_dir.as_deref(),
                     installed: title.installed,
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,

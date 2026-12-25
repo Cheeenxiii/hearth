@@ -893,8 +893,9 @@ impl State {
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
     /// where the layout put it, cancels the touches it took a toplevel away
-    /// from, forgets the surfaces of clients that are gone, and sends the
-    /// events queued for clients.
+    /// from, tells the shell of a touch screen on the primary output, forgets
+    /// the surfaces of clients that are gone, and sends the events queued for
+    /// clients.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
@@ -904,6 +905,7 @@ impl State {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
         self.cancel_misplaced_touches();
+        self.hearth.follow_primary_touch();
         let backend = &self.backend;
         self.hearth
             .retain_frames_held(|id| backend.holds_snapshot(id));

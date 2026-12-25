@@ -37,6 +37,8 @@
 #   and the strongest one comes out as 0 or 2.
 # - 0011: a stick reads as pushed fully left and up in the unified gamepad
 #   report until it moves.
+# - 0012: a controller whose failed read comes before udev's removal keeps its
+#   virtual gamepad once unplugged, and the console never learns that it went.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

@@ -26,7 +26,11 @@ Item {
     property alias spacing: card.spacing
     // The content that fits above the hint bar.
     readonly property real maxContentHeight: 2 * (metrics.contentBottom - height / 2) - 2 * metrics.space6
+    // Whether a finger can tap the hint of back.
+    property bool takesTouch: false
     default property alias content: card.content
+
+    signal backTapped(int finger)
 
     // Answers a press that had nowhere to go, in a Controller.Direction.
     function nudge(direction) {
@@ -78,5 +82,7 @@ Item {
         buttonLabels: root.buttonLabels
         confirmsRight: root.confirmsRight
         hints: root.hints
+        takesTouch: root.takesTouch && root.active
+        onBackTapped: finger => root.backTapped(finger)
     }
 }

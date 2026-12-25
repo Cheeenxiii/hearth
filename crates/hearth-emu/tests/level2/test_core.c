@@ -20,6 +20,9 @@
  * at frame DOUBLED_FRAME, as Super NES games do in play: each pixel is sent
  * twice in both directions, and the top-right quadrant turns blue.
  *
+ * When the content ends with BLANK_SUFFIX, the picture is white up to frame
+ * BLANK_FRAMES, as that of a console that has just been turned on.
+ *
  * A game whose content ends with SLOW_SUFFIX takes SLOW_SECONDS to load: long
  * enough for the shell to show its spinner, within the time a launch has.
  *
@@ -90,6 +93,8 @@
 #define TALL_SUFFIX "TALL"
 #define DOUBLED_SUFFIX "DOUBLED"
 #define DOUBLED_FRAME 120
+#define BLANK_SUFFIX "BLANK"
+#define BLANK_FRAMES 55
 #define OFF_SUFFIX "OFF"
 #define OFF_FRAME 150
 #define GPU_SUFFIX "GPU"
@@ -233,6 +238,7 @@ static uint16_t picture[WIDTH * TALL_HEIGHT];
 static uint16_t doubled_picture[2 * WIDTH * 2 * HEIGHT];
 static unsigned height = HEIGHT;
 static bool doubles;
+static bool starts_blank;
 static bool turns_off;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
@@ -492,6 +498,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (ends_with(game, TALL_SUFFIX) || ends_with(game, TALL_GPU_SUFFIX))
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);
+    starts_blank = ends_with(game, BLANK_SUFFIX);
     turns_off = ends_with(game, OFF_SUFFIX);
     hangs = ends_with(game, HANG_SUFFIX);
     if (ends_with(game, DISCS_SUFFIX)) {
@@ -600,6 +607,8 @@ void retro_run(void)
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
         fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
              (frames >> bit) & 1 ? 0xFFFF : 0x0000);
+    if (starts_blank && frames < BLANK_FRAMES)
+        fill(0, 0, WIDTH, height, 0xFFFF);
     send_picture();
 
     samples_owed += SAMPLE_RATE / FPS;

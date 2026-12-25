@@ -139,6 +139,10 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
+    FirstFinger {
+        shell: root.shell
+    }
+
     Metrics {
         id: metrics
 

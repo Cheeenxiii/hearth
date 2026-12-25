@@ -375,6 +375,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --memory 1024 --payload out/payload --timeout 900
 
+      - name: A second drive is prepared for games with a gamepad, played from, unplugged during play and found again after a restart
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario games-drive --label games-drive --payload out/payload --timeout 600
+
       - name: Two players are named with a gamepad and by touch, and each keep their save and history of a game
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario profiles --label profiles --payload out/payload --timeout 600
@@ -383,7 +387,7 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
-      - name: InputPlumber is killed during play and the gamepad comes back
+      - name: The gamepad comes back after InputPlumber is killed during play, and after it is unplugged
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario input-plumber-killed --label input-plumber-killed --payload out/payload --timeout 600
 

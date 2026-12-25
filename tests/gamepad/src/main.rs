@@ -30,6 +30,10 @@ use crate::recording::Recording;
 /// Made by systemd in the boot that carried out a factory reset.
 const RESET_COMPLETE: &str = "/run/systemd/factory-reset-complete";
 
+/// Times the gamepad is unplugged: InputPlumber hears of it from the device and from udev, in
+/// either order.
+const UNPLUGS: u32 = 10;
+
 #[derive(Parser)]
 struct Args {
     #[command(flatten)]
@@ -95,6 +99,11 @@ enum Mode {
     /// plays it, closes it and restarts the console; then checks these choices, starts the game
     /// again from home and plays it.
     Import { recording: PathBuf },
+    /// Has the empty console prepare a second drive for games, imports the games of the USB
+    /// drive to it, plays the first one until the harness unplugs the second drive, and
+    /// restarts the console; then chooses the game without its drive, and with it, and plays
+    /// it.
+    GamesDrive { recording: PathBuf },
     /// Installs the Windows game of the USB drive on the empty console, starts it, plays it,
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
     /// starts it again from home and plays it.
@@ -123,7 +132,7 @@ enum Mode {
     /// plays the first game, then the second, then the first again.
     Profiles { recording: PathBuf },
     /// Starts the first game, kills InputPlumber during play, plays on once it is
-    /// back, and goes to home and back.
+    /// back, unplugs the gamepad and plugs it in several times, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
 }
 
@@ -231,6 +240,28 @@ fn drive(machine: Machine, command: Mode) -> Result<Controller> {
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
                 driver.close_game()?;
+                driver.remove_and_import_again()?;
+                driver.restart()?;
+                driver
+            }
+        }
+        Mode::GamesDrive { recording } => {
+            let recording = read(&recording)?;
+            if Driver::is_set_up() {
+                let mut driver = Driver::start(machine)?;
+                driver.choose_game_without_its_drive()?;
+                driver.plug_games_drive_in()?;
+                driver.launch_first_game()?;
+                driver.replay(&recording)?;
+                driver
+            } else {
+                let mut driver = Driver::start_with_drive(machine)?;
+                driver.prepare_games_drive()?;
+                Driver::check_mounts()?;
+                driver.import_games_from_add()?;
+                driver.launch_first_game()?;
+                driver.replay(&recording)?;
+                driver.unplug_games_drive()?;
                 driver.restart()?;
                 driver
             }
@@ -298,6 +329,9 @@ fn drive(machine: Machine, command: Mode) -> Result<Controller> {
             driver.replay(&recording)?;
             driver.kill_input_plumber()?;
             driver.replay(&recording)?;
+            for _ in 0..UNPLUGS {
+                driver.unplug_during_play()?;
+            }
             driver.round_trip()?;
             driver
         }

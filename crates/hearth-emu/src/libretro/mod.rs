@@ -146,6 +146,16 @@ impl<'a> Frame<'a> {
         })
     }
 
+    /// Whether every pixel has the same value.
+    pub fn is_one_colour(&self) -> bool {
+        let pixel = self.format.bytes_per_pixel();
+        let first = &self.pixels[..pixel];
+        self.pixels
+            .chunks(self.pitch)
+            .flat_map(|row| row[..self.width as usize * pixel].chunks_exact(pixel))
+            .all(|other| other == first)
+    }
+
     /// Bytes a frame spans, from its first pixel to the end of its last
     /// row; `None` when the description is inconsistent.
     fn byte_len(format: PixelFormat, width: c_uint, height: c_uint, pitch: usize) -> Option<usize> {
@@ -227,6 +237,25 @@ mod tests {
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 160, 100), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 0, 480), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 0, 160, 480), None);
+    }
+
+    #[test]
+    fn a_frame_of_one_colour_is_told_whatever_its_padding() {
+        let mut pixels = [0xff; 28];
+        pixels[8..10].fill(0);
+        let one_colour = |pixels: &[u8]| {
+            Frame {
+                pixels,
+                width: 4,
+                height: 3,
+                pitch: 10,
+                format: PixelFormat::Rgb565,
+            }
+            .is_one_colour()
+        };
+        assert!(one_colour(&pixels));
+        pixels[27] = 0;
+        assert!(!one_colour(&pixels));
     }
 
     #[test]

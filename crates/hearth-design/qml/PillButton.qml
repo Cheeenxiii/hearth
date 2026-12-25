@@ -12,6 +12,7 @@ Rectangle {
     property alias text: label.text
     property real minWidth: metrics.buttonMinWidth
     property bool focused: false
+    property bool touched: false
     // Whether the button has nothing to do for now, and is greyed.
     property bool held: false
 
@@ -21,6 +22,7 @@ Rectangle {
     transform: Lift {
         target: root
         focused: root.focused
+        touched: root.touched
     }
     color: focused && !held ? Tokens.focusFill : Tokens.stroke
     border.color: Tokens.focusRing

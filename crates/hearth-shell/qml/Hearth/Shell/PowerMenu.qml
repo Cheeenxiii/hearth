@@ -38,6 +38,7 @@ DialogTemplate {
 
     shown: here && shell.powerFocus >= 0
     active: shown && !shell.criticalInFront && !shell.lostDialogOverPowerMenu
+    takesTouch: !shell.layersOverGame
     hints: shell.requestPending ? [] : [
         {
             button: HintBar.Back,
@@ -66,6 +67,8 @@ DialogTemplate {
             model: root.shell.powerRows
 
             delegate: MenuRow {
+                id: row
+
                 required property int index
                 required property int modelData
 
@@ -75,6 +78,15 @@ DialogTemplate {
                 icon: root.icon(modelData)
                 held: root.shell.requestPending
                 focused: index === root.shell.powerFocus
+                touched: tap.pressed
+
+                Tap {
+                    id: tap
+
+                    metrics: root.metrics
+                    enabled: root.takesTouch && root.active
+                    onTapped: point => root.shell.touchTapped(point.id, Shell.PowerRows, row.index)
+                }
             }
         }
     }

@@ -344,6 +344,11 @@ protected:
         m_host.m_controller.keyboardRemoved(id);
     }
 
+    void hearth_shell_v1_primary_touch(std::uint32_t present) override
+    {
+        m_host.m_controller.primaryTouch(present != 0);
+    }
+
     void hearth_shell_v1_display(::hearth_display_v1 *display, std::uint32_t id) override
     {
         m_newDisplays.append(id);

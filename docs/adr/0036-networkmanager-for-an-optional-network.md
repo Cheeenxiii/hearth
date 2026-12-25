@@ -24,7 +24,7 @@ Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by 
 - A network is added as a volatile connection and saved once it works, so a wrong password never leaves a known network behind.
 - The console registers no secret agent. NetworkManager then reports a refused password at once, and nothing asks for one outside a join.
 
-**Proof without radios.** The kernel's `mac80211_hwsim` gives two Wi-Fi radios that hear each other; one runs an access point in a network namespace. A Bluetooth adapter is emulated on the host with [Bumble](https://google.github.io/bumble/) and reaches the guest as a serial port, with a gamepad and headphones in its range. Neither shows range, interference or a driver's faults, which stay in the list of what only real hardware proves.
+**Proof without radios.** The kernel's `mac80211_hwsim` gives two Wi-Fi radios that hear each other; one runs an access point in a network namespace. A Bluetooth adapter is emulated on the host with [Bumble](https://google.github.io/bumble/) and reaches the guest behind a USB serial converter, with a gamepad and headphones in its range. Neither shows range, interference or a driver's faults, which stay in the list of what only real hardware proves.
 
 ## Alternatives rejected
 - iwd with systemd-networkd: smaller, and it reconnects faster after sleep, but it takes two interfaces for one page, and iwd has no polkit. NetworkManager can use iwd later without a change in the shell.
