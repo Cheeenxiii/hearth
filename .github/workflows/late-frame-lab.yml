@@ -34,7 +34,7 @@ jobs:
         with:
           name: vm-inputs
           path: out
-          run-id: 51798918477
+          run-id: 51813856527
           github-token: ${{ github.token }}
       - shell: sh -e {0}
         run: |
@@ -44,7 +44,7 @@ jobs:
       - shell: bash {0}
         run: |
           mkdir -p out/lab
-          python lab/watch-qemu.py out/lab/threads.log > out/lab/watch.err 2>&1 &
+          python lab/watch-qemu.py out/lab/threads.log out/vm/wireless/qmp.sock > out/lab/watch.err 2>&1 &
           end=$((SECONDS + 3300))
           for run in $(seq 14); do
             [ $SECONDS -gt $end ] && break

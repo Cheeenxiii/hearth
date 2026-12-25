@@ -1,9 +1,13 @@
 """Records once a second what the main thread of QEMU and its virtual CPUs do, and takes the
 stacks of all threads when one of them is stuck for a second, or the main thread busy."""
 import glob
+import json
 import os
+import re
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 out = open(sys.argv[1], "w", buffering=1)
@@ -62,6 +66,43 @@ def dump(pid, reasons):
     out.write(f"--- took {time.time() - now:.2f} s\n")
 
 
+class Monitor(threading.Thread):
+    """Asks QEMU every few seconds what each virtual CPU runs, whenever the harness leaves
+    its monitor free."""
+
+    def run(self):
+        while True:
+            try:
+                self.follow()
+            except (OSError, ValueError) as error:
+                out.write(f"monitor: {error!r}\n")
+            time.sleep(4)
+
+    def follow(self):
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(5)
+            link.connect(SOCKET)
+            lines = link.makefile("rw")
+            lines.readline()
+
+            def ask(command, **arguments):
+                lines.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
+                lines.flush()
+                while True:
+                    answer = json.loads(lines.readline())
+                    if "return" in answer or "error" in answer:
+                        return answer.get("return", answer)
+
+            ask("qmp_capabilities")
+            for _ in range(3):
+                text = str(ask("human-monitor-command", **{"command-line": "info registers -a"}))
+                found = re.findall(r"RIP=(\w+) RFL=(\w+)|RSP=(\w+)|CPL=(\d)|HLT=(\d)", text)
+                out.write(f"rip {time.time():.3f} " + " ".join("".join(f) for f in found) + "\n")
+                time.sleep(0.05)
+
+
+SOCKET = sys.argv[2]
+Monitor(daemon=True).start()
 subprocess.run(["mount", "-t", "debugfs", "none", "/sys/kernel/debug"], check=False)
 pid, before, stuck, busy, dumps, last_dump, last_line = None, {}, {}, 0, 0, 0, 0
 while True:
@@ -74,7 +115,8 @@ while True:
         continue
     if len(cpus) < 2:
         for task in glob.glob(f"/proc/{pid}/task/*"):
-            if KVM_RUN in read(f"{task}/syscall"):
+            running = KVM_RUN in read(f"{task}/syscall")
+            if running and "vhost" not in read(f"{task}/stack"):
                 cpus.add(int(task.rsplit("/", 1)[1]))
     reasons, line = [], []
     for tid in [pid, *sorted(cpus)]:
