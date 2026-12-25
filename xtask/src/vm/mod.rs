@@ -422,6 +422,8 @@ struct Summary<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     sound: Option<&'a Sound>,
     usage: &'a Usage,
+    /// Tells a slow runner from a slow Hearth: those of CI are not all the same.
+    host_processor: Option<&'a str>,
     passed: bool,
     failure: Option<String>,
 }
@@ -692,10 +694,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .collect::<Vec<_>>()
             .join(" "),
     };
+    let processor = host_processor();
     println!(
-        "booting {} as {description} with {} ({}s timeout), results in {}",
+        "booting {} as {description} with {} on {} ({}s timeout), results in {}",
         image.display(),
         accel.name(),
+        processor.as_deref().unwrap_or("an unnamed processor"),
         timeout.as_secs(),
         results.0.display()
     );
@@ -895,6 +899,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         play: args.scenario.plays().then_some(&observations.play),
         sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
         usage: &observations.usage,
+        host_processor: processor.as_deref(),
         passed: failure.is_none(),
         failure,
     };
@@ -906,6 +911,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     .with_context(|| format!("failed to write {}", summary_path.display()))?;
     report(&summary, excerpt, &results.0)?;
     Ok(power_cuts.len() as u32)
+}
+
+/// The model of the host's processor, which Linux does not name on every architecture.
+fn host_processor() -> Option<String> {
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").ok()?;
+    let (_, model) = cpuinfo
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.trim() == "model name")?;
+    Some(model.trim().to_owned())
 }
 
 /// Records the guest journal until the scenario is decided, QEMU exits or `timeout`
