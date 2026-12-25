@@ -6,8 +6,9 @@ ACTION=="remove", GOTO="hearth_gpu_end"
 SUBSYSTEM!="drm", GOTO="hearth_gpu_end"
 ENV{DEVTYPE}!="drm_connector", GOTO="hearth_gpu_end"
 
-# The firmware's framebuffer, which goes when the driver of the card loads.
-DRIVERS=="simple-framebuffer", GOTO="hearth_gpu_end"
+# The firmware's framebuffer goes when the driver of the card that shows it loads. Until
+# then, neither it nor another card, as that of the processor, is the one to wait for.
+TEST=="/sys/bus/platform/drivers/simple-framebuffer/simple-framebuffer.0", GOTO="hearth_gpu_end"
 
 TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/hearth/gpu"
 

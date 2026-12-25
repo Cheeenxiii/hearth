@@ -339,7 +339,7 @@ impl Drm {
 
     fn udev_event(&mut self, hearth: &mut Hearth, event: UdevEvent) {
         match event {
-            UdevEvent::Added { .. } => self.leave_lost_gpu(hearth),
+            UdevEvent::Added { .. } => {}
             UdevEvent::Changed { device_id } => {
                 if device_id == self.node.dev_id() {
                     self.scan_connectors(hearth);
@@ -348,26 +348,39 @@ impl Drm {
             UdevEvent::Removed { device_id } => {
                 if device_id == self.node.dev_id() {
                     self.gpu_removed(hearth);
-                    self.leave_lost_gpu(hearth);
                 }
             }
         }
+        self.leave_dark_gpu(hearth);
     }
 
-    /// Ends the process if its GPU went and there is one to open, as when a driver takes the
-    /// place of the firmware's framebuffer late. The next process opens it, and clients start
-    /// again with it: those that run draw with the GPU they were told of (ADR 0080).
-    fn leave_lost_gpu(&self, hearth: &Hearth) {
-        if self.gpu.is_some() {
+    /// Ends the process if it shows nothing and another GPU is the one to open, as when a
+    /// driver takes the place of the firmware's framebuffer late. The next process opens it,
+    /// and clients start again with it: those that run draw with the GPU they were told of
+    /// (ADR 0080).
+    fn leave_dark_gpu(&self, hearth: &Hearth) {
+        if self
+            .gpu
+            .as_ref()
+            .is_some_and(|gpu| !gpu.connected.is_empty())
+        {
             return;
         }
-        match display_gpu(&self.session.seat()) {
-            Ok(gpu) => {
-                tracing::warn!(device = %gpu.display(), "the displays are on another GPU now");
+        match self.gpu_to_open() {
+            Ok(Some(path)) => {
+                tracing::warn!(device = %path.display(), "no display here, leaving for another GPU");
                 hearth.stop();
             }
+            Ok(None) => {}
             Err(error) => tracing::info!("no GPU to open: {error:#}"),
         }
+    }
+
+    /// The GPU that drives the displays, unless it is the open one.
+    fn gpu_to_open(&self) -> anyhow::Result<Option<PathBuf>> {
+        let path = display_gpu(&self.session.seat())?;
+        let is_open = self.gpu.is_some() && DrmNode::from_path(&path)? == self.node;
+        Ok((!is_open).then_some(path))
     }
 
     fn session_event(&mut self, hearth: &mut Hearth, event: SessionEvent) {
