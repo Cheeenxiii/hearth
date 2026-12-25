@@ -256,7 +256,8 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
                 driver
             } else {
                 let mut driver = Driver::start_with_drive(handheld)?;
-                driver.import_games()?;
+                driver.import_beside_a_game_that_asks()?;
+                driver.answer_the_game_that_asks()?;
                 driver.launch_first_windows_game()?;
                 driver.replay(&recording)?;
                 driver.round_trip_with_pictures()?;

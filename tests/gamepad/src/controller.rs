@@ -19,6 +19,8 @@ use crate::xpad::Pad;
 const PRESS_TIME: Duration = Duration::from_millis(100);
 /// How long a hold lasts: more than the 500 ms after which the shell opens the menu.
 const HOLD_TIME: Duration = Duration::from_secs(1);
+/// A stick at the end of its travel.
+const STICK_END: i32 = i16::MAX as i32;
 
 /// The bits of a file's mode that are for neither its owner nor its group.
 const EVERYONE: u32 = 0o007;
@@ -146,6 +148,20 @@ impl Controller {
 
     pub fn hold(&mut self, press: Press) -> Result<()> {
         self.press_for(press, HOLD_TIME)
+    }
+
+    /// Pushes the left stick to the right for `length`, and lets go of it.
+    pub fn push_right(&mut self, length: Duration) -> Result<()> {
+        for (value, pause) in [(STICK_END, length), (0, PRESS_TIME)] {
+            self.pad.apply(&InputEvent::new(
+                EventType::ABSOLUTE.0,
+                AbsoluteAxisCode::ABS_X.0,
+                value,
+            ));
+            self.send()?;
+            thread::sleep(pause);
+        }
+        Ok(())
     }
 
     fn press_for(&mut self, press: Press, length: Duration) -> Result<()> {
