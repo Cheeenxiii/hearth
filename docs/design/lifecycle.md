@@ -22,9 +22,10 @@ Rules that hold for every moment below:
 | Element | Value |
 |---|---|
 | Background | `bgBase`, full output, every output |
-| Wordmark | The [Wordmark](design-system.md#components) (the word "Hearth", `wordmarkSize`, `textPrimary`), centred horizontally and vertically on each output, after panel orientation is applied |
+| Wordmark | The [Wordmark](design-system.md#components), its H `bootLogoSize` high, centred horizontally and vertically on each output, after panel orientation is applied |
+| Movement | The flame catches in the arch of the H, alone and larger in the middle, and rises; its light shows the H, which takes its place in the name, then the letters. It lasts 2.2 s, after which the flame burns gently until the first screen. With reduced motion, the whole logo shows at once, still |
 | Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
-| Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and the wordmark is never held |
+| Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and neither the wordmark nor its movement is ever held |
 | Exit | The shell cross-fades the first screen over it in `durationSlow`, on each output separately |
 | Sound | `boot` (677 ms) starts with the first frame of the first screen, whichever screen it is (home, first boot, installer), only on the first screen after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
 
@@ -171,8 +172,8 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 **Sequence**, on `PrepareForShutdown(true)`:
 
 1. If a game is open: `Pause()` (writes its save; 2 s at most), then stop its unit.
-2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows.
-3. The shell releases its delay inhibitor. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows. The light leaves the letters and gathers in the H, the flame falls to its embers, leaps once and goes out, in 1.3 s; then all is `bgBase`. With reduced motion, the logo stays, still.
+3. The shell releases its delay inhibitor as soon as the scene covers every output, without waiting for the flame. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 4. The session stops and the kernel's screen shows: dark, or where the driver reused the firmware's framebuffer, possibly the firmware's logo (unverified). Power off: the machine powers off. Restart: the screen stays so until the firmware takes over, then [Boot](#boot) runs.
 
 **Given up**, on `PrepareForShutdown(false)`: the shell takes its delay inhibitor again and Home shows, or the step of a [first boot](#first-boot) that is not done. A game that was not stopped yet is suspended.
