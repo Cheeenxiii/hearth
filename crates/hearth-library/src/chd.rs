@@ -27,6 +27,10 @@ use crate::package::{self, PackageError};
 /// The program, where the image installs it.
 pub const DISC_READER: &str = "/usr/bin/hearth-disc";
 
+/// The argument it is started with, by which a program that does more than read discs knows
+/// what is asked of it.
+pub const READ_DISC: &str = "read-disc";
+
 /// The most memory it takes, in bytes. The map of the largest disc has 25 MB.
 const MEMORY: u64 = 256 << 20;
 
@@ -72,6 +76,7 @@ impl DiscReader<'_> {
 
     fn run(self, file: File) -> io::Result<Output> {
         let mut program = Command::new(self.program)
+            .arg(READ_DISC)
             .stdin(file)
             .stdout(Stdio::piped())
             .spawn()?;
@@ -85,7 +90,8 @@ impl DiscReader<'_> {
     }
 }
 
-/// The program `hearth-disc`: writes the console of the disc in the CHD file that is its
+/// The program `hearth-disc`, or another in its place when it is started with
+/// [`READ_DISC`], which calls this first since it limits the whole process: writes the console of the disc in the CHD file that is its
 /// standard input, or nothing for a disc of none known.
 pub fn read_disc() -> ExitCode {
     match limit().map_err(package::from_io).and_then(|()| tell()) {

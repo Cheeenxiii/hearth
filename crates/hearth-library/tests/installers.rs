@@ -486,3 +486,28 @@ fn only_what_installs_a_game_is_offered() -> TestResult {
     assert_eq!(runs.load(Ordering::Relaxed), 0);
     Ok(())
 }
+
+#[test]
+fn an_installer_is_known_by_the_id_of_the_game_it_installs() -> TestResult {
+    let console = Console::new(|run, _| lay_down(run))?;
+    console.put(&[
+        ("setup_quest.exe", &inno_setup()),
+        ("setup_quest-1.bin", b"its data"),
+        ("setup_other-1.bin", b"another game's"),
+    ])?;
+    let found = console.scan()?;
+    let [installer] = &found.games[..] else {
+        return Err(format!("{found:?}").into());
+    };
+    let names: Vec<_> = installer
+        .sources()
+        .into_iter()
+        .filter_map(Path::file_name)
+        .collect();
+    assert_eq!(names, ["setup_quest.exe", "setup_quest-1.bin"]);
+    let id = installer
+        .id(|file| file.digest(&Interrupt::new()))
+        .map_err(|reason| format!("{reason:?}"))?;
+    assert_eq!(console.install()?.id, id);
+    Ok(())
+}

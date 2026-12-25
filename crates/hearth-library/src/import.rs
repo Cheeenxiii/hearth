@@ -29,10 +29,11 @@ use tracing::{error, info, warn};
 use crate::catalog::Catalog;
 use crate::cover::{ArtFormat, PARTIAL_COVER};
 use crate::discs;
+use crate::files::At;
 use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
-use crate::package::{self, Archive, Package, PackageError};
+use crate::package::{self, Archive, PackageError};
 use crate::places::{Place, Root};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 
@@ -336,24 +337,15 @@ impl Library {
             .path
             .join(format!("game.{}", candidate.format.extension));
         let mut destination = File::create_new(game_file)?;
-        let mut copy_from =
-            |file: &mut dyn Read, size| copy(file, &mut destination, size, interrupt, progress);
-        let copied = match (&candidate.source, &mut archive) {
-            (
-                Source::ZipEntry { entry: game, .. }
-                | Source::Package {
-                    package: Package { game, .. },
-                    ..
-                },
-                Some(archive),
-            ) => archive
-                .by_index(game.index)
-                .map_err(|error| package::from_zip(error).into())
-                .and_then(|mut file| copy_from(&mut file, game.size)),
-            _ => File::open(source)
-                .map_err(CopyFailure::Read)
-                .and_then(|mut file| copy_from(&mut file, candidate.size())),
-        }
+        let (at, size) = candidate.content();
+        let copied = copy_from(
+            &at,
+            size,
+            archive.as_mut(),
+            &mut destination,
+            interrupt,
+            progress,
+        )
         .map_err(fail)?;
         destination
             .set_modified(added)
@@ -651,6 +643,31 @@ impl CopyFailure {
             }
             Self::Write(error) => Failure::Library(error.into()),
             Self::Library(error) => Failure::Library(error),
+        }
+    }
+}
+
+/// Copies the file at `at`, of `size` bytes, as [`copy`] does. An entry is one of `archive`.
+pub(crate) fn copy_from(
+    at: &At,
+    size: u64,
+    archive: Option<&mut Archive>,
+    destination: &mut dyn Write,
+    interrupt: &Interrupt,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Copied, CopyFailure> {
+    match (at, archive) {
+        (At::File(path), _) => {
+            let mut source = File::open(path).map_err(CopyFailure::Read)?;
+            copy(&mut source, destination, size, interrupt, progress)
+        }
+        (At::Entry(index), Some(archive)) => {
+            let mut source = archive.by_index(*index).map_err(package::from_zip)?;
+            copy(&mut source, destination, size, interrupt, progress)
+        }
+        (At::Entry(_), None) => Err(CopyFailure::Damaged),
+        (At::Written(text), _) => {
+            copy(&mut text.as_bytes(), destination, size, interrupt, progress)
         }
     }
 }
