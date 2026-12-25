@@ -209,9 +209,9 @@ const MACHINE_FIT_PICTURES: [&str; 3] = ["import", "refused", "too-slow"];
 /// The pictures it asks for in the profiles scenario that show each another screen.
 const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
 
-/// The pictures it asks for in the native game scenario that show each another screen.
-const NATIVE_GAME_PICTURES: [&str; 6] = [
-    "recipes",
+/// The pictures it asks for in the native game scenario that show each another screen. That of
+/// the recipes of the drive differs from the page of one by a few words and a button only.
+const NATIVE_GAME_PICTURES: [&str; 5] = [
     "recipe",
     "home-installed",
     "profile-pictures",
