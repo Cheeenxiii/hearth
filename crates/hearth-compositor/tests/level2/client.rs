@@ -989,6 +989,17 @@ impl Client {
         Ok(buffer)
     }
 
+    /// Asks for a pool of shared memory to have `size` bytes.
+    pub fn resize_pool(&self, size: i32) -> anyhow::Result<()> {
+        let file = File::from(memfd_create("hearth-level2", MemfdFlags::CLOEXEC)?);
+        file.set_len(4)?;
+        self.globals
+            .shm
+            .create_pool(file.as_fd(), 4, &self.queue.handle(), ())
+            .resize(size);
+        Ok(())
+    }
+
     /// Creates a surface without a role.
     pub fn create_surface(&self) -> wl_surface::WlSurface {
         self.globals

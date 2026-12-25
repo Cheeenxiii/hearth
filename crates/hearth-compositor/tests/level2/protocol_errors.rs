@@ -3,7 +3,7 @@
 
 use anyhow::ensure;
 use wayland_client::backend::protocol::ProtocolError;
-use wayland_client::protocol::wl_subsurface;
+use wayland_client::protocol::{wl_shm, wl_subsurface};
 
 use crate::client::{ButtonLabels, Client, Role, WindowSpec};
 use crate::harness::Compositor;
@@ -242,4 +242,18 @@ fn a_subsurface_is_not_placed_above_itself() -> anyhow::Result<()> {
         wl_subsurface::Error::BadSurface as u32,
     )?;
     shell.roundtrip()
+}
+
+#[test]
+fn a_pool_of_shared_memory_is_never_resized_to_nothing() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    for size in [0, -1] {
+        let mut game = connect_game(&mut shell, "ds")?;
+        game.client.resize_pool(size)?;
+        let error = game.client.expect_protocol_error()?;
+        ensure_error(&error, "wl_shm_pool", wl_shm::Error::InvalidFd as u32)?;
+        shell.roundtrip()?;
+    }
+    Ok(())
 }

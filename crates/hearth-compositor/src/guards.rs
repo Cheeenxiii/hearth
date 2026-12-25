@@ -3,9 +3,12 @@
 //! them.
 
 use smithay::reexports::wayland_server::backend::ClientId;
+use smithay::reexports::wayland_server::protocol::wl_shm;
+use smithay::reexports::wayland_server::protocol::wl_shm_pool::{self, WlShmPool};
 use smithay::reexports::wayland_server::protocol::wl_subsurface::{self, WlSubsurface};
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 use smithay::wayland::compositor::{CompositorState, SubsurfaceUserData};
+use smithay::wayland::shm::{ShmPoolUserData, ShmState};
 
 use crate::state::State;
 
@@ -42,6 +45,28 @@ impl Dispatch<WlSubsurface, SubsurfaceUserData> for State {
     ) {
         <CompositorState as Dispatch<WlSubsurface, SubsurfaceUserData, Self>>::destroyed(
             state, client, subsurface, data,
+        );
+    }
+}
+
+impl Dispatch<WlShmPool, ShmPoolUserData> for State {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        pool: &WlShmPool,
+        request: wl_shm_pool::Request,
+        data: &ShmPoolUserData,
+        display: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm_pool::Request::Resize { size } = request
+            && size <= 0
+        {
+            pool.post_error(wl_shm::Error::InvalidFd, "a pool is never empty");
+            return;
+        }
+        <ShmState as Dispatch<WlShmPool, ShmPoolUserData, Self>>::request(
+            state, client, pool, request, data, display, data_init,
         );
     }
 }
