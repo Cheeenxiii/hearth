@@ -226,7 +226,9 @@ impl Assembler {
             Codec::Av1 => av1::join(parts),
         }?;
         self.next = Some(self.base);
-        self.asked = None;
+        if whole {
+            self.asked = None;
+        }
         Some((data, whole, time))
     }
 
@@ -259,13 +261,12 @@ impl Assembler {
 
     /// When [`Assembler::asks`] may change its mind.
     pub fn wake(&self) -> Option<Instant> {
-        // When the picture that is awaited, or the whole one that started to come, is overdue.
-        let overdue = self
-            .next
-            .or_else(|| self.starts().next())
-            .and_then(|first| self.overdue(first));
         let again = self.asked.map(|asked| asked + ASKING);
-        overdue.max(again)
+        match self.next.or_else(|| self.starts().next()) {
+            // The picture that is awaited, or the whole one that started to come.
+            Some(first) => Some(self.overdue(first)?).max(again),
+            None => again,
+        }
     }
 
     /// Until when the picture that starts with `first` may miss a part.
