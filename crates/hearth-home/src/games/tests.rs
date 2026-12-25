@@ -114,6 +114,49 @@ fn rot(path: &Path) -> TestResult {
     Ok(())
 }
 
+/// A directory beside this program: that of temporary files may be in memory.
+fn on_disk() -> TestResult<tempfile::TempDir> {
+    let program = std::env::current_exe()?;
+    Ok(tempfile::tempdir_in(
+        program.parent().ok_or("no directory")?,
+    )?)
+}
+
+/// Bytes that this thread read from a disk, not from the memory.
+fn read_from_disk() -> TestResult<u64> {
+    let counts = fs::read_to_string("/proc/thread-self/io")?;
+    let read = counts
+        .lines()
+        .find_map(|line| line.strip_prefix("read_bytes: "));
+    Ok(read.ok_or("no count")?.parse()?)
+}
+
+#[test]
+fn a_file_is_on_the_disk_once_received_and_verified_from_there() -> TestResult {
+    let data = on_disk()?;
+    let games = Games::open(data.path())?;
+    let bytes = vec![7; 4 << 20];
+    let size = bytes.len() as u64;
+    let quest = offer("Quest", &[("a.bin", file(&bytes))])?;
+    let key = quest.key();
+    let transfer = accepted(games.offer(&quest, Purpose::Kept)?)?;
+    send(&transfer, &[("a.bin", &bytes)])?;
+
+    // Only what is written leaves the memory.
+    let staging = data.path().join("incoming/games").join(incoming_name(&key));
+    let received = fs::File::open(staging.join("a.bin"))?;
+    rustix::fs::fadvise(&received, 0, None, rustix::fs::Advice::DontNeed)?;
+    let before = read_from_disk()?;
+    Digest::of_reader(received)?;
+    assert!(read_from_disk()? - before >= size);
+
+    assert_eq!(transfer.commit()?, Commit::Stored);
+    let before = read_from_disk()?;
+    assert!(games.verify(&key)?);
+    assert!(read_from_disk()? - before >= size);
+    Ok(())
+}
+
 #[test]
 fn a_game_is_laid_down_as_it_came() -> TestResult {
     let data = tempfile::tempdir()?;

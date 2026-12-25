@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use hearth_save::{Contents, Digest, Entry};
-use rustix::fs::{CWD, Mode, OFlags, openat};
+use rustix::fs::{Advice, CWD, Mode, OFlags, fadvise, openat};
 use tracing::warn;
 
 use crate::disk;
@@ -120,8 +120,23 @@ pub(super) fn date(metadata: &Metadata) -> u64 {
 
 /// Whether the file at `path` below `root` has these bytes. One that cannot be read has not.
 pub(super) fn has_digest(root: &Path, path: &str, digest: Digest, size: u64) -> bool {
-    match open(root, path, OFlags::RDONLY).and_then(Digest::of_reader) {
-        Ok(found) if found == (digest, size) => true,
+    is_right(root, path, open(root, path, OFlags::RDONLY), (digest, size))
+}
+
+/// The same of the bytes that are on the disk, whatever the memory holds of them.
+fn has_digest_on_disk(root: &Path, path: &str, digest: Digest, size: u64) -> bool {
+    let file = open(root, path, OFlags::RDONLY).and_then(|file| {
+        // What is not written yet would stay in memory.
+        file.sync_all()?;
+        fadvise(&file, 0, None, Advice::DontNeed)?;
+        Ok(file)
+    });
+    is_right(root, path, file, (digest, size))
+}
+
+fn is_right(root: &Path, path: &str, file: io::Result<File>, expected: (Digest, u64)) -> bool {
+    match file.and_then(Digest::of_reader) {
+        Ok(found) if found == expected => true,
         Ok(_) => {
             warn!(root = %root.display(), path, "a file does not have its digest");
             false
@@ -133,8 +148,9 @@ pub(super) fn has_digest(root: &Path, path: &str, digest: Digest, size: u64) -> 
     }
 }
 
-/// Whether everything of the game is there with its digest. Reads all of it.
+/// Whether everything of the game is there with its digest. Reads all of it from
+/// the disk.
 pub(super) fn is_intact(root: &Path, contents: &Contents) -> bool {
     has_directories(root, contents)
-        && files(contents).all(|(path, digest, size)| has_digest(root, path, digest, size))
+        && files(contents).all(|(path, digest, size)| has_digest_on_disk(root, path, digest, size))
 }

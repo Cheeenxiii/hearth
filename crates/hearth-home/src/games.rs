@@ -22,8 +22,8 @@
 //! 3. Its files are received, each under its own name. *Cut here*, each goes on from its
 //!    length. Its digest is not known, nor is it certain that all its bytes reached the disk,
 //!    so it is read again whole at step 4.
-//! 4. Every file is read for its digest, when it is whole or at the end. One that has another
-//!    is deleted, to be sent again.
+//! 4. Every file is read for its digest and synced, when it is whole or at the end. One that
+//!    has another digest, or could not be written, is deleted, to be sent again.
 //! 5. The file system is synced, then `hearth.json` is replaced by one with the date of each
 //!    file. *Cut here*, the next transfer finds every file there and does step 4 again.
 //! 6. The directory is renamed into `games/`, and that is synced. *Cut here*, it is in one
@@ -409,7 +409,7 @@ impl Games {
         Ok(Answer::Accepted(Box::new(transfer)))
     }
 
-    /// Reads every file of a game, and says whether each has its digest. If not, the game is
+    /// Reads every file of a game from the disk, and says whether each has its digest. If not, the game is
     /// no longer offered.
     pub fn verify(&self, key: &GameKey) -> Result<bool> {
         let stored = self.stored(key)?;

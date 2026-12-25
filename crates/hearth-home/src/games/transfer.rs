@@ -59,7 +59,8 @@ struct Progress {
 pub struct Transfer {
     claim: Claim,
     root: PathBuf,
-    /// Opened before anything is written, so that `syncfs` tells of every write that failed.
+    /// Of the file system to sync once every file came. Before Linux 5.8, that does not tell of
+    /// a write that failed: each file is synced for itself too.
     directory: File,
     record: GameRecord,
     files: Files,
@@ -164,7 +165,7 @@ impl Transfer {
         Ok(file)
     }
 
-    /// Reads a file that came whole, and puts it in its other places. One with other bytes
+    /// Reads a file that came whole, syncs it, and puts it in its other places. One with other bytes
     /// than announced is deleted, to be sent again from its start.
     pub fn received(&self, digest: &Digest) -> Result<()> {
         let awaited = self.files.get(digest).ok_or(Error::NoSuchFile)?;
@@ -181,11 +182,15 @@ impl Transfer {
             return Err(Error::Offset(missing.offset));
         }
         if !tree::has_digest(&self.root, &awaited.path, *digest, awaited.size) {
-            tree::remove_file(&self.root.join(&awaited.path))?;
-            if let Some(progress) = lock(&self.progress).as_mut() {
-                progress.begun.remove(digest);
-            }
+            self.drop_file(digest, awaited)?;
             return Err(Error::WrongDigest);
+        }
+        let synced =
+            tree::open(&self.root, &awaited.path, OFlags::RDONLY).and_then(|file| file.sync_all());
+        if let Err(error) = synced {
+            // Linux tells of a failed write once, then takes the file for written.
+            self.drop_file(digest, awaited)?;
+            return Err(error.into());
         }
         let path = self.root.join(&awaited.path);
         for copy in &awaited.copies {
@@ -198,6 +203,15 @@ impl Transfer {
         self.claim
             .owed
             .forget(paths.map(|path| self.root.join(path)));
+        Ok(())
+    }
+
+    /// Deletes a file that came, to be sent again from its start.
+    fn drop_file(&self, digest: &Digest, awaited: &Awaited) -> io::Result<()> {
+        tree::remove_file(&self.root.join(&awaited.path))?;
+        if let Some(progress) = lock(&self.progress).as_mut() {
+            progress.begun.remove(digest);
+        }
         Ok(())
     }
 
@@ -368,7 +382,9 @@ fn copy_to(from: &Path, to: &Path) -> io::Result<()> {
         tree::remove_file(to)?;
     }
     if fs::hard_link(from, to).is_err() {
-        io::copy(&mut File::open(from)?, &mut File::create_new(to)?)?;
+        let mut copy = File::create_new(to)?;
+        io::copy(&mut File::open(from)?, &mut copy)?;
+        copy.sync_all()?;
     }
     Ok(())
 }
