@@ -19,7 +19,7 @@ const MAX_DELAY: Duration = Duration::from_secs(1);
 
 /// The power cuts of a run, at most one in each boot.
 pub struct PowerCuts {
-    /// Size in bytes of the update being applied.
+    /// Size in bytes of what the update being applied writes to the disk.
     update_size: u64,
     left: u32,
     /// Boot in which the latest cut was armed.

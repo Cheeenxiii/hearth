@@ -1,6 +1,6 @@
 # The image for 64-bit ARM, built on an ARM machine and started in a VM (ADR 0050).
 # No merge waits for it: these runners have no KVM, so everything the VM does is
-# emulated.
+# emulated. The workflow `release` calls it to build a version and start it.
 name: image-arm64
 
 on:
@@ -14,12 +14,18 @@ on:
       - xtask/src/machines/**
       - docs/arm-machines.md
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to build, whose files the artifact release-arm64 holds
+        type: string
+        required: true
   # For the changes of what both images share.
   schedule:
     - cron: "17 5 * * *"
 
 concurrency:
-  group: image-arm64-${{ github.ref }}
+  group: image-arm64-${{ inputs.version }}${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -66,8 +72,17 @@ jobs:
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
       - name: The console starts on a 1080p TV
         run: target/debug/xtask vm --twin tv-1080p --cpus 4
+      - name: Get the key of the release
+        if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-key
+          path: out/release-key
       - name: Build an update
-        run: cargo --locked xtask update 999.0.0 --workspace-dir "$RUNNER_TEMP/mkosi"
+        env:
+          VERSION: ${{ inputs.version || '999.0.0' }}
+          KEYRING: ${{ inputs.version && 'out/release-key/update.pgp' }}
+        run: cargo --locked xtask update "$VERSION" ${KEYRING:+--update-keyring "$KEYRING"} --workspace-dir "$RUNNER_TEMP/mkosi"
       - name: Build the virtual gamepad
         run: |
           cargo build --package hearth-test-gamepad --release --locked
@@ -76,6 +91,22 @@ jobs:
         run: tests/u-boot/build.sh
       - name: The previous version is back after an update that does not start, through U-Boot
         run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --payload out/payload --u-boot out/u-boot/flash.bin --cpus 4 --timeout 3600
+      - name: The release starts on a 1080p TV
+        if: ${{ inputs.version }}
+        run: target/debug/xtask vm --twin tv-1080p --label release --image out/image/update/hearth.raw --cpus 4
+      - name: Pack the release
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: target/debug/xtask release pack "$VERSION"
+      - name: Upload the release
+        if: ${{ inputs.version }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-arm64
+          path: out/release
+          compression-level: 0
+          retention-days: 1
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -231,7 +231,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rescue
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => &[],
+        | Scenario::NoSession
+        | Scenario::SelfTest => &[],
     }
 }
 
@@ -949,7 +950,11 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
+        Scenario::Boot
+        | Scenario::Rescue
+        | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
+        | Scenario::SelfTest => {}
         Scenario::Services => credentials.extend([
             Credential::new(
                 format!("systemd.extra-unit.{SOUND_CARD_SERVICE}"),
@@ -1296,7 +1301,8 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession => {}
+        | Scenario::NoSession
+        | Scenario::SelfTest => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");
