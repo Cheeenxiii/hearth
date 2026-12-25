@@ -29,7 +29,8 @@ const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// Time the engine has to load its content and report ready.
 const START_TIMEOUT_USEC: u64 = 60_000_000;
 
-/// Time the engine has to write its save after SIGTERM before systemd kills the unit.
+/// Time the engine has after SIGTERM before systemd kills the unit, unless it asks for more to
+/// write its save.
 const STOP_TIMEOUT_USEC: u64 = 5_000_000;
 
 /// SIGKILL, for an engine that asks systemd to watch it (`WATCHDOG_USEC=`) and stops sending

@@ -479,13 +479,15 @@ The shell drives game units through the `hearth-games` library.
 
 The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
 since the default action does not apply to PID 1, and reaps any process it
-starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
-status 0. It does the same by itself when the game turns its console off, as a
-Nintendo DS game can, or goes back to the console's menu, as a Nintendo 3DS game
-can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where closing the game
-leads. A core that fails must crash instead, so that the
-player is told. It sends `STOPPING=1` before every exit that writes a
-save.
+starts. On SIGTERM it ends the game, sends `STOPPING=1`, then
+`EXTEND_TIMEOUT_USEC=` with one minute, writes its save and exits with status 0.
+The time is for the storage, which may first have to take everything else that
+is pending on it, such as a game being imported; without it, systemd kills the
+unit 5 s after the stop. The engine does the same by itself when the game turns
+its console off, as a Nintendo DS game can, or goes back to the console's menu,
+as a Nintendo 3DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back
+where closing the game leads. A core that fails must crash instead, so that the
+player is told. It sends both before every exit that writes a save.
 
 An engine that can tell that it still runs asks systemd to watch it: with
 `READY=1` it sends `WATCHDOG_USEC=<microseconds>`, then `WATCHDOG=1` from its
