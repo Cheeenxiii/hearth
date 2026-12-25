@@ -1,0 +1,31 @@
+# The merge queue tests an entry on a branch of its own. When the entry leaves, or is
+# tested again because one ahead left, the queue deletes that branch, but GitHub lets
+# its runs go on. The queue no longer waits for them, so they stop here and leave their
+# runners to the others.
+name: Queue
+
+on: delete
+
+permissions:
+  actions: write
+
+jobs:
+  stop:
+    name: Stop the runs of a deleted branch
+    if: ${{ startsWith(github.event.ref, 'gh-readonly-queue/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          BRANCH: ${{ github.event.ref }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        # The same entry can come back on a branch of the same name: only what is older
+        # than the deletion is stopped. A run may also end before it is cancelled.
+        run: |
+          deleted=$(gh run view "$GITHUB_RUN_ID" --json createdAt --jq .createdAt)
+          runs=$(gh run list --branch "$BRANCH" --json databaseId,status,createdAt \
+            --jq ".[] | select(.status != \"completed\" and .createdAt < \"$deleted\") | .databaseId")
+          for run in $runs; do
+            gh run cancel "$run" || [ "$(gh run view "$run" --json status --jq .status)" = completed ]
+          done
