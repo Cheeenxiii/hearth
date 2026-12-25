@@ -84,14 +84,18 @@ impl Snapshot {
             .map(|(_, data)| data.as_slice())
     }
 
-    /// Sets `medium` to `data`; returns whether that changed anything.
-    /// Reuses the existing allocation: this runs every frame.
-    pub fn update(&mut self, medium: Medium, data: &[u8]) -> bool {
+    /// Sets `medium` to `data`, followed by what it held past that, up to
+    /// `kept` bytes in all; returns whether that changed anything. Reuses the
+    /// existing allocation: this runs every frame.
+    pub fn update(&mut self, medium: Medium, data: &[u8], kept: usize) -> bool {
         match self.media.iter_mut().find(|(m, _)| *m == medium) {
-            Some((_, stored)) if stored.as_slice() == data => false,
             Some((_, stored)) => {
-                stored.clear();
-                stored.extend_from_slice(data);
+                let len = data.len().max(kept.min(stored.len()));
+                if stored.len() == len && stored[..data.len()] == *data {
+                    return false;
+                }
+                stored.resize(len, 0);
+                stored[..data.len()].copy_from_slice(data);
                 true
             }
             None => {
@@ -143,7 +147,7 @@ impl Snapshot {
             let len = reader.u64()?;
             let data = reader.take(usize::try_from(len).map_err(|_| DecodeError::TRUNCATED)?)?;
             let medium = Medium::from_kind(kind).ok_or(DecodeError::UnknownMedium(kind))?;
-            snapshot.update(medium, data);
+            snapshot.update(medium, data, 0);
         }
         if !reader.0.is_empty() {
             return Err(DecodeError::Damaged("trailing bytes"));
@@ -337,9 +341,9 @@ mod tests {
 
     fn snapshot(save_ram: &[u8], rtc: Option<&[u8]>) -> Snapshot {
         let mut snapshot = Snapshot::default();
-        snapshot.update(Medium::SaveRam, save_ram);
+        snapshot.update(Medium::SaveRam, save_ram, 0);
         if let Some(rtc) = rtc {
-            snapshot.update(Medium::Rtc, rtc);
+            snapshot.update(Medium::Rtc, rtc, 0);
         }
         snapshot
     }
