@@ -20,6 +20,14 @@ const SCHEMA: i64 = 1;
 ///
 /// A row of `files` says that the file is in its place, synced. `is_damaged` is set when it
 /// was found otherwise since: the next console that offers it sends it again.
+///
+/// The texts of `looks`, `favourites`, `layouts`, `statements` and `listed` are the values that
+/// devices give each other, as JSON.
+///
+/// `home` has one row: the console that the service was paired with first, the digest of its
+/// own list of games and the revision of that list. `small_covers` has the small cover of each
+/// of its own games; without one, no cover small enough is known. `sent` has the games that a
+/// player sends here, until they are.
 const SCHEMA_SQL: &str = "
 CREATE TABLE players (
     id INTEGER PRIMARY KEY
@@ -64,6 +72,71 @@ CREATE TABLE save_files (
     PRIMARY KEY (save, file)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX saves_of_file ON save_files (file);
+CREATE TABLE looks (
+    player INTEGER PRIMARY KEY REFERENCES players (id),
+    look TEXT NOT NULL
+) STRICT;
+CREATE TABLE favourites (
+    player INTEGER NOT NULL REFERENCES players (id),
+    game BLOB NOT NULL,
+    favourite TEXT NOT NULL,
+    PRIMARY KEY (player, game)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE plays (
+    player INTEGER NOT NULL REFERENCES players (id),
+    game BLOB NOT NULL,
+    console BLOB NOT NULL,
+    seconds INTEGER NOT NULL,
+    last_played INTEGER,
+    PRIMARY KEY (player, game, console)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE layouts (
+    game BLOB PRIMARY KEY,
+    buttons TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE TABLE home (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    anchor BLOB,
+    list BLOB,
+    revision INTEGER NOT NULL DEFAULT 0
+) STRICT;
+INSERT INTO home (id) VALUES (1);
+CREATE TABLE statements (
+    id INTEGER PRIMARY KEY,
+    is_removal INTEGER NOT NULL,
+    statement TEXT NOT NULL
+) STRICT;
+CREATE TABLE lists (
+    device BLOB PRIMARY KEY,
+    revision INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE TABLE listed (
+    id INTEGER PRIMARY KEY,
+    device BLOB NOT NULL REFERENCES lists (device) ON DELETE CASCADE,
+    game BLOB NOT NULL,
+    version BLOB NOT NULL,
+    cover BLOB,
+    listed TEXT NOT NULL,
+    UNIQUE (device, game, version)
+) STRICT;
+CREATE INDEX listed_game ON listed (game, version);
+CREATE TABLE small_covers (
+    game BLOB NOT NULL,
+    version BLOB NOT NULL,
+    cover BLOB,
+    PRIMARY KEY (game, version)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE wanted (
+    game BLOB NOT NULL,
+    version BLOB NOT NULL,
+    console BLOB NOT NULL,
+    PRIMARY KEY (game, version, console)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE sent (
+    game BLOB NOT NULL,
+    version BLOB NOT NULL,
+    PRIMARY KEY (game, version)
+) STRICT, WITHOUT ROWID;
 ";
 
 #[derive(Debug, thiserror::Error)]
@@ -77,6 +150,8 @@ pub enum Error {
     /// Nothing was changed.
     #[error("home.db is damaged ({0}); moved elsewhere, it is replaced by a new one")]
     Damaged(String),
+    #[error("a value in home.db: {0}")]
+    Value(#[from] serde_json::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

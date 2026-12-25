@@ -12,6 +12,7 @@ anyhow.workspace = true
 clap = { workspace = true, features = ["env"] }
 hearth-id = { path = "../hearth-id" }
 hearth-library = { path = "../hearth-library" }
+hearth-peer = { path = "../hearth-peer" }
 hearth-save = { path = "../hearth-save" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustix = { version = "1", features = ["fs", "net", "process", "system"] }

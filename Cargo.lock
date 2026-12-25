@@ -1516,6 +1516,7 @@ dependencies = [
  "clap",
  "hearth-id",
  "hearth-library",
+ "hearth-peer",
  "hearth-save",
  "rusqlite",
  "rustix 1.1.6",

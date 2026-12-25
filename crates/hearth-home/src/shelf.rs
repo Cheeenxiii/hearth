@@ -226,7 +226,7 @@ impl Shelf {
         self.look_at(Instant::now(), READ_FOR, interrupt)
     }
 
-    fn look_at(
+    pub(crate) fn look_at(
         &self,
         now: Instant,
         read_for: Duration,

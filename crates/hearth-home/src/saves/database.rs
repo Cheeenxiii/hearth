@@ -9,6 +9,7 @@ use tracing::error;
 
 use super::history::{History, Save};
 use super::{Kept, KeptGame, Result, SaveId};
+use crate::shared;
 
 /// Whether a save has a file that was found damaged.
 const IS_DAMAGED: &str = "EXISTS (SELECT 1 FROM save_files JOIN files ON files.id = file
@@ -27,7 +28,7 @@ pub(super) fn player(db: &Connection, profile: &ProfileId) -> Result<Option<i64>
 
 /// The one player that `profiles` are. Those known apart until now become one, and what
 /// they saved of a game is settled.
-pub(super) fn unite(db: &Connection, profiles: &BTreeSet<ProfileId>) -> Result<i64> {
+pub(crate) fn unite(db: &Connection, profiles: &BTreeSet<ProfileId>) -> Result<i64> {
     let mut players = BTreeSet::new();
     for profile in profiles {
         players.extend(player(db, profile)?);
@@ -52,6 +53,7 @@ pub(super) fn unite(db: &Connection, profiles: &BTreeSet<ProfileId>) -> Result<i
         ] {
             db.execute(sql, [united, other])?;
         }
+        shared::unite(db, united, other)?;
         db.execute("DELETE FROM titles WHERE player = ?1", [other])?;
         db.execute("DELETE FROM sessions WHERE player = ?1", [other])?;
         db.execute("DELETE FROM players WHERE id = ?1", [other])?;

@@ -9,4 +9,6 @@ pub mod reach;
 pub mod saves;
 pub mod service;
 pub mod settings;
+mod shared;
 pub mod shelf;
+pub mod store;

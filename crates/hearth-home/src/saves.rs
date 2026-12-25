@@ -34,6 +34,8 @@ mod database;
 mod history;
 mod incoming;
 
+pub(crate) use database::unite;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Seek as _};
@@ -48,7 +50,7 @@ use tracing::{error, info, warn};
 
 use self::history::Verdict;
 use self::incoming::Incoming;
-use crate::database::Database;
+use crate::database::{self as home, Database};
 use crate::disk;
 
 /// The bytes that earlier saves may take, unless the owner of the machine says otherwise.
@@ -67,6 +69,8 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    Shared(#[from] home::Error),
     #[error("a record in home.db: {0}")]
     Record(#[from] ReadError),
     #[error("the file {0} is not awaited")]
