@@ -1,0 +1,20 @@
+[package]
+name = "hearth-prepare"
+description = "What the preparation tool does on the player's computer to make their files ready for Hearth."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+adler2 = "2"
+crc32fast = "1"
+lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "xz"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
