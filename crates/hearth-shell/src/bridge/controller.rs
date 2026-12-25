@@ -307,6 +307,16 @@ pub mod ffi {
         CannotSearchDevices,
     }
 
+    /// What the flame of the logo does around a sleep.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FlamePhase {
+        FlameOut,
+        FlameCalms,
+        FlameEmbers,
+        FlameRises,
+    }
+
     /// How a display shows its picture (`lightRequested`).
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -842,6 +852,7 @@ pub mod ffi {
         #[qproperty(i32, indicator_percent, READ = indicator_percent, NOTIFY = indicator_percent_changed)]
         #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
+        #[qproperty(FlamePhase, flame_phase, READ = flame_phase, NOTIFY = flame_phase_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
@@ -1141,6 +1152,8 @@ pub mod ffi {
         fn indicator_muted(self: &ShellController) -> bool;
         /// Whether the level indicator shows, in the place of the notices.
         fn indicator_shown(self: &ShellController) -> bool;
+        /// What the flame of the logo does over the picture, around a sleep.
+        fn flame_phase(self: &ShellController) -> FlamePhase;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
         /// Whether the no-controller layer is open, in whose window the critical
@@ -1564,6 +1577,8 @@ pub mod ffi {
         fn indicator_muted_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn indicator_shown_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn flame_phase_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
         #[qsignal]

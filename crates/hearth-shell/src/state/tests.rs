@@ -19,6 +19,7 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::sleep_flame::FLAME_MS;
 use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId};
@@ -102,12 +103,13 @@ struct Console {
     lights: Vec<(u32, Light)>,
 }
 
-/// The default settings, without the idle timers.
+/// The default settings, without the idle timers nor the flame around a sleep.
 fn attended() -> Settings {
     let mut settings = Settings::default();
     settings.preferences.screen_off = ScreenOff::Never;
     settings.preferences.sleep_after = SleepAfter::Never;
     settings.preferences.sleep_after_on_tv = SleepAfterOnTv::Never;
+    settings.preferences.reduced_motion = true;
     settings
 }
 
@@ -2061,6 +2063,143 @@ fn sleep_pauses_the_game_until_the_wake() -> TestResult {
     Ok(())
 }
 
+/// A console whose flame shows around a sleep, its game in front.
+fn playing_by_the_flame() -> Result<Console, InvalidGameId> {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.play(1, UNIT);
+    console.lights();
+    Ok(console)
+}
+
+#[test]
+fn the_flame_calms_down_before_a_sleep_and_rises_before_the_game_resumes() -> TestResult {
+    let mut console = playing_by_the_flame()?;
+    assert_eq!(
+        console.input(Input::GoingToSleep),
+        [Effect::PauseGame, Effect::MapNotices]
+    );
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Calms);
+    assert_eq!(console.wait(FLAME_MS - 1), []);
+    assert_eq!(console.lights(), [], "the flame is seen");
+    assert_eq!(console.wait(1), [Effect::ReleaseInhibitor]);
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Embers);
+
+    assert_eq!(
+        console.input(Input::Woke),
+        [Effect::TakeInhibitor, Effect::ReadConsole]
+    );
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Rises);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(console.wait(FLAME_MS - 1), [], "the game waits, unseen");
+    assert_eq!(console.wait(1), [Effect::ResumeGame, Effect::UnmapNotices]);
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Out);
+    Ok(())
+}
+
+#[test]
+fn a_sleep_given_up_while_the_flame_calms_down_lets_nothing_go() -> TestResult {
+    let mut console = playing_by_the_flame()?;
+    console.input(Input::GoingToSleep);
+    console.wait(FLAME_MS / 2);
+    console.input(Input::Woke);
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Rises);
+    assert_eq!(
+        console.wait(FLAME_MS),
+        [Effect::ResumeGame, Effect::UnmapNotices]
+    );
+    assert_eq!(console.lights(), []);
+    Ok(())
+}
+
+#[test]
+fn a_flame_that_nobody_sees_does_not_hold_the_sleep() -> TestResult {
+    let mut closed = playing_by_the_flame()?;
+    closed.input(Input::Display(DisplayEvent::LidClosed(true)));
+    let mut dimmed = left_alone()?;
+    dimmed.shell.preferences.reduced_motion = false;
+    dimmed.wait(2 * MINUTE_MS - DIM_LEAD_MS);
+    let mut off = left_alone()?;
+    off.shell.preferences.reduced_motion = false;
+    off.wait(2 * MINUTE_MS);
+    for mut console in [closed, dimmed, off] {
+        let effects = console.input(Input::GoingToSleep);
+        assert!(effects.contains(&Effect::ReleaseInhibitor));
+        assert_eq!(console.shell.flame_phase(), FlamePhase::Embers);
+        console.input(Input::Woke);
+        assert_eq!(console.shell.flame_phase(), FlamePhase::Rises);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_closed_lid_does_not_hide_the_flame_of_a_television() -> TestResult {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.dock();
+    console.input(Input::Display(DisplayEvent::LidClosed(true)));
+    let effects = console.input(Input::GoingToSleep);
+    assert!(!effects.contains(&Effect::ReleaseInhibitor));
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Calms);
+    Ok(())
+}
+
+#[test]
+fn nothing_acts_under_the_flame() -> TestResult {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.input(Input::GoingToSleep);
+    console.press(Action::Accept);
+    console.wait(FLAME_MS);
+    console.input(Input::Woke);
+    for action in [Action::Accept, Action::Accept, Action::Quick, Action::Right] {
+        assert_eq!(console.press(action), []);
+    }
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.home().recent_focus, 0);
+    console.wait(FLAME_MS);
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_sleep_as_the_flame_rises_calms_it_down_again() -> TestResult {
+    let mut console = playing_by_the_flame()?;
+    for reduced_motion in [false, true] {
+        console.input(Input::GoingToSleep);
+        console.wait(FLAME_MS);
+        console.input(Input::Woke);
+        console.wait(FLAME_MS / 2);
+        console.lights();
+        console.shell.preferences.reduced_motion = reduced_motion;
+        let effects = console.input(Input::GoingToSleep);
+        assert_eq!(
+            effects.contains(&Effect::ReleaseInhibitor),
+            reduced_motion,
+            "reduced motion holds nothing"
+        );
+        console.wait(FLAME_MS);
+        assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+        console.input(Input::Woke);
+        console.wait(FLAME_MS);
+        assert_eq!(console.shell.flame_phase(), FlamePhase::Out);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_puts_out_the_flame_of_a_sleep() -> TestResult {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.input(Input::GoingToSleep);
+    let effects = console.input(Input::ShuttingDown);
+    assert_eq!(console.shell.flame_phase(), FlamePhase::Out);
+    assert!(effects.contains(&Effect::UnmapNotices));
+    Ok(())
+}
+
 #[test]
 fn sleep_cancels_a_launch_and_leaves_home_as_it_is() -> TestResult {
     let mut console = Console::new(20)?;
@@ -3746,7 +3885,7 @@ fn a_shutdown_waits_to_know_the_game_a_previous_shell_left() -> TestResult {
 
 #[test]
 fn a_game_found_while_asleep_pauses_first_and_resumes_on_waking() -> TestResult {
-    let mut shell = opened(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, attended());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
     assert_eq!(shell.handle(0, Input::GoingToSleep), []);
@@ -13240,7 +13379,7 @@ fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestR
         ProgramSettings {
             language: "fr",
             interface_size: "standard",
-            reduced_motion: false,
+            reduced_motion: true,
             button_marks: ButtonMarks::Nintendo,
             confirms_right: true,
             player: "Joueur 1".to_owned(),

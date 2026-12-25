@@ -55,7 +55,7 @@ use crate::sounds::SoundSender;
 use crate::state::{
     self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
+    Effect, FlamePhase, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
     KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
     Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
     ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
@@ -456,6 +456,10 @@ impl ShellController {
             (
                 before.indicator_shown != after.indicator_shown,
                 Self::indicator_shown_changed,
+            ),
+            (
+                before.flame_phase != after.flame_phase,
+                Self::flame_phase_changed,
             ),
             (before.players != after.players, Self::players_changed),
             (
@@ -1600,6 +1604,10 @@ impl ShellController {
         self.view.indicator_muted
     }
 
+    pub(crate) fn flame_phase(&self) -> ffi::FlamePhase {
+        self.view.flame_phase
+    }
+
     pub(crate) fn indicator_shown(&self) -> bool {
         self.view.indicator_shown
     }
@@ -2163,6 +2171,7 @@ struct View {
     indicator_percent: i32,
     indicator_muted: bool,
     indicator_shown: bool,
+    flame_phase: ffi::FlamePhase,
     players: Vec<i32>,
     no_controller_open: bool,
     controller_prompt: ffi::ControllerPrompt,
@@ -2949,6 +2958,7 @@ impl View {
             indicator_percent,
             indicator_muted,
             indicator_shown: shell.level_indicator().is_some(),
+            flame_phase: ffi_flame_phase(shell.flame_phase()),
             players: shell
                 .controllers()
                 .players()
@@ -3334,6 +3344,15 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
 /// A delay as the view takes it: 0 for never.
 fn minutes(delay: Option<u16>) -> i32 {
     delay.map_or(0, i32::from)
+}
+
+fn ffi_flame_phase(phase: FlamePhase) -> ffi::FlamePhase {
+    match phase {
+        FlamePhase::Out => ffi::FlamePhase::FlameOut,
+        FlamePhase::Calms => ffi::FlamePhase::FlameCalms,
+        FlamePhase::Embers => ffi::FlamePhase::FlameEmbers,
+        FlamePhase::Rises => ffi::FlamePhase::FlameRises,
+    }
 }
 
 fn ffi_light(light: Light) -> ffi::DisplayLight {

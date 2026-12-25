@@ -365,7 +365,7 @@ A spring is a pair of `SpringAnimation` values. Its stiffness is 62.5 times `spr
 | `dialogScale`, `knobScale` | 0.94, 1.22 |
 | `liftEpsilon` | 0.0005, how near its end a change of size stops |
 
-The flame of the [boot scene](lifecycle.md#boot) follows a timeline of its own, in `BootScene`, and shares none of these values.
+The flame of the [boot scene](lifecycle.md#boot) follows a timeline of its own, in `BootScene`, and shares none of these values; around a [sleep](lifecycle.md#sleep-and-wake), it moves by the durations above.
 
 Reduced motion (Settings > Display): nothing changes size, travels or springs. Fades and changes of colour remain, and the ring, the frame and the inverted fill still show the focus.
 

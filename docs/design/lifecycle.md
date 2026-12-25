@@ -103,14 +103,16 @@ Details:
 **Going to sleep**, on `PrepareForSleep(true)`:
 
 1. The layers close as [Closing layers](navigation.md#navigation-stack) states, whatever asked for sleep. If a game is in the foreground, under quick access or not: `Pause()`, then `FreezeUnit` (2 s at most). If a game is launching: stop it, as a cancelled launch.
-2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
-3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
+2. Notices are withdrawn. The H of the logo fades in over the picture of the primary output, on `bgBase`, and its flame falls to its embers, in half a second.
+3. Every output fades to black in `durationSlow` and turns off (compositor), and the shell releases its delay inhibitor: the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes as soon as a controller or a keyboard is connected, or [where touch is enough](feedback.md#no-controller), to build, at once: the player is back where they were. A game suspended behind another screen stays suspended.
-2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act. Over a game the shell receives HOME, `quick` and the keys of the console only: another press goes to the game, if the hardware delivers the one that woke the console at all (unverified).
+1. Every output turns on and fades from black in `durationSlow`. On the primary one, the flame of the H rises for half a second, then fades out in `durationSlow` over what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). As the flame leaves, a game in the foreground thaws and resumes as soon as a controller or a keyboard is connected, or [where touch is enough](feedback.md#no-controller), to build, at once: the player is back where they were. A game suspended behind another screen stays suspended.
+2. Every action is swallowed while the flame covers the picture, and without it the first one received in the first 500 ms after waking, so the press that woke the console does not also act and nothing acts unseen. Over a game the shell receives HOME, `quick` and the keys of the console only: another press goes to the game, if the hardware delivers the one that woke the console at all (unverified).
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
+
+**The flame.** It is worth the half second that it takes, twice: the project owner chose it. It never holds a sleep that nobody sees, with the screen dimmed or off or the lid closed over the only picture, and shows only its embers then; it rises at every wake. With reduced motion there is none, nor over the boot scene: the outputs fade at once, and the game resumes at once.
 
 **Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes" and "Wait until the import finishes"; Info class, 6 s) and does nothing else.
 
