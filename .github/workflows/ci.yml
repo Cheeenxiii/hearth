@@ -99,6 +99,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The `cores` targets have `test = false`, which `--all-targets` skips.
       - run: cargo clippy --package hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
+      # For the applications that draw without Qt.
+      - run: cargo clippy --package hearth-design --no-default-features --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
       - run: cargo xtask licenses hearth
       - run: cargo xtask translations check

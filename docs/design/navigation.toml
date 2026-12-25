@@ -1079,7 +1079,6 @@ effect = "the dialog shows again, and the gamepad is paired"
 hint = ""
 [[node.action]]
 button = "event:controller-connected"
-when = "game-in-front"
 target = "pop"
 effect = "the screen comes back, and the no-controller state closes where it is open"
 hint = ""

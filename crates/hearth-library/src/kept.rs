@@ -364,7 +364,7 @@ fn copy_key(files: &[GameFile]) -> String {
     GameId::from_digest(key.finalize().into()).to_string()
 }
 
-fn remove_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
