@@ -34,6 +34,7 @@ private Q_SLOTS:
     void contentReady();
     void revealedChanged();
     void coveredChanged();
+    void touchSlopChanged();
 
 private:
     // Runs `then` once a frame with the present state of the scene has been

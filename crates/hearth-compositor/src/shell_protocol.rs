@@ -99,6 +99,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         for keyboard in state.hearth.keyboards.connected() {
             shell.keyboard(keyboard.id, keyboard.syspath.clone());
         }
+        shell.primary_touch(state.hearth.touch.on_primary().into());
         shell.app_plays(state.hearth.app_plays().into());
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);

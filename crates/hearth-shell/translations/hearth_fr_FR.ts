@@ -1277,6 +1277,11 @@
         <source>Searching…</source>
         <translation>Recherche…</translation>
     </message>
+    <message>
+        <source>Tap to close.</source>
+        <extracomment>Closes the message of a missing controller.</extracomment>
+        <translation>Touchez l’écran pour fermer.</translation>
+    </message>
 </context>
 <context>
     <name>PairingStage</name>

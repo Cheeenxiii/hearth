@@ -48,6 +48,7 @@ mod sound_output;
 mod storage;
 #[cfg(test)]
 pub(crate) mod tests;
+mod touch;
 mod update;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,6 +96,7 @@ use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
 use sound_output::OutputChange;
 use storage::Storage;
+use touch::Touched;
 
 pub use add::AddRow;
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
@@ -126,6 +128,7 @@ pub use settings::{
 };
 pub use sound_output::{SETTLE_MS, SoundOutput};
 pub use storage::Room;
+pub use touch::{Element, List, Touch};
 pub use update::{OnlineSearch, Origin, Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -250,6 +253,10 @@ pub enum Input {
     Released(Action),
     /// A finger, or a key of a hardware keyboard, on text entry.
     Typing(text_entry::Input),
+    /// A finger on home, or on a layer over it.
+    Touch(Touch),
+    /// `hearth_shell_v1.primary_touch`.
+    TouchScreen(bool),
     /// `hearth_shell_v1.system_key` for the power key. After 5 s, logind
     /// powers off without the shell.
     PowerKey {
@@ -1358,6 +1365,7 @@ pub struct Shell {
     controllers: Controllers,
     controller_batteries: Vec<ControllerBattery>,
     no_controller: NoController,
+    touch: Touched,
     displays: Displays,
     held: Option<Held<Direction>>,
     /// The level key that repeats; it does so whatever has the focus.
@@ -1454,6 +1462,7 @@ impl Shell {
             controllers: Controllers::default(),
             controller_batteries: Vec::new(),
             no_controller: NoController::default(),
+            touch: Touched::default(),
             displays: Displays::new(settings.displays),
             held: None,
             held_level_key: None,
@@ -2412,6 +2421,7 @@ impl Shell {
         let menu_was_open = self.menu_open();
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
+        let (screen, view) = (std::mem::discriminant(&self.screen), self.home.view);
         let sleep_offered = self.sleep_offered();
         let on_panel = self.displays.picture_on_panel();
         let power_menu_was_in_front = self.power_menu_in_front();
@@ -2490,8 +2500,14 @@ impl Shell {
                 options.settle(conditions);
             }
         }
-        if self.layers() != layers {
+        let other_layers = self.layers() != layers;
+        if other_layers {
             self.held = None;
+        }
+        // What a finger was doing concerned what was in front.
+        if other_layers || std::mem::discriminant(&self.screen) != screen || self.home.view != view
+        {
+            self.touch.interrupt();
         }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
@@ -2578,16 +2594,25 @@ impl Shell {
     }
 
     /// Pairs any gamepad found while nothing drives the interface, under a
-    /// layer that takes every input. The layer does not light a screen that
+    /// layer that takes every input; where a finger is enough, only once a
+    /// controller is missed. The layer does not light a screen that
     /// idle has dimmed: a controller that turns itself off is not a player. It
     /// waits for the critical battery dialog to close, which is more urgent,
     /// and for a film to end.
     fn follow_controllers(&mut self) -> Vec<Effect> {
+        if self.no_controller.is_driven() {
+            self.touch.misses_controller = false;
+        }
         if !self.app_in_front() {
             self.no_controller.film_left();
         }
+        let missed = if self.touch_is_enough() {
+            self.touch.misses_controller && !self.no_controller.is_driven()
+        } else {
+            self.no_controller.is_alone()
+        };
         let watched = !self.no_controller.is_open() && self.film_plays();
-        let listening = self.no_controller.is_alone()
+        let listening = missed
             && !watched
             && !self.recovering
             && self.sleep != Sleep::Asleep
@@ -2630,6 +2655,14 @@ impl Shell {
         }
         if !self.misses_controllers() {
             return;
+        }
+        if !changes.disconnected.is_empty()
+            && self.no_controller.is_alone()
+            && !self.idle.is_idle()
+            && matches!(self.screen, Screen::Home { .. })
+            && self.touch_is_enough()
+        {
+            self.touch.misses_controller = true;
         }
         if !in_game {
             for number in changes.disconnected {
@@ -2817,6 +2850,11 @@ impl Shell {
             }
             Input::Released(action) => self.released(action),
             Input::Typing(input) => self.typed(input),
+            Input::Touch(touch) => self.touched(touch),
+            Input::TouchScreen(present) => {
+                self.touch_screen_changed(present);
+                Vec::new()
+            }
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::LevelKey { key, pressed } => self.level_key(key, pressed),
             Input::Tick => self.tick(),
@@ -3361,15 +3399,11 @@ impl Shell {
         if self.idle.activity(self.now_ms) {
             return Vec::new();
         }
+        let focus_was_hidden = self.focus_hidden();
+        self.touch.interrupt();
         match action {
-            Action::Accept
-                if self
-                    .accept_from_ms
-                    .take()
-                    .is_some_and(|from| self.now_ms < from) =>
-            {
-                return Vec::new();
-            }
+            Action::Accept if self.accept_comes_too_soon() => return Vec::new(),
+            Action::Accept | Action::Option if focus_was_hidden => return Vec::new(),
             Action::Guide => {
                 self.guide_pressed_ms = Some(self.now_ms);
                 return Vec::new();
@@ -3612,6 +3646,13 @@ impl Shell {
     /// The game focused in the library.
     fn focused_in_library(&self) -> Option<usize> {
         self.library.rows().get(self.home.library_focus).copied()
+    }
+
+    /// Whether A comes just after what it does has changed.
+    fn accept_comes_too_soon(&mut self) -> bool {
+        self.accept_from_ms
+            .take()
+            .is_some_and(|from| self.now_ms < from)
     }
 
     fn swallow_accept(&mut self) {
@@ -3949,6 +3990,7 @@ impl Shell {
         self.held_level_key = None;
         self.guide_pressed_ms = None;
         self.power_pressed_ms = None;
+        self.touch.interrupt();
     }
 
     /// logind is about to restart or power off, whatever asked for it. A game

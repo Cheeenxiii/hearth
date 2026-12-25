@@ -17,12 +17,13 @@ const PROTOCOLS: [&str; 2] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 97] = [
+const QML_FILES: [&str; 98] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
+    "qml/Hearth/Shell/FirstFinger.qml",
     "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",

@@ -3,6 +3,7 @@
 //! geometric checks of home on the captures.
 //!
 //! A console that has no controller asks for one, until two are connected.
+//! One without a controller, but with a touch screen, is used by finger.
 //! One starts from the installation medium, and goes through the installer.
 //! Another starts for the first time, and goes through its first boot. Then,
 //! for each library (no game, 3 games, and more than the recent row holds)
@@ -47,6 +48,7 @@ mod network;
 mod no_controller;
 mod recovery;
 mod sink;
+mod touch;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -290,6 +292,9 @@ pub fn run(args: &Args) -> Result<()> {
             lost_controllers::capture_all(session, data, catalog, engine.manifests())
         },
     )?;
+    at_each_size("touch", touch::GAMES, &|session, data, catalog| {
+        touch::capture_all(session, data, catalog, engine.manifests())
+    })?;
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;

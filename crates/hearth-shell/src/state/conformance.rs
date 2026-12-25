@@ -4975,6 +4975,8 @@ impl State {
             saves: _,
             controllers,
             no_controller,
+            // The walks have no touch screen.
+            touch: _,
             displays,
             held,
             held_level_key: _,
