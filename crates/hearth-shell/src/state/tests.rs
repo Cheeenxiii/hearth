@@ -2436,7 +2436,8 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
             Input::Recovered(Some(RecoveredGame {
                 game: 3,
                 instance: UNIT.into(),
-                paused: false
+                paused: false,
+                ending: false,
             }))
         ),
         []
@@ -2480,7 +2481,8 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
             Input::Recovered(Some(RecoveredGame {
                 game: 2,
                 instance: UNIT.into(),
-                paused: false
+                paused: false,
+                ending: false,
             }))
         ),
         [Effect::GameShown]
@@ -2499,6 +2501,7 @@ fn a_restarted_shell_that_finds_a_game_does_not_repeat_the_first_boot() -> TestR
         game: 2,
         instance: UNIT.into(),
         paused: true,
+        ending: false,
     })));
     assert!(matches!(console.screen(), Screen::Home { .. }));
     assert_eq!(console.first_boot_step(), None);
@@ -2514,6 +2517,7 @@ fn a_restarted_shell_resumes_a_paused_game_in_front() -> TestResult {
             game: 4,
             instance: UNIT.into(),
             paused: true,
+            ending: false,
         })),
     );
     shell.handle(0, Input::GameMapped(UNIT.into()));
@@ -2562,7 +2566,8 @@ fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
                 Input::Recovered(Some(RecoveredGame {
                     game: 1,
                     instance: UNIT.into(),
-                    paused
+                    paused,
+                    ending: false,
                 }))
             ),
             effects
@@ -2594,6 +2599,7 @@ fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
             game: 2,
             instance: UNIT.into(),
             paused: true,
+            ending: false,
         })),
     );
     assert_eq!(shell.handle(0, Input::Pressed(Action::Accept)), []);
@@ -2620,6 +2626,7 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
                 game: 2,
                 instance: UNIT.into(),
                 paused: false,
+                ending: false,
             })),
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
@@ -2750,6 +2757,42 @@ fn a_game_whose_toplevel_goes_is_stopped_with_a_notice() -> TestResult {
     assert_eq!(console.wait(1), [Effect::StopGame]);
     assert_eq!(console.end(Exit::Normal), [Effect::MapNotices]);
     assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 2)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_writes_its_save_as_it_ends_is_not_stopped() -> TestResult {
+    let mut gone_first = Console::new(20)?;
+    gone_first.play(2, UNIT);
+    gone_first.input(Input::GameGone(UNIT.into()));
+    gone_first.input(Input::GameEnding);
+    let mut ending_first = Console::new(20)?;
+    ending_first.play(2, UNIT);
+    ending_first.input(Input::GameEnding);
+    ending_first.input(Input::GameGone(UNIT.into()));
+    for mut console in [gone_first, ending_first] {
+        console.input(Input::Foreground(None));
+        assert_eq!(console.screen(), &home());
+        assert_eq!(console.wait(10 * GONE_GRACE_MS), []);
+        console.end(Exit::Normal);
+        assert_eq!(console.notices(), []);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_that_does_not_pause_because_it_is_ending_has_not_failed() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(2, UNIT);
+    console.input(Input::GameEnding);
+    assert_eq!(
+        console.input(Input::GameEffectFailed),
+        [Effect::ShowHome],
+        "nothing stops the unit"
+    );
+    assert_eq!(console.screen(), &home());
+    console.end(Exit::Normal);
+    assert_eq!(console.notices(), []);
     Ok(())
 }
 
@@ -3046,6 +3089,7 @@ fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
         game: 1,
         instance: UNIT.into(),
         paused: false,
+        ending: false,
     })));
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(console.screen(), &Screen::Playing);
@@ -3778,6 +3822,7 @@ fn recovered(paused: bool) -> Input {
         game: 1,
         instance: UNIT.into(),
         paused,
+        ending: false,
     }))
 }
 

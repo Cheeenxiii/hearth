@@ -216,6 +216,10 @@ const LOCALE: &str = "/etc/locale.conf";
 const TIME_ZONE: &str = "/etc/localtime";
 const SETTINGS: &str = "/var/lib/hearth/settings.toml";
 
+/// Where the drives for games are mounted, and where the others are, which apps may read.
+const GAMES_MOUNTS: &str = "/media/";
+const READ_ONLY_MOUNTS: &str = "/run/media/";
+
 /// The shell's record of the first boot.
 const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 
@@ -263,6 +267,8 @@ pub struct Driver {
     controller: Controller,
     journal: Journal,
     engine: Engine,
+    /// Whether the console has controls of its own.
+    handheld: bool,
 }
 
 impl Driver {
@@ -334,6 +340,7 @@ impl Driver {
             controller: Controller::connect()?,
             journal,
             engine: Engine::GameHost,
+            handheld,
         };
         driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
         if handheld {
@@ -496,10 +503,34 @@ impl Driver {
         self.press_all(&[Press::Home, Press::Down, Press::Left, Press::A, Press::A])
     }
 
+    /// The drive for games is mounted apart from the drives that an app may read, and is the only
+    /// one that can be written to.
+    pub fn check_mounts() -> Result<()> {
+        let mounts = fs::read_to_string("/proc/self/mounts").context("reading the mounts")?;
+        let (mut for_games, mut read_only) = (0, 0);
+        for mount in mounts.lines() {
+            let [_, at, _, options, ..] = mount.split(' ').collect::<Vec<_>>()[..] else {
+                bail!("`{mount}` is not a mount");
+            };
+            let is_written = options.split(',').any(|option| option == "rw");
+            if at.starts_with(GAMES_MOUNTS) && is_written {
+                for_games += 1;
+            } else if at.starts_with(READ_ONLY_MOUNTS) && !is_written {
+                read_only += 1;
+            } else if at.starts_with(GAMES_MOUNTS) || at.starts_with(READ_ONLY_MOUNTS) {
+                bail!("`{mount}` is mounted in the wrong place");
+            }
+        }
+        if (for_games, read_only) != (1, 1) {
+            bail!("{for_games} drives for games and {read_only} others are mounted");
+        }
+        Ok(())
+    }
+
     /// Has the harness unplug the drive of the game being played, and waits for home.
     pub fn unplug_games_drive(&mut self) -> Result<()> {
         println!("unplug the drive for games");
-        self.wait(&[GAME_ENDED, HOME_SHOWN, INPUT_TO_SHELL])?;
+        self.wait_for_the_end(&[GAME_ENDED, HOME_SHOWN, INPUT_TO_SHELL])?;
         self.capture("home-without-drive")
     }
 
@@ -563,9 +594,19 @@ impl Driver {
         // Over Sleep and Power, the last two entries.
         self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
-        self.wait(&[self.engine.closed(), HOME_SHOWN])?;
+        self.wait_for_the_end(&[self.engine.closed(), HOME_SHOWN])?;
         println!("game closed");
         Ok(())
+    }
+
+    /// Waits for `events`, with which the game ends, and until the controllers can be used: once
+    /// no game holds them, the compositor has several of them put in player order.
+    fn wait_for_the_end(&mut self, events: &[Event]) -> Result<()> {
+        let mut events = events.to_vec();
+        if self.handheld {
+            events.push(CONTROLLERS_REORDERED);
+        }
+        self.wait(&events)
     }
 
     /// From a game on the television, chooses Both in the menu's Screen row, which is under
@@ -640,7 +681,7 @@ impl Driver {
         self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])?;
         // On the dialog that asks to close the game, Cancel has the focus.
         self.press_all(&[Press::Up, Press::A, side, Press::A, Press::Right, Press::A])?;
-        self.wait(&[GAME_ENDED])?;
+        self.wait_for_the_end(&[GAME_ENDED])?;
         // The shell then stores the time played and the profile, and home shows.
         thread::sleep(REST_TIME);
         Ok(())
