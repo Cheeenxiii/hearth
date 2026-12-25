@@ -53,6 +53,13 @@ jobs:
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
       - if: ${{ matrix.crates == 'all others' }}
+        name: Draw the gallery of the charter
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FATAL_WARNINGS: 1
+          LC_ALL: C.UTF-8
+        run: cargo run --locked --package hearth-shell --example gallery -- --out target/gallery --size 1920x1080 --size 1280x800 --size 640x480
+      - if: ${{ matrix.crates == 'all others' }}
         name: Listen to a virtual controller
         run: |
           sudo modprobe uinput
