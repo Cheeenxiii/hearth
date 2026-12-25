@@ -354,6 +354,23 @@ fn a_patch_cut_anywhere_within_a_window_is_damaged() {
     }
 }
 
+/// Nothing in it says that more was to come.
+#[test]
+fn a_patch_cut_between_windows_is_not_verified() -> Result<(), PatchError> {
+    let half = |start| Window {
+        segment: [8, start],
+        size: 8,
+        sections: [b"", &[24], &[0]],
+        result: &GAME[start as usize..][..8],
+        ..EXAMPLE_WINDOW
+    };
+    let whole = apply(&patch(&[0], &[half(0), half(8)]), GAME)?;
+    assert_eq!(whole, (GAME.to_vec(), Verified::Yes));
+    let cut = apply(&patch(&[0], &[half(0)]), GAME)?;
+    assert_eq!(cut, (GAME[..8].to_vec(), Verified::No));
+    Ok(())
+}
+
 #[test]
 fn an_altered_patch_never_gives_another_result() {
     let patch = patch(&[0], &[EXAMPLE_WINDOW]);

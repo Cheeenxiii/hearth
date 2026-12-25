@@ -6,8 +6,10 @@
 use std::fs::File;
 use std::io::{Read, Write};
 
+use hearth_game_files::interrupt::Interrupt;
+
 use super::sealed::{self, Seal, Sum, number};
-use super::{MEMORY_LIMIT, PatchError, Verified, copy_within, take};
+use super::{MEMORY_LIMIT, PatchError, Verified, copy_within, go_on, take};
 
 pub(super) const MAGIC: &[u8] = b"BPS1";
 
@@ -15,6 +17,7 @@ pub(super) fn apply(
     patch: &mut File,
     game: &mut File,
     output: &mut File,
+    interrupt: &Interrupt,
 ) -> Result<Verified, PatchError> {
     let seal = Seal::check(patch, MAGIC)?;
     if seal.start > MEMORY_LIMIT {
@@ -39,13 +42,13 @@ pub(super) fn apply(
     }
     let metadata = to_usize(number(&mut actions)?)?;
     take(&mut actions, metadata)?;
-    sealed::fit(game, original, patched)?;
+    sealed::fit(game, original, patched, interrupt)?;
 
     let mut source = Vec::new();
     game.take(original.size)
         .read_to_end(&mut source)
         .map_err(PatchError::Game)?;
-    let target = build(actions, &source, to_usize(patched.size)?)?;
+    let target = build(actions, &source, to_usize(patched.size)?, interrupt)?;
     if crc32fast::hash(&target) != patched.crc {
         return Err(PatchError::Damaged);
     }
@@ -54,13 +57,19 @@ pub(super) fn apply(
 }
 
 /// The `size` bytes that `actions` make.
-fn build(mut actions: &[u8], source: &[u8], size: usize) -> Result<Vec<u8>, PatchError> {
+fn build(
+    mut actions: &[u8],
+    source: &[u8],
+    size: usize,
+    interrupt: &Interrupt,
+) -> Result<Vec<u8>, PatchError> {
     let mut target = Vec::new();
     target
         .try_reserve_exact(size)
         .map_err(|error| PatchError::Output(error.into()))?;
     let (mut source_at, mut target_at) = (0, 0);
     while !actions.is_empty() {
+        go_on(interrupt)?;
         let action = number(&mut actions)?;
         let length = to_usize(action >> 2)? + 1;
         if length > size - target.len() {

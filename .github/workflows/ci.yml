@@ -45,6 +45,7 @@ jobs:
         with:
           related: |
             ^crates/hearth-(game|game-files|prepare)/
+            ^crates/hearth-library/tests/(image|program)/
             ^Cargo\.(toml|lock)$
             ^rust-toolchain\.toml$
             ^\.github/workflows/ci\.yml$

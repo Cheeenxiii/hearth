@@ -15,6 +15,8 @@ use std::fs::File;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use hearth_game_files::interrupt::Interrupt;
+
 /// Largest patched game written, in bytes: more than a dual-layer DVD holds. A patch of a
 /// few bytes can declare any size.
 const OUTPUT_LIMIT: u64 = 16 << 30;
@@ -28,7 +30,9 @@ const BLOCK: usize = 128 * 1024;
 /// Why a patch was not applied. Each variant is one thing the player is told.
 #[derive(Debug, thiserror::Error)]
 pub enum PatchError {
-    #[error("this file is not a patch of a known format")]
+    #[error("stopped")]
+    Stopped,
+    #[error("the patch is of no known format: if it is an archive, extract the patch from it")]
     UnknownFormat,
     /// Truncated, altered, or wrong since it was made.
     #[error("the patch is damaged")]
@@ -60,9 +64,12 @@ pub enum PatchError {
 pub enum Verified {
     /// All of it matches the checksums of the patch.
     Yes,
-    /// The patch has no checksum of the result. It may have been applied to the wrong
-    /// game, which only the player can find out.
+    /// The patch has no checksum of the result, or may lack its end. Only the player can
+    /// find out that it went on the wrong game.
     No,
+    /// The same, and the game starts with the header of a copier, which the patch may not
+    /// count: it is then applied 512 bytes too early.
+    MayBeShifted,
 }
 
 /// The format of a patch, which its first bytes tell.
@@ -121,7 +128,12 @@ impl Patch {
     /// game at `source` is only read.
     ///
     /// After an error, what `output` holds is to be thrown away.
-    pub fn apply(&mut self, source: &Path, output: &mut File) -> Result<Verified, PatchError> {
+    pub fn apply(
+        &mut self,
+        source: &Path,
+        output: &mut File,
+        interrupt: &Interrupt,
+    ) -> Result<Verified, PatchError> {
         // Never the player's own file, opened by mistake.
         if size(output).map_err(PatchError::Output)? != 0 {
             let error = io::Error::new(io::ErrorKind::AlreadyExists, "the output is not empty");
@@ -136,7 +148,7 @@ impl Patch {
             Format::Vcdiff => vcdiff::apply,
             Format::Ppf => ppf::apply,
         };
-        apply(&mut self.file, &mut game, output)
+        apply(&mut self.file, &mut game, output, interrupt)
     }
 }
 
@@ -185,22 +197,34 @@ fn take_array<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N], PatchError> {
     Ok(*array)
 }
 
+/// Ends the work once the player stopped it.
+fn go_on(interrupt: &Interrupt) -> Result<(), PatchError> {
+    if interrupt.get().is_some() {
+        return Err(PatchError::Stopped);
+    }
+    Ok(())
+}
+
 /// Copies all of `game`, and gives the number of bytes. Unlike [`io::copy`], it tells a game
 /// that cannot be read from a disk that is full.
-fn copy(game: &mut impl Read, output: &mut impl Write) -> Result<u64, PatchError> {
-    let mut block = vec![0; BLOCK];
+fn copy(
+    game: &mut impl BufRead,
+    output: &mut impl Write,
+    interrupt: &Interrupt,
+) -> Result<u64, PatchError> {
     let mut copied = 0;
     loop {
-        let read = match game.read(&mut block) {
-            Ok(0) => return Ok(copied),
-            Ok(read) => read,
+        go_on(interrupt)?;
+        let block = match game.fill_buf() {
+            Ok([]) => return Ok(copied),
+            Ok(block) => block,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(PatchError::Game(error)),
         };
-        output
-            .write_all(&block[..read])
-            .map_err(PatchError::Output)?;
-        copied += read as u64;
+        output.write_all(block).map_err(PatchError::Output)?;
+        let length = block.len();
+        game.consume(length);
+        copied += length as u64;
     }
 }
 
@@ -230,7 +254,7 @@ mod tests {
         std::fs::write(&patch_path, patch).map_err(PatchError::Output)?;
         std::fs::write(&game_path, game).map_err(PatchError::Output)?;
         let mut output = tempfile::tempfile().map_err(PatchError::Output)?;
-        let applied = Patch::open(&patch_path)?.apply(&game_path, &mut output);
+        let applied = Patch::open(&patch_path)?.apply(&game_path, &mut output, &Interrupt::new());
         let after = std::fs::read(&game_path).map_err(PatchError::Output)?;
         assert_eq!(after, game);
         let verified = applied?;
@@ -290,7 +314,8 @@ mod tests {
         let mut game = tempfile::NamedTempFile::new()?;
         game.write_all(b"game")?;
         let path = game.path().to_owned();
-        let applied = Patch::open(patch.path())?.apply(&path, game.as_file_mut());
+        let applied =
+            Patch::open(patch.path())?.apply(&path, game.as_file_mut(), &Interrupt::new());
         assert!(matches!(applied, Err(PatchError::Output(_))));
         assert_eq!(std::fs::read(&path)?, b"game");
         Ok(())
@@ -303,8 +328,34 @@ mod tests {
         let applied = Patch::open(patch.path())?.apply(
             &patch.path().with_extension("missing"),
             &mut tempfile::tempfile()?,
+            &Interrupt::new(),
         );
         assert!(matches!(applied, Err(PatchError::Game(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn a_patch_of_any_format_can_be_stopped() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let [patch, game] = ["patch", "game"].map(|name| dir.path().join(name));
+        std::fs::write(&game, b"game")?;
+        let interrupt = Interrupt::new();
+        interrupt.stop();
+        let ppf = [&b"PPF10"[..], &[0; 51], b"\0\0\0\0\x01x"].concat();
+        let ups = sealed::tests::seal(b"UPS1\x84\x84".to_vec(), b"game", b"game");
+        let bps = sealed::tests::seal(b"BPS1\x84\x84\x80\x8c".to_vec(), b"game", b"game");
+        for bytes in [
+            &b"PATCH\0\0\0\0\x01xEOF"[..],
+            &ppf,
+            &ups,
+            &bps,
+            b"\xd6\xc3\xc4\0\0\0\x07\x01\0\x01\x01\0x\x02",
+        ] {
+            std::fs::write(&patch, bytes)?;
+            let mut output = tempfile::tempfile()?;
+            let applied = Patch::open(&patch)?.apply(&game, &mut output, &interrupt);
+            assert!(matches!(applied, Err(PatchError::Stopped)), "{applied:?}");
+        }
         Ok(())
     }
 

@@ -2,16 +2,18 @@
 //! the game, of the patched game and of the patch itself in their last 12 bytes.
 
 use std::fs::File;
-use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 
-use super::{PatchError, copy, from_patch, next_byte, size};
+use hearth_game_files::interrupt::Interrupt;
+
+use super::{BLOCK, PatchError, copy, from_patch, next_byte, size};
 
 /// The checksums at the end of a patch.
 const FOOTER: u64 = 12;
 
 /// The bytes that copiers of cartridges put before the game, in `.smc` files for example.
 /// They say nothing that an emulator needs.
-const COPIER_HEADER: u64 = 512;
+pub(super) const COPIER_HEADER: u64 = 512;
 
 /// A file as a patch describes it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,35 +74,46 @@ fn read_crc(patch: &mut File) -> Result<u32, PatchError> {
 /// UPS patches also undo themselves, and turn a patched game back into the original. To the
 /// player who applies a translation, a result without it would be a fault, so a game that is
 /// already `patched` is refused as such.
-pub(super) fn fit(game: &mut File, original: Sum, patched: Sum) -> Result<(), PatchError> {
+pub(super) fn fit(
+    game: &mut File,
+    original: Sum,
+    patched: Sum,
+    interrupt: &Interrupt,
+) -> Result<(), PatchError> {
     let size = size(game).map_err(PatchError::Game)?;
-    let has_header = size.checked_sub(COPIER_HEADER) == Some(original.size);
-    if size != original.size && size != patched.size && !has_header {
-        return Err(PatchError::WrongGame);
+    let mut is_patched = false;
+    for start in [0, COPIER_HEADER] {
+        let Some(size) = size.checked_sub(start) else {
+            continue;
+        };
+        if size != original.size && size != patched.size {
+            continue;
+        }
+        let crc = crc_from(game, start, interrupt)?;
+        let game_sum = Sum { size, crc };
+        if game_sum == original {
+            game.seek(SeekFrom::Start(start))
+                .map_err(PatchError::Game)?;
+            return Ok(());
+        }
+        is_patched |= game_sum == patched;
     }
-    let whole = Sum {
-        size,
-        crc: crc_from(game, 0)?,
-    };
-    let start = if whole == original {
-        0
-    } else if whole == patched {
-        return Err(PatchError::AlreadyPatched);
-    } else if has_header && crc_from(game, COPIER_HEADER)? == original.crc {
-        COPIER_HEADER
+    Err(if is_patched {
+        PatchError::AlreadyPatched
     } else {
-        return Err(PatchError::WrongGame);
-    };
-    game.seek(SeekFrom::Start(start))
-        .map_err(PatchError::Game)?;
-    Ok(())
+        PatchError::WrongGame
+    })
 }
 
-fn crc_from(game: &mut File, start: u64) -> Result<u32, PatchError> {
+fn crc_from(game: &mut File, start: u64, interrupt: &Interrupt) -> Result<u32, PatchError> {
     game.seek(SeekFrom::Start(start))
         .map_err(PatchError::Game)?;
     let mut sum = Summed::new(io::sink());
-    copy(game, &mut sum)?;
+    copy(
+        &mut BufReader::with_capacity(BLOCK, game),
+        &mut sum,
+        interrupt,
+    )?;
     Ok(sum.crc())
 }
 

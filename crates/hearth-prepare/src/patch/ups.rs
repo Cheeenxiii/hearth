@@ -4,8 +4,10 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 
+use hearth_game_files::interrupt::Interrupt;
+
 use super::sealed::{self, Seal, Sum, Summed, number};
-use super::{OUTPUT_LIMIT, PatchError, Verified, copy, next_byte};
+use super::{BLOCK, OUTPUT_LIMIT, PatchError, Verified, copy, next_byte};
 
 pub(super) const MAGIC: &[u8] = b"UPS1";
 
@@ -13,6 +15,7 @@ pub(super) fn apply(
     patch: &mut File,
     game: &mut File,
     output: &mut File,
+    interrupt: &Interrupt,
 ) -> Result<Verified, PatchError> {
     let seal = Seal::check(patch, MAGIC)?;
     let mut blocks = BufReader::new(patch.take(seal.start - MAGIC.len() as u64));
@@ -27,16 +30,16 @@ pub(super) fn apply(
     if patched.size > OUTPUT_LIMIT {
         return Err(PatchError::TooLarge);
     }
-    sealed::fit(game, original, patched)?;
+    sealed::fit(game, original, patched, interrupt)?;
 
-    let mut game = BufReader::new(game);
+    let mut game = BufReader::with_capacity(BLOCK, game);
     let mut output = Summed::new(BufWriter::new(output));
     // When the patched game is the smaller of the two, blocks go on after its end, for the
     // way back.
     let mut left = patched.size;
     while !blocks.fill_buf().map_err(PatchError::Patch)?.is_empty() {
         let same = number(&mut blocks)?.min(left);
-        copy_padded(&mut game, &mut output, same)?;
+        copy_padded(&mut game, &mut output, same, interrupt)?;
         left -= same;
         loop {
             let change = next_byte(&mut blocks)
@@ -54,7 +57,7 @@ pub(super) fn apply(
             }
         }
     }
-    copy_padded(&mut game, &mut output, left)?;
+    copy_padded(&mut game, &mut output, left, interrupt)?;
     output.flush().map_err(PatchError::Output)?;
     if output.crc() != patched.crc {
         return Err(PatchError::Damaged);
@@ -64,12 +67,16 @@ pub(super) fn apply(
 
 /// Copies `length` bytes of the game, which counts as followed by zeros.
 fn copy_padded(
-    game: &mut impl Read,
+    game: &mut impl BufRead,
     output: &mut impl Write,
     length: u64,
+    interrupt: &Interrupt,
 ) -> Result<(), PatchError> {
-    let copied = copy(&mut game.take(length), output)?;
-    copy(&mut io::repeat(0).take(length - copied), output)?;
+    let copied = copy(&mut game.take(length), output, interrupt)?;
+    if copied < length {
+        let zeros = io::repeat(0).take(length - copied);
+        copy(&mut BufReader::new(zeros), output, interrupt)?;
+    }
     Ok(())
 }
 

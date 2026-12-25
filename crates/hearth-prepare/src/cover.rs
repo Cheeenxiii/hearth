@@ -9,7 +9,7 @@ use hearth_game_files::cover::{ArtFormat, COVER_LIMIT, SIDE_LIMIT};
 use hearth_game_files::scan::Candidate;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits, Rgb, RgbImage};
 
 /// Largest image file read, in bytes.
 const FILE_LIMIT: u64 = 128 << 20;
@@ -61,10 +61,16 @@ pub(crate) fn fit(bytes: Vec<u8>) -> Result<(ArtFormat, Vec<u8>), CoverError> {
 }
 
 fn remake(bytes: &[u8]) -> Result<(ArtFormat, Vec<u8>), CoverError> {
+    let mut limits = Limits::default();
     let mut decoder = ImageReader::new(BufReader::new(Cursor::new(bytes)))
         .with_guessed_format()?
         .into_decoder()
         .map_err(CoverError::Image)?;
+    // A small file can declare any size.
+    limits
+        .reserve(decoder.total_bytes())
+        .and_then(|()| decoder.set_limits(limits))
+        .map_err(|_| CoverError::TooLarge)?;
     let orientation = decoder.orientation().map_err(CoverError::Image)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(CoverError::Image)?;
     image.apply_orientation(orientation);
@@ -72,7 +78,7 @@ fn remake(bytes: &[u8]) -> Result<(ArtFormat, Vec<u8>), CoverError> {
         image = image.resize(SIDE_LIMIT, SIDE_LIMIT, FilterType::Lanczos3);
     }
 
-    let image = DynamicImage::ImageRgba8(image.into_rgba8());
+    let image = image.into_rgba8();
     let mut png = Vec::new();
     image
         .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
@@ -81,8 +87,12 @@ fn remake(bytes: &[u8]) -> Result<(ArtFormat, Vec<u8>), CoverError> {
         return Ok((ArtFormat::Png, png));
     }
     let mut jpeg = Vec::new();
-    image
-        .into_rgb8()
+    // JPEG has no transparency: the image goes on black.
+    let opaque = RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let [red, green, blue, alpha] = image.get_pixel(x, y).0;
+        Rgb([red, green, blue].map(|color| (u16::from(color) * u16::from(alpha) / 255) as u8))
+    });
+    opaque
         .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, QUALITY))
         .map_err(CoverError::Image)?;
     if jpeg.len() as u64 > COVER_LIMIT {
@@ -93,8 +103,6 @@ fn remake(bytes: &[u8]) -> Result<(ArtFormat, Vec<u8>), CoverError> {
 
 #[cfg(test)]
 mod tests {
-    use image::RgbImage;
-
     use super::*;
 
     type TestResult = Result<(), CoverError>;
@@ -145,6 +153,16 @@ mod tests {
         let (art, bytes) = fit(image(2000, 1800, ImageFormat::Bmp)?)?;
         assert_eq!(art, ArtFormat::Jpeg);
         assert!(art.accepts(&bytes) && bytes.len() as u64 <= COVER_LIMIT);
+        Ok(())
+    }
+
+    #[test]
+    fn an_image_that_would_fill_the_memory_is_refused() -> TestResult {
+        let mut bytes = image(30, 40, ImageFormat::Bmp)?;
+        for side in [18, 22] {
+            bytes[side..side + 4].copy_from_slice(&30_000_u32.to_le_bytes());
+        }
+        assert!(matches!(fit(bytes), Err(CoverError::TooLarge)));
         Ok(())
     }
 

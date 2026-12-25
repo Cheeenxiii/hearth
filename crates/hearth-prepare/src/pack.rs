@@ -1,5 +1,6 @@
 //! Writing the package of a game, and reading it back as the console does.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 use crate::copy::{Digests, copy, read};
 use crate::cover::{self, CoverError};
 use crate::patch::{Patch, PatchError, Verified};
-use crate::search::search;
+use crate::search::{reason, search};
 
 /// The folder of the game's files in a package.
 const FOLDER: &str = "game";
@@ -48,7 +49,7 @@ pub enum PackError {
     #[error("the game cannot be read")]
     Game(#[source] io::Error),
     /// Its archive is damaged, for example.
-    #[error("the game cannot be read: {0}")]
+    #[error("{}", reason(*.0))]
     Source(#[from] PackageError),
     #[error("the files of the game changed meanwhile")]
     Changed,
@@ -64,10 +65,20 @@ pub enum PackError {
     Patch(#[from] PatchError),
     #[error("a patch goes on a cartridge or on one disc, and this game is neither")]
     NotPatchable,
+    #[error(
+        "a patch does not go on a compressed disc: turn it into a .cue with its tracks, or an \
+         .iso, first"
+    )]
+    CompressedDisc,
+    #[error("the package cannot go in the folder of the game: choose another one")]
+    OutputInGame,
     #[error("the package cannot be written")]
     Output(#[source] io::Error),
     #[error("{} is already there", .0.display())]
     AlreadyThere(PathBuf),
+    /// Its files are those of a game that was just prepared.
+    #[error("this is the same game as {}", .0.display())]
+    SameGame(PathBuf),
     /// A fault of this program, or of the disk it wrote to.
     #[error("the package was not read back as it was written")]
     NotReadBack,
@@ -103,6 +114,10 @@ pub struct Packer {
     catalog: Catalog,
     /// Whether a package takes the place of a file with its name.
     replaces: bool,
+    /// The names it gave, lowercase, since many drives do not tell case apart.
+    names: HashSet<String>,
+    /// The packages it made, by the game and its title.
+    made: HashMap<(GameId, String), PathBuf>,
 }
 
 /// `hearth.toml`, as it is written.
@@ -135,6 +150,8 @@ impl Packer {
             disc_reader: disc_reader.to_owned(),
             catalog: Catalog::new(catalog),
             replaces,
+            names: HashSet::new(),
+            made: HashMap::new(),
         }
     }
 
@@ -151,6 +168,9 @@ impl Packer {
             // As on the console, an image that is only beside the game never costs the game.
             None => cover::of_game(order.game),
         };
+        if matches!(&order.game.source, Source::Folder { path } if holds(path, &self.output)) {
+            return Err(PackError::OutputInGame);
+        }
         fs::create_dir_all(&self.output).map_err(PackError::Output)?;
         let work =
             TempDir::with_prefix_in(".hearth-prepare-", &self.output).map_err(PackError::Output)?;
@@ -201,7 +221,17 @@ impl Packer {
                 })
             })?);
         }
+        // It may be the package that this one replaces.
+        drop(archive);
         let title = self.title(order, &files, &digests)?;
+        let data = files.files.iter().zip(&digests);
+        let data = data.filter(|(file, _)| file.data);
+        let id = GameId::of_files(data.map(|(_, digests)| digests.sha256).collect());
+        let game = (id, title);
+        if let Some(path) = self.made.get(&game) {
+            return Err(PackError::SameGame(path.clone()));
+        }
+        let (id, title) = game;
         let entry = files.files.first().ok_or(PackError::Changed)?;
         writer.finish(&Manifest {
             format: FORMAT,
@@ -213,12 +243,12 @@ impl Packer {
         })?;
 
         self.read_back(&written, &title, &files, &digests, interrupt, &mut progress)?;
-        let data = files.files.iter().zip(&digests);
-        let data = data.filter(|(file, _)| file.data);
+        let path = self.put_in_place(written, &title, files.format.system)?;
+        self.made.insert((id, title.clone()), path.clone());
         Ok(Packed {
-            path: self.put_in_place(written, &title)?,
+            path,
             title,
-            id: GameId::of_files(data.map(|(_, digests)| digests.sha256).collect()),
+            id,
             patched: files.patched,
         })
     }
@@ -236,19 +266,18 @@ impl Packer {
             _ => None,
         });
         if let Some(given) = given {
-            let title = title::sanitize(given);
-            return if title.is_empty() {
-                Err(PackError::NoTitle)
-            } else {
-                Ok(title)
-            };
+            return Some(title::sanitize(given))
+                .filter(|title| !title.is_empty())
+                .ok_or(PackError::NoTitle);
         }
         let data = files.files.iter().zip(digests).find(|(file, _)| file.data);
         let known = files
             .original
             .or(data.map(|(_, digests)| digests.sha1))
             .and_then(|sha1| self.catalog.title(files.format.system, &sha1));
-        Ok(known.unwrap_or_else(|| order.game.title().to_owned()))
+        Some(known.unwrap_or_else(|| order.game.title().to_owned()))
+            .filter(|title| !title.is_empty())
+            .ok_or(PackError::NoTitle)
     }
 
     /// Reads the package as the console does, and compares all it holds with what was
@@ -262,12 +291,12 @@ impl Packer {
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), PackError> {
-        let Some((games, _)) =
+        let Some(written) =
             search(package, &self.disc_reader, interrupt).map_err(PackError::Output)?
         else {
             return Err(PackError::Stopped);
         };
-        let [game] = &games[..] else {
+        let [game] = &written.games[..] else {
             return Err(PackError::NotReadBack);
         };
         let found = parts(game)?;
@@ -305,11 +334,25 @@ impl Packer {
         Ok(())
     }
 
-    /// Gives the package its name, and its place in the folder.
-    fn put_in_place(&self, written: PathBuf, title: &str) -> Result<PathBuf, PackError> {
-        let path = self
-            .output
-            .join(format!("{}.{PACKAGE_EXTENSION}", file_name(title)));
+    /// Gives the package its name, and its place in the folder. Of several games with one
+    /// title, the next ones have their system in their name, then a number.
+    fn put_in_place(
+        &mut self,
+        written: PathBuf,
+        title: &str,
+        system: SystemId,
+    ) -> Result<PathBuf, PackError> {
+        let title = file_name(title);
+        let mut name = title.clone();
+        let mut number = 1;
+        while self.names.contains(&name.to_lowercase()) {
+            name = match number {
+                1 => format!("{title} ({system})"),
+                _ => format!("{title} ({system} {number})"),
+            };
+            number += 1;
+        }
+        let path = self.output.join(format!("{name}.{PACKAGE_EXTENSION}"));
         let written = TempPath::try_from_path(written).map_err(PackError::Output)?;
         let placed = if self.replaces {
             written.persist(&path)
@@ -317,13 +360,27 @@ impl Packer {
             written.persist_noclobber(&path)
         };
         match placed {
-            Ok(()) => Ok(path),
+            Ok(()) => {
+                self.names.insert(name.to_lowercase());
+                Ok(path)
+            }
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                 Err(PackError::AlreadyThere(path))
             }
             Err(error) => Err(PackError::Output(error.error)),
         }
     }
+}
+
+/// Whether the path `inner`, which may not exist yet, is in the folder `outer`.
+fn holds(outer: &Path, inner: &Path) -> bool {
+    let Ok(inner) = std::path::absolute(inner) else {
+        return false;
+    };
+    let existing = inner
+        .ancestors()
+        .find_map(|path| fs::canonicalize(path).ok());
+    existing.is_some_and(|path| path.starts_with(outer))
 }
 
 /// The files of a game, the one the engine opens first.
@@ -390,6 +447,10 @@ fn apply(
     if files.format == GameFormat::SET || files.format.system == SystemId::Pc {
         return Err(PackError::NotPatchable);
     }
+    // What a patch changes is the disc, not the file that compresses it.
+    if matches!(files.format.extension, "chd" | "cso") {
+        return Err(PackError::CompressedDisc);
+    }
     let file = files
         .files
         .iter_mut()
@@ -417,7 +478,11 @@ fn apply(
         .create_new(true)
         .open(&patched)
         .map_err(PackError::Output)?;
-    files.patched = Some(patch.apply(original, &mut output)?);
+    let applied = patch.apply(original, &mut output, interrupt);
+    files.patched = Some(match applied {
+        Err(PatchError::Stopped) => return Err(PackError::Stopped),
+        applied => applied?,
+    });
     files.original = Some(digests.sha1);
     let metadata = output.metadata().map_err(PackError::Output)?;
     file.found = Found::on_drive(patched, &metadata);

@@ -4,9 +4,11 @@
 //! sectors of the disc they are for.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 
-use super::{PatchError, Verified, copy, read_patch, take, take_array};
+use hearth_game_files::interrupt::Interrupt;
+
+use super::{BLOCK, PatchError, Verified, copy, read_patch, take, take_array};
 
 pub(super) const MAGIC_1: &[u8] = b"PPF1";
 pub(super) const MAGIC_2: &[u8] = b"PPF2";
@@ -36,6 +38,7 @@ pub(super) fn apply(
     patch: &mut File,
     game: &mut File,
     output: &mut File,
+    interrupt: &Interrupt,
 ) -> Result<Verified, PatchError> {
     let patch = read_patch(patch)?;
     let mut rest = &patch[..];
@@ -68,7 +71,11 @@ pub(super) fn apply(
         }
     };
     game.rewind().map_err(PatchError::Game)?;
-    let size = copy(game, output)?;
+    let size = copy(
+        &mut BufReader::with_capacity(BLOCK, game),
+        output,
+        interrupt,
+    )?;
     change(output, size, rest, layout)?;
     Ok(Verified::No)
 }
@@ -94,6 +101,9 @@ fn change(
     mut changes: &[u8],
     layout: Layout,
 ) -> Result<(), PatchError> {
+    if changes.is_empty() {
+        return Err(PatchError::Damaged);
+    }
     while !changes.is_empty() && !changes.starts_with(FILE_ID) {
         let offset = if layout.has_wide_offsets {
             u64::from_le_bytes(take_array(&mut changes)?)
@@ -222,14 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_cut_within_a_change_is_damaged() {
+    fn a_patch_cut_before_its_first_change_ends_is_damaged() {
         let patch = third([0, 0, 1, 0], b"", b"ab");
-        let changes = COMMON + 4;
         for (at, outcome) in truncated(&patch, &disc()) {
             let expected = match at {
                 0..4 => matches!(outcome, Err(PatchError::UnknownFormat)),
-                // Nothing tells that changes are missing after a whole one.
-                at if at == changes => outcome.is_ok(),
                 _ => matches!(outcome, Err(PatchError::Damaged)),
             };
             assert!(expected, "{at}: {outcome:?}");

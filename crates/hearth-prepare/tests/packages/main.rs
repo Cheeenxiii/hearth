@@ -4,3 +4,4 @@
 mod console;
 mod pack;
 mod player;
+mod search;

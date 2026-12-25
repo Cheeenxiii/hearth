@@ -1515,7 +1515,6 @@ dependencies = [
 name = "hearth-library"
 version = "0.0.0"
 dependencies = [
- "chd",
  "flate2",
  "hearth-game-files",
  "hearth-games",
@@ -1524,12 +1523,10 @@ dependencies = [
  "rusqlite",
  "rustix 1.1.6",
  "seccompiler",
- "serde",
  "sha1",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
- "toml",
  "tracing",
  "zip",
 ]

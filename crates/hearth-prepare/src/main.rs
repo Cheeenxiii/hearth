@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
 use clap::{Args, Parser, Subcommand};
-use hearth_prepare::{Candidate, Interrupt, Order, Packer, Verified, search};
+use hearth_prepare::{Candidate, Interrupt, Order, PackError, Packer, Verified, reason, search};
 
 /// The program that reads CHD files, beside this one.
 const DISC_READER: &str = "hearth-prepare-disc";
@@ -28,11 +28,20 @@ struct Arguments {
 enum Command {
     /// Lists the games found in these folders and files.
     List {
-        #[arg(required = true)]
-        paths: Vec<PathBuf>,
+        #[command(flatten)]
+        places: Places,
     },
     /// Makes a package of each game found in these folders and files.
     Pack(Pack),
+}
+
+#[derive(Args)]
+struct Places {
+    /// Each folder given is one Windows game, whatever else is in it.
+    #[arg(long)]
+    one_game: bool,
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -52,8 +61,8 @@ struct Pack {
     /// Replace the packages that are already there.
     #[arg(long)]
     replace: bool,
-    #[arg(required = true)]
-    paths: Vec<PathBuf>,
+    #[command(flatten)]
+    places: Places,
 }
 
 fn main() -> Result<ExitCode> {
@@ -75,25 +84,25 @@ fn main() -> Result<ExitCode> {
         .join(DISC_READER)
         .with_extension(env::consts::EXE_EXTENSION);
     let is_whole = match Arguments::parse().command {
-        Command::List { paths } => {
-            let (games, is_whole) = find(&paths, &disc_reader, &interrupt)?;
+        Command::List { places } => {
+            let (games, is_whole) = find(&places, &disc_reader, &interrupt)?;
             for game in &games {
                 let cover = if game.has_cover() {
                     ", with a cover"
                 } else {
                     ""
                 };
-                println!(
+                tell(&format!(
                     "{} ({}, {} bytes{cover})",
                     game.title(),
                     game.system(),
                     game.size()
-                );
+                ))?;
             }
             is_whole
         }
         Command::Pack(pack) => {
-            let (games, is_whole) = find(&pack.paths, &disc_reader, &interrupt)?;
+            let (games, is_whole) = find(&pack.places, &disc_reader, &interrupt)?;
             is_whole
                 & make(
                     &pack,
@@ -113,26 +122,37 @@ fn main() -> Result<ExitCode> {
 
 /// The games at `paths`, and whether all that looks like one is.
 fn find(
-    paths: &[PathBuf],
+    places: &Places,
     disc_reader: &Path,
     interrupt: &Interrupt,
 ) -> Result<(Vec<Candidate>, bool)> {
     let mut games = Vec::new();
     let mut is_whole = true;
-    for path in paths {
-        let (found, refused) = search(path, disc_reader, interrupt)
+    for path in &places.paths {
+        let found = search(path, disc_reader, interrupt)
             .with_context(|| format!("cannot read {}", path.display()))?
             .context("stopped")?;
-        if found.is_empty() && refused.is_empty() {
-            eprintln!("{}: no game found", path.display());
+        for refused in &found.refused {
+            let name = refused.file.entry.as_ref().unwrap_or(&refused.file.file);
+            warn(&format!("{name}: {}", reason(refused.reason)));
             is_whole = false;
         }
-        for refused in refused {
-            let name = refused.file.entry.unwrap_or(refused.file.file);
-            eprintln!("{name}: {}", refused.reason);
+        if !found.within.is_empty() && !places.one_game {
+            let titles: Vec<_> = found.within.iter().map(Candidate::title).collect();
+            warn(&format!(
+                "{}: this folder holds a program, and other games: {}. Give the folder of the \
+                 one you want, or --one-game if all of it is one game.",
+                path.display(),
+                titles.join(", ")
+            ));
+            is_whole = false;
+            continue;
+        }
+        if found.games.is_empty() && found.refused.is_empty() {
+            warn(&format!("{}: no game found", path.display()));
             is_whole = false;
         }
-        games.extend(found);
+        games.extend(found.games);
     }
     Ok((games, is_whole))
 }
@@ -165,22 +185,52 @@ fn make(
         meter.clear();
         match packed {
             Ok(packed) => {
-                println!("{}: {}", packed.title, packed.path.display());
-                if packed.patched == Some(Verified::No) {
-                    println!(
-                        "  The patch does not say which game it is for: try the game before you \
-                         rely on it."
-                    );
+                tell(&format!("{}: {}", packed.title, packed.path.display()))?;
+                if packed
+                    .patched
+                    .is_some_and(|patched| patched != Verified::Yes)
+                {
+                    tell(
+                        "  Nothing in the patch tells whether the result is right: try the game \
+                         before you rely on it.",
+                    )?;
+                }
+                if packed.patched == Some(Verified::MayBeShifted) {
+                    tell(
+                        "  The game starts with 512 bytes that a copier added. If it does not \
+                         work, the patch is for a game without them.",
+                    )?;
                 }
             }
+            Err(error @ PackError::SameGame(_)) => tell(&format!("{}: {error}", game.title()))?,
             Err(error) => {
-                eprintln!("{}: {:#}", game.title(), anyhow::Error::from(error));
+                warn(&format!(
+                    "{}: {:#}",
+                    game.title(),
+                    anyhow::Error::from(error)
+                ));
                 is_whole = false;
             }
         }
         ensure!(interrupt.get().is_none(), "stopped");
     }
     Ok(is_whole)
+}
+
+/// Names of files can hold what commands a terminal.
+fn printable(text: &str) -> String {
+    text.replace(char::is_control, "\u{fffd}")
+}
+
+/// Tells the player what was asked for.
+fn tell(text: &str) -> io::Result<()> {
+    writeln!(io::stdout(), "{}", printable(text))
+}
+
+/// Tells the player what went wrong. A terminal that cannot be written to is no reason to
+/// stop.
+fn warn(text: &str) {
+    let _ = writeln!(io::stderr(), "{}", printable(text));
 }
 
 /// How far a package is, on a terminal.
@@ -204,7 +254,6 @@ impl Meter {
         }
     }
 
-    /// A terminal that cannot be written to is no reason to stop.
     fn write(&self, text: &str) {
         let mut terminal = io::stderr();
         let _ = terminal

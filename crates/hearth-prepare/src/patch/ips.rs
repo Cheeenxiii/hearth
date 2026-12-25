@@ -3,9 +3,12 @@
 //! it says which game it is for.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 
-use super::{PatchError, Verified, copy, read_patch, take, take_array};
+use hearth_game_files::interrupt::Interrupt;
+
+use super::sealed::COPIER_HEADER;
+use super::{BLOCK, PatchError, Verified, copy, go_on, read_patch, size, take, take_array};
 
 pub(super) const MAGIC: &[u8] = b"PATCH";
 
@@ -19,10 +22,13 @@ pub(super) fn apply(
     patch: &mut File,
     game: &mut File,
     output: &mut File,
+    interrupt: &Interrupt,
 ) -> Result<Verified, PatchError> {
+    go_on(interrupt)?;
     let patch = read_patch(patch)?;
     let mut records = &patch[..];
     take(&mut records, MAGIC.len())?;
+    let has_copier_header = size(game).map_err(PatchError::Game)? % 1024 == COPIER_HEADER;
     let mut start = Vec::new();
     game.take(REACH)
         .read_to_end(&mut start)
@@ -33,24 +39,37 @@ pub(super) fn apply(
     }
     output.write_all(&start).map_err(PatchError::Output)?;
     if cut.is_none() {
-        copy(game, output)?;
+        copy(
+            &mut BufReader::with_capacity(BLOCK, game),
+            output,
+            interrupt,
+        )?;
     }
-    Ok(Verified::No)
+    Ok(if has_copier_header {
+        Verified::MayBeShifted
+    } else {
+        Verified::No
+    })
 }
 
 /// Makes the changes of `records` in the start of a game, and gives the size to cut the game
 /// to, an extension of Lunar IPS.
 fn change(start: &mut Vec<u8>, mut records: &[u8]) -> Result<Option<usize>, PatchError> {
+    let mut has_changes = false;
     loop {
         let offset = take_array(&mut records)?;
         // After the offset of a record come 6 bytes at least: its size, a byte and the end.
         if offset == END {
             match *records {
-                [] => return Ok(None),
+                [] if has_changes => return Ok(None),
+                [] => return Err(PatchError::Damaged),
                 [a, b, c] => return Ok(Some(integer([a, b, c]))),
+                // An EBP patch ends with a description of itself.
+                [b'{', .., b'}'] if has_changes => return Ok(None),
                 _ => {}
             }
         }
+        has_changes = true;
         let offset = integer(offset);
         let size = integer(take_array::<2>(&mut records)?);
         if size == 0 {
@@ -157,11 +176,31 @@ mod tests {
     }
 
     #[test]
-    fn what_follows_the_end_or_an_empty_run_is_damaged() {
-        for records in [&b"EOFx"[..], b"EOFxxxx", b"\0\0\0\0\0\0\0xEOF"] {
+    fn what_follows_the_end_an_empty_run_or_no_change_is_damaged() {
+        for records in [
+            &b"EOF"[..],
+            b"\0\0\0\0\x01xEOFx",
+            b"\0\0\0\0\x01xEOFxxxx",
+            b"\0\0\0\0\0\0\0xEOF",
+        ] {
             let applied = apply(&patch(&[records]), b"abc");
             assert!(matches!(applied, Err(PatchError::Damaged)));
         }
+    }
+
+    #[test]
+    fn the_description_of_an_ebp_patch_is_passed_over() -> Result<(), PatchError> {
+        let patch = patch(&[b"\0\0\0\0\x01xEOF", br#"{"patcher": "EBPatcher"}"#]);
+        assert_eq!(apply(&patch, b"abc")?.0, b"xbc");
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_with_the_header_of_a_copier_is_told() -> Result<(), PatchError> {
+        let patch = patch(&[b"\0\0\0\0\x01xEOF"]);
+        assert_eq!(apply(&patch, &[0; 1024 + 512])?.1, Verified::MayBeShifted);
+        assert_eq!(apply(&patch, &[0; 1024])?.1, Verified::No);
+        Ok(())
     }
 
     #[test]

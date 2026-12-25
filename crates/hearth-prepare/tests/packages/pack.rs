@@ -1,14 +1,15 @@
 //! Packages made of the games that players have.
 
 use std::fs;
+use std::path::Path;
 
-use hearth_prepare::{GameId, Interrupt, Order, PackError, PatchError, SystemId, Verified};
+use hearth_prepare::{GameId, Interrupt, Order, PackError, Packer, PatchError, SystemId, Verified};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use crate::player::discs::{playstation, zip};
 use crate::player::programs::program;
-use crate::player::{PNG, Player, TestResult, chd, cue, plain};
+use crate::player::{DISC_READER, PNG, Player, TestResult, chd, cue, plain};
 
 fn id(files: &[&[u8]]) -> GameId {
     GameId::of_files(
@@ -159,6 +160,24 @@ fn the_same_game_makes_the_same_package() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn games_with_one_title_get_a_package_each() -> TestResult {
+    let player = Player::with(&[
+        ("Tetris.gb", b"one"),
+        ("Tetris.nes", b"two"),
+        ("More/tetris.gb", b"three"),
+        ("More/Tetris (Copy).gb", b"one"),
+    ])?;
+    for replaces in [false, true] {
+        let made = player.pack_each(replaces)?;
+        assert_eq!(made.iter().filter(|made| made.is_ok()).count(), 3);
+        let is_same = |made: &&Result<_, _>| matches!(made, Err(PackError::SameGame(_)));
+        assert_eq!(made.iter().filter(is_same).count(), 1);
+        assert_eq!(player.packages()?.len(), 3);
+    }
+    Ok(())
+}
+
 /// Changes the first byte of a game to `Z`.
 const IPS: &[u8] = b"PATCH\0\0\0\0\x01ZEOF";
 
@@ -224,6 +243,18 @@ fn a_patch_that_cannot_go_on_a_game_makes_no_package() -> TestResult {
 }
 
 #[test]
+fn a_patch_does_not_go_on_a_compressed_disc() -> TestResult {
+    let player = Player::with(&[("Epic.chd", &chd(1))])?;
+    let patch = player.put("translation.ips", IPS)?;
+    let refused = player.pack(Order {
+        patch: Some(&patch),
+        ..plain(&player.game("games")?)
+    });
+    assert!(matches!(refused, Err(PackError::CompressedDisc)));
+    Ok(())
+}
+
+#[test]
 fn a_package_that_is_there_stays_unless_the_player_replaces_it() -> TestResult {
     let player = Player::with(&[("Quest.gba", b"cartridge")])?;
     let first = player.pack_all()?;
@@ -237,6 +268,41 @@ fn a_package_that_is_there_stays_unless_the_player_replaces_it() -> TestResult {
         .pack(plain(&game), &Interrupt::new(), &mut |_, _| {})?;
     assert_eq!(player.game("packages")?.title(), "Quest");
     assert_eq!(player.packages()?, ["Quest.hearth"]);
+    Ok(())
+}
+
+#[test]
+fn a_package_can_take_its_own_place() -> TestResult {
+    let player = Player::with(&[("Quest.gba", b"cartridge")])?;
+    let first = player.pack_all()?;
+    let cover = player.put("cover.png", PNG)?;
+    let again = player.packer(true).pack(
+        Order {
+            cover: Some(&cover),
+            ..plain(&player.game_at(&first.path)?)
+        },
+        &Interrupt::new(),
+        &mut |_, _| {},
+    )?;
+    assert_eq!(again.path, first.path);
+    assert!(player.game("packages")?.has_cover());
+    Ok(())
+}
+
+#[test]
+fn a_package_never_goes_in_the_folder_of_its_game() -> TestResult {
+    let player = Player::with(&[("Quest/Quest.exe", &program(300))])?;
+    let game = player.game("games/Quest")?;
+    let output = player.at("games/Quest/new/packages");
+    let mut packer = Packer::new(
+        &output,
+        Path::new(DISC_READER),
+        &player.at("catalog"),
+        false,
+    );
+    let refused = packer.pack(plain(&game), &Interrupt::new(), &mut |_, _| {});
+    assert!(matches!(refused, Err(PackError::OutputInGame)));
+    assert!(!player.at("games/Quest/new").exists());
     Ok(())
 }
 

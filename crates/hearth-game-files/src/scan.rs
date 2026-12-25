@@ -270,7 +270,10 @@ impl Search<'_> {
         let mut files = 0;
         let mut pending: Vec<_> = mounts
             .iter()
-            .map(|mount| (mount.clone(), 0, None))
+            .map(|mount| {
+                let cover = self.may_be_games.then(|| cover_of_folder(mount)).flatten();
+                (mount.clone(), 0, cover)
+            })
             .collect();
         let mut unread_mounts = 0;
         let mut unread = false;
@@ -295,6 +298,10 @@ impl Search<'_> {
                             };
                         }
                     }
+                    examined.push(Examined {
+                        passed_over: Some(PackageError::Unreadable),
+                        ..Examined::new(dir)
+                    });
                     continue;
                 }
             };
@@ -466,6 +473,8 @@ pub struct Examined {
     pub path: PathBuf,
     pub games: Vec<Candidate>,
     pub refused: Vec<Refused>,
+    /// Why nothing was looked for in a folder or an archive that may hold games.
+    pub passed_over: Option<PackageError>,
     /// A disc that this console runs is there, whether its game is complete or not.
     has_disc: bool,
 }
@@ -476,6 +485,7 @@ impl Examined {
             path,
             games: Vec::new(),
             refused: Vec::new(),
+            passed_over: None,
             has_disc: false,
         }
     }
@@ -514,6 +524,16 @@ fn cover_of<T: Clone>(image: Option<(&T, ArtFormat)>, at: impl Fn(T) -> At) -> O
         art,
         declared: false,
     })
+}
+
+/// The image beside the folder `dir` with its name.
+fn cover_of_folder(dir: &Path) -> Option<Cover> {
+    let mut images = Images::default();
+    for entry in fs::read_dir(dir.parent()?).ok()?.flatten() {
+        images.add(&entry.file_name().to_string_lossy(), entry.path());
+    }
+    let name = dir.file_name()?.to_string_lossy();
+    cover_of(images.beside_folder(&name), At::File)
 }
 
 /// A folder with a Windows program that may start a game.
@@ -654,6 +674,7 @@ fn examine(
         path,
         games: found_games,
         refused,
+        passed_over,
         has_disc,
     } = examined;
     let path = path.as_path();
@@ -728,6 +749,7 @@ fn examine(
         Err(error) if is_package_file => return refuse(refused, error),
         Err(error) => {
             warn!(path = %path.display(), %error, "cannot read a ZIP archive");
+            *passed_over = Some(error);
             return error != PackageError::Unreadable;
         }
     };

@@ -32,7 +32,7 @@ The first two build on Windows and know neither SQLite, D-Bus nor systemd. A `.c
 - **The same game as the files.** The id is made of the data files ([0031](0031-games-of-several-files.md)), so a game imported from its package finds the saves of the one imported as it was. A test compares both in the real library.
 - **The same bytes from the same files**: no date, no name of a computer, no path, on Windows as on Linux.
 - **Stored or deflated, file by file**, by what its first MiB gains: music, films and `.chd` are not compressed twice.
-- **Named by its title**, without what a file system of a drive refuses.
+- **Named by its title**, without what a file system of a drive refuses. Of several games with one title, such as one game on two consoles, the next ones have their system in their name; the same game found twice is prepared once.
 - **Everything the console imports from a drive as files**: cartridges, discs, sets of discs, folders of Windows games. Not:
   - the installer of a Windows game, which the drive takes as it is, and which only the console can run ([0054](0054-installers-of-windows-games.md));
   - a game of more files than the console reads in an archive ([0018](0018-game-library.md)): the tool says to copy its folder;
@@ -53,15 +53,18 @@ The rules of a folder on a drive apply to it: what computers leave behind is pas
 
 A `.chd` in a package was already allowed alone, its manifest naming the system. A set of them now is too, by the same trust: what the file holds is checked by the engine at the first start, as for one alone.
 
+A folder that the player points at may be the game itself, unlike the root of a drive. A folder of downloads with a program in it looks the same, so when such a folder holds other games too, the tool names them and asks which is meant, rather than pack what the player never chose.
+
 ### Titles and covers
 - **Title**: the player's, then the package's when a package is prepared again, then that of the catalog, then the file's name, as on the console. The lists of the catalog are beside the program; without them, only the names of files remain.
 - **Cover**: the player's image, or the one found with the game. One that the console accepts goes in as it is. Another (WebP, GIF, BMP, too large) is made again, whole, as a PNG, or as a JPEG when it would be too heavy. Nothing is cropped or drawn over.
 - **None is fetched**: no source of box art lets Hearth redistribute it ([0018](0018-game-library.md)), and the player's own images need no service.
 
 ### Patches
-The tool applies a patch that players made to the player's own game: IPS, UPS, BPS, VCDIFF (xdelta3) and PPF, on a cartridge, on a disc in one file, or on the first track of a disc of several.
+The tool applies a patch that players made to the player's own game: IPS, UPS, BPS, VCDIFF (xdelta3) and PPF, on a cartridge, on an uncompressed disc in one file (`.iso`), or on the first track of a `.cue`. A patch counts the bytes of the disc, so a `.chd` or a `.cso` is refused, with what to turn it into.
 - **The result is another game**, with its id, its saves and its title, beside the original on the console. A save of one is not promised to work in the other.
-- **UPS, BPS and most VCDIFF patches say which file they are for**, and another one is refused. IPS and most PPF patches do not, so the tool says that nothing vouches for the result.
+- **UPS, BPS and most VCDIFF patches say which file they are for**, and another one is refused. IPS and most PPF patches do not, so the tool says that nothing vouches for the result. It says the same of a VCDIFF patch that may lack its end, which the format does not mark.
+- **The 512 bytes that copiers put before a cartridge** are left out where a checksum shows them. Nothing in an IPS patch says whether it counts them, so the tool names them as what to look at if the game does not work.
 - **Patches are read as hostile**: sizes are bounded before anything is allocated, and the original is never written to.
 - **Neither a set of discs nor a Windows game** takes one here. The updates of a Windows game are the console's ([0055](0055-updates-and-add-ons-of-imported-games.md)).
 - **Hearth ships, lists and links to no patch.**

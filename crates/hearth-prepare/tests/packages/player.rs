@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hearth_prepare::{Candidate, Interrupt, Order, PackError, Packed, Packer, search};
+use hearth_prepare::{Candidate, Found, Interrupt, Order, PackError, Packed, Packer, search};
 use tempfile::TempDir;
 
 #[path = "../../../hearth-library/tests/image/mod.rs"]
@@ -66,12 +66,21 @@ impl Player {
     }
 
     pub fn game_at(&self, path: &Path) -> TestResult<Candidate> {
-        let (mut games, refused) =
-            search(path, Path::new(DISC_READER), &Interrupt::new())?.ok_or("stopped")?;
-        if games.len() != 1 || !refused.is_empty() {
-            return Err(format!("{games:?}, {refused:?}").into());
+        let mut found = find(path)?;
+        if found.games.len() != 1 || !found.refused.is_empty() {
+            return Err(format!("{found:?}").into());
         }
-        Ok(games.remove(0))
+        Ok(found.games.remove(0))
+    }
+
+    /// Makes a package of all the games there are, with one packer.
+    pub fn pack_each(&self, replaces: bool) -> TestResult<Vec<Result<Packed, PackError>>> {
+        let games = find(&self.at("games"))?.games;
+        let mut packer = self.packer(replaces);
+        Ok(games
+            .iter()
+            .map(|game| packer.pack(plain(game), &Interrupt::new(), &mut |_, _| {}))
+            .collect())
     }
 
     pub fn packer(&self, replaces: bool) -> Packer {
@@ -102,6 +111,11 @@ impl Player {
         names.sort();
         Ok(names)
     }
+}
+
+/// What the tool finds at `path`.
+pub fn find(path: &Path) -> TestResult<Found> {
+    Ok(search(path, Path::new(DISC_READER), &Interrupt::new())?.ok_or("stopped")?)
 }
 
 /// An order for `game` as it is.

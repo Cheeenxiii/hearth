@@ -19,4 +19,4 @@ pub use hearth_game_files::interrupt::Interrupt;
 pub use hearth_game_files::scan::{Candidate, Refused};
 pub use pack::{Order, PackError, Packed, Packer};
 pub use patch::{Format, Patch, PatchError, Verified};
-pub use search::search;
+pub use search::{Found, reason, search};

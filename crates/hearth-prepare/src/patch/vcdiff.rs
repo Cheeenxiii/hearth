@@ -11,7 +11,9 @@ mod section;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 
-use super::{OUTPUT_LIMIT, PatchError, Verified, copy_within, from_patch, next_byte, take};
+use hearth_game_files::interrupt::Interrupt;
+
+use super::{OUTPUT_LIMIT, PatchError, Verified, copy_within, from_patch, go_on, next_byte, take};
 use instruction::{Addresses, Kind};
 use section::Decompressor;
 
@@ -36,11 +38,14 @@ pub(super) fn apply(
     patch: &mut File,
     game: &mut File,
     output: &mut File,
+    interrupt: &Interrupt,
 ) -> Result<Verified, PatchError> {
+    let game_size = super::size(game).map_err(PatchError::Game)?;
     let mut patch = BufReader::new(patch);
     let mut decompressor = read_header(&mut patch)?;
     let mut window = Vec::new();
     let mut written = 0;
+    let mut first = None;
     let mut verified = Verified::Yes;
     let mut indicator = Some(read_byte(&mut patch)?);
     while let Some(flags) = indicator {
@@ -67,7 +72,7 @@ pub(super) fn apply(
         };
         let delta = Delta::read(&mut patch, flags & HAS_CHECKSUM != 0, &mut decompressor)?;
         window.clear();
-        delta.build(&mut window, segment.as_mut())?;
+        delta.build(&mut window, segment.as_mut(), interrupt)?;
         match delta.checksum {
             None => verified = Verified::No,
             Some(checksum) if checksum == adler2::adler32_slice(&window) => {}
@@ -75,6 +80,7 @@ pub(super) fn apply(
             Some(_) if flags & FROM_GAME != 0 => return Err(PatchError::WrongGame),
             Some(_) => return Err(PatchError::Damaged),
         }
+        first.get_or_insert(window.len());
         let start = written;
         written += window.len() as u64;
         if written > OUTPUT_LIMIT {
@@ -85,6 +91,11 @@ pub(super) fn apply(
             .and_then(|_| output.write_all(&window))
             .map_err(PatchError::Output)?;
         indicator = next_byte(&mut patch).map_err(PatchError::Patch)?;
+    }
+    // Nothing marks the end of a patch. When one that was cut between two windows ends, its
+    // last window is as large as the others, and the game is not whole.
+    if first == Some(window.len()) && written < game_size {
+        verified = Verified::No;
     }
     Ok(verified)
 }
@@ -229,12 +240,14 @@ impl Delta {
         &self,
         window: &mut Vec<u8>,
         mut segment: Option<&mut Segment<'_>>,
+        interrupt: &Interrupt,
     ) -> Result<(), PatchError> {
         let segment_size = segment.as_ref().map_or(0, |segment| segment.size);
         let mut data = &self.data[..];
         let mut instructions = &self.instructions[..];
         let mut addresses = Addresses::new(&self.addresses);
         while let Some(&code) = instructions.split_off_first() {
+            go_on(interrupt)?;
             for (kind, size) in instruction::of(code).into_iter().flatten() {
                 let size = match size {
                     0 => limited(integer(&mut instructions)?)?,
