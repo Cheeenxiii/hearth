@@ -47,6 +47,7 @@ fn action_of(event: &str) -> Option<UiAction> {
         "ui_r2" => UiAction::R2,
         GUIDE_EVENT => UiAction::Guide,
         "ui_quick" => UiAction::Quick,
+        "ui_screenshot" => UiAction::Capture,
         _ => return None,
     })
 }
@@ -208,6 +209,7 @@ mod tests {
             ("ui_r2", UiAction::R2),
             ("ui_guide", UiAction::Guide),
             ("ui_quick", UiAction::Quick),
+            ("ui_screenshot", UiAction::Capture),
         ];
         for (name, expected) in names {
             let mut decoder = Decoder::default();

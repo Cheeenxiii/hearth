@@ -184,6 +184,8 @@ pub enum Action {
     Guide,
     /// The device's quick button: opens or closes quick access.
     Quick,
+    /// The capture button: does nothing yet.
+    Capture,
     /// ≡: the options of the focused game.
     Option,
     /// The previous tab; it moves the caret to the left, in text entry.
@@ -207,7 +209,8 @@ impl Action {
         }
     }
 
-    /// The button of text entry; none for HOME and `quick`, which act above it.
+    /// The button of text entry; none for HOME, `quick` and `capture`,
+    /// which act above it.
     fn text_button(self) -> Option<TextButton> {
         Some(match self {
             Self::Accept => TextButton::Accept,
@@ -219,14 +222,14 @@ impl Action {
             Self::R1 => TextButton::R1,
             Self::L2 => TextButton::L2,
             Self::R2 => TextButton::R2,
-            Self::Guide | Self::Quick => return None,
+            Self::Guide | Self::Quick | Self::Capture => return None,
             Self::Up | Self::Down | Self::Left | Self::Right => TextButton::Move(self.direction()?),
         })
     }
 
     /// What the action does on every screen once it acts, outside text
-    /// entry; none for ≡ and Y, which belong to home, for HOME and `quick`,
-    /// which act above the screens, and for the buttons that only type.
+    /// entry; none for ≡ and Y, which belong to home, for HOME, `quick` and
+    /// `capture`, which act above the screens, and for the buttons that only type.
     fn act(self) -> Option<Act> {
         match self {
             Self::Accept => Some(Act::Accept),

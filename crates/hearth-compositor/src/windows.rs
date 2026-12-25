@@ -948,8 +948,9 @@ impl Hearth {
     /// Forwards a controller action or system key to the shell, if there is
     /// one: the next shell is not told the release of an action pressed
     /// before it. Action presses reach it only while it has focus, except
-    /// Guide and Quick, which always do; a release reaches it only after its
-    /// press did. Controllers holding the same action count as one: the shell
+    /// Guide, Quick and Capture, which always do, and those made while it
+    /// holds Guide pressed, which InputPlumber keeps from the game; a release
+    /// reaches it only after its press did. Controllers holding the same action count as one: the shell
     /// sees the first press and the last release. `source` is the controller
     /// the input comes from, when it comes from one: before an input that
     /// reaches it, the shell is told of that controller's labels, of the
@@ -965,7 +966,10 @@ impl Hearth {
                 pressed: true,
                 ..
             } => {
-                if action.reaches_shell_in_every_state() || self.shell_has_controller_focus() {
+                if action.reaches_shell_in_every_state()
+                    || self.shell_has_controller_focus()
+                    || self.shell_pressed.contains_key(&UiAction::Guide)
+                {
                     let holders = self.shell_pressed.entry(action).or_insert(0);
                     *holders += 1;
                     *holders == 1

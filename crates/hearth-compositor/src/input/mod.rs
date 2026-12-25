@@ -22,7 +22,8 @@ use smithay::reexports::rustix::time::{ClockId, clock_gettime};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControllerFocus {
     /// A game is the foreground and no overlay is mapped: the game reads
-    /// InputPlumber's virtual gamepad; only HOME is intercepted.
+    /// InputPlumber's virtual gamepad; only HOME, and what is pressed while
+    /// it is held, is intercepted.
     Game,
     /// Home is the foreground or an overlay is mapped: every gamepad event
     /// is intercepted and goes to the shell as actions.
@@ -48,14 +49,15 @@ pub enum UiAction {
     R2,
     Guide,
     Quick,
+    Capture,
 }
 
 impl UiAction {
     /// Whether the action reaches the shell whatever has focus: Guide, which
-    /// InputPlumber intercepts in pass mode too, and the quick button, which
-    /// it reports in every mode (ADR 0012).
+    /// InputPlumber intercepts in pass mode too, and the quick and capture
+    /// buttons, which it reports in every mode (ADR 0012, 0086).
     pub fn reaches_shell_in_every_state(self) -> bool {
-        matches!(self, UiAction::Guide | UiAction::Quick)
+        matches!(self, UiAction::Guide | UiAction::Quick | UiAction::Capture)
     }
 
     /// Whether the action comes from a button that games may see as another
@@ -77,7 +79,8 @@ impl UiAction {
             | UiAction::Left
             | UiAction::Right
             | UiAction::Guide
-            | UiAction::Quick => false,
+            | UiAction::Quick
+            | UiAction::Capture => false,
         }
     }
 }
@@ -165,13 +168,17 @@ pub enum ShellInput {
     },
 }
 
-/// Whether a keyboard key is Super, which goes to the shell as Guide.
-/// `syms` are the key's keysyms at the first level of the active layout:
-/// Super is recognised from the keymap before the keyboard state takes the
-/// key, so that its modifier never reaches a client.
-pub fn is_super(syms: &[Keysym]) -> bool {
-    syms.iter()
-        .any(|&sym| matches!(sym, Keysym::Super_L | Keysym::Super_R))
+/// The action a keyboard key goes to the shell as, whatever has focus: Guide
+/// for Super, Capture for Print. `syms` are the key's keysyms at the first
+/// level of the active layout: the key is recognised from the keymap before
+/// the keyboard state takes it, so that Super's modifier never reaches a
+/// client.
+pub fn action_of_key(syms: &[Keysym]) -> Option<UiAction> {
+    syms.iter().find_map(|&sym| match sym {
+        Keysym::Super_L | Keysym::Super_R => Some(UiAction::Guide),
+        Keysym::Print => Some(UiAction::Capture),
+        _ => None,
+    })
 }
 
 /// The controller an input comes from.
@@ -203,14 +210,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn super_keys_are_super() {
-        assert!(is_super(&[Keysym::Super_L]));
-        assert!(is_super(&[Keysym::Super_R]));
+    fn super_is_guide_and_print_is_capture() {
+        for (keysym, action) in [
+            (Keysym::Super_L, UiAction::Guide),
+            (Keysym::Super_R, UiAction::Guide),
+            (Keysym::Print, UiAction::Capture),
+        ] {
+            assert_eq!(action_of_key(&[keysym]), Some(action), "{keysym:?}");
+        }
     }
 
     #[test]
-    fn other_keys_are_not_super() {
-        assert!(!is_super(&[]));
+    fn other_keys_are_no_action() {
+        assert_eq!(action_of_key(&[]), None);
         for keysym in [
             Keysym::Meta_L,
             Keysym::Hyper_L,
@@ -219,7 +231,7 @@ mod tests {
             Keysym::a,
             Keysym::XF86_AudioRaiseVolume,
         ] {
-            assert!(!is_super(&[keysym]), "{keysym:?}");
+            assert_eq!(action_of_key(&[keysym]), None, "{keysym:?}");
         }
     }
 

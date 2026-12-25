@@ -25,6 +25,7 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::Right => Some(Action::Right),
         ShellAction::Guide => Some(Action::Guide),
         ShellAction::Quick => Some(Action::Quick),
+        ShellAction::Capture => Some(Action::Capture),
         ShellAction::Context => Some(Action::Context),
         ShellAction::Action => Some(Action::Action),
         ShellAction::Option => Some(Action::Option),
@@ -37,7 +38,8 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
 }
 
 /// The shell's action for a keyboard key; `None` for other keys. Super
-/// never reaches the shell as a key: the compositor sends it as `guide`.
+/// and Print never reach the shell as keys: the compositor sends them as `guide`
+/// and `capture`.
 pub fn from_key(key: HardwareKey) -> Option<Action> {
     match key {
         HardwareKey::Return | HardwareKey::Enter => Some(Action::Accept),
@@ -169,6 +171,7 @@ mod tests {
             ("r2", ShellAction::R2),
             ("guide", ShellAction::Guide),
             ("quick", ShellAction::Quick),
+            ("capture", ShellAction::Capture),
         ];
         let actual = protocol_enum("action");
         assert_eq!(actual.len(), expected.len());
@@ -230,6 +233,7 @@ mod tests {
         assert_eq!(from_action(ShellAction::Right), Some(Action::Right));
         assert_eq!(from_action(ShellAction::Guide), Some(Action::Guide));
         assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
+        assert_eq!(from_action(ShellAction::Capture), Some(Action::Capture));
         assert_eq!(from_action(ShellAction::Context), Some(Action::Context));
         assert_eq!(from_action(ShellAction::Action), Some(Action::Action));
         assert_eq!(from_action(ShellAction::Option), Some(Action::Option));

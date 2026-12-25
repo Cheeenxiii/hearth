@@ -479,7 +479,7 @@ fn a_shell_is_not_told_the_release_of_a_press_before_it() -> anyhow::Result<()> 
 }
 
 #[test]
-fn quick_during_a_game_reaches_the_shell_and_leaves_the_game_mode() -> anyhow::Result<()> {
+fn quick_and_capture_during_a_game_reach_the_shell_and_leave_the_game_mode() -> anyhow::Result<()> {
     let rig = Rig::start()?;
     let mut shell = start_shell(&rig.compositor)?;
     show_home(&mut shell)?;
@@ -488,13 +488,51 @@ fn quick_during_a_game_reaches_the_shell_and_leaves_the_game_mode() -> anyhow::R
     foreground_game(&mut shell, "game-a")?;
     rig.wait_mode(GAME_MODE)?;
 
-    let mode = rig.send(&[("ui_quick", 1.0), ("ui_quick", 0.0)])?;
-    ensure!(mode == GAME_MODE, "quick in pass mode left mode {mode}");
-    shell.wait_shell_event_after(
-        "quick pressed and released during the game",
-        |event| *event == pressed(Action::Quick),
-        |event| *event == released(Action::Quick),
-    )
+    for (event, action) in [
+        ("ui_quick", Action::Quick),
+        ("ui_screenshot", Action::Capture),
+    ] {
+        let mode = rig.send(&[(event, 1.0), (event, 0.0)])?;
+        ensure!(mode == GAME_MODE, "{event} in pass mode left mode {mode}");
+        shell.wait_shell_event_after(
+            "a button pressed and released during the game",
+            |event| *event == pressed(action),
+            |event| *event == released(action),
+        )?;
+    }
+    Ok(())
+}
+
+/// HOME with R1 or L1 takes a picture or a clip of the game in front, which
+/// gets neither button.
+#[test]
+fn buttons_pressed_while_guide_is_held_during_a_game_reach_the_shell() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+
+    // Before the time after which the mode would be written back, and after it.
+    for (event, action, held) in [
+        ("ui_r1", Action::R1, REASSERT_DELAY / 10),
+        ("ui_l1", Action::L1, REASSERT_DELAY * 3 / 2),
+    ] {
+        rig.emit("ui_guide", 1.0)?;
+        std::thread::sleep(held);
+        let mode = rig.send(&[(event, 1.0)])?;
+        ensure!(mode != GAME_MODE, "the game gets {event}");
+        shell.wait_shell_event("a button pressed under guide", |event| {
+            *event == pressed(action)
+        })?;
+        rig.emit("ui_guide", 0.0)?;
+        // The switch back to the game mode releases the button.
+        rig.wait_mode(GAME_MODE)?;
+        shell.wait_shell_event("the button released", |event| *event == released(action))?;
+    }
+    Ok(())
 }
 
 /// The fake's controllers have no source devices, so their labels are

@@ -888,6 +888,36 @@ fn home_acts_on_release_its_hold_at_500_ms_and_quick_on_press() -> TestResult {
     Ok(())
 }
 
+/// The compositor sends every button pressed while HOME is held.
+#[test]
+fn buttons_pressed_while_home_is_held_leave_the_game_alone() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
+    for action in [
+        Action::Accept,
+        Action::Back,
+        Action::Context,
+        Action::Action,
+        Action::Option,
+        Action::Up,
+        Action::Down,
+        Action::Left,
+        Action::Right,
+        Action::L1,
+        Action::R1,
+        Action::L2,
+        Action::R2,
+        Action::Capture,
+    ] {
+        assert_eq!(console.input(Input::Pressed(action)), [], "{action:?}");
+        assert_eq!(console.shell.sound(), None, "{action:?}");
+        assert_eq!(console.input(Input::Released(action)), [], "{action:?}");
+    }
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
 #[test]
 fn the_menu_opens_and_closes_over_a_game_that_goes_on() -> TestResult {
     let mut console = Console::new(20)?;

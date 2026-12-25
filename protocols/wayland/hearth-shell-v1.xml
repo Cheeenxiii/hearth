@@ -338,7 +338,8 @@
     <enum name="game_button">
       <description summary="the buttons games can see as another">
         Positions of the Linux gamepad specification. The D-pad, the sticks,
-        Guide and the quick button always stay what they are.
+        Guide, the quick button and the capture button always stay what they
+        are.
       </description>
       <entry name="south" value="0"/>
       <entry name="east" value="1"/>
@@ -521,6 +522,8 @@
       <entry name="r2" value="13"/>
       <entry name="guide" value="14" summary="HOME"/>
       <entry name="quick" value="15" summary="secondary system button, where the device has one"/>
+      <entry name="capture" value="16"
+             summary="takes a picture or a clip of a game, where the device has a button for it"/>
     </enum>
 
     <enum name="state">
@@ -531,9 +534,12 @@
     <event name="action">
       <description summary="a controller action changed state">
         Sent while the shell has focus (home in the foreground, or an
-        overlay mapped), and for guide and quick in every state, including
-        while a game is the foreground or hung. A keyboard's Super key is
-        sent as guide in every state and reaches no client.
+        overlay mapped), and for guide, quick and capture in every state,
+        including while a game is the foreground or hung. While guide is
+        pressed, every other action is sent too, in every state: the game
+        does not get what is pressed on a controller while its guide is held.
+        A keyboard's Super key is sent as guide, and its Print key as
+        capture, in every state; they reach no client.
 
         controller is the one whose button it is, and null for a keyboard's
         key, or for a release that comes from focus leaving the shell.
@@ -719,8 +725,8 @@
       <description summary="receive this controller's buttons and axes">
         Creates the stream of this controller's raw input, for the test
         page. While the stream exists, this controller sends no action
-        other than guide and quick, and its input reaches no game; other
-        controllers are unchanged. The first event of the stream is
+        other than guide, quick and capture, and its input reaches no game;
+        other controllers are unchanged. The first event of the stream is
         confirm_button. The stream is granted only while no game
         is connected, because the controller's input also reaches its
         virtual gamepad meanwhile; otherwise ended is sent at once. One
@@ -740,8 +746,8 @@
       from the state the stream starts at: every input at rest, but
       InputPlumber's first report is zeroed, so a stick it has not heard
       from reads -1 on both axes until it moves (an upstream defect, ADR
-      0023). Guide and the quick button are not part of the stream: they
-      stay actions.
+      0023). Guide, the quick button and the capture button are not part of
+      the stream: they stay actions.
     </description>
 
     <request name="destroy" type="destructor">
