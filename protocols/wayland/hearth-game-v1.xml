@@ -2,7 +2,8 @@
 <protocol name="hearth_game_v1">
   <description summary="what a game and the compositor tell each other">
     Game clients connect through a security context created by the shell,
-    with sandbox engine "org.hearth" and an instance id. The compositor
+    with sandbox engine "org.hearth", or "org.hearth.app" for an app, and an
+    instance id. The compositor
     advertises hearth_game_v1 only to those clients.
 
     A game shows one xdg_toplevel per screen. Single-screen systems need

@@ -11,30 +11,15 @@ use std::thread;
 use hearth_games::InstallerKind;
 use tracing::{debug, info, warn};
 
-use crate::cover::Cover;
-use crate::files::{self, At, Found, GameFile};
+use crate::files::{At, GameFile};
 use crate::format;
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, Setup, Staged, Staging};
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, SETUP_DIR};
-use crate::package::{self, PackageError};
-use crate::pe;
 use crate::places::Root;
-use crate::scan::{Candidate, Reason, Source, size_of};
+use crate::scan::{Candidate, Reason};
 use crate::title;
 use crate::windows::{self, Program};
-
-/// Extension of the packages of Windows Installer.
-const PACKAGE: &str = "msi";
-
-/// Extension of the archives that hold the files of such a package.
-const PACKAGE_ARCHIVE: &str = "cab";
-
-/// Extension of the parts in which Inno Setup divides the files of a large game.
-const PART: &str = "bin";
-
-/// The first bytes of a compound file, which such a package is.
-const COMPOUND_FILE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
 /// Where Windows is, in what an installer leaves: no game is there.
 const SYSTEM_DIR: &str = "drive_c/windows";
@@ -75,94 +60,6 @@ pub struct InstallerRun<'a> {
 /// is worth nothing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct InstallerFailed;
-
-/// The tool that made the installer at `path`; `None` for any other file.
-pub(crate) fn kind_of(path: &Path) -> io::Result<Option<InstallerKind>> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    match format::extension_of(&name).as_deref() {
-        Some(PACKAGE) => {
-            let mut start = Vec::new();
-            File::open(path)?
-                .take(COMPOUND_FILE.len() as u64)
-                .read_to_end(&mut start)?;
-            Ok((start == COMPOUND_FILE).then_some(InstallerKind::Msi))
-        }
-        Some(windows::PROGRAM_EXTENSION) => {
-            let manifest = pe::manifest(&mut File::open(path)?)?;
-            Ok(manifest.and_then(|manifest| {
-                [
-                    ("Nullsoft.NSIS.exehead", InstallerKind::Nsis),
-                    ("JR.Inno.Setup", InstallerKind::InnoSetup),
-                ]
-                .into_iter()
-                .find_map(|(name, kind)| manifest.contains(name).then_some(kind))
-            }))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Whether a file of this name may be the installer of a game.
-pub(crate) fn may_be_installer(name: &str) -> bool {
-    matches!(
-        format::extension_of(name).as_deref(),
-        Some(PACKAGE | windows::PROGRAM_EXTENSION)
-    ) && !windows::is_no_installer(format::stem(name))
-}
-
-/// The game that the file at `path` installs, if it is an installer.
-pub(crate) fn examine(
-    path: PathBuf,
-    cover: Option<Cover>,
-) -> Result<Option<Candidate>, PackageError> {
-    let Some(kind) = kind_of(&path).map_err(package::from_io)? else {
-        return Ok(None);
-    };
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let stem = format::stem(&name);
-    let mut files = Vec::new();
-    for entry in fs::read_dir(path.parent().unwrap_or(&path)).map_err(package::from_io)? {
-        let entry = entry.map_err(package::from_io)?;
-        let beside = entry.file_name().to_string_lossy().into_owned();
-        if (beside == name || is_part(&beside, stem, kind))
-            && entry.file_type().map_err(package::from_io)?.is_file()
-        {
-            let metadata = entry.metadata().map_err(package::from_io)?;
-            files.push(GameFile {
-                path: beside,
-                found: Found::on_drive(entry.path(), &metadata),
-                data: true,
-            });
-        }
-    }
-    files.sort_by(|a, b| (a.path != name, &a.path).cmp(&(b.path != name, &b.path)));
-    let files = files::distinct(files)?;
-    Ok(Some(Candidate {
-        title: title::of_installer(stem),
-        size: size_of(0, &files),
-        already_on_console: false,
-        format: windows::FORMAT,
-        files,
-        cover,
-        source: Source::Installer { path, kind },
-    }))
-}
-
-/// Whether the file `name` holds data of the installer `stem`, beside it.
-fn is_part(name: &str, stem: &str, kind: InstallerKind) -> bool {
-    let extension = format::extension_of(name);
-    match kind {
-        InstallerKind::Msi => extension.as_deref() == Some(PACKAGE_ARCHIVE),
-        InstallerKind::InnoSetup => {
-            extension.as_deref() == Some(PART)
-                && format::stem(name)
-                    .strip_prefix(stem)
-                    .and_then(|rest| rest.strip_prefix('-'))
-                    .is_some_and(|number| number.starts_with(|c: char| c.is_ascii_digit()))
-        }
-        InstallerKind::Nsis => false,
-    }
-}
 
 impl Library {
     /// Runs the installer of a game into a staging directory under `root`, and finds the game there.

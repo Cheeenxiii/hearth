@@ -1,6 +1,6 @@
 # 0018: Game library: one database, games by id, titles from an open catalog, packages for art
 
-Status: accepted (2026-12-21), amended (2026-12-22), amended by [0021](0021-game-visuals.md), [0029](0029-player-profiles.md) and [0031](0031-games-of-several-files.md) (games of several files, and what opening the library clears), by [0055](0055-updates-and-add-ons-of-imported-games.md) (a `.cia` that adds to a game) and by [0057](0057-games-on-a-second-drive.md) (games on a second drive)
+Status: accepted (2026-12-21), amended (2026-12-22), amended by [0021](0021-game-visuals.md), [0029](0029-player-profiles.md) and [0031](0031-games-of-several-files.md) (games of several files, and what opening the library clears), by [0055](0055-updates-and-add-ons-of-imported-games.md) (a `.cia` that adds to a game), by [0057](0057-games-on-a-second-drive.md) (games on a second drive) and by [0091](0091-the-preparation-tool.md) (what reads games is a crate of its own, `hearth-game-files`; Windows games in a package)
 
 ## Context
 From "Library and import" on, the shell lists the games on the console, imports them from a USB drive mounted read-only by udisks2, and shows a title and, when one exists, a cover for each ([content.md](../design/content.md#import), [experience.md](../design/experience.md#home)). Hearth ships no art ([assets.md](../design/assets.md)), and a game must never show its file name or anything that reveals emulation ([experience.md](../design/experience.md#principles)). The library must survive a power cut during an import, and a rollback to the previous version must still read it ([lifecycle.md](../design/lifecycle.md#update)).
@@ -27,6 +27,7 @@ Box art published by stores, libretro-thumbnails, ScreenScraper, IGDB and SteamG
   system = "snes"              # a system id of the engine manifest
   game = "rom/Chrono Quest.sfc" # the game file, whose extension belongs to that system
   cover = "cover.png"          # optional: PNG or JPEG, at most 8 MiB, checked as ADR 0021 states
+  # folder = "game"            # for "pc" only, and required there: all of the game (ADR 0091)
   ```
 
   Unknown keys are refused, so a field added later raises `format`. Entry names are only looked up, never used as paths. Integrity is the archive's own CRC-32 of each entry, checked while copying, with the checks of the cover that [ADR 0021](0021-game-visuals.md) lists. An archive or manifest that does not parse, fails a checksum or is truncated is "Damaged file"; a larger `format`, "Needs a newer Hearth"; a system without an engine, "Not a recognised game". A package carries its format rather than the version of Hearth that made it ([technical-needs.md](../design/technical-needs.md#package-format)): what a reader needs is the format it must understand, not the version of its writer.
@@ -44,7 +45,7 @@ Box art published by stores, libretro-thumbnails, ScreenScraper, IGDB and SteamG
 - A game's title and cover never depend on the network or on the file name when the catalog knows the file.
 - `hearth-games` gains `GameId::from_digest`, so the id is computed during the copy without a second read.
 - The image installs the catalog files and their licence (`image/fetch-catalogs.sh`).
-- Creating packages needs a tool on a computer; a graphical one is out of scope before beta. The format is simple enough to write with any ZIP tool and a text editor.
+- Packages are made on a computer, with the [preparation tool](0091-the-preparation-tool.md), or with any ZIP tool and a text editor.
 - [content.md](../design/content.md#import), [technical-needs.md](../design/technical-needs.md#library-and-packages) and [experience.md](../design/experience.md#home) point to this record for the title rule, the file types, the duplicate heuristic and the package format.
 
 ## What would change it

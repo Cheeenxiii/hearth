@@ -8,24 +8,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-chd = { version = "0.4", default-features = false, features = ["std", "cd_full", "verify_block_crc"] }
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hearth-game-files = { path = "../hearth-game-files" }
 hearth-games = { path = "../hearth-games" }
 hearth-recipe = { path = "../hearth-recipe" }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 rustix = { version = "1", features = ["fs", "process"] }
-serde = { version = "1", features = ["derive"] }
 sha1 = "0.11"
 sha2 = "0.11"
 thiserror.workspace = true
-toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 tracing.workspace = true
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 libc = "0.2"
 seccompiler = "0.5"
 tempfile.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

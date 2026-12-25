@@ -5221,6 +5221,9 @@ impl State {
             new_order,
             controller_batteries: _,
             pressed_by: _,
+            // The library has no app.
+            input_idle: _,
+            app_plays: _,
             network_time,
             // Follows from the networks.
             time_connections: _,

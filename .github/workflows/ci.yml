@@ -31,6 +31,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.changes.outputs.related }}
+      computer: ${{ steps.computer.outputs.related }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The shell's tests read the navigation graph, docs/design/navigation.toml.
@@ -38,6 +39,17 @@ jobs:
         uses: ./.github/actions/changes
         with:
           unrelated: ^(docs/images|tools/navigation|LICENSES)/|\.md$|^REUSE\.toml$
+      # The programs for the player's computer, and what they are made of.
+      - id: computer
+        uses: ./.github/actions/changes
+        with:
+          related: |
+            ^crates/hearth-(game|game-files|prepare)/
+            ^crates/hearth-library/tests/(image|program)/
+            ^Cargo\.(toml|lock)$
+            ^rust-toolchain\.toml$
+            ^\.github/workflows/ci\.yml$
+            ^\.github/actions/(toolchain|rust-cache)/
 
   reuse:
     name: REUSE compliance and session links
@@ -114,6 +126,29 @@ jobs:
       runner: ubuntu-24.04
       save-cache: true
 
+  computer:
+    name: Programs for a computer, on Windows
+    needs: scope
+    if: ${{ needs.scope.outputs.computer == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PACKAGES: --package hearth-game --package hearth-game-files --package hearth-prepare
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Test files keep the ends of lines they were written with.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: windows
+          save: true
+      - run: cargo clippy $PACKAGES --all-targets --locked -- -D warnings
+      - run: cargo test $PACKAGES --locked
+
   games-systemd:
     name: Game units under a systemd user manager
     needs: scope
@@ -137,7 +172,8 @@ jobs:
           sudo install -D --mode=0644 image/native/engine.toml /usr/share/hearth/engines/native.toml
       - uses: ./.github/actions/packages
         with:
-          packages: dbus-user-session
+          # The archive tools are those of the image, which unpack downloads.
+          packages: dbus-user-session libarchive-tools squashfs-tools
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
@@ -187,15 +223,21 @@ jobs:
     name: Checks
     # A cancelled run fails the check too, without waiting for a runner to say so.
     if: ${{ !cancelled() }}
-    needs: [scope, reuse, navigation, lint, tests, games-systemd, dependencies]
+    needs: [scope, reuse, navigation, lint, tests, computer, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Everything the change needs passed
         env:
-          CODE: ${{ needs.scope.outputs.code }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-          SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
+          NEEDS: ${{ toJSON(needs) }}
+        # A job may be skipped only when the change does not need it.
         run: |
-          test "$FAILED" = false
-          test "$SKIPPED" = false || test "$CODE" = false
+          jq --exit-status '
+            .scope.outputs as $changes
+            | to_entries
+            | all(
+                .value.result == "success"
+                or (.value.result == "skipped" and
+                  (if .key == "computer" then $changes.computer else $changes.code end) == "false")
+              )
+          ' <<< "$NEEDS"

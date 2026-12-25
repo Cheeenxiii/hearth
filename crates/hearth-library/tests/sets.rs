@@ -742,3 +742,29 @@ fn scan_with_windows(console: &Console) -> Result<DriveContents, Box<dyn std::er
 fn titles(contents: &DriveContents) -> Vec<&str> {
     contents.games.iter().map(|game| game.title()).collect()
 }
+
+/// The manifest names the console, which an archive cannot tell from such discs.
+#[test]
+fn a_package_holds_a_set_of_discs_in_one_file_each() -> TestResult {
+    let manifest = |system: &str| {
+        format!("format = 1\ntitle = \"Quest\"\nsystem = \"{system}\"\ngame = \"game/quest.m3u\"\n")
+    };
+    let package = |list: &[u8]| {
+        zip(&[
+            ("hearth.toml", manifest("ps1").as_bytes()),
+            ("game/quest.m3u", list),
+            ("game/one.chd", &ONE),
+            ("game/two.chd", &TWO),
+        ])
+    };
+    let console = Console::with(&[("a.hearth", &package(b"one.chd\ntwo.chd\n")?)])?;
+    assert_eq!(console.import()?.imported, [id(&[&ONE, &TWO])]);
+    assert_eq!(
+        content(&console.only_game()?)?,
+        ["one.chd", "quest.m3u", "two.chd"]
+    );
+
+    console.swap_drive(&[("a.hearth", &package(b"one.chd\nthree.chd\n")?)])?;
+    assert_eq!(console.scan()?.refused[0].reason, Reason::Damaged);
+    Ok(())
+}

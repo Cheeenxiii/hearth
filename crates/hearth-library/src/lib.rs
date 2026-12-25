@@ -12,34 +12,29 @@
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
-mod catalog;
-mod chd;
-mod cover;
-mod cue;
 mod database;
-mod disc;
-mod discs;
-mod encryption;
 mod fetch;
-mod files;
-mod format;
 mod hearth_apps;
 mod import;
 mod installers;
-mod interrupt;
 mod kept;
 mod library;
-mod package;
-mod pe;
+mod limits;
 mod places;
+mod preparation;
 mod profiles;
+mod programs;
 mod recipe;
 mod saves;
 mod scan;
-mod title;
-mod windows;
+mod tree;
+mod unpack;
 
-pub use chd::{DISC_READER, read_disc};
+pub use hearth_game_files::{DISC_READER, read_disc};
+use hearth_game_files::{
+    catalog, chd, cover, discs, files, format, interrupt, package, title, windows,
+};
+
 pub use fetch::{FetchFailed, Fetcher};
 pub use format::{PACKAGE_EXTENSION, extensions};
 pub use hearth_apps::{HearthApps, ListError, LookError, Standing};
@@ -48,7 +43,10 @@ pub use installers::{InstallerFailed, InstallerRun, InstallerRunner};
 pub use interrupt::{Interrupt, Interruption};
 pub use library::{Error, Game, GameFiles, Library, Play, Result};
 pub use places::{GamesDrive, GamesDriveId, InvalidDriveId, Place};
+pub use preparation::{PreparationFailed, Preparer};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
+pub use programs::{FoundRecipe, InstallProgress, KnownProgram, NotInstalled, Parts, find_parts};
 pub use recipe::{RECIPE_EXTENSION, RecipeFileError, read_recipe};
 pub use saves::{Save, Usage};
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};
+pub use unpack::{UnpackFailed, Unpacker};

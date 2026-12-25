@@ -20,7 +20,9 @@
     settings: ThawUnit; write the writable properties; FreezeUnit. The game
             stays paused. If the writes have not returned within 2 s, the
             shell makes them again on resume, before Resume(), as it does
-            for a game that a previous shell started.
+            for a game that a previous shell started. ButtonLabels and
+            ConfirmButton alone do not thaw a paused game: they wait for its
+            resume too.
     disc:   write Disc, from the menu over the running game.
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
@@ -44,7 +46,8 @@
   Windows games (hearth-pc, docs/adr/0037-the-engine-for-windows-games.md) and
   native programs (hearth-native, docs/adr/0041-recipes.md): nothing makes such
   a program pause, so Pause() only makes durable what it has written, and the
-  freeze is what stops it and its sound. Each of its processes opens its own
+  freeze is what stops it and its sound. An app that asked to know of a pause
+  first gets one second at most to be ready for it (protocols/recipe.md). Each of its processes opens its own
   audio streams. The three picture properties can be written and change
   nothing.
 -->
@@ -145,6 +148,23 @@
       games, only keeps the value.
     -->
     <property name="Vibration" type="b" access="readwrite"/>
+
+    <!--
+      What the buttons of the controller last used are marked with:
+      "position" when it is not known, "xbox", "playstation" or "nintendo",
+      the values of {button_labels} (protocols/recipe.md). An app shows its
+      hints with them; hearth-native tells it (docs/adr/0041-recipes.md), and
+      the other engines only keep the value. Any other value is refused with
+      InvalidArgs. A change is announced with PropertiesChanged, like that of
+      Vibration.
+    -->
+    <property name="ButtonLabels" type="s" access="readwrite"/>
+
+    <!--
+      The button of that controller that confirms: "bottom" or "right", the
+      values of {confirm_button}. Written like ButtonLabels.
+    -->
+    <property name="ConfirmButton" type="s" access="readwrite"/>
 
     <!--
       How many discs the game has; 0 or 1 when there is nothing to change.

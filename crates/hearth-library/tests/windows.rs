@@ -1,7 +1,7 @@
 //! Windows games: the folders that hold one, their files, their saves.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
@@ -9,6 +9,8 @@ use hearth_games::{GameId, SystemId};
 use hearth_library::{DISC_READER, DriveContents, Interrupt, Library, Place, Reason};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 mod program;
 
@@ -258,6 +260,80 @@ fn a_path_the_console_cannot_keep_refuses_the_game() -> TestResult {
     assert_eq!(found.games, []);
     assert_eq!(found.refused[0].reason, Reason::NotRecognised);
     assert_eq!(found.refused[0].file.file, "Quest");
+    Ok(())
+}
+
+/// A package of `system`, whose game is `game/bin/quest.exe` and whose files are `files`.
+fn package(system: &str, folder: Option<&str>, files: &[(&str, &[u8])]) -> TestResult<Vec<u8>> {
+    let folder = folder.map_or_else(String::new, |folder| format!("folder = \"{folder}\"\n"));
+    let manifest = format!(
+        "format = 1\ntitle = \"Star Quest\"\nsystem = \"{system}\"\n\
+         game = \"game/bin/quest.exe\"\n{folder}"
+    );
+    let mut writer = ZipWriter::new(io::Cursor::new(Vec::new()));
+    for (name, bytes) in [("hearth.toml", manifest.as_bytes())].iter().chain(files) {
+        writer.start_file(*name, SimpleFileOptions::default())?;
+        writer.write_all(bytes)?;
+    }
+    Ok(writer.finish()?.into_inner())
+}
+
+#[test]
+fn a_package_holds_the_folder_of_a_game() -> TestResult {
+    let console = Console::new()?;
+    let start = program(300);
+    let files: [(&str, &[u8]); 4] = [
+        ("game/bin/quest.exe", &start),
+        ("game/data/levels.pak", b"the levels"),
+        ("game/Thumbs.db", b"litter"),
+        ("notes.txt", b"beside the game"),
+    ];
+    console.put(&[("a.hearth", &package("pc", Some("game"), &files)?)])?;
+    let found = console.scan(SYSTEMS)?;
+    assert_eq!(found.refused, []);
+    let report = console
+        .library
+        .import(&found.games, Place::Console, &Interrupt::new(), |_| {});
+    let digest = |bytes: &[u8]| <[u8; 32]>::from(Sha256::digest(bytes));
+    let id = GameId::of_files(vec![digest(&start), digest(b"the levels")]);
+    assert_eq!(report.imported, [id]);
+    let games = console.library.games()?;
+    let files = games[0].reachable_files()?;
+    let dir = files.content_dir.clone().ok_or("one file")?;
+    assert_eq!(games[0].title, "Star Quest");
+    assert_eq!(files.content, dir.join("bin/quest.exe"));
+    assert_eq!(fs::read(dir.join("data/levels.pak"))?, b"the levels");
+    Ok(())
+}
+
+#[test]
+fn a_package_that_does_not_say_its_folder_well_is_refused() -> TestResult {
+    let start = program(300);
+    let game: (&str, &[u8]) = ("game/bin/quest.exe", &start);
+    for (system, folder, files, reason) in [
+        ("pc", None, vec![game], Reason::Damaged),
+        ("gba", Some("game"), vec![game], Reason::Damaged),
+        ("pc", Some("other"), vec![game], Reason::Damaged),
+        ("pc", Some(""), vec![game], Reason::Damaged),
+        (
+            "pc",
+            Some("game"),
+            vec![game, ("game/a.dat", b"a"), ("game/A.dat", b"b")],
+            Reason::NotRecognised,
+        ),
+        (
+            "pc",
+            Some("game"),
+            vec![game, ("game/../../a.dat", b"a")],
+            Reason::NotRecognised,
+        ),
+    ] {
+        let console = Console::new()?;
+        console.put(&[("a.hearth", &package(system, folder, &files)?)])?;
+        let found = console.scan(SYSTEMS)?;
+        assert_eq!(found.games, [], "{system} {folder:?}");
+        assert_eq!(found.refused[0].reason, reason, "{system} {folder:?}");
+    }
     Ok(())
 }
 

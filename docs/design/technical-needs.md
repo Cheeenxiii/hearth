@@ -66,7 +66,7 @@ A request through which the shell asks for a layout of a two-screen game on one 
 
 ### Idle signal during play
 
-During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented.
+During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, reports it through `ext-idle-notify-v1`. Over an app the idle timers follow it ([ADR 0041](../adr/0041-recipes.md#dimming-and-sleep)); with a game it is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs while a game is played ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented.
 
 ### HOME and quick button during a game
 
@@ -216,4 +216,4 @@ The library lists the profiles, oldest first, with the current one, adds, rename
 
 ### Package format
 
-A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md); the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.
+A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md) and completed by [ADR 0091](../adr/0091-the-preparation-tool.md), whose tool writes packages on the player's computer; the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.

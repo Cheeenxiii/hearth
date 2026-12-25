@@ -15,7 +15,9 @@ use wayland_protocols::wp::security_context::v1::client::{
 };
 
 /// Sandbox engine name of every game's security context.
-const SANDBOX_ENGINE: &str = "org.hearth";
+const GAME_ENGINE: &str = "org.hearth";
+/// That of every app's, which the compositor lets keep the console awake.
+const APP_ENGINE: &str = "org.hearth.app";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecurityContextError {
@@ -55,6 +57,7 @@ impl SecurityContext {
     /// compositor named by `WAYLAND_DISPLAY`. Blocks for one round trip.
     pub(crate) fn create(
         socket: &Path,
+        is_app: bool,
         app_id: &str,
         instance_id: &str,
     ) -> Result<Self, SecurityContextError> {
@@ -68,7 +71,7 @@ impl SecurityContext {
         let (close_reader, close_writer) =
             rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).map_err(io::Error::from)?;
         let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &handle, ());
-        context.set_sandbox_engine(SANDBOX_ENGINE.to_owned());
+        context.set_sandbox_engine(if is_app { APP_ENGINE } else { GAME_ENGINE }.to_owned());
         context.set_app_id(app_id.to_owned());
         context.set_instance_id(instance_id.to_owned());
         context.commit();
