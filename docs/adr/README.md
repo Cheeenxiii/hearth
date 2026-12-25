@@ -63,4 +63,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
-| [0063](0063-games-of-a-computer.md) | The games of a computer are played by an engine of Hearth | accepted, not built |
+| [0063](0063-games-of-a-computer.md) | The games of a computer are played by an engine of Hearth | accepted, partly built |

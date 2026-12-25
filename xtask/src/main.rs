@@ -35,6 +35,8 @@ struct Cli {
 enum Task {
     /// Check and build the libretro cores.
     Cores(cores::Args),
+    /// Check and build the libraries of Hearth's engines.
+    Libraries(cores::libraries::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Build a version of the system as an update for a USB drive.
@@ -65,6 +67,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Task::Cores(args) => cores::run(&args),
+        Task::Libraries(args) => cores::libraries::run(&args),
         Task::Image(args) => image::run(&args),
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),

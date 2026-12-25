@@ -21,6 +21,7 @@ runs:
           pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev
           libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data
           libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev
+          libcurl4-openssl-dev libssl-dev
           libegl-mesa0 libgl1-mesa-dri
           pipewire pipewire-bin wireplumber dbus dbus-daemon
           ${{ inputs.qt == 'true' && 'libgl1-mesa-dev lld' || '' }} ${{ inputs.packages }}

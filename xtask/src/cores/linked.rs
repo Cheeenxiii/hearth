@@ -26,31 +26,32 @@ const ALLOWED: &[&str] = &[
     "libstdc++.so.6",
 ];
 
-/// Fails unless every library `library` links against is in [`ALLOWED`].
+/// Fails unless every library `library` links against is in [`ALLOWED`] or in `links`,
+/// those its recipe names.
 ///
 /// The check covers dynamic dependencies only (`DT_NEEDED`): a library linked
 /// statically is part of the core's own code and is covered by its recipe's
 /// licence, and one opened with `dlopen` at run time is not seen.
-pub fn check(library: &Path) -> Result<()> {
+pub fn check(library: &Path, links: &[String]) -> Result<()> {
     let bytes =
         std::fs::read(library).with_context(|| format!("failed to read {}", library.display()))?;
     let needed = needed(&bytes).with_context(|| library.display().to_string())?;
-    let refused = refused(&needed);
+    let refused = refused(&needed, links);
     ensure!(
         refused.is_empty(),
         "{} links against {}, which ADR 0022 does not allow: switch these libraries off in the \
-         build",
+         build, or name them in `links` if it is one of `libraries/`",
         library.display(),
         refused.join(", ")
     );
     Ok(())
 }
 
-fn refused(needed: &[String]) -> Vec<&str> {
+fn refused<'a>(needed: &'a [String], links: &[String]) -> Vec<&'a str> {
     needed
         .iter()
         .map(String::as_str)
-        .filter(|name| !ALLOWED.contains(name))
+        .filter(|name| !ALLOWED.contains(name) && !links.iter().any(|link| link == name))
         .collect()
 }
 
@@ -121,22 +122,22 @@ mod tests {
     }
 
     #[test]
-    fn a_core_linking_an_unlisted_library_is_refused_with_its_name() -> Result<()> {
+    fn a_library_linked_against_is_refused_by_name_unless_the_recipe_has_it() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let core = core_linking_against(directory.path(), "libunlisted.so.7")?;
-        let error = check(&core).err().map(|error| format!("{error:#}"));
+        let error = check(&core, &[]).err().map(|error| format!("{error:#}"));
         assert!(
             error.is_some_and(|error| error.contains("libunlisted.so.7")),
             "the library is not named"
         );
-        Ok(())
+        check(&core, &["libunlisted.so.7".to_owned()])
     }
 
     #[test]
     fn a_core_linking_only_listed_libraries_is_accepted() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let core = core_linking_against(directory.path(), "libm.so.6")?;
-        check(&core)
+        check(&core, &[])
     }
 
     #[test]
@@ -148,6 +149,6 @@ mod tests {
     fn only_libraries_outside_the_allowlist_are_refused() {
         let needed =
             ["libz.so.1", "libc.so.6", "libpng16.so.16", "libstdc++.so.6"].map(str::to_owned);
-        assert_eq!(refused(&needed), ["libz.so.1", "libpng16.so.16"]);
+        assert_eq!(refused(&needed, &[]), ["libz.so.1", "libpng16.so.16"]);
     }
 }

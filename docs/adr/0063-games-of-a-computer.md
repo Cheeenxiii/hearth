@@ -1,6 +1,6 @@
 # 0063: The games of a computer are played by an engine of Hearth
 
-Status: accepted (2026-12-25), not built. Amends [0038](0038-home-goes-home.md) (a game that home cannot freeze) and [0007](0007-games-as-transient-systemd-units.md) (closing a game is no longer only stopping its unit). Replaces, for this engine, the network that [0020](0020-offline-first-and-player-engines.md) gives. Follows [0051](0051-one-place-to-add-games-and-apps.md) for the page "Add" and [0048](0048-what-a-machine-can-run.md) for the size of the picture.
+Status: accepted (2026-12-25). Only `hearth-computer` is built, and nothing starts it yet. Amends [0038](0038-home-goes-home.md) (a game that home cannot freeze) and [0007](0007-games-as-transient-systemd-units.md) (closing a game is no longer only stopping its unit). Replaces, for this engine, the network that [0020](0020-offline-first-and-player-engines.md) gives. Follows [0051](0051-one-place-to-add-games-and-apps.md) for the page "Add" and [0048](0048-what-a-machine-can-run.md) for the size of the picture.
 
 ## Context
 The milestone "Games of a computer" plays on the console a game that runs on the player's computer, over the local network, without the Internet. [#309](https://github.com/hearth-console/hearth/issues/309) chose the program on the computer, [Sunshine](https://github.com/LizardByte/Sunshine), the library that speaks its protocol, [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c), and an engine of Hearth's own rather than Moonlight's application. It left open where each part runs, what HOME and "Close game" do, how the console finds the computer and wakes it, and what decodes the picture.
@@ -12,7 +12,7 @@ These were tried against the real Sunshine (build 2026.1225 for Ubuntu), with a 
 ### Two programs
 | Program | Does | Runs |
 |---|---|---|
-| `hearth-computer` | Finds the computers, pairs, lists the games and their covers, wakes a computer, says what is open on it | A short-lived unit in the console's network, started by the shell for one question |
+| `hearth-computer` | Finds the computers, pairs, lists the games and their covers, wakes a computer, says what is open on it, closes it before another game starts | A short-lived unit in the console's network, started by the shell for one question |
 | `hearth-remote` | Plays: receives the picture and the sound, sends the controllers | The engine of the system `remote`, in the unit of a game |
 
 - **The shell opens no socket**, as in [0047](0047-a-phone-as-second-screen.md). What reads the answers of another machine is a program that can only crash itself, sees no game and no save, and writes only what the shell then checks.
@@ -22,9 +22,9 @@ These were tried against the real Sunshine (build 2026.1225 for Ubuntu), with a 
 
 ### A paired computer
 - **It is a directory**, `/var/lib/hearth/computers/<id>/`, which the library owns: the name of the computer, its certificate, its last address, its hardware address, and a key made for it alone. Removing the computer deletes the directory, and with it the key. The unit of a game sees that of its own computer, read-only.
-- **The computer is known by its certificate**, never by its name or address. One that answers with another is refused, and has to be paired again.
+- **The computer is known by its certificate**, never by its name or address. One that answers with another is refused. It may have taken the address of the paired one, which is then looked for and woken; if that finds nothing, the computer has to be paired again.
 - **Pairing**: the console shows four digits, and the player types them in the page of Sunshine on the computer. The digits are the only secret, so the console makes new ones each time, and an attempt lasts while the page is open, for the five minutes that Sunshine gives it at most; then the console shows new digits. Each attempt has an id of its own: Sunshine keeps an interrupted one for minutes, and refuses a second with the same id.
-- **Finding**: a single multicast DNS question, sent from an ordinary port, while the page that adds a computer is open or when a paired one no longer answers at its last address. Nothing listens on the port of multicast DNS. When a network blocks it, the player types the address that Sunshine's computer shows, with the on-screen keyboard.
+- **Finding**: one multicast DNS question, repeated for four seconds and sent from an ordinary port, while the page that adds a computer is open or when a paired one no longer answers at its last address. Nothing listens on the port of multicast DNS. When a network blocks it, the player types the address that Sunshine's computer shows, with the on-screen keyboard.
 - **The computer is set up at the computer**: installing Sunshine, its name and password, the four digits and a name for the console. This joins the exceptions of [the controller is enough](../design/experience.md#principles), as preparing a USB drive did. Everything else is done from the console.
 
 ### A game of a computer
