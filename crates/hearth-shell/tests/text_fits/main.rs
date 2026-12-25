@@ -216,25 +216,6 @@ impl Check {
         self.view(console, "HomeScreen", shows, scene);
     }
 
-    /// The options of a title, in a panel or on the line of its page.
-    fn options(&mut self, console: &mut Console, scene: &str) {
-        let shows = if is_narrow() {
-            "GamePage"
-        } else {
-            "GameOptions"
-        };
-        self.home(console, shows, scene);
-    }
-
-    /// The details of a title, which A opens from its options on a wide screen.
-    fn details(&mut self, console: &mut Console, scene: &str) {
-        if !is_narrow() {
-            console.press(Action::Accept);
-            self.home(console, "GameDetails", scene);
-            console.press(Action::Back);
-        }
-    }
-
     fn quick_access(&mut self, console: &mut Console, scene: &str) {
         let shows = if is_narrow() {
             "QuickAccessSheet"
@@ -957,9 +938,9 @@ fn library(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Right; ROW_SLOTS]);
     console.press(Action::Accept);
     console.open_options(0);
-    check.options(&mut console, "options of a favourite");
-    console.next_option();
-    check.options(&mut console, "leaving the favourites");
+    check.home(&mut console, "GamePage", "page of a favourite");
+    console.press(Action::Right);
+    check.home(&mut console, "GamePage", "leaving the favourites");
     console.press(Action::Option);
     for tab in ["all games", "favourites", "games added last", "two screens"] {
         check.home(&mut console, "LibraryView", tab);
@@ -1001,8 +982,7 @@ fn library(check: &mut Check, scale: UiScale) -> Result<()> {
 fn buttons(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.suspend();
-    console.open_options(1);
-    console.pass_details();
+    console.open_options(2);
     console.press(Action::Accept);
     for layout in ["the console's", "original", "matching"] {
         check.home(
@@ -1044,34 +1024,27 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.suspend();
     console.open_options(0);
-    check.options(&mut console, "options of a game");
-    console.next_option();
-    check.details(&mut console, "game details");
+    check.home(&mut console, "GamePage", "page of a game");
 
     let mut console = Console::new(3, scale)?;
     console.suspend();
-    console.open_options(2);
-    console.pass_details();
+    console.open_options(1);
     console.press(Action::Accept);
     check.home(
         &mut console,
         "ConfirmDialog",
-        "closing a game from its options",
+        "closing a game from its page",
     );
     let mut console = Console::new(3, scale)?;
     console.presses(&[Action::Right; 2]);
     console.open_options(0);
-    check.options(&mut console, "options of a game never played");
-    console.next_option();
-    check.details(&mut console, "details of a game that can be removed");
-    console.pass_details();
-    console.next_option();
+    check.home(&mut console, "GamePage", "page of a game never played");
+    console.presses(&[Action::Right; 2]);
     console.press(Action::Accept);
     check.home(&mut console, "RemoveGameDialog", "removing a game");
 
     let mut console = Console::with_profiles(3, 2, scale)?;
     console.open_options(2);
-    console.pass_details();
     console.press(Action::Accept);
     check.home(
         &mut console,
@@ -1090,10 +1063,8 @@ fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "WhoPlaysDialog", "who opens an app");
     console.press(Action::Back);
     console.open_options(0);
-    check.options(&mut console, "options of an app");
-    console.next_option();
-    check.details(&mut console, "details of an app");
-    console.pass_details();
+    check.home(&mut console, "GamePage", "page of an app");
+    console.press(Action::Right);
     console.press(Action::Accept);
     check.home(
         &mut console,
@@ -1104,9 +1075,8 @@ fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::with_apps(3, 1, 1, scale)?;
     console.presses(&[Action::Right; 2]);
     console.open_options(0);
-    check.options(&mut console, "options of an app never opened");
-    console.next_option();
-    console.pass_details();
+    check.home(&mut console, "GamePage", "page of an app never opened");
+    console.press(Action::Right);
     console.press(Action::Accept);
     check.home(&mut console, "RemoveGameDialog", "removing an app");
 

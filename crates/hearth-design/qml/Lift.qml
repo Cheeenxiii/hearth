@@ -2,21 +2,19 @@ import QtQuick
 import Hearth.Design
 
 // The size of an element that answers the player: grown while it has the
-// focus, larger still while the game it launched takes the screen, and pushed
-// in for a moment when it is pressed. The spring turns back from wherever it
+// focus, and pushed in for a moment when it is pressed. The spring turns back from wherever it
 // is, so nothing waits for it.
 Scale {
     id: root
 
     required property Item target
     required property bool focused
-    property bool launched: false
     property real focusScale: 1
     property real pressScale: Tokens.pressScale
     property bool pressed: false
     // Whether a finger is on it.
     property bool touched: false
-    readonly property real rest: launched ? Tokens.launchScale : focused ? focusScale : 1
+    readonly property real rest: focused ? focusScale : 1
     property real level: Motion.reduced ? 1 : pressed || touched && Motion.touched ? rest * pressScale : rest
 
     origin.x: target.width / 2

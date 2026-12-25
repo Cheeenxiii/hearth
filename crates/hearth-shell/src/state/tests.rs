@@ -77,7 +77,7 @@ fn ready(mut shell: Shell, library: Library, profiles: Vec<Profile>) -> Shell {
     shell
 }
 
-/// The options panel of a game that the console runs, as it opens.
+/// The page of a game that the console runs, as it opens.
 fn panel(game: usize) -> Options {
     let conditions = GameConditions {
         suspended: false,
@@ -85,7 +85,6 @@ fn panel(game: usize) -> Options {
         removable: true,
         markable: false,
         has_buttons: false,
-        details_apart: true,
     };
     Options::new(game, conditions)
 }
@@ -98,7 +97,6 @@ fn markable(game: usize) -> Options {
         removable: true,
         markable: true,
         has_buttons: false,
-        details_apart: true,
     };
     Options::new(game, conditions)
 }
@@ -292,13 +290,13 @@ impl Console {
         assert_eq!(self.shell.home().library_tab, tab);
     }
 
-    /// Moves to an entry of the options panel.
+    /// Moves to an entry of the page of a game.
     fn focus_option(&mut self, option: GameOption) {
         for _ in self.shell.option_entries() {
             if self.focused_option() == Some(option) {
                 break;
             }
-            self.press(Action::Down);
+            self.press(Action::Right);
         }
         assert_eq!(self.focused_option(), Some(option));
     }
@@ -1563,17 +1561,10 @@ fn a_game_that_the_console_lacks_something_for_has_no_play() -> TestResult {
     console.input(beyond());
     assert_eq!(
         console.shell.option_entries(),
-        [
-            GameOption::Favourite,
-            GameOption::Details,
-            GameOption::Remove
-        ]
+        [GameOption::Favourite, GameOption::Remove]
     );
     let focus = |console: &Console| console.shell.options().map(|options| options.focus);
-    assert_eq!(focus(&console), Some(GameOption::Details));
-    console.press(Action::Option);
-    console.press(Action::Option);
-    assert_eq!(focus(&console), Some(GameOption::Favourite), "opened again");
+    assert_eq!(focus(&console), Some(GameOption::Favourite));
     Ok(())
 }
 
@@ -4932,15 +4923,10 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     assert_eq!(console.shell.options(), Some(markable(0)));
     assert_eq!(
         console.shell.option_entries(),
-        [
-            GameOption::Play,
-            GameOption::Favourite,
-            GameOption::Details,
-            GameOption::Remove
-        ]
+        [GameOption::Play, GameOption::Favourite, GameOption::Remove]
     );
     console.press(Action::Option);
-    assert_eq!(console.screen(), &home(), "the button closes the panel too");
+    assert_eq!(console.screen(), &home(), "the button closes the page too");
 
     console.press(Action::Down);
     console.press(Action::Option);
@@ -4961,41 +4947,8 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
 }
 
 #[test]
-fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
+fn what_can_be_done_with_a_game_is_on_one_line_of_its_page() -> TestResult {
     let mut console = Console::new(20)?;
-    console.press(Action::Option);
-    console.focus_option(GameOption::Details);
-    assert_eq!(console.press(Action::Accept), []);
-    let details = Some(Options {
-        game: 0,
-        focus: GameOption::Details,
-        page: Some(GamePage::Details),
-    });
-    assert_eq!(console.shell.options(), details);
-    console.press(Action::Option);
-    assert_eq!(console.shell.options(), details);
-
-    console.press(Action::Quick);
-    assert_eq!(console.shell.options(), details, "under quick access");
-    console.press(Action::Quick);
-    console.press(Action::Back);
-    assert_eq!(
-        console.screen(),
-        &Screen::home(Some(Options {
-            game: 0,
-            focus: GameOption::Details,
-            page: None
-        }))
-    );
-    console.press(Action::Back);
-    assert_eq!(console.screen(), &home());
-    Ok(())
-}
-
-#[test]
-fn a_narrow_screen_has_the_options_on_the_line_of_a_page() -> TestResult {
-    let mut console = Console::new(20)?;
-    console.input(Input::Narrow(true));
     console.press(Action::Option);
     assert_eq!(
         console.shell.option_entries(),
@@ -5009,17 +4962,6 @@ fn a_narrow_screen_has_the_options_on_the_line_of_a_page() -> TestResult {
     assert_eq!(console.focused_option(), Some(GameOption::Favourite));
     console.press(Action::Back);
     assert_eq!(console.screen(), &home());
-    Ok(())
-}
-
-#[test]
-fn the_details_give_way_to_the_page_of_a_screen_that_becomes_narrow() -> TestResult {
-    let mut console = Console::new(20)?;
-    console.press(Action::Option);
-    console.focus_option(GameOption::Details);
-    console.press(Action::Accept);
-    console.input(Input::Narrow(true));
-    assert_eq!(console.shell.options(), Some(markable(0)));
     Ok(())
 }
 
@@ -5158,12 +5100,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
     console.press(Action::Option);
     assert_eq!(
         console.shell.option_entries(),
-        [
-            GameOption::Play,
-            GameOption::Favourite,
-            GameOption::Details,
-            GameOption::Close
-        ]
+        [GameOption::Play, GameOption::Close, GameOption::Favourite]
     );
     console.focus_option(GameOption::Close);
     console.press(Action::Accept);
@@ -5209,16 +5146,11 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
     console.end(Exit::Normal);
     assert_eq!(
         console.shell.option_entries(),
-        [
-            GameOption::Play,
-            GameOption::Favourite,
-            GameOption::Details,
-            GameOption::Remove
-        ]
+        [GameOption::Play, GameOption::Favourite, GameOption::Remove]
     );
     assert_eq!(
         console.shell.options().map(|options| options.focus),
-        Some(GameOption::Details)
+        Some(GameOption::Play)
     );
     console.press(Action::Accept);
     assert_eq!(
@@ -5250,9 +5182,8 @@ fn remove_focused(console: &mut Console) -> Vec<Effect> {
 fn a_game_leaves_the_console_only_once_confirmed() -> TestResult {
     let mut console = Console::new(20)?;
     console.press(Action::Option);
-    console.focus_option(GameOption::Details);
-    console.press(Action::Accept);
-    let details = *console.screen();
+    console.focus_option(GameOption::Remove);
+    let page = *console.screen();
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(
         home_dialog(&console),
@@ -5260,7 +5191,7 @@ fn a_game_leaves_the_console_only_once_confirmed() -> TestResult {
         "on Cancel"
     );
     assert_eq!(console.press(Action::Accept), []);
-    assert_eq!(*console.screen(), details);
+    assert_eq!(*console.screen(), page);
     assert_eq!(console.shell.library().len(), 20);
 
     console.press(Action::Accept);
@@ -5269,7 +5200,7 @@ fn a_game_leaves_the_console_only_once_confirmed() -> TestResult {
         console.press(Action::Accept),
         [Effect::RemoveGame(game(0)?.id)]
     );
-    assert_eq!(console.screen(), &home(), "its details close with it");
+    assert_eq!(console.screen(), &home(), "its page closes with it");
     assert_eq!(console.shell.library().position(&game(0)?.id), None);
     assert!(!console.recent().contains(&0));
     Ok(())
@@ -5322,11 +5253,6 @@ fn a_game_that_has_a_unit_cannot_be_removed() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(0, UNIT);
     assert!(!console.shell.is_removable(0));
-    console.press(Action::Option);
-    console.focus_option(GameOption::Details);
-    console.press(Action::Accept);
-    console.press(Action::Accept);
-    assert_eq!(home_dialog(&console), None, "its details offer nothing");
     console.press(Action::Guide);
 
     console.press(Action::Right);
@@ -9932,10 +9858,10 @@ fn home_closes_every_layer_without_acting() -> TestResult {
     console.suspend(5, UNIT);
 
     let places: [(&str, &[Action]); 6] = [
-        ("the options panel", &[Action::Option]),
+        ("the page of a game", &[Action::Option]),
         (
-            "the details page",
-            &[Action::Option, Action::Down, Action::Accept],
+            "the close dialog over the page",
+            &[Action::Option, Action::Right, Action::Accept],
         ),
         ("the switch dialog", &[Action::Right, Action::Accept]),
         ("the settings", &[Action::Down, Action::Accept]),
@@ -10617,27 +10543,28 @@ fn text_entry_takes_the_buttons_of_the_options_panel() -> TestResult {
 }
 
 #[test]
-fn text_entry_opens_over_the_details_of_a_game() -> TestResult {
-    let mut console = Console::new(20)?;
+fn text_entry_opens_over_the_buttons_of_a_game() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = Console::new(0)?;
+    console.shell.library = library_with_buttons(3)?;
     console.press(Action::Option);
-    console.focus_option(GameOption::Details);
+    console.focus_option(GameOption::Buttons);
     console.press(Action::Accept);
-    let details = *console.screen();
     assert!(
         console
             .shell
             .options()
             .is_some_and(|options| options.page.is_some())
     );
+    let buttons = *console.screen();
     console.ask_name();
     console.press(Action::Back);
     assert_eq!((answers(), console.text()), (vec![None], None));
-    assert_eq!(*console.screen(), details);
+    assert_eq!(*console.screen(), buttons);
     Ok(())
 }
 
 #[test]
-fn text_entry_closes_with_the_options_panel_that_asked() -> TestResult {
+fn text_entry_closes_with_the_page_of_a_game_that_asked() -> TestResult {
     let mut console = Console::new(20)?;
     console.press(Action::Option);
     console.ask_name();
@@ -11998,8 +11925,8 @@ fn the_options_of_a_game_and_its_buttons_have_their_sounds()
         (Action::Option, Some(Sound::PanelOpen)),
         (Action::Option, Some(Sound::PanelClose)),
         (Action::Option, Some(Sound::PanelOpen)),
-        (Action::Down, Some(Sound::Move)),
-        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Boundary)),
+        (Action::Right, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
         (Action::Right, Some(Sound::Move)),
         (Action::Down, Some(Sound::Move)),

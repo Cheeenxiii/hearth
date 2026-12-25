@@ -178,7 +178,7 @@ WindowContent {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - metrics.marginX
                     metrics: metrics
-                    room: art.height
+                    nameLines: linesIn(art.height)
                     name: entry.name
                     facts: Strings.playedLines(entry.app, entry.playSeconds, entry.lastPlayed)
                 }

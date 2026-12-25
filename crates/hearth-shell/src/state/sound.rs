@@ -69,7 +69,7 @@ impl Scene {
         matches!(self.screen, Screen::QuickAccess { .. })
     }
 
-    /// Whether a panel is over home: the options of a game, or "Sort and filter".
+    /// Whether the page of a game is over home, or "Sort and filter".
     fn panel(&self) -> bool {
         matches!(
             self.screen,
@@ -249,7 +249,7 @@ impl Shell {
         .then_some(Sound::PanelOpen)
     }
 
-    /// The sound of the button that opens the options panel of a game and
+    /// The sound of the button that opens the page of a game and
     /// closes it.
     pub(super) fn options_answer(&self, before: &Scene) -> Option<Sound> {
         match (before.panel(), self.scene().panel()) {

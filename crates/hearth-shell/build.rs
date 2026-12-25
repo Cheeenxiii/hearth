@@ -19,7 +19,7 @@ const PROTOCOLS: [&str; 4] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 119] = [
+const QML_FILES: [&str; 118] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -27,8 +27,6 @@ const QML_FILES: [&str; 119] = [
     "qml/Hearth/Shell/InstallDialog.qml",
     "qml/Hearth/Shell/FirstFinger.qml",
     "qml/Hearth/Shell/QuickAccess.qml",
-    "qml/Hearth/Shell/GameOptions.qml",
-    "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/NoController.qml",
@@ -42,6 +40,8 @@ const QML_FILES: [&str; 119] = [
     "qml/Hearth/Shell/ActionRow.qml",
     "qml/Hearth/Shell/GameActions.qml",
     "qml/Hearth/Shell/GamePage.qml",
+    "qml/Hearth/Shell/ItemPage.qml",
+    "qml/Hearth/Shell/LaunchCover.qml",
     "qml/Hearth/Shell/QuickAccessRow.qml",
     "qml/Hearth/Shell/QuickAccessSheet.qml",
     "qml/Hearth/Shell/SettingsView.qml",
@@ -103,7 +103,6 @@ const QML_FILES: [&str; 119] = [
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/ProgramKeyboard.qml",
-    "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
     "qml/Hearth/Shell/ButtonCallout.qml",
     "qml/Hearth/Shell/CalloutLine.qml",

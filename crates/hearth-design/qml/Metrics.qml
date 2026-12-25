@@ -58,12 +58,19 @@ QtObject {
     // The cover of the title that home shows: in its row, or over it on a narrow
     // screen, beside its name.
     readonly property real homeTile: narrow ? Math.min(0.46 * viewWidth, viewHeight - 322 * unit) : 360 * unit
+    // The cover of a game that takes the screen, in its centre.
+    readonly property real launchCover: 0.6 * viewHeight
     readonly property real homeTop: marginTop + statusBarHeight + space3
     readonly property real recentTile: narrow ? 92 * unit : homeTile
     readonly property real homeTileGap: (narrow ? 20 : 28) * unit
-    // The page of a title on a narrow screen: its cover.
-    readonly property real itemTop: marginTop + space3
-    readonly property real itemCover: Math.min(0.4 * viewWidth, viewHeight - 298 * unit)
+    // The page of a title: its cover, and beside it the words and the actions, or
+    // only the words where the actions would leave it too little room.
+    // 800 is what four actions take, and 440 the height of a name of two lines, its
+    // facts and the actions.
+    readonly property real itemRoom: viewWidth - 2 * marginX - space7 - 800 * unit
+    readonly property bool itemBeside: !narrow && itemRoom >= 440 * unit
+    readonly property real itemTop: narrow ? marginTop + space3 : contentTop
+    readonly property real itemCover: itemBeside ? Math.min(0.42 * viewWidth, contentBottom - contentTop - space5, itemRoom) : Math.min(0.4 * viewWidth, contentBottom - itemTop - space5 - systemButton - 2 * space3 - labelLine)
     readonly property real homeRowGap: 74 * unit
     readonly property real systemRowBottom: 146 * unit
     // The least width of a tile of the library, or the greatest on a narrow

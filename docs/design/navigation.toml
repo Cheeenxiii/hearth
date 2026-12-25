@@ -140,7 +140,7 @@ effect = "a suspended game that the player closed is still open: nothing moves, 
 [[global_event]]
 event = "profile-changed"
 phases = ["shell"]
-effect = "the profile chosen becomes the current one, once no game's unit is left: outside a launch, the place stays and Home takes its fresh focus, except under Who's playing, Game options and what opens from them, where the focus stays on their game"
+effect = "the profile chosen becomes the current one, once no game's unit is left: outside a launch, the place stays and Home takes its fresh focus, except under Who's playing, Game page and what opens from them, where the focus stays on their game"
 
 [[global_event]]
 event = "battery-critical"
@@ -397,7 +397,7 @@ clears_stack = true
 [[node.action]]
 button = "option"
 on = "game"
-target = "Game options"
+target = "Game page"
 hint = "Options"
 [[node.action]]
 button = "A"
@@ -477,7 +477,7 @@ clears_stack = true
 [[node.action]]
 button = "option"
 on = "game"
-target = "Game options"
+target = "Game page"
 hint = "Options"
 [[node.action]]
 button = "Y"
@@ -510,10 +510,10 @@ effect = "the page closes with the layers it opened; stable focus under it"
 hint = ""
 
 [[node]]
-id = "Game options"
+id = "Game page"
 kind = "layer"
-template = "T5"
-spec = "content.md#game-options"
+template = "T11"
+spec = "content.md#game-page"
 entry.fresh = "first"
 entry.return = "opener"
 back = "pop"
@@ -521,47 +521,42 @@ home = "clear"
 menu = "open"
 [[node.action]]
 button = "A"
-on = "entry:Resume"
+on = "button:Resume"
 when = "game-suspended"
 target = "Playing"
-hint = "Choose"
+hint = "Resume"
 clears_stack = true
 [[node.action]]
 button = "A"
-on = "entry:Play"
+on = "button:Play"
 when = "not game-suspended, not other-game-suspended, not several-profiles, game-runs"
 target = "Launching"
-hint = "Choose"
+hint = "Play"
 closes_layers = true
 [[node.action]]
 button = "A"
-on = "entry:Play"
+on = "button:Play"
 when = "not game-suspended, other-game-suspended, not several-profiles, game-runs"
 target = "Confirm (switch)"
-hint = "Choose"
+hint = "Play"
 [[node.action]]
 button = "A"
-on = "entry:Play"
+on = "button:Play"
 when = "not game-suspended, several-profiles, game-runs"
 target = "Who's playing"
-hint = "Choose"
+hint = "Play"
 [[node.action]]
 button = "A"
 on = "row:toggle"
 when = "more-than-row, not toggled-on"
-effect = "switch Favourite; the panel stays"
+effect = "switch Favourite; the page stays"
 hint = "Add to favourites"
 [[node.action]]
 button = "A"
 on = "row:toggle"
 when = "more-than-row, toggled-on"
-effect = "switch Favourite; the panel stays"
+effect = "switch Favourite; the page stays"
 hint = "Remove from favourites"
-[[node.action]]
-button = "A"
-on = "entry:Game details"
-target = "Game details"
-hint = "Choose"
 [[node.action]]
 button = "A"
 on = "entry:Buttons"
@@ -622,23 +617,6 @@ hint = "Choose"
 button = "Y"
 target = "pop"
 hint = ""
-
-[[node]]
-id = "Game details"
-kind = "screen"
-template = "T3"
-spec = "content.md#game-details"
-entry.fresh = "first"
-entry.return = "opener"
-back = "pop"
-home = "clear"
-menu = "open"
-[[node.action]]
-button = "A"
-on = "row:Remove game"
-when = "not game-suspended, not game-closing"
-target = "Remove game"
-hint = "Choose"
 
 [[node]]
 id = "Game buttons"
@@ -756,7 +734,7 @@ ends_with_game = true
 button = "A"
 on = "button:Close and play"
 target = "Launching"
-effect = "stop the suspended game, make the profile chosen in Who's playing the current one once it has ended, then start; the spinner shows on the tile under the layers"
+effect = "stop the suspended game, make the profile chosen in Who's playing the current one once it has ended, then start; the cover leaves the screen under the layers"
 hint = "Close and play"
 closes_layers = true
 [[node.action]]

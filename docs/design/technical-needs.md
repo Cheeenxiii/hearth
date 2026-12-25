@@ -88,7 +88,7 @@ The game host draws the picture, its rendering, the fill of the bars and "Fill t
 
 ### Date and size of a save
 
-Game details tells when a game's save was last written, and its size ([content.md](content.md#game-details)). The save directory belongs to the engine, and the shell never reads inside it ([engine-manifest.md](../../protocols/engine-manifest.md#saves)), so the engine has to state both, for a game that is not running too. State: to design; the Save row is absent until then.
+The page of a game may tell when its save was last written, and its size ([content.md](content.md#game-page)). The save directory belongs to the engine, and the shell never reads inside it ([engine-manifest.md](../../protocols/engine-manifest.md#saves)), so the engine has to state both, for a game that is not running too. State: to design; the page says nothing of it until then.
 
 ### Save failure report
 

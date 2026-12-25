@@ -61,9 +61,8 @@ QtObject {
     readonly property real buttonFocusScale: 1.08
     readonly property real pressScale: 0.96
     readonly property real rowPressScale: 0.985
-    readonly property real launchScale: 1.1
+    readonly property real launchScale: 1.5
     readonly property real dialogScale: 0.94
     readonly property real knobScale: 1.22
     readonly property int pressTime: 75
-    readonly property real launchDimLevel: 0.4
 }

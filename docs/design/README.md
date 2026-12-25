@@ -17,7 +17,7 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [inventory.md](inventory.md) | Every visible and audible moment, with its template and the document that specifies it |
 | [lifecycle.md](lifecycle.md) | Boot, first boot, sleep, idle, power menu, update, factory reset, installation, failure screens |
 | [feedback.md](feedback.md) | Notices, volume and brightness, battery, controllers, Bluetooth, network, displays, USB drives, storage |
-| [content.md](content.md) | Game options, sort and filter, game details, profiles, import, removal, Settings pages, networks, About |
+| [content.md](content.md) | The page of a game, sort and filter, profiles, import, removal, Settings pages, networks, About |
 | [technical-needs.md](technical-needs.md) | What the shell needs from the compositor, the game host, the system image and services, and the library, with the current state of each |
 | [review-checklist.md](review-checklist.md) | The review list every design change is checked against |
 

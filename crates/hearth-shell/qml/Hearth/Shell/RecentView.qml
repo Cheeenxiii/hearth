@@ -45,8 +45,14 @@ Item {
     property bool scrolled: false
     readonly property real restScroll: first * step
     property int loadingCovers: 0
-    // What stays behind fades while a game takes the screen.
-    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
+    // The game whose cover is away from its tile; -1 for none.
+    required property int away
+
+    // The tile that shows `game`, or null.
+    function tileOf(game: int): Item {
+        const index = shell.recentGames.indexOf(game);
+        return metrics.narrow && index === focusIndex ? title.item?.tileOf(game) ?? null : slots.itemAt(index)?.tile ?? null;
+    }
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
@@ -130,19 +136,20 @@ Item {
             spacing: root.metrics.homeTileGap
 
             Repeater {
+                id: slots
+
                 model: root.tiles
 
                 delegate: Item {
                     id: slot
 
                     required property int index
+                    readonly property alias tile: tile
                     readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
                     readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
                     readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
-                    readonly property bool launched: game >= 0 && game === root.shell.launchedGame
 
-                    z: focused || launched ? 1 : 0
-                    opacity: launched ? 1 : root.restOpacity
+                    z: focused ? 1 : 0
                     width: root.tile
                     height: root.tile
 
@@ -152,13 +159,6 @@ Item {
                         metrics: root.metrics
                         enabled: root.takesTouch
                         onTapped: point => root.shell.touchTapped(point.id, Shell.RecentRow, slot.index)
-                    }
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: Tokens.durationSlow
-                            easing.type: Tokens.easingMove
-                        }
                     }
 
                     // The title, over the focused tile and clear of its ring; a
@@ -187,20 +187,21 @@ Item {
 
                             target: slot
                             focused: slot.focused
-                            launched: slot.launched
                             touched: tap.pressed
                             focusScale: Tokens.tileFocusScale
                         }
 
                         GameTile {
+                            id: tile
+
                             anchors.fill: parent
-                            visible: slot.game >= 0
+                            visible: slot.game >= 0 && slot.game !== root.away
                             radius: root.tileRadius
                             showsTitle: !root.metrics.narrow
                             metrics: root.metrics
                             name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
                             cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                            paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched && !root.metrics.narrow
+                            paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && slot.game !== root.shell.launchedGame && !root.metrics.narrow
                             spinner: !root.metrics.narrow && slot.game >= 0 && slot.game === root.shell.spinnerGame
                             focused: slot.focused
                             onLoadingChanged: root.loadingCovers += loading ? 1 : -1
@@ -231,6 +232,8 @@ Item {
     }
 
     Loader {
+        id: title
+
         x: root.metrics.marginX
         y: root.metrics.homeTop
         width: parent.width - 2 * x
@@ -239,6 +242,7 @@ Item {
         sourceComponent: FocusedTitle {
             shell: root.shell
             metrics: root.metrics
+            away: root.away
             game: root.focusIndex < root.shell.recentGames.length ? root.shell.recentGames[root.focusIndex] : -1
             library: root.shell.libraryTile && root.focusIndex === root.tiles - 1
         }
@@ -255,18 +259,10 @@ Item {
         height: buttons.height + 2 * padding
         radius: height / 2
         color: root.metrics.narrow ? "transparent" : Tokens.bgRaised
-        opacity: root.restOpacity
         transform: Nudge {
             id: systemNudge
 
             metrics: root.metrics
-        }
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
         }
 
         Row {

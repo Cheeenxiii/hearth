@@ -3,25 +3,29 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Hearth.Design
 
-// The name of a title and a few facts about it, beside its cover on a narrow
-// screen.
+// The name of a title and a few facts about it, beside its cover.
 Column {
     id: root
 
     required property Metrics metrics
     required property string name
     required property list<string> facts
-    // The height that the name leaves to the facts, or takes from them.
-    required property real room
+    property int nameStyle: UiText.Title
+    required property int nameLines
+
+    // The lines of a name in title type that leave the facts their place in `room`.
+    function linesIn(room: real): int {
+        return Math.max(1, Math.min(3, Math.floor((room - facts.height - spacing) / metrics.titleLine)));
+    }
 
     spacing: metrics.space3
 
     UiText {
         width: parent.width
         metrics: root.metrics
-        textStyle: UiText.Title
+        textStyle: root.nameStyle
         wrapMode: Text.Wrap
-        maximumLineCount: Math.max(1, Math.min(3, Math.floor((root.room - facts.height - root.spacing) / root.metrics.titleLine)))
+        maximumLineCount: root.nameLines
         elide: Text.ElideRight
         text: root.name
     }

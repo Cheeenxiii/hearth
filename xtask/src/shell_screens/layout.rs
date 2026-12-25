@@ -86,8 +86,12 @@ const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
 const SPACE6: f64 = 48.0;
+/// `space7`: from the cover to the words on the page of a game.
+const SPACE7: f64 = 64.0;
 /// The line of label type: design-system.md, "Type".
 const LABEL_LINE: f64 = 38.0;
+/// The line of display type.
+const DISPLAY_LINE: f64 = 72.0;
 /// The line of title type.
 const TITLE_LINE: f64 = 52.0;
 /// The line of heading type.
@@ -98,12 +102,10 @@ const ICON_SIZE: f64 = 48.0;
 const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
-/// `overlayPanelWidth`, the panel of quick access and of the options of a
-/// game.
+/// `overlayPanelWidth`, the panel of quick access.
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
-/// `panelPaddingX`, `panelPaddingY`.
+/// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
-const PANEL_PADDING_Y: f64 = 40.0;
 /// The lines of caption type under the game's title in quick access.
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
@@ -134,6 +136,11 @@ const IMPORT_STEPS: usize = 3;
 const CONTENT_TOP: f64 = 132.0;
 const SETTINGS_TOP: f64 = CONTENT_TOP + SPACE4;
 const LIST_SHARE: f64 = 0.46;
+/// `itemCover`: the part of the width that the cover of a game's page takes, where
+/// the height leaves it.
+const PAGE_COVER_SHARE: f64 = 0.42;
+/// `launchCover`: the part of the height that the cover of a launch takes.
+const LAUNCH_COVER_SHARE: f64 = 0.6;
 /// The first row, under the room of a header.
 const FIRST_ROW_TOP: f64 = SETTINGS_TOP + CAPTION_LINE + SPACE2;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
@@ -144,6 +151,7 @@ const CONTENT_BOTTOM: f64 = 980.0;
 const STAGE_CONTROL_OFFSET: f64 = 32.0;
 /// `buttonHeight`, `buttonStackWidth`.
 const BUTTON_HEIGHT: f64 = 80.0;
+const BUTTON_MIN_WIDTH: f64 = 280.0;
 const BUTTON_STACK_WIDTH: f64 = 440.0;
 /// The sections of Settings on a console without network hardware: Display,
 /// Sound, Controllers, Storage, Language and region and System.
@@ -458,7 +466,7 @@ impl Home {
             ) > 0
         };
         let below = labelled(bottom);
-        self.shows_hint(frame)
+        self.draws_hint(frame, BG_BASE)
             && bottom - top < self.px(2.0 * ROW_HEIGHT)
             && below == (focused == 0)
     }
@@ -651,16 +659,16 @@ impl Home {
         failures
     }
 
-    /// Whether the tile `tile` is dimmed under the spinner of its launch,
-    /// `home` being the row before, scrolled as for its first tile.
-    pub fn shows_spinner(&self, frame: &Frame, home: &Frame, tile: usize) -> bool {
-        let (x, y) = (self.tile_left(tile, 0) + INSET, self.row_middle());
-        let brightness = |frame: &Frame| {
-            frame
-                .colour(x, y)
-                .map(|colour| colour.map(u32::from).iter().sum::<u32>())
-        };
-        brightness(frame) < brightness(home)
+    /// Whether a launch that can be cancelled shows: the cover of the game at the
+    /// centre and the hint of B, on a screen gone black.
+    pub fn shows_slow_launch(&self, frame: &Frame) -> bool {
+        const BLACK: [u8; 3] = [0; 3];
+        let middle = self.height / 2.0;
+        let edge = (self.width - LAUNCH_COVER_SHARE * self.height) / 2.0;
+        frame.is(INSET, middle, BLACK) == Some(true)
+            && frame.is(edge - INSET, middle, BLACK) == Some(true)
+            && frame.is(edge + INSET, middle, BLACK) == Some(false)
+            && self.draws_hint(frame, BLACK)
     }
 
     /// Where a finger goes, as fractions of the output's width and height.
@@ -752,15 +760,16 @@ impl Home {
             .then(|| self.place((start + end) / 2.0, bottom - self.px(GLYPH_SIZE / 2.0)))
     }
 
-    /// Whether a hint shows at the bottom right.
-    pub fn shows_hint(&self, frame: &Frame) -> bool {
+    /// Whether a hint shows at the bottom right, on a ground of one colour.
+    fn draws_hint(&self, frame: &Frame, ground: [u8; 3]) -> bool {
         let right = self.width - self.px(MARGIN_X);
         let bottom = self.height - self.px(MARGIN_BOTTOM);
-        frame.draws_in(
+        frame.differs_in(
             right - self.px(LABEL_LINE),
             bottom - self.px(LABEL_LINE),
             right,
             bottom,
+            ground,
         )
     }
 
@@ -1341,35 +1350,10 @@ impl Home {
         self.check_profile_row(frame, (left, top), tile, tiles, focused, BG_BASE)
     }
 
-    /// "Who's playing?" over home, of `profiles`, focus on `focused`.
+    /// "Who's playing?", of `profiles`, focus on `focused`: a card as wide as
+    /// its row and its padding, three columns at least, with the art, a title
+    /// and the game's over the row.
     pub fn check_who_plays(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
-        self.check_who_plays_at(self.width / 2.0, frame, profiles, focused)
-    }
-
-    /// As [`Home::check_who_plays`], beside the options of a game.
-    pub fn check_who_plays_beside_options(
-        &self,
-        frame: &Frame,
-        profiles: usize,
-        focused: usize,
-    ) -> Vec<String> {
-        let centre = (self.width + self.px(OVERLAY_PANEL_WIDTH)) / 2.0;
-        let mut failures = self.check_who_plays_at(centre, frame, profiles, focused);
-        if !self.shows_options_dialog(frame) {
-            failures.push("the options of the game are not under Who's playing?".to_owned());
-        }
-        failures
-    }
-
-    /// A card centred on `centre`, as wide as its row and its padding, three
-    /// columns at least, with the art, a title and the game's over the row.
-    fn check_who_plays_at(
-        &self,
-        centre: f64,
-        frame: &Frame,
-        profiles: usize,
-        focused: usize,
-    ) -> Vec<String> {
         let padding = self.px(SPACE6);
         let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X) - 2.0 * padding);
         let ring = self.profile_ring_room(tile);
@@ -1379,7 +1363,7 @@ impl Home {
         let art = self.px(DIALOG_ART);
         let names = self.px(SPACE3) + self.line(LABEL_LINE);
         let height = 2.0 * padding + art + padding + tile - 2.0 * ring + names;
-        let (left, top) = (centre - card / 2.0, (self.height - height) / 2.0);
+        let (left, top) = ((self.width - card) / 2.0, (self.height - height) / 2.0);
         let mut failures = Vec::new();
         let middle = self.height / 2.0;
         for (x, inside) in [
@@ -1398,7 +1382,7 @@ impl Home {
             (top + height - INSET, true),
             (top + height + INSET, false),
         ] {
-            if frame.is(centre, y, BG_ELEVATED) != Some(inside) {
+            if frame.is(self.width / 2.0, y, BG_ELEVATED) != Some(inside) {
                 failures.push(format!(
                     "the card of Who's playing? is not {height:.0} high"
                 ));
@@ -1419,7 +1403,7 @@ impl Home {
                 failures.push("a title of Who's playing? is missing".to_owned());
             }
         }
-        let tiles = (centre - row / 2.0, header + art + padding);
+        let tiles = ((self.width - row) / 2.0, header + art + padding);
         failures.extend(self.check_profile_row(frame, tiles, tile, profiles, focused, BG_ELEVATED));
         failures
     }
@@ -1739,39 +1723,59 @@ impl Home {
         self.panel_colour(frame) == Some(under_scrim(BG_RAISED)) && self.menu_unfocused(frame)
     }
 
-    /// The options panel above its header.
-    fn options_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
-        frame.colour(
-            self.px(OVERLAY_PANEL_WIDTH / 2.0),
-            self.px(MARGIN_TOP) / 2.0,
-        )
+    /// Whether the page of a game shows: its cover at the left margin, under
+    /// the status bar, and its words beside it.
+    pub fn shows_game_page(&self, frame: &Frame) -> bool {
+        let (left, top) = (self.px(MARGIN_X), self.px(CONTENT_TOP));
+        let cover = self.page_cover();
+        let (right, middle) = (left + cover, top + cover / 2.0);
+        frame.is_background(left - INSET, middle) == Some(true)
+            && frame.is_background(left + INSET, middle) == Some(false)
+            && frame.is_background(left + cover / 2.0, top - INSET) == Some(true)
+            && frame.is_background(left + cover / 2.0, top + INSET) == Some(false)
+            && frame.is_background(right - INSET, middle) == Some(false)
+            && !frame.draws_in(right + INSET, top, self.page_words() - INSET, top + cover)
+            && frame.draws_in(self.page_words(), top, self.width, middle)
     }
 
-    /// Whether the options of a game show, with no dialog over them.
-    pub fn shows_options(&self, frame: &Frame) -> bool {
-        self.options_colour(frame) == Some(BG_RAISED)
+    /// The line of actions of the page of a game whose name is on one line,
+    /// played before: the main action first, and only it in focus where
+    /// `main`, only a round button otherwise.
+    pub fn check_page_actions(&self, frame: &Frame, main: bool) -> Vec<String> {
+        // Lines of text are whole pixels.
+        let line = |units| self.px(units).round();
+        let words = line(DISPLAY_LINE) + self.px(SPACE3) + 2.0 * line(LABEL_LINE);
+        let actions = self.px(SYSTEM_BUTTON + SPACE3) + line(LABEL_LINE);
+        let height = words + self.px(SPACE6) + actions;
+        let top = self.px(CONTENT_TOP) + (self.page_cover() - height) / 2.0;
+        let middle = top + words + self.px(SPACE6 + SYSTEM_BUTTON / 2.0);
+        let left = self.page_words();
+        let first = left + self.px(BUTTON_HEIGHT / 2.0);
+        let mut failures = Vec::new();
+        if !frame.draws_in(first, middle, first + 1.0, middle + 1.0) {
+            failures.push("the page of the game has no main action beside its cover".to_owned());
+        }
+        if (frame.is(first, middle, FOCUS_FILL) == Some(true)) != main {
+            failures.push("the focus is not where it should be on the main action".to_owned());
+        }
+        let round = left + self.px(BUTTON_MIN_WIDTH + SPACE6);
+        // Above the icons and the label of the main action.
+        let above = middle - self.px(ICON_SIZE / 2.0 + 2.0 * SPACE2);
+        if !main && !frame.holds(round, above, self.width, above + 1.0, FOCUS_FILL) {
+            failures.push("no round button of the page of the game has the focus".to_owned());
+        }
+        failures
     }
 
-    /// Whether a dialog shows over the options of a game.
-    pub fn shows_options_dialog(&self, frame: &Frame) -> bool {
-        self.options_colour(frame) == Some(under_scrim(BG_RAISED))
+    /// The side of the cover on the page of a game.
+    fn page_cover(&self) -> f64 {
+        let height = self.height - self.px(DESCRIPTION_BOTTOM + CONTENT_TOP + SPACE5);
+        (PAGE_COVER_SHARE * self.width).min(height)
     }
 
-    /// Whether the details of a game show: its title and first row at the
-    /// left, its art against the right margin, and no focus.
-    pub fn shows_details(&self, frame: &Frame) -> bool {
-        let top = self.px(CONTENT_TOP);
-        let row = top + self.px(TITLE_LINE + SPACE4);
-        let left = self.px(MARGIN_X);
-        let label = left + self.px(ROW_PADDING);
-        let middle = self.width / 2.0;
-        let art = self.width - self.px(MARGIN_X);
-        let inside = top + self.px(RADIUS_LARGE);
-        frame.draws_in(label, top, middle, top + self.px(TITLE_LINE))
-            && frame.draws_in(label, row, middle, row + self.px(ROW_HEIGHT))
-            && !frame.draws_in(left, top, label - INSET, row + self.px(ROW_HEIGHT))
-            && frame.is_background(art + INSET, inside) == Some(true)
-            && frame.is_background(art - INSET, inside) == Some(false)
+    /// The left of the words of the page of a game.
+    fn page_words(&self) -> f64 {
+        self.px(MARGIN_X) + self.page_cover() + self.px(SPACE7)
     }
 
     /// Whether the page of the buttons of a game shows, focus on its layout.
@@ -1942,30 +1946,6 @@ impl Home {
             .enumerate()
             .map(|(entry, gaps)| self.px(first + entry as f64 * ROW_HEIGHT + gaps))
             .collect()
-    }
-
-    /// The top of each entry of the options of a game whose title is on one
-    /// line, played before: Play or Resume, Game details and Buttons, then
-    /// Remove game or Close game, which stands apart.
-    fn option_tops(&self) -> Vec<f64> {
-        // Lines of text are whole pixels.
-        let line = |units| self.px(units).round();
-        let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
-        let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
-        let row = self.px(ROW_HEIGHT);
-        vec![
-            first,
-            first + row,
-            first + 2.0 * row,
-            first + 3.0 * row + self.px(SPACE4),
-        ]
-    }
-
-    /// The entries of the options of a game.
-    pub fn check_option_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
-        let left = self.px(PANEL_PADDING_X);
-        let tops = self.option_tops();
-        self.check_entries(frame, "the options panel", left, &tops, focused)
     }
 
     /// The entries of a panel, which start at `left`: each at its top with

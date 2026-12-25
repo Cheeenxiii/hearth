@@ -29,14 +29,7 @@ Item {
             holds: () => settledAt(Tokens.tileFocusScale) && least < 1.02
         },
         {
-            act: () => element.launched = true,
-            holds: () => settledAt(Tokens.launchScale)
-        },
-        {
-            act: () => {
-                element.launched = false;
-                element.focused = false;
-            },
+            act: () => element.focused = false,
             holds: () => settledAt(1)
         },
         {
@@ -48,6 +41,21 @@ Item {
             holds: () => nudge.x === 0 && nudge.y === 0 && Math.abs(furthest - metrics.boundaryNudge) < 0.01 && back < -0.5
         },
         {
+            act: () => launch.launched = 3,
+            holds: () => launch.away === 3 && launch.level === 1 && launch.opening === 0 && Math.abs(launch.from.x) < 0.0001
+        },
+        {
+            act: () => launch.inFront = true,
+            holds: () => launch.opening === 1
+        },
+        {
+            act: () => {
+                launch.launched = -1;
+                launch.inFront = false;
+            },
+            holds: () => launch.away === -1 && launch.level === 0 && launch.opening === 0
+        },
+        {
             act: () => {
                 Motion.reduced = true;
                 element.focused = true;
@@ -55,6 +63,20 @@ Item {
                 nudge.play(Controller.Right);
             },
             holds: () => least === 1 && most === 1 && furthest === 0
+        },
+        {
+            act: () => {
+                launch.launched = 3;
+                launch.inFront = true;
+            },
+            holds: () => launch.game === 3 && launch.away === -1 && launch.level === 1 && launch.opening === 0
+        },
+        {
+            act: () => {
+                launch.launched = -1;
+                launch.inFront = false;
+            },
+            holds: () => launch.game === -1
         },
         {
             act: () => turn("second"),
@@ -114,7 +136,6 @@ Item {
         id: element
 
         property bool focused: false
-        property bool launched: false
 
         width: 100
         height: 100
@@ -124,7 +145,6 @@ Item {
 
                 target: element
                 focused: element.focused
-                launched: element.launched
                 focusScale: Tokens.tileFocusScale
                 onLevelChanged: {
                     root.least = Math.min(root.least, level);
@@ -141,6 +161,17 @@ Item {
                 }
             }
         ]
+    }
+
+    LaunchCover {
+        id: launch
+
+        width: 1920
+        height: 1080
+        metrics: metrics
+        launched: -1
+        inFront: false
+        tileOf: () => element
     }
 
     Pages {

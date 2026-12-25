@@ -201,7 +201,7 @@ EVENTS = [
                        "a change of profile that waited for its end is dropped; notice"),
     GlobalEvent("profile-changed", [SHELL],
                 effect="the profile chosen becomes the current one, once no game's unit is left: outside a launch, the "
-                       "place stays and Home takes its fresh focus, except under Who's playing, Game options and what opens "
+                       "place stays and Home takes its fresh focus, except under Who's playing, Game page and what opens "
                        "from them, where the focus stays on their game"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical"),
     GlobalEvent("request-refused", SETUP, effect="the matching notice; no node that asked is on the stack"),
@@ -306,7 +306,7 @@ GAME_ACTIONS = [
     *play("game", "Play"),
     accept("game", "Play", when="not game-suspended, not game-runs", effect="notice This console can't run this game"),
     accept("game", "Resume", PLAYING, when="game-suspended", clears_stack=True),
-    press("option", "Options", "Game options", on="game"),
+    press("option", "Options", "Game page", on="game"),
 ]
 GAME_MAPPED = event("game-mapped", PLAYING, clears_stack=True,
                     effect="after HOME during the launch, Home shows instead, the game suspended behind it")
@@ -347,12 +347,11 @@ HOME = [
                     press("L2", "", effect="previous letter, or page when the sort is not by name"),
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
                     OPENER_GONE]),
-    layer("Game options", "T5", "content.md#game-options", ret="opener",
-          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", clears_stack=True),
-                   *play("entry:Play", "Choose", closes_layers=True),
+    layer("Game page", "T11", "content.md#game-page", ret="opener",
+          actions=[accept("button:Resume", "Resume", PLAYING, when="game-suspended", clears_stack=True),
+                   *play("button:Play", "Play", closes_layers=True),
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
-                           effect="switch Favourite; the panel stays"),
-                   accept("entry:Game details", "Choose", "Game details"),
+                           effect="switch Favourite; the page stays"),
                    accept("entry:Buttons", "Choose", "Game buttons", when="buttons-placed"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
                    accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
@@ -363,8 +362,6 @@ HOME = [
                    accept("row:Reset", "Choose", when="values-changed",
                           effect="restore the default sort and filter; the row hides and stable focus applies"),
                    press("Y", "", "pop")]),
-    screen("Game details", "T3", "content.md#game-details", ret="opener",
-           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
     screen("Game buttons", "T9", "content.md#buttons-of-a-game", ret="opener",
            actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
                     press("Y", "Reset", when="values-changed", effect="follow the layout of Settings again"),
@@ -387,7 +384,7 @@ HOME = [
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
                   effect="stop the suspended game, make the profile chosen in Who's playing the current one once "
-                         "it has ended, then start; the spinner shows on the tile under the layers"),
+                         "it has ended, then start; the cover leaves the screen under the layers"),
            ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close game", "Close game", ROOT, when="game-in-front", clears_stack=True, effect="stop the game"),

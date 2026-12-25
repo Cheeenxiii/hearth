@@ -236,7 +236,7 @@ A controller paired with the console, then with another device, no longer knows 
 
 ### Names and screens
 
-Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the game's details. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
+Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the page of a game. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
 
 ## Network
 

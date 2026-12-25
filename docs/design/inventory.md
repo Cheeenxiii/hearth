@@ -37,10 +37,10 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Notice priority, queueing and while a game runs | Notice | [feedback.md](feedback.md#notice-rules) | One game |
 | **Content and settings** | | | |
 | Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, quick access (volume, screen, brightness, game, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | One game; Library and import |
-| Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | One game; Library and import |
-| Game details | T3 List | [content.md](content.md#game-details) | Library and import |
+| Page of a game | T11 Item | [content.md](content.md#game-page) | One game; Library and import |
+| Sort and filter | T5 Panel | [content.md](content.md#sort-and-filter) | Library and import |
 | Buttons of a game, choice of a button | T9 Controller, T6 Dialog | [content.md](content.md#buttons-of-a-game) | Library and import |
-| Favourites | T5 Panel action | [content.md](content.md#game-options) | Library and import |
+| Favourites | T11 Item action | [content.md](content.md#game-page) | Library and import |
 | Profile button on Home | T1 | [experience.md](experience.md#home) | Profiles, keyboard and touch |
 | Profiles: choose, add, edit, picture, remove; closing a game to change profile | T2 Grid, T3 List, T6 Dialog | [content.md](content.md#profiles) | Profiles, keyboard and touch |
 | Who's playing? | T6 Dialog | [experience.md](experience.md#whos-playing) | Profiles, keyboard and touch |

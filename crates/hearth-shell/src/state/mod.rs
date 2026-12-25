@@ -316,9 +316,8 @@ pub enum Input {
         /// Those that show in full.
         rows: usize,
     },
-    /// Whether the interface has the layout of a narrow screen: the options of a
-    /// game and the buttons of quick access are on a line, and the sections of
-    /// Settings are tabs.
+    /// Whether the interface has the layout of a narrow screen: the buttons of
+    /// quick access are on a line.
     Narrow(bool),
     /// The platforms of games in the order of their names.
     PlatformOrder(Vec<SystemId>),
@@ -762,9 +761,9 @@ pub enum PowerRequest {
 pub enum Confirm {
     /// Close the suspended game to play `to`; over home.
     Switch { to: usize },
-    /// Close the open game; over quick access or its options panel.
+    /// Close the open game; over quick access or its page.
     Close,
-    /// Remove a game from the console; over its options panel or its details.
+    /// Remove a game from the console; over its page.
     RemoveGame { game: usize },
     /// Delete the focused save, whose game is not on the console; over the list
     /// of them.
@@ -869,7 +868,7 @@ pub enum Screen {
     /// The first screen is not ready yet: the boot scene shows, or the
     /// picture a previous shell left, and nothing acts.
     Starting,
-    /// Home in front, with the options panel of a game over it or not, and a
+    /// Home in front, with the page of a game over it or not, and a
     /// confirm dialog over them or not.
     Home {
         options: Option<Options>,
@@ -954,9 +953,9 @@ pub type TextAnswer = fn(&mut Shell, Option<String>) -> Vec<Effect>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asker {
     Home,
-    /// The options panel of a game.
+    /// The page of a game.
     Options,
-    /// A page over that panel.
+    /// A page over that one.
     GamePage,
     Settings,
     Profiles,
@@ -1025,7 +1024,7 @@ impl Screen {
         dialog: None,
     };
 
-    /// Home, with the options panel or without.
+    /// Home, with the page of a game or without.
     const fn home(options: Option<Options>) -> Self {
         Self::Home {
             options,
@@ -1722,7 +1721,7 @@ impl Shell {
         &self.home
     }
 
-    /// The options panel of a game, under quick access or not; none while it
+    /// The page of a game, under quick access or not; none while it
     /// is closed.
     pub fn options(&self) -> Option<Options> {
         match self.screen {
@@ -1746,7 +1745,7 @@ impl Shell {
         }
     }
 
-    /// The entries of the options panel; none while it is closed.
+    /// What can be done with the game whose page is open; none without one.
     pub fn option_entries(&self) -> Vec<GameOption> {
         self.options().map_or_else(Vec::new, |options| {
             Options::entries(self.game_conditions(options.game))
@@ -1761,7 +1760,6 @@ impl Shell {
             markable: self.recent().library_tile()
                 && !self.library.get(game).is_some_and(Game::is_app),
             has_buttons: self.library.buttons(game).is_some(),
-            details_apart: !self.narrow,
         }
     }
 
@@ -1778,8 +1776,8 @@ impl Shell {
         !self.recovering && self.session_game() != Some(game)
     }
 
-    /// A page of the panel, which is a screen of its own, stays where the
-    /// layers close; the panel, if it shows, closes with them.
+    /// A page over that of the game stays where the layers close; the page of
+    /// the game, if it shows, closes with them.
     fn without_layers(options: Option<Options>) -> Option<Options> {
         options
             .filter(|options| options.page.is_some())
@@ -2860,7 +2858,7 @@ impl Shell {
         bluetooth_effects(commands)
     }
 
-    /// Which layers are open: the options panel, a page over it, the list of
+    /// Which layers are open: the page of a game, one over it, the list of
     /// what a button does over that, "Sort and filter", "Who's playing?", a dialog over home,
     /// quick access, a dialog over it, the options of a transfer, the power
     /// menu, the no-controller layer, the dialog about lost controllers, and
@@ -3313,7 +3311,7 @@ impl Shell {
     }
 
     /// The profile's history of a game changed. The focus stays on the same
-    /// game, in the recent row and in the library: on that of the options panel
+    /// game, in the recent row and in the library: on that of the page of a game
     /// while it is open. Returns the game if it is listed.
     fn history_changed(&mut self, game: GameId, play: Play) -> Option<usize> {
         self.profiles.played(game, play);
@@ -3779,6 +3777,9 @@ impl Shell {
                 options: Some(options),
                 dialog: None,
             } => match options.focus {
+                focus if options.page.is_none() && !self.option_entries().contains(&focus) => {
+                    Accepts::Nothing
+                }
                 _ if options.page.is_some() => match options.page {
                     Some(GamePage::Buttons(ButtonsPage {
                         focus: ButtonsFocus::Button(position),
@@ -3786,9 +3787,6 @@ impl Shell {
                     })) => choice.map_or(Accepts::ChooseFor(position), |choice| {
                         Accepts::Choose(position, choice.focus)
                     }),
-                    Some(GamePage::Details) if self.is_removable(options.game) => {
-                        Accepts::RemoveGame(options.game)
-                    }
                     _ => Accepts::Nothing,
                 },
                 GameOption::Play => Accepts::Game {
@@ -3796,7 +3794,7 @@ impl Shell {
                     open: self.suspended_game(),
                 },
                 GameOption::Favourite => Accepts::Favourite(options.game),
-                GameOption::Details | GameOption::Buttons => Accepts::GamePage(options.focus),
+                GameOption::Buttons => Accepts::GamePage(options.focus),
                 GameOption::Close => Accepts::Close { game: options.game },
                 GameOption::Remove => Accepts::RemoveGame(options.game),
             },
@@ -4848,7 +4846,7 @@ impl Shell {
         self.held = None;
     }
 
-    /// ≡ opens the options panel of the focused game, and closes it.
+    /// ≡ opens the page of the focused game, and closes it.
     fn toggle_options(&mut self) {
         if let Screen::Home {
             options,
@@ -4871,7 +4869,7 @@ impl Shell {
         }
     }
 
-    /// The options panel, or a page over it.
+    /// The page of a game, or one over it.
     fn act_options(&mut self, mut options: Options, action: Act, repeat: bool) -> Vec<Effect> {
         if let Some(page) = options.page {
             return self.act_game_page(options, page, action, repeat);
@@ -4881,7 +4879,7 @@ impl Shell {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
-            Act::Move(direction) if self.narrow == direction.is_across() => {
+            Act::Move(direction) if direction.is_across() => {
                 if options.move_focus(direction, self.game_conditions(options.game)) {
                     self.screen = Screen::home(Some(options));
                     Vec::new()
@@ -4890,17 +4888,13 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Accept if !self.option_entries().contains(&options.focus) => Vec::new(),
             Act::Accept => match options.focus {
                 GameOption::Play => self.activate(options.game),
                 GameOption::Favourite => vec![Effect::SetFavourite {
                     game: options.game,
                     favourite: !self.library.play(options.game).favourite,
                 }],
-                GameOption::Details => {
-                    options.page = Some(GamePage::Details);
-                    self.screen = Screen::home(Some(options));
-                    Vec::new()
-                }
                 GameOption::Buttons => {
                     options.page = Some(GamePage::Buttons(ButtonsPage::OPENED));
                     self.screen = Screen::home(Some(options));
@@ -4918,7 +4912,7 @@ impl Shell {
         }
     }
 
-    /// A page over the options panel of a game: B gives the panel back.
+    /// A page over that of a game, which B gives back.
     fn act_game_page(
         &mut self,
         mut options: Options,
@@ -4938,9 +4932,6 @@ impl Shell {
             (Act::Move(direction), GamePage::Buttons(page)) => {
                 return self.move_on_buttons(options, page, direction, repeat);
             }
-            (Act::Move(direction), GamePage::Details) => {
-                return self.boundary(Some(direction), repeat);
-            }
             (Act::Accept, GamePage::Buttons(page)) => {
                 let ButtonsFocus::Button(position) = page.focus else {
                     return Vec::new();
@@ -4956,12 +4947,6 @@ impl Shell {
                         marks: self.marks,
                     });
                 options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
-            }
-            (Act::Accept, GamePage::Details) => {
-                if self.is_removable(options.game) {
-                    self.ask(Confirm::RemoveGame { game: options.game });
-                }
-                return Vec::new();
             }
         }
         self.screen = Screen::home(Some(options));
@@ -5116,7 +5101,7 @@ impl Shell {
         )
     }
 
-    /// Opens a confirm dialog over home, and over the options panel if it is
+    /// Opens a confirm dialog over home, and over the page of a game if it is
     /// open.
     fn ask(&mut self, confirm: Confirm) {
         self.screen = Screen::Home {
@@ -5733,7 +5718,7 @@ impl Shell {
         }
     }
 
-    /// A on a game, from its tile or its options panel: resumes it, or plays
+    /// A on a game, from its tile or its page: resumes it, or plays
     /// it once the player has told who plays. A game a previous
     /// shell left running may still be adopted: nothing starts until
     /// recovery is done.

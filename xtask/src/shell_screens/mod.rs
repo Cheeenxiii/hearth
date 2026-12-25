@@ -418,8 +418,8 @@ impl Session<'_> {
     /// the notices and the dialog of the battery, the recent row scrolled to
     /// its end, then, past the row's slots, the library and quick access over
     /// it, and from `PLAYED_LIBRARY` "Who's playing?" from a tile and from the
-    /// options of a game, the level indicator over home and over a game
-    /// played, moved to the display and back, and closed, with its options
+    /// page of a game, the level indicator over home and over a game
+    /// played, moved to the display and back, and closed, with its page
     /// before it is played and while it is paused,
     /// the dialog of the battery over it, and a slow launch cancelled, or
     /// into `IMPORT_LIBRARY` an import from a USB drive, the recipe of another
@@ -1026,19 +1026,19 @@ impl Session<'_> {
                 "home after the level indicator",
             )?;
             press(plumber, "ui_option")?;
-            let options = capture(
-                "options",
+            let page = capture(
+                "page",
                 STILL,
-                &|frame| layout.shows_options(frame),
-                "the options of a game",
+                &|frame| layout.shows_game_page(frame),
+                "the page of a game",
             )?;
-            failures.extend(layout.check_option_entries(&options, 0));
+            failures.extend(layout.check_page_actions(&page, true));
             press(plumber, "ui_option")?;
             capture(
                 "home-english",
                 STILL,
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
-                "home back on its first game, after its options",
+                "home back on its first game, after its page",
             )?;
             self.localed.set_locale(FRENCH)?;
             wait_until(
@@ -1058,23 +1058,19 @@ impl Session<'_> {
             press(plumber, "ui_option")?;
             press(plumber, "ui_accept")?;
             capture(
-                "options-who-plays",
+                "page-who-plays",
                 STILL,
-                &|frame| {
-                    layout
-                        .check_who_plays_beside_options(frame, profiles, 0)
-                        .is_empty()
-                },
-                "Who's playing? over the options of a game",
+                &|frame| layout.check_who_plays(frame, profiles, 0).is_empty(),
+                "Who's playing? over the page of a game",
             )?;
             press(plumber, "ui_back")?;
-            let options = capture(
-                "options-french",
+            let page = capture(
+                "page-french",
                 STILL,
-                &|frame| layout.shows_options(frame),
-                "the options of a game after Who's playing?",
+                &|frame| layout.shows_game_page(frame),
+                "the page of a game after Who's playing?",
             )?;
-            failures.extend(layout.check_option_entries(&options, 0));
+            failures.extend(layout.check_page_actions(&page, true));
             press(plumber, "ui_back")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -1174,17 +1170,9 @@ impl Session<'_> {
                 "home with the game paused",
             )?;
             press(plumber, "ui_option")?;
-            press(plumber, "ui_down")?;
-            press(plumber, "ui_accept")?;
-            let details = capture(
-                "details",
-                STILL,
-                &|frame| layout.shows_details(frame),
-                "the details of the paused game",
-            )?;
-            failures.extend(layout.check_time(&details, false));
-            press(plumber, "ui_back")?;
-            press(plumber, "ui_down")?;
+            for _ in ["Close", "Buttons"] {
+                press(plumber, "ui_right")?;
+            }
             press(plumber, "ui_accept")?;
             capture(
                 "buttons",
@@ -1209,22 +1197,23 @@ impl Session<'_> {
                 "the buttons after a choice",
             )?;
             press(plumber, "ui_back")?;
-            press(plumber, "ui_down")?;
-            let options = capture(
-                "options-paused",
+            press(plumber, "ui_left")?;
+            let page = capture(
+                "page-paused",
                 STILL,
-                &|frame| layout.shows_options(frame),
-                "the options of the paused game",
+                &|frame| layout.shows_game_page(frame),
+                "the page of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, 3));
+            failures.extend(layout.check_time(&page, false));
+            failures.extend(layout.check_page_actions(&page, false));
             press(plumber, "ui_accept")?;
             capture(
-                "options-close",
+                "page-close",
                 STILL,
-                &|frame| layout.shows_options_dialog(frame),
-                "the close dialog over the options",
+                &|frame| layout.shows_dialog(frame),
+                "the close dialog over the page",
             )?;
-            for _ in ["the dialog", "the options"] {
+            for _ in ["the dialog", "the page"] {
                 press(plumber, "ui_back")?;
             }
             press(plumber, "ui_up")?;
@@ -1340,23 +1329,17 @@ impl Session<'_> {
             for _ in ["the tile", "the profile"] {
                 press(plumber, "ui_accept")?;
             }
-            let slow = capture(
+            capture(
                 "launch-slow",
                 MOVING,
-                &|frame| layout.shows_spinner(frame, &home, fixture::SLOW),
-                "the spinner of a slow launch",
+                &|frame| layout.shows_slow_launch(frame),
+                "a slow launch, which B cancels",
             )?;
-            if !layout.shows_hint(&slow) {
-                failures.push("no hint shows with the spinner".to_owned());
-            }
             press(plumber, "ui_back")?;
             capture(
                 "launch-cancelled",
                 STILL,
-                &|frame| {
-                    layout.check_row(frame, fixture::SLOW, tiles).is_empty()
-                        && !layout.shows_spinner(frame, &home, fixture::SLOW)
-                },
+                &|frame| layout.check_row(frame, fixture::SLOW, tiles).is_empty(),
                 "home after a launch cancelled",
             )?;
             wait_until(

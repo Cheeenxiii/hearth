@@ -15,8 +15,8 @@ import Hearth.Design
 Item {
     id: root
 
-    // Tells the page that shows from the others. Read from the shell alone, not
-    // from other bindings, which may follow later in the same change.
+    // Tells the page that shows from the others. A change of the shell must change it
+    // once, so it reads no binding that may follow later in that change.
     required property string page
     // The picture that shows it; the other one is of the page that left.
     property Picture current: first

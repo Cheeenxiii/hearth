@@ -25,7 +25,7 @@ Item {
     readonly property real cellWidth: tile + metrics.libraryGap
     readonly property real cellHeight: tile + metrics.libraryGap
     // The focus ring stays inside the clipped grid, around a tile grown.
-    readonly property real ringRoom: (metrics.focusGap + metrics.focusRingWidth) * Tokens.launchScale + tile * (Tokens.launchScale - 1) / 2
+    readonly property real ringRoom: (metrics.focusGap + metrics.focusRingWidth) * Tokens.tileFocusScale + tile * (Tokens.tileFocusScale - 1) / 2
     // From the top of the first row to the bottom of the last, with the room
     // for their rings.
     readonly property real gridLength: Math.ceil(grid.count / columns) * cellHeight - metrics.libraryGap + 2 * ringRoom
@@ -39,8 +39,13 @@ Item {
     readonly property int pages: Math.ceil(grid.count / (columns * pageRows))
     readonly property int page: Math.floor(shell.libraryFocus / (columns * pageRows))
     readonly property bool tabbed: shell.libraryTabs.length > 1
-    // What stays behind fades while a game takes the screen.
-    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
+    // The game whose cover is away from its tile; -1 for none.
+    required property int away
+
+    // The tile that shows `game`, or null.
+    function tileOf(game: int): Item {
+        return grid.itemAtIndex(shell.libraryOrder.indexOf(game))?.tile ?? null;
+    }
 
     function tabLabel(tab) {
         switch (tab) {
@@ -124,20 +129,12 @@ Item {
         x: root.metrics.marginX
         y: root.metrics.tabBarTop
         width: parent.width - 2 * x - (sorting.visible ? sorting.width + root.metrics.space5 : 0)
-        opacity: root.restOpacity
         shell: root.shell
         metrics: root.metrics
         labels: root.shell.libraryTabs.map(root.tabLabel)
         current: Math.max(0, root.shell.libraryTabs.indexOf(root.shell.libraryTab))
         takesTouch: root.active
         onTapped: (finger, index) => root.shell.touchTapped(finger, Shell.LibraryTabs, index)
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
     }
 
     Row {
@@ -148,14 +145,6 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         y: tabs.y + (tabs.height - height) / 2
         spacing: root.metrics.hintGlyphGap
-        opacity: root.restOpacity
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
 
         ControllerGlyph {
             anchors.verticalCenter: parent.verticalCenter
@@ -261,30 +250,23 @@ Item {
             required property int game
             required property string name
             required property url cover
-            readonly property bool launched: game === root.shell.launchedGame
+            readonly property alias tile: tile
 
-            z: tile.focused || launched ? 1 : 0
-            opacity: launched ? 1 : root.restOpacity
+            z: tile.focused ? 1 : 0
             width: root.cellWidth
             height: root.cellHeight
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Tokens.durationSlow
-                    easing.type: Tokens.easingMove
-                }
-            }
 
             GameTile {
                 id: tile
 
+                visible: cell.game !== root.away
                 width: root.tile
                 height: root.tile
                 metrics: root.metrics
                 name: cell.name
                 cover: cell.cover
                 titleStyle: UiText.Label
-                paused: cell.game === root.shell.suspendedGame && !cell.launched
+                paused: cell.game === root.shell.suspendedGame && cell.game !== root.shell.launchedGame
                 spinner: cell.game === root.shell.spinnerGame
                 focused: root.showsFocus && cell.index === root.shell.libraryFocus
 
@@ -300,7 +282,6 @@ Item {
                     target: tile
                     focused: tile.focused
                     touched: tap.pressed
-                    launched: cell.launched
                     focusScale: Tokens.tileFocusScale
                 }
             }
@@ -391,14 +372,6 @@ Item {
         textStyle: root.metrics.narrow ? UiText.Body : UiText.Label
         elide: Text.ElideRight
         text: root.shell.libraryOpen ? root.shell.titleName(root.shell.libraryGame) : ""
-        opacity: root.restOpacity
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
     }
 
     UiText {
@@ -410,6 +383,5 @@ Item {
         color: Tokens.textSecondary
         //: The library, in pages: %1 is the one that shows, and %2 how many there are.
         text: qsTr("Page %1 of %2").arg(root.page + 1).arg(root.pages)
-        opacity: root.restOpacity
     }
 }

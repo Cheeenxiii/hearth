@@ -589,37 +589,13 @@
     <name>GameActions</name>
     <message>
         <source>Favourite</source>
-        <extracomment>A row that is on for a game that the player marked as a favourite.</extracomment>
+        <extracomment>On for a game that the player marked as a favourite.</extracomment>
         <translation>Favori</translation>
-    </message>
-    <message>
-        <source>App details</source>
-        <translation>Détails de l’appli</translation>
-    </message>
-    <message>
-        <source>Game details</source>
-        <translation>Détails du jeu</translation>
     </message>
     <message>
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>Fermer l’appli</translation>
-    </message>
-    <message>
-        <source>Close game</source>
-        <translation>Fermer le jeu</translation>
-    </message>
-    <message>
-        <source>Remove app</source>
-        <translation>Supprimer l’appli</translation>
-    </message>
-    <message>
-        <source>Remove game</source>
-        <translation>Supprimer le jeu</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -724,60 +700,6 @@
     </message>
 </context>
 <context>
-    <name>GameDetails</name>
-    <message>
-        <source>Original platform</source>
-        <translation>Console d’origine</translation>
-    </message>
-    <message>
-        <source>Play time</source>
-        <translation>Temps de jeu</translation>
-    </message>
-    <message>
-        <source>Never played</source>
-        <translation>Jamais joué</translation>
-    </message>
-    <message>
-        <source>Last played</source>
-        <translation>Dernière partie</translation>
-    </message>
-    <message>
-        <source>Last opened</source>
-        <translation>Dernière ouverture</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
-        <source>Added</source>
-        <extracomment>Above the day a game or an app was added to the console.</extracomment>
-        <translation>Date d’ajout</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <extracomment>Above the space a game or an app takes on the console.</extracomment>
-        <translation>Taille</translation>
-    </message>
-    <message>
-        <source>Remove app</source>
-        <translation>Supprimer l’appli</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
-    </message>
-    <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
-        <source>Remove game</source>
-        <translation>Supprimer le jeu</translation>
-    </message>
-</context>
-<context>
     <name>GamePage</name>
     <message>
         <source>Back</source>
@@ -807,10 +729,6 @@
         <translation>Jouer</translation>
     </message>
     <message>
-        <source>App details</source>
-        <translation>Détails de l’appli</translation>
-    </message>
-    <message>
         <source>Open</source>
         <translation>Ouvrir</translation>
     </message>
@@ -825,10 +743,6 @@
     <message>
         <source>Cancel</source>
         <translation>Annuler</translation>
-    </message>
-    <message>
-        <source>Game details</source>
-        <translation>Détails du jeu</translation>
     </message>
     <message>
         <source>Options</source>

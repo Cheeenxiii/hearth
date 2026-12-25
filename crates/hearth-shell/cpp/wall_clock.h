@@ -66,8 +66,6 @@ public:
     // the Julian day `today`: "Today", "Yesterday", the weekday up to a week
     // back, then "3 November", with the year when it is not the current one.
     Q_INVOKABLE QString day(qint64 moment, qint64 today) const;
-    // The time of a moment, as `time` shows the present one.
-    Q_INVOKABLE QString timeOf(qint64 moment) const;
 
 Q_SIGNALS:
     void changed();

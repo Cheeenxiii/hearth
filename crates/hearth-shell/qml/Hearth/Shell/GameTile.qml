@@ -21,8 +21,6 @@ Rectangle {
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
-    // Width over height of the cover; 1 without one.
-    readonly property real coverRatio: art.drawn ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
     // Whether the cover is on its way.
     readonly property bool loading: art.status === Image.Loading

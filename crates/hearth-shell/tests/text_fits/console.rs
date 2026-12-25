@@ -563,28 +563,10 @@ impl Console {
         }
     }
 
-    /// Opens the options of the focused game, on the one after `options` others,
-    /// which are not Game details.
+    /// Opens the page of the focused game, on the action after `options` others.
     pub fn open_options(&mut self, options: usize) {
         self.press(Action::Option);
-        for _ in 0..options {
-            self.next_option();
-        }
-    }
-
-    pub fn next_option(&mut self) {
-        self.press(if is_narrow() {
-            Action::Right
-        } else {
-            Action::Down
-        });
-    }
-
-    /// Goes past Game details, which a narrow screen does not have.
-    pub fn pass_details(&mut self) {
-        if !is_narrow() {
-            self.press(Action::Down);
-        }
+        self.presses(&vec![Action::Right; options]);
     }
 
     /// Goes to the entry of quick access that closes the game, above Sleep and Power.

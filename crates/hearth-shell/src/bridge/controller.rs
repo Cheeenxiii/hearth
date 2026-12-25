@@ -455,13 +455,12 @@ pub mod ffi {
         PowerEntry,
     }
 
-    /// The entries of a game's options panel.
+    /// The entries of a game's page.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum GameOption {
         PlayOption,
         FavouriteOption,
-        DetailsOption,
         ButtonsOption,
         CloseOption,
         RemoveOption,
@@ -556,7 +555,7 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over the home window, its options panel or quick
+    /// A confirm dialog, over the home window, the page of a game or quick
     /// access.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -954,7 +953,6 @@ pub mod ffi {
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
         #[qproperty(bool, options_open, READ = options_open, NOTIFY = options_open_changed)]
-        #[qproperty(bool, details_open, READ = details_open, NOTIFY = details_open_changed)]
         #[qproperty(i32, options_game, READ = options_game, NOTIFY = options_game_changed)]
         #[qproperty(QList_i32, option_entries, READ = option_entries, NOTIFY = option_entries_changed)]
         #[qproperty(i32, option_focus, READ = option_focus, NOTIFY = option_focus_changed)]
@@ -1234,24 +1232,22 @@ pub mod ffi {
         /// The game that a switch dialog or "Who's playing?" would start; it
         /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
-        /// Whether the options panel of a game is open over home, under quick
+        /// Whether the page of a game is open over home, under quick
         /// access or not.
         fn options_open(self: &ShellController) -> bool;
-        /// Whether the details page of that game is open over the panel.
-        fn details_open(self: &ShellController) -> bool;
-        /// The game of the panel; once it has closed, the last one.
+        /// The game of that page; once it has closed, the last one.
         fn options_game(self: &ShellController) -> i32;
-        /// The entries of the panel, as `GameOption` values.
+        /// What can be done with it, as `GameOption` values.
         fn option_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `optionEntries`.
         fn option_focus(self: &ShellController) -> i32;
-        /// What the panel and the details page tell of the game: `{ system:
+        /// What the page tells of the game: `{ system:
         /// System, size: int, added: int, playSeconds: int, lastPlayed: int,
         /// favourite: bool }`,
         /// sizes in bytes and moments in milliseconds since the Unix epoch,
         /// without `lastPlayed` for a game never played.
         fn option_title(self: &ShellController) -> QMap_QString_QVariant;
-        /// Whether the page of the buttons of that game is open over the panel;
+        /// Whether the page of the buttons of that game is open over its own;
         /// once it has closed, the rest tells what it showed last.
         fn buttons_open(self: &ShellController) -> bool;
         fn game_layout(self: &ShellController) -> GameLayout;
@@ -1782,8 +1778,6 @@ pub mod ffi {
         fn dialog_target_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn options_open_changed(self: Pin<&mut ShellController>);
-        #[qsignal]
-        fn details_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn options_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -1,6 +1,5 @@
-//! The options panel of a game, and the pages it opens
-//! (`docs/design/content.md`, "Game options", "Game details" and "Buttons of
-//! a game").
+//! The page of a game, and those it opens (`docs/design/content.md`, "Game page"
+//! and "Buttons of a game").
 
 use hearth_games::{ButtonMarks, GameButton, Position};
 
@@ -20,19 +19,17 @@ const RIGHT_SIDE: [Position; 8] = [
     Position::R3,
 ];
 
-/// An entry of the panel, in its order.
+/// What can be done with a game, on the line of its page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GameOption {
     /// Resumes the game when it is the suspended one. Shows for a game that the console runs.
     Play,
-    /// Shows for a game while the library shows.
-    Favourite,
-    /// Shows on a wide screen.
-    Details,
-    /// Shows for a game whose engine places the buttons of its console.
-    Buttons,
     /// Shows while the game is the suspended one.
     Close,
+    /// Shows for a game while the library shows.
+    Favourite,
+    /// Shows for a game whose engine places the buttons of its console.
+    Buttons,
     /// Shows while the game has no unit.
     Remove,
 }
@@ -46,15 +43,11 @@ pub(super) struct GameConditions {
     pub(super) removable: bool,
     pub(super) markable: bool,
     pub(super) has_buttons: bool,
-    /// The details have a page of their own: on a narrow screen, the options are
-    /// on the page that tells them.
-    pub(super) details_apart: bool,
 }
 
-/// A page over the panel.
+/// A page over that of a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GamePage {
-    Details,
     Buttons(ButtonsPage),
 }
 
@@ -128,7 +121,7 @@ pub enum Side {
     Right,
 }
 
-/// The panel of `game`, from its opening until it closes.
+/// The page of `game`, from its opening until it closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Options {
     pub game: usize,
@@ -143,7 +136,7 @@ impl Options {
             focus: Self::entries(conditions)
                 .first()
                 .copied()
-                .unwrap_or(GameOption::Details),
+                .unwrap_or(GameOption::Play),
             page: None,
         }
     }
@@ -151,10 +144,9 @@ impl Options {
     pub(super) fn entries(conditions: GameConditions) -> Vec<GameOption> {
         [
             (GameOption::Play, conditions.runs || conditions.suspended),
-            (GameOption::Favourite, conditions.markable),
-            (GameOption::Details, conditions.details_apart),
-            (GameOption::Buttons, conditions.has_buttons),
             (GameOption::Close, conditions.suspended),
+            (GameOption::Favourite, conditions.markable),
+            (GameOption::Buttons, conditions.has_buttons),
             (GameOption::Remove, conditions.removable),
         ]
         .into_iter()
@@ -169,27 +161,17 @@ impl Options {
             .is_some()
     }
 
-    /// Focus leaves an entry that went for Game details, or else for the first
-    /// one, and not for Remove game, which may have come in its place.
+    /// Focus leaves an entry that went for the first one, and not for Remove
+    /// game, which may have come in its place.
     pub(super) fn settle(&mut self, conditions: GameConditions) {
         let entries = Self::entries(conditions);
-        if !conditions.details_apart && self.page == Some(GamePage::Details) {
-            self.page = None;
-        }
         if !entries.contains(&self.focus) {
-            self.focus = if entries.contains(&GameOption::Details) {
-                GameOption::Details
-            } else {
-                entries.first().copied().unwrap_or(self.focus)
-            };
+            self.focus = entries.first().copied().unwrap_or(self.focus);
         }
     }
 
     pub fn buttons_page(&self) -> Option<ButtonsPage> {
-        match self.page {
-            Some(GamePage::Buttons(page)) => Some(page),
-            _ => None,
-        }
+        self.page.map(|GamePage::Buttons(page)| page)
     }
 
     /// The list of what a button does is closed.
