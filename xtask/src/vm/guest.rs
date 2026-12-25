@@ -329,6 +329,29 @@ fn vulkan_manifest_tmpfiles() -> String {
     file(VULKAN_DRIVER_MANIFEST, &manifest.to_string())
 }
 
+/// The wired connection of the image, with the router and the name server that a home network
+/// announces, and that QEMU leaves out of a network that leads nowhere. Neither answers, but
+/// NetworkManager starts the resolver of the console only for a name server, and a program
+/// reaches that resolver through its default route.
+fn home_network_tmpfiles() -> String {
+    let profile = format!(
+        "{WIRED_CONNECTION}\n[ipv4]\nmethod=auto\nroute1=0.0.0.0/0,{ROUTER}\ndns={NAME_SERVER};\n"
+    );
+    // NetworkManager ignores a profile that others can read.
+    format!(
+        "d {RUNTIME_CONNECTIONS} 0700 root root -\n\
+         f~ {RUNTIME_CONNECTIONS}/hearth-wired.nmconnection 0600 root root - {}\n",
+        BASE64.encode(profile)
+    )
+}
+
+const WIRED_CONNECTION: &str = include_str!(
+    "../../../image/mkosi.extra/usr/lib/NetworkManager/system-connections/hearth-wired.nmconnection"
+);
+const RUNTIME_CONNECTIONS: &str = "/run/NetworkManager/system-connections";
+const ROUTER: &str = "10.0.2.2";
+const NAME_SERVER: &str = "10.0.2.3";
+
 /// System unit that imports the payload's games into the player's library, as the
 /// player, before the session starts.
 const LIBRARY_SERVICE: &str = "hearth-vm-library.service";
@@ -1072,6 +1095,9 @@ pub fn credentials(
                     gamepad_unit(scenario, machine),
                 ),
             ]);
+            if scenario == Scenario::NativeGame {
+                credentials.push(Credential::new("tmpfiles.extra", home_network_tmpfiles()));
+            }
             if scenario == Scenario::WindowsGame {
                 credentials.extend([
                     Credential::new(
