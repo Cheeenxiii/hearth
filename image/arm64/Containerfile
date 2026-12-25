@@ -32,12 +32,14 @@ ADD --checksum=sha256:c11b2747582c484609ba5e9cde3356803563c2bdbe4f46250148545747
     https://archive.archlinux.org/repos/2026/12/20/extra/os/x86_64/edk2-aarch64-202611-1-any.pkg.tar.zst /tmp/
 COPY image /tmp/image
 # One step, so that no layer keeps the private key that pacman-key makes.
+# The last line of tools is for the boot loaders and the kernel of a family.
 RUN pacman-key --init \
     && pacman-key --populate archlinuxarm \
     && pacman --noconfirm --sync \
         bc bison cpio dosfstools e2fsprogs erofs-utils flex gcc git jq kmod make mtools openssl \
         qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci qemu-img qemu-system-aarch64 \
         rustup systemd-ukify tinyxxd virt-firmware zstd \
+        clang diffutils fakeroot lld llvm patch python python-pyelftools python-setuptools swig \
     && pacman --noconfirm --upgrade /tmp/*.pkg.tar.zst \
     && /tmp/image/arm64/keep-packages.sh /tmp/image \
     && gpgconf --homedir /etc/pacman.d/gnupg --kill all \
