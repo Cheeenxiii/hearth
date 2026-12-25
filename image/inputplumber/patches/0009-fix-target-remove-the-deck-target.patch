@@ -7,6 +7,9 @@ by default, uses `deck-uhid` instead, the same controller over UHID.
 steam_deck.rs stays in the source and is no longer compiled; what `deck-uhid`
 took from it moves to steam_deck_uhid.rs.
 
+It was also the only target that puts a device on a virtual USB host controller
+(vhci_hcd): a device found there is now one like any other, not ours.
+
 diff --git a/Cargo.lock b/Cargo.lock
 index 5452d7f..00e74ec 100644
 --- a/Cargo.lock
@@ -363,3 +366,16 @@ index f4570c3..f4bf208 100644
 +    let normal_value = (normal_value * 2.0) - 1.0;
 +    denormalize_signed_value_i16(normal_value, min, max)
 +}
+diff --git a/src/udev/device.rs b/src/udev/device.rs
+index 72d0ca8..49e050f 100644
+--- a/src/udev/device.rs
++++ b/src/udev/device.rs
+@@ -477,7 +477,7 @@ impl UdevDevice {
+ 
+     /// Returns true if this device is virtual
+     pub fn is_virtual(&self) -> bool {
+-        self.syspath().contains("/devices/virtual") || self.syspath().contains("vhci_hcd")
++        self.syspath().contains("/devices/virtual")
+     }
+ 
+     /// Returns the devnode of the device. The devnode is the full path to the

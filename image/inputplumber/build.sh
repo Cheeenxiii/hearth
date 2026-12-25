@@ -29,8 +29,10 @@
 # - 0009: the `deck` target, a Steam Deck controller over USB, is removed,
 #   because the crate it is built on, virtual-usb, has no licence. The Flydigi
 #   Vader 4 Pro, the only device that used it, gets `deck-uhid`, the same
-#   controller over UHID (unverified on that controller). Dropped once
-#   virtual-usb has a licence compatible with the GPL-3.0.
+#   controller over UHID (unverified on that controller). A controller on a
+#   virtual USB host is then never InputPlumber's own, and is taken like any
+#   other: the one of the VM scenarios is there. Dropped once virtual-usb has a
+#   licence compatible with the GPL-3.0; the scenarios then need another way.
 # - 0010: a request for no rumble leaves the motors of a DualSense at 1 of 255,
 #   and the strongest one comes out as 0 or 2.
 # - 0011: a stick reads as pushed fully left and up in the unified gamepad
