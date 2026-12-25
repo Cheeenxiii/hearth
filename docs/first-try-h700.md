@@ -23,6 +23,7 @@ Find the console here. Some were made with two panels, and nothing outside tells
 | RG40XX H | `rg40xx-h` | `rg40xx-h-v2` |
 | RG40XX V | `rg40xx-v` | `rg40xx-v-v2` |
 | RG CubeXX | `rgcubexx` | |
+| RG SP | `rg-sp` | |
 
 The image comes from a successful run of the workflow [`image-arm64`](https://github.com/hearth-console/hearth/actions/workflows/image-arm64.yml), which keeps it for seven days. With [GitHub's command line](https://cli.github.com/), Rust, mtools, dosfstools, fdisk and zstd installed, in this repository:
 
