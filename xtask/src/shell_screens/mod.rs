@@ -42,6 +42,7 @@ mod installer;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
+mod lost_controllers;
 mod network;
 mod no_controller;
 mod recovery;
@@ -280,6 +281,13 @@ pub fn run(args: &Args) -> Result<()> {
         PLAYED_LIBRARY,
         &|session, data, catalog| {
             no_controller::capture_all(session, &upower, data, catalog, engine.manifests())
+        },
+    )?;
+    at_each_size(
+        "lost-controllers",
+        PLAYED_LIBRARY,
+        &|session, data, catalog| {
+            lost_controllers::capture_all(session, data, catalog, engine.manifests())
         },
     )?;
     let mut plumber = FakeInputPlumber::start(&bus)?;

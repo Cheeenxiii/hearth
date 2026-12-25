@@ -36,6 +36,7 @@ pub const GAME: &str = "The Extraordinary Voyage of the Lantern Bearers: Return 
 pub const OTHER_GAME: &str =
     "Rowan Court and the Seventeen Clockmakers of the Old Harbour District";
 pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wireless Controller";
+pub const HEADPHONES: &str = "Bang & Olufsen Beoplay H100 Wireless Noise Cancelling Headphones";
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
@@ -385,11 +386,20 @@ impl Console {
 
     /// Gives it a network port and an adapter for these networks.
     pub fn networks(&mut self, wifi: Wifi) {
+        self.cable(Some(wifi));
+    }
+
+    /// Connects it by cable to a network whose time its clock follows.
+    pub fn follow_network_time(&mut self) {
+        self.cable(None);
+        self.input(Input::NetworkTime(true));
+    }
+
+    fn cable(&mut self, wifi: Option<Wifi>) {
         let wired = Some(Wired {
             enabled: true,
             link: WiredLink::Connected,
         });
-        let wifi = Some(wifi);
         self.input(Input::Network(Event::State(Some(State { wifi, wired }))));
     }
 
@@ -431,6 +441,15 @@ impl Console {
     pub fn open_pairing_row(&mut self) {
         self.open_order_row();
         self.press(Action::Down);
+    }
+
+    /// Opens the rows of Settings > Sound, on Pair headphones.
+    pub fn open_headphones_row(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.press(Action::Down);
+        self.press(Action::Right);
+        // Past Volume and Interface sounds.
+        self.presses(&[Action::Down; 2]);
     }
 
     pub fn plug(&mut self, drives: u32) {

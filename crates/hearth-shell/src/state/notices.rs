@@ -7,6 +7,7 @@ use hearth_design::sounds::Sound;
 use hearth_games::{Exit, SaveError};
 
 use super::displays::DisplayName;
+use super::sound_output::SoundOutput;
 use crate::drives::DriveId;
 
 /// How long an info notice of one part shows.
@@ -77,10 +78,14 @@ pub enum NoticeKind {
     ResetFailed,
     /// The clock or its time zone could not be set.
     ClockFailed,
+    /// The player cannot: the network's time does.
+    NetworkSetsClock,
     /// The language could not be set.
     LanguageFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
+    /// The sound moved to another output.
+    SoundOn(SoundOutput),
     /// The compositor could not apply a choice of screens.
     SwitchFailed,
     /// A USB drive connected holds this many games that are not on the
@@ -185,6 +190,7 @@ impl NoticeKind {
     pub fn class(&self) -> Class {
         match self {
             Self::NowShowing(_)
+            | Self::SoundOn(_)
             | Self::GamesToImport(_)
             | Self::NoGamesFound
             | Self::DriveRemoved
@@ -203,6 +209,7 @@ impl NoticeKind {
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::NetworkSetsClock
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
@@ -265,6 +272,7 @@ impl NoticeKind {
     fn duration_ms(&self) -> u64 {
         match self {
             Self::NowShowing(_)
+            | Self::SoundOn(_)
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
@@ -316,6 +324,8 @@ pub enum Subject {
     Console,
     /// Which display shows the picture.
     Displays,
+    /// Where the sound comes out.
+    Sound,
     /// The import of games.
     Import,
     /// The players.

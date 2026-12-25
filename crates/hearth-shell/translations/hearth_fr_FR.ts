@@ -185,12 +185,12 @@
     </message>
     <message>
         <source>Pair with %1?</source>
-        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device.</extracomment>
         <translation>Associer %1&#xa0;?</translation>
     </message>
     <message>
         <source>Check that %1 shows %2.</source>
-        <extracomment>%1 is the name of a controller or a keyboard, %2 a code of six digits.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device, %2 a code of six digits.</extracomment>
         <translation>Vérifiez que %1 affiche %2.</translation>
     </message>
 </context>
@@ -493,12 +493,12 @@
     <name>ForgetDeviceDialog</name>
     <message>
         <source>Forget</source>
-        <extracomment>Makes the console forget a controller or a keyboard.</extracomment>
+        <extracomment>Makes the console forget a paired Bluetooth device.</extracomment>
         <translation>Oublier</translation>
     </message>
     <message>
         <source>Forget %1?</source>
-        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device.</extracomment>
         <translation>Oublier %1&#xa0;?</translation>
     </message>
     <message>
@@ -1141,6 +1141,42 @@
     </message>
 </context>
 <context>
+    <name>LostControllers</name>
+    <message>
+        <source>Continue without them</source>
+        <extracomment>A button: goes back to the game without the controllers that went.</extracomment>
+        <translation>Continuer sans elles</translation>
+    </message>
+    <message>
+        <source>Continue without it</source>
+        <extracomment>A button: goes back to the game without the controller that went.</extracomment>
+        <translation>Continuer sans elle</translation>
+    </message>
+    <message>
+        <source>Controller %1 disconnected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %1 déconnectée</translation>
+    </message>
+    <message>
+        <source>Controllers %1 and %2 disconnected</source>
+        <extracomment>%1 is the numbers of some players, such as &quot;1&quot; or &quot;1, 2&quot;, and %2 that of another.</extracomment>
+        <translation>Manettes %1 et %2 déconnectées</translation>
+    </message>
+    <message>
+        <source>The game is paused. Turn them back on or reconnect them to continue with them.</source>
+        <translation>Le jeu est en pause. Rallumez-les ou reconnectez-les pour continuer avec elles.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Turn controller %L1 back on or reconnect it to continue with it.</source>
+        <extracomment>%L1 is the number of a player, from 1.</extracomment>
+        <translation>Le jeu est en pause. Rallumez la manette %L1 ou reconnectez-la pour continuer avec elle.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+</context>
+<context>
     <name>NetworkPage</name>
     <message>
         <source>Disconnect</source>
@@ -1244,16 +1280,28 @@
         <translation>Échec de la connexion</translation>
     </message>
     <message>
-        <source>Pair a controller</source>
-        <translation>Associer une manette</translation>
-    </message>
-    <message>
         <source>Hold the controller&apos;s pairing button until its light flashes quickly.</source>
         <translation>Maintenez le bouton d’association de la manette jusqu’à ce que son voyant clignote rapidement.</translation>
     </message>
     <message>
         <source>Controllers found</source>
         <translation>Manettes trouvées</translation>
+    </message>
+    <message>
+        <source>No headphones found yet. Put them in pairing mode, near the console.</source>
+        <translation>Aucun casque trouvé pour le moment. Mettez-le en mode association, près de la console.</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t search for headphones right now.</source>
+        <translation>La console ne peut pas chercher de casques pour le moment.</translation>
+    </message>
+    <message>
+        <source>Put the headphones in pairing mode.</source>
+        <translation>Mettez le casque en mode association.</translation>
+    </message>
+    <message>
+        <source>Headphones found</source>
+        <translation>Casques trouvés</translation>
     </message>
 </context>
 <context>
@@ -1751,10 +1799,6 @@
         <translation>Aucun réseau Wi-Fi à portée.</translation>
     </message>
     <message>
-        <source>Pair a controller</source>
-        <translation>Associer une manette</translation>
-    </message>
-    <message>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
@@ -1767,8 +1811,8 @@
         <translation>Le Bluetooth reste activé pour votre manette.</translation>
     </message>
     <message>
-        <source>Wireless controllers use Bluetooth.</source>
-        <translation>Les manettes sans fil utilisent le Bluetooth.</translation>
+        <source>Wireless controllers and headphones use Bluetooth.</source>
+        <translation>Les manettes et les casques sans fil utilisent le Bluetooth.</translation>
     </message>
     <message>
         <source>Not connected</source>
@@ -1840,6 +1884,19 @@
         <comment>controllers</comment>
         <extracomment>The header of the controllers connected to the console.</extracomment>
         <translation>Connectées</translation>
+    </message>
+    <message>
+        <source>Set here by hand, or by the network while the console is connected.</source>
+        <translation>Se règle ici, ou par le réseau quand la console est connectée.</translation>
+    </message>
+    <message>
+        <source>Connects wireless headphones or a speaker by Bluetooth.</source>
+        <translation>Connecte un casque ou une enceinte sans fil en Bluetooth.</translation>
+    </message>
+    <message>
+        <source>Headphones</source>
+        <extracomment>The header of the headphones and speakers paired.</extracomment>
+        <translation>Casques</translation>
     </message>
 </context>
 <context>
@@ -2642,6 +2699,35 @@
     <message>
         <source>The controller&apos;s buttons can&apos;t be tested right now</source>
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
+    </message>
+    <message>
+        <source>The network sets the clock</source>
+        <translation>Le réseau règle l’horloge</translation>
+    </message>
+    <message>
+        <source>Pair a controller</source>
+        <translation>Associer une manette</translation>
+    </message>
+    <message>
+        <source>Pair headphones</source>
+        <translation>Associer un casque</translation>
+    </message>
+    <message>
+        <source>Sound: console speakers</source>
+        <translation>Son&#xa0;: haut-parleurs de la console</translation>
+    </message>
+    <message>
+        <source>Sound: headphones</source>
+        <translation>Son&#xa0;: casque</translation>
+    </message>
+    <message>
+        <source>Sound: TV</source>
+        <translation>Son&#xa0;: téléviseur</translation>
+    </message>
+    <message>
+        <source>Sound: %1</source>
+        <extracomment>%1 is the name of the headphones, the speaker or the TV that the sound comes out of.</extracomment>
+        <translation>Son&#xa0;: %1</translation>
     </message>
     <message>
         <source>%1 couldn&apos;t be removed</source>

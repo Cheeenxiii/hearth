@@ -274,7 +274,8 @@ pub enum Scenario {
     /// The compositor boots as in `boot` on a machine without a keyboard. The shell misses a
     /// controller, pairs a Bluetooth gamepad over a simulated radio and is driven by it at its
     /// first press; over another one, the player's session joins and forgets Wi-Fi networks. That
-    /// session also turns off and on a cable that is plugged in from the start.
+    /// session also turns off and on a cable that is plugged in from the start, and pairs
+    /// headphones, which its sound reaches.
     Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.

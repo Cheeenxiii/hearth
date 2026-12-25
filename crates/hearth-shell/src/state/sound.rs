@@ -36,6 +36,7 @@ pub(super) struct Scene {
     menu_entry: Option<MenuEntry>,
     disc_menu: Option<usize>,
     power_menu: Option<PowerRequest>,
+    lost_dialog: bool,
     critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,
     typing: bool,
@@ -112,6 +113,7 @@ impl Scene {
             || self.disc_menu != before.disc_menu
             || self.power_menu != before.power_menu
             || self.typing != before.typing
+            || self.lost_dialog != before.lost_dialog
             || self.critical_dialog != before.critical_dialog
     }
 }
@@ -159,6 +161,7 @@ impl Shell {
             menu_entry: self.menu_entry(),
             disc_menu: self.disc_menu,
             power_menu: self.power_menu(),
+            lost_dialog: self.lost_controllers.is_open(),
             critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),
             typing: self.is_typing(),

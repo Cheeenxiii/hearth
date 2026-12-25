@@ -198,6 +198,9 @@ pub mod ffi {
         ButtonsInGamesRow,
         VolumeSettingRow,
         InterfaceSoundsRow,
+        PairHeadphonesRow,
+        /// One for each of `headphones`.
+        HeadphonesRow,
         VibrationRow,
         /// One for each of `unpaired_controllers`.
         ControllerRow,
@@ -268,6 +271,15 @@ pub mod ffi {
         LessProtected,
         NoAddress,
         OtherJoinError,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DeviceKind {
+        GamepadDevice,
+        KeyboardDevice,
+        /// Headphones or a speaker.
+        AudioDevice,
     }
 
     /// What a device found is while the console pairs one.
@@ -549,6 +561,14 @@ pub mod ffi {
         NowOnExternalScreen,
         /// It moved to the display named.
         NowOnDisplay,
+        /// The sound moved to the console's speakers.
+        SoundOnSpeakers,
+        /// It moved to those plugged in.
+        SoundOnHeadphones,
+        /// It moved to a display that does not say its name.
+        SoundOnTv,
+        /// It moved to the device or the display named.
+        SoundOnDevice,
         SwitchFailed,
         ClockFailed,
         LanguageFailed,
@@ -583,6 +603,7 @@ pub mod ffi {
         ControllerDisconnected,
         NetworkNeedsAccount,
         NetworkTooOld,
+        NetworkSetsClock,
         WifiBlocked,
         BluetoothOff,
         BluetoothNeeded,
@@ -797,10 +818,14 @@ pub mod ffi {
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, critical_focus, READ = critical_focus, NOTIFY = critical_focus_changed)]
+        #[qproperty(bool, system_layer_open, READ = system_layer_open, NOTIFY = system_layer_open_changed)]
         #[qproperty(bool, critical_in_front, READ = critical_in_front, NOTIFY = critical_in_front_changed)]
         #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
         #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
         #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
+        #[qproperty(bool, lost_dialog_open, READ = lost_dialog_open, NOTIFY = lost_dialog_open_changed)]
+        #[qproperty(bool, lost_dialog_over_power_menu, READ = lost_dialog_over_power_menu, NOTIFY = lost_dialog_over_power_menu_changed)]
+        #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
@@ -843,6 +868,7 @@ pub mod ffi {
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
         #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
+        #[qproperty(bool, network_sets_clock, READ = network_sets_clock, NOTIFY = network_sets_clock_changed)]
         #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
         #[qproperty(QList_i32, zone_regions, READ = zone_regions, NOTIFY = zone_regions_changed)]
         #[qproperty(i32, zone_region, READ = zone_region, NOTIFY = zone_region_changed)]
@@ -942,6 +968,7 @@ pub mod ffi {
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, headphones, READ = headphones, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
         #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
         #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
@@ -1059,7 +1086,10 @@ pub mod ffi {
         /// The focused button of the critical battery dialog; -1 while it is
         /// closed.
         fn critical_focus(self: &ShellController) -> i32;
-        /// Whether that dialog is the topmost layer.
+        /// Whether the power menu or a dialog that an event of the system opens
+        /// is open, over the screen and its own layers.
+        fn system_layer_open(self: &ShellController) -> bool;
+        /// Whether the dialog of a critical battery is the topmost layer.
         fn critical_in_front(self: &ShellController) -> bool;
         /// The seconds before the console sleeps or powers off.
         fn critical_seconds(self: &ShellController) -> i32;
@@ -1068,8 +1098,15 @@ pub mod ffi {
         fn critical_request(self: &ShellController) -> i32;
         /// Whether a game is paused under the dialog.
         fn critical_over_game(self: &ShellController) -> bool;
-        /// Whether the power menu or the critical battery dialog is over the
-        /// game without quick access, in whose window they show.
+        /// Whether the dialog about the controllers that went during the game is
+        /// open.
+        fn lost_dialog_open(self: &ShellController) -> bool;
+        /// Whether no power menu is over that dialog.
+        fn lost_dialog_over_power_menu(self: &ShellController) -> bool;
+        /// The numbers of their players, from 1.
+        fn lost_players(self: &ShellController) -> QList_i32;
+        /// Whether the power menu or a dialog of the system is over the game
+        /// without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
@@ -1167,6 +1204,8 @@ pub mod ffi {
         fn controllers(self: &ShellController) -> QList_QVariant;
         /// The id of the time zone; empty until it is known.
         fn time_zone(self: &ShellController) -> QString;
+        /// Whether the network's time sets the clock, and the player does not.
+        fn network_sets_clock(self: &ShellController) -> bool;
         /// Whether the time shows in twelve hours.
         fn twelve_hour(self: &ShellController) -> bool;
         /// The regions of the time zones, as `ZoneRegion` values.
@@ -1359,11 +1398,13 @@ pub mod ffi {
         /// Whether the player acts through Bluetooth, which stays on then.
         fn bluetooth_needed(self: &ShellController) -> bool;
         /// The controllers and keyboards paired, in the order of their rows,
-        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
-        /// of a controller that plays, or 0.
+        /// as maps: `name`, `kind` (a `DeviceKind`), `connected`, and `player`,
+        /// the number of a controller that plays, or 0.
         fn devices(self: &ShellController) -> QList_QVariant;
-        /// The devices in pairing mode, as maps: `name`, `keyboard` and
-        /// `state` (a `FoundState`).
+        /// The headphones and speakers paired, likewise.
+        fn headphones(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `kind` (a
+        /// `DeviceKind`) and `state` (a `FoundState`).
         fn found_devices(self: &ShellController) -> QList_QVariant;
         /// The place in it of the focused one; -1 for none.
         fn found_focus(self: &ShellController) -> i32;
@@ -1480,6 +1521,8 @@ pub mod ffi {
         #[qsignal]
         fn critical_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn system_layer_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn critical_in_front_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_seconds_changed(self: Pin<&mut ShellController>);
@@ -1487,6 +1530,12 @@ pub mod ffi {
         fn critical_request_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_over_power_menu_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn layers_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1549,6 +1598,8 @@ pub mod ffi {
         fn controllers_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn time_zone_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn network_sets_clock_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn twelve_hour_changed(self: Pin<&mut ShellController>);
         #[qsignal]

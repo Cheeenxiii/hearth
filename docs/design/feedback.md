@@ -80,16 +80,16 @@ State: implemented in the shell, for the volume, mute and brightness keys. Unver
 | Sound | `move` at the new level, the `mute` key that unmutes included, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play, once the output has held for 1 s: the sound server passes by others on its way to it. None for the output of the start. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown for a move to or from a display within 5 s. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
 
 | Output kind | String |
 |---|---|
 | Built-in speakers | "Sound: console speakers" |
-| Headphone jack | "Sound: headphones" |
+| Headphone jack, USB headset | "Sound: headphones" |
 | Display audio | "Sound: <name>" (the display's name, else "Sound: TV") |
-| Bluetooth | "Sound: <name>" |
+| Bluetooth, and any other | "Sound: <name>" |
 
-Telling the kinds apart from PipeWire node properties (`device.form-factor`, port type) is unverified.
+The kind is the `port.type` of the active route of the sink's card, but for a Bluetooth device; the names are the description of the card, or of a sink that has none, and, for a display, the `device.product.name` of the route. Unverified on real cards.
 
 ### Brightness
 
@@ -165,16 +165,18 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 
 ### Controller lost during a game
 
-When any player's controller disappears while a game is in the foreground, under quick access or not, whatever the cause (out of battery, turned off, out of range, unplugged), except for the 20 s of a [`controllers_interrupted`](#no-controller):
+When any player's controller disappears while a game is in the foreground, under quick access or not, whatever the cause (out of battery, turned off, out of range, unplugged), the shell tells it. While the console sleeps and in the 5 s after waking, as in the 20 s after a [`controllers_interrupted`](#no-controller), controllers may come back by themselves: the game goes on unless the dialog is already open, and those still missing when that time ends count as lost then:
 
-1. The shell pauses the game (`Pause()`, then `FreezeUnit`) until the dialog closes.
-2. A T6 Dialog opens over what shows: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
+1. The shell pauses the game (`Pause()`, then `FreezeUnit`) until the dialog closes, also while the dialog has yet to open (2).
+2. A T6 Dialog opens over what shows: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which closes every layer and resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "The game is paused. Turn them back on or reconnect them to continue with them.", "Continue without them". No notice shows beside the dialog. While the [critical battery](#critical-battery) dialog is open, or a request to sleep or power off waits for its answer, this one waits and opens after it, whatever answered that one; when the player goes home instead, a notice tells it. Sleep closes the dialog without an answer: it opens again after waking if the controller is still missing.
 3. B closes the dialog and the game goes on, as after "Continue without it", under quick access when it was open. HOME goes home, the game suspended; held, or `quick`: [Exceptions to quick access](navigation.md#exceptions-to-quick-access).
-4. A controller taking the lost slot closes the dialog; the game goes on, and the "Controller <n> connected" notice shows.
+4. The dialog closes once as many controllers have connected as were lost, whatever their numbers: a controller that comes back takes the lowest free one, which may not be the one it had. The game goes on, and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and a hold of 5 s powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 6. If the game ends under the dialog, the dialog closes and Home shows, under quick access when it was open ([End of a game](navigation.md#end-of-a-game)).
 
 With no game in the foreground (home, settings), and, to build, in an app used by touch where [a touch screen counts](#no-controller), a disconnection is a notice only. Sound: `error` with the dialog.
+
+State: implemented in the shell. Unverified: a real wireless controller out of range.
 
 ## Bluetooth pairing
 
@@ -198,12 +200,12 @@ Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-con
 - One device pairs at a time: while one connects, the other rows are greyed too, with the reason line "Wait for the other device", which A shows as a notice. A pairing has 30 s, after which it fails. B leaves and cancels it (`CancelPairing`), and what it had paired is removed.
 - Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then choose it." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller)). A confirmation never stands between a player and a controller they cannot yet use.
-- `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
+- `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then; headphones and speakers are expected not to, unverified): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
 - `DisplayPasskey` (keyboards): T6 Dialog "Pair with <name>", body "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization`: accepted for the device being paired here, rejected for any other. `AuthorizeService`: accepted for trusted devices only.
-- Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
+- Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." or "No headphones found yet. Put them in pairing mode, near the console." The search continues.
 - Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is the row "Forget this device" on its page in Settings ([content.md](content.md#controller-page), [content.md](content.md#headphones-page)).
 
 ### Pairing without a controller

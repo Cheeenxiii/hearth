@@ -16,7 +16,10 @@ anyhow.workspace = true
 clap.workspace = true
 hearth-library = { path = "../hearth-library" }
 hearth-recipe = { path = "../hearth-recipe" }
+serde.workspace = true
+sha2 = "0.11"
 tempfile.workspace = true
+toml.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
