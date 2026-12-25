@@ -1,0 +1,44 @@
+From c17548e2888a18df12ced98cfba663fa79050842 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:56:20 +0000
+Subject: [PATCH] arm64: dts: allwinner: h700: slow the processor down before
+ it overheats
+
+Nothing did, up to the 110 degrees at which Linux turns the machine off.
+---
+ .../sun50i-h700-anbernic-rg35xx-2024.dts      | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+index f406f18f5..315c4152f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
+@@ -297,6 +297,28 @@ reg_usb0_vbus: regulator-usb0-vbus {
+ 		vin-supply = <&reg_boost>;
+ 	};
+ 
++	thermal-zones {
++		cpu-thermal {
++			trips {
++				cpu_hot: cpu-trip-3 {
++					temperature = <90000>;
++					type = "passive";
++					hysteresis = <2000>;
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_hot>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++	};
++
+ 	vibrator: vibrator {
+ 		compatible = "pwm-vibrator";
+ 		pwms = <&pwm 2 1000000 0>;
