@@ -27,6 +27,9 @@ jobs:
   tests:
     name: ARM
     if: ${{ !github.event.pull_request.draft }}
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/tests.yml
     with:
       runner: ubuntu-24.04-arm
