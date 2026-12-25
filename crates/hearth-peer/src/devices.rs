@@ -3,34 +3,44 @@
 //!
 //! An entry adds a device and a removal takes one out for ever. Each is a [`Statement`]
 //! signed by the device that made it. Two devices that meet give each other all they hold,
-//! and each judges what it receives by what it knows itself:
+//! and the list is what follows from all the statements, in whatever order they came:
 //!
-//! - an entry counts when a console that this device accepts signed it;
-//! - a removal counts when a console or a home service that this device ever accepted signed
-//!   it, even one that was removed since: two consoles that removed each other are both out;
-//! - nothing that a removed device signed is accepted after its removal is known. A device
-//!   that no console still in vouches for is [set aside](DeviceList::undecided), until one
-//!   signs its entry again or removes it.
+//! - an entry counts while the console that signed it is in. A device that no console still in
+//!   vouches for is [set aside](DeviceList::undecided) and has no right, until one signs its
+//!   entry again or removes it. So nothing that a removed device signs brings another in,
+//!   before its removal or after;
+//! - a removal counts when a console or a home service that ever was in signed it, even one
+//!   that was removed since: two consoles that removed each other are both out;
+//! - a console that alone removed the one that had added it stays, in the place of that one.
 //!
 //! The entries of removed devices stay in the list, since they lead to the devices they added.
+//! A device signs the entries of those it was paired with itself, and begins from these. The
+//! home service and the applications do so too, but their entries count for themselves alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use hearth_id::is_bidi_format;
 use serde::{Deserialize, Serialize};
 
 use crate::key::{PublicKey, SecretKey, Signature};
 
-/// Entries and removals that a list holds at most, far above what a home needs.
-pub const MAX_STATEMENTS: usize = 1024;
+/// Entries that a list holds at most, far above what a home needs. With the limits below, a
+/// full list fits in one request: a stolen console that fills it keeps no removal away.
+pub const MAX_ENTRIES: usize = 512;
 
-/// Bytes of the text of a statement at most.
-const MAX_BODY: usize = 2048;
+/// Removals of one device that a list holds at most. One is enough to remove it, and two say
+/// that several devices did.
+const MAX_REMOVERS: usize = 4;
+
+/// Bytes of the text of an entry, and of a removal, at most.
+const MAX_ENTRY: usize = 1024;
+const MAX_REMOVAL: usize = 256;
 
 /// Characters of the name of a device at most.
 pub const MAX_DEVICE_NAME: usize = 32;
 
 /// What a device is, as the player decided on the console that added it. Its rights follow.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceKind {
     Console,
@@ -90,9 +100,9 @@ impl Statement {
         })
     }
 
-    /// What it says, if it was signed for the use `context`.
-    fn read<'a, T: Deserialize<'a>>(&'a self, context: &str) -> Option<T> {
-        if self.body.len() > MAX_BODY
+    /// What it says, if it was signed for the use `context` and has `limit` bytes at most.
+    fn read<'a, T: Deserialize<'a>>(&'a self, context: &str, limit: usize) -> Option<T> {
+        if self.body.len() > limit
             || !self
                 .by
                 .verifies(context, self.body.as_bytes(), &self.signature)
@@ -131,8 +141,23 @@ pub struct Changes {
     pub changed: bool,
 }
 
-/// The entries of one device, one for each device that signed one.
-type Entries = BTreeMap<PublicKey, (Device, Statement)>;
+/// The entries of one device: the last that each device signed for each kind. One that says
+/// another kind replaces none, so that what a device could do is known for ever, and a removal
+/// that it signed then counts everywhere.
+type Entries = BTreeMap<(PublicKey, DeviceKind), Entry>;
+
+#[derive(Clone, Debug)]
+struct Entry {
+    device: Device,
+    statement: Statement,
+}
+
+impl Entry {
+    /// Which of two entries by the same device is the last.
+    fn order(&self) -> (u32, Signature) {
+        (self.device.version, self.statement.signature)
+    }
+}
 
 /// The devices of the home, as one of them knows them.
 #[derive(Clone, Debug)]
@@ -141,9 +166,10 @@ pub struct DeviceList {
     entries: BTreeMap<PublicKey, Entries>,
     /// Each removed device, with the removals of it by who signed them.
     removals: BTreeMap<PublicKey, BTreeMap<PublicKey, Statement>>,
-    /// The console that a home service was paired with first: it signs no entry of its own
-    /// to begin from.
-    anchor: Option<PublicKey>,
+    /// The devices in, this one included, and the present entry of each device that ever was:
+    /// what follows from the statements.
+    vouched: BTreeSet<PublicKey>,
+    present: BTreeMap<PublicKey, Device>,
 }
 
 impl DeviceList {
@@ -153,26 +179,15 @@ impl DeviceList {
             own,
             entries: BTreeMap::new(),
             removals: BTreeMap::new(),
-            anchor: None,
-        }
-    }
-
-    /// The list of a device that signs no entry, such as the home service: it believes what
-    /// `anchor`, the console it was paired with, says.
-    pub fn anchored(own: PublicKey, anchor: PublicKey) -> Self {
-        Self {
-            anchor: Some(anchor),
-            ..Self::new(own)
+            vouched: BTreeSet::from([own]),
+            present: BTreeMap::new(),
         }
     }
 
     /// The list that the device stored. What is damaged is left out.
-    pub fn restore(own: PublicKey, anchor: Option<PublicKey>, stored: Statements) -> Self {
-        let mut list = Self {
-            anchor,
-            ..Self::new(own)
-        };
-        // Everything stored was accepted when it came, whatever was removed since.
+    pub fn restore(own: PublicKey, stored: Statements) -> Self {
+        let mut list = Self::new(own);
+        // Everything stored was accepted when it came.
         for statement in stored.entries {
             if let Some(device) = read_entry(&statement) {
                 list.insert(device, statement);
@@ -180,28 +195,38 @@ impl DeviceList {
         }
         for statement in stored.removals {
             if let Some(key) = read_removal(&statement) {
-                list.removals
-                    .entry(key)
-                    .or_default()
-                    .insert(statement.by, statement);
+                list.insert_removal(key, statement);
             }
         }
+        list.settle();
         list
     }
 
     /// Everything the list holds.
     pub fn statements(&self) -> Statements {
+        self.statements_about(|_| true)
+    }
+
+    /// What a device that is neither a console nor a home service may know: the consoles and
+    /// the home services.
+    pub fn statements_for_applications(&self) -> Statements {
+        self.statements_about(|key| *key == self.own || self.was_ever(key, DeviceKind::is_keeper))
+    }
+
+    fn statements_about(&self, is_told: impl Fn(&PublicKey) -> bool) -> Statements {
         Statements {
             entries: self
                 .entries
-                .values()
-                .flat_map(BTreeMap::values)
-                .map(|(_, statement)| statement.clone())
+                .iter()
+                .filter(|(key, _)| is_told(key))
+                .flat_map(|(_, entries)| entries.values())
+                .map(|entry| entry.statement.clone())
                 .collect(),
             removals: self
                 .removals
-                .values()
-                .flat_map(BTreeMap::values)
+                .iter()
+                .filter(|(key, _)| is_told(key))
+                .flat_map(|(_, removals)| removals.values())
                 .cloned()
                 .collect(),
         }
@@ -213,9 +238,8 @@ impl DeviceList {
 
     /// The other devices of the home, those set aside left out.
     pub fn devices(&self) -> impl Iterator<Item = &Device> {
-        let vouched = self.vouched();
         self.known()
-            .filter(move |device| vouched.contains(&device.key))
+            .filter(|device| self.vouched.contains(&device.key))
     }
 
     /// The device of the home that proves itself with `transport`.
@@ -231,9 +255,8 @@ impl DeviceList {
     /// Nothing is exchanged with them until a console [keeps](Self::keep) or
     /// [removes](Self::remove) them.
     pub fn undecided(&self) -> impl Iterator<Item = (&Device, Vec<&Device>)> {
-        let vouched = self.vouched();
         self.known()
-            .filter(move |device| !self.is_removed(&device.key) && !vouched.contains(&device.key))
+            .filter(|device| self.is_undecided(&device.key))
             .map(|device| (device, self.added_by(&device.key)))
     }
 
@@ -242,10 +265,10 @@ impl DeviceList {
         let mut without = self.clone();
         // Never kept: only who would be out of the list counts here.
         without.removals.entry(*key).or_default();
-        let vouched = without.vouched();
+        without.settle();
         let key = *key;
         self.devices()
-            .filter(move |device| device.key != key && !vouched.contains(&device.key))
+            .filter(move |device| device.key != key && !without.vouched.contains(&device.key))
     }
 
     /// Whether the device of this key was removed.
@@ -253,27 +276,36 @@ impl DeviceList {
         self.removals.contains_key(key)
     }
 
-    /// Whether `transport` is the key of a device that was removed.
-    pub fn is_removed_transport(&self, transport: &PublicKey) -> bool {
+    /// The transport keys of the devices that were removed, but for one that a device still in
+    /// has: an entry that lies must not shut out another device.
+    pub fn removed_transports(&self) -> impl Iterator<Item = PublicKey> {
         self.known()
-            .any(|device| device.transport == *transport && self.is_removed(&device.key))
+            .filter(|device| {
+                self.is_removed(&device.key) && self.by_transport(&device.transport).is_none()
+            })
+            .map(|device| device.transport)
     }
 
     /// Adds a device that was just paired, or writes the entry of one again, under another
-    /// name for instance. The player confirmed it on this console.
+    /// name for instance. The player confirmed it on this device.
     pub fn add(&mut self, key: &SecretKey, device: &Device) -> Result<Device, ListError> {
-        if self.is_removed(&device.key) {
+        let has_a_removed_key = self
+            .removed_transports()
+            .any(|transport| transport == device.transport);
+        if self.is_removed(&device.key) || has_a_removed_key {
             return Err(ListError::Removed);
         }
         if key.public() != self.own || device.key == self.own || !is_valid(device) {
             return Err(ListError::Invalid);
         }
+        // A console that was removed or set aside may have written any version.
         let version = self
             .entries
             .get(&device.key)
             .into_iter()
-            .flat_map(BTreeMap::values)
-            .map(|(known, _)| known.version.saturating_add(1))
+            .flatten()
+            .filter(|((by, _), _)| self.vouched.contains(by))
+            .map(|(_, entry)| entry.device.version.saturating_add(1))
             .max()
             .unwrap_or(1);
         let device = Device {
@@ -281,12 +313,15 @@ impl DeviceList {
             ..device.clone()
         };
         let statement = Statement::sign(key, ENTRY, &device)?;
-        self.has_room(&device.key, &statement)?;
+        if !self.make_room(&device, &statement.by) {
+            return Err(ListError::Full);
+        }
         self.insert(device.clone(), statement);
+        self.settle();
         Ok(device)
     }
 
-    /// Keeps a device whose entry only a removed one had signed.
+    /// Keeps a device whose entry nobody still in had signed.
     pub fn keep(&mut self, key: &SecretKey, device: &PublicKey) -> Result<Device, ListError> {
         let device = self
             .known()
@@ -305,10 +340,8 @@ impl DeviceList {
             return Err(ListError::Unknown);
         }
         let statement = Statement::sign(key, REMOVAL, &RemovedDevice { key: *device })?;
-        self.removals
-            .entry(*device)
-            .or_default()
-            .insert(self.own, statement);
+        self.insert_removal(*device, statement);
+        self.settle();
         Ok(())
     }
 
@@ -316,50 +349,48 @@ impl DeviceList {
     pub fn merge(&mut self, received: &Statements) -> Changes {
         let before: BTreeMap<PublicKey, Device> =
             self.devices().map(|d| (d.key, d.clone())).collect();
-        let entries = received
+
+        // An entry can lead to the signer of one that comes before it. What no console signed
+        // costs no check of a signature.
+        let mut changed = false;
+        let mut waiting: Vec<&Statement> = received
             .entries
             .iter()
-            .take(MAX_STATEMENTS)
+            .take(MAX_ENTRIES)
             .filter(|statement| !self.holds_entry(statement))
-            .filter_map(|statement| Some((read_entry(statement)?, statement)))
-            .collect::<Vec<_>>();
-        let removals = received
-            .removals
-            .iter()
-            .take(MAX_STATEMENTS)
-            .filter(|statement| !self.holds_removal(statement))
-            .filter_map(|statement| Some((read_removal(statement)?, statement)))
-            .collect::<Vec<_>>();
-
-        // The removals come last: what they say of a device must not keep away those that it
-        // had added before, which others accepted then.
-        let mut changed = false;
-        let mut waiting = entries;
+            .collect();
         loop {
-            let vouched = self.vouched();
-            let (accepted, refused): (Vec<_>, Vec<_>) = waiting
-                .into_iter()
-                .partition(|(_, statement)| self.may_add(&statement.by, &vouched));
+            let (accepted, refused): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|entry| {
+                entry.by == self.own || self.was_ever(&entry.by, |kind| kind == DeviceKind::Console)
+            });
             waiting = refused;
             if accepted.is_empty() {
                 break;
             }
-            for (device, statement) in accepted {
-                if device.key != self.own && self.has_room(&device.key, statement).is_ok() {
+            for statement in accepted {
+                if let Some(device) = read_entry(statement)
+                    && self.make_room(&device, &statement.by)
+                {
                     changed |= self.insert(device, statement.clone());
                 }
             }
         }
-        for (key, statement) in removals {
-            let is_known = key == self.own || self.entries.contains_key(&key);
-            let held: usize = self.removals.values().map(BTreeMap::len).sum();
-            if is_known && held < MAX_STATEMENTS && self.may_remove(&statement.by, &key) {
-                self.removals
-                    .entry(key)
-                    .or_default()
-                    .insert(statement.by, statement.clone());
-                changed = true;
+        for statement in received
+            .removals
+            .iter()
+            .take(MAX_REMOVERS * (MAX_ENTRIES + 1))
+            .filter(|statement| !self.holds_removal(statement))
+            .collect::<Vec<_>>()
+        {
+            if let Some(key) = read_removal(statement)
+                && (key == self.own || self.entries.contains_key(&key))
+                && self.may_remove(&statement.by, &key)
+            {
+                changed |= self.insert_removal(key, statement.clone());
             }
+        }
+        if changed {
+            self.settle();
         }
 
         let after: BTreeMap<PublicKey, Device> =
@@ -376,100 +407,123 @@ impl DeviceList {
 
     /// The present entry of every device that ever was in the home, but for this one.
     fn known(&self) -> impl Iterator<Item = &Device> {
-        self.entries.values().filter_map(|entries| {
-            // An entry that only a removed device signed says less than any other.
-            entries
-                .iter()
-                .max_by_key(|(by, (device, statement))| {
-                    (!self.is_removed(by), device.version, &statement.signature)
-                })
-                .map(|(_, (device, _))| device)
-        })
+        self.present
+            .values()
+            .filter(|device| device.key != self.own)
     }
 
     /// Those that signed an entry of a device.
     fn added_by(&self, key: &PublicKey) -> Vec<&Device> {
-        let Some(entries) = self.entries.get(key) else {
-            return Vec::new();
-        };
         self.known()
-            .filter(|device| entries.contains_key(&device.key))
+            .filter(|device| {
+                self.entries
+                    .get(key)
+                    .is_some_and(|entries| is_signed_by(entries, &device.key))
+            })
             .collect()
     }
 
-    /// The devices, this one included, that a console still in added, or that added
-    /// themselves here by being paired.
-    fn vouched(&self) -> BTreeSet<PublicKey> {
-        let mut vouched: BTreeSet<PublicKey> = [Some(self.own), self.anchor]
-            .into_iter()
-            .flatten()
-            .filter(|key| !self.is_removed(key))
-            .chain(self.sole_removers())
+    fn is_undecided(&self, key: &PublicKey) -> bool {
+        !self.is_removed(key) && !self.vouched.contains(key)
+    }
+
+    /// Works out who is in, and what each device is. Both only depend on the statements held,
+    /// so that two devices that hold the same agree.
+    fn settle(&mut self) {
+        // An entry counts by who signed it, whose own kind an entry says: what devices are is
+        // first read from the last word of every console, then from those of consoles in.
+        let said: BTreeSet<PublicKey> = self
+            .entries
+            .iter()
+            .filter(|(_, entries)| {
+                last_words(entries).any(|entry| entry.device.kind == DeviceKind::Console)
+            })
+            .map(|(key, _)| *key)
             .collect();
-        vouched.insert(self.own);
+        let present = self.presented(&self.reached(|key| said.contains(key)));
+        let vouched = self.reached(|key| {
+            present
+                .get(key)
+                .is_some_and(|device| device.kind == DeviceKind::Console)
+        });
+        self.present = self.presented(&vouched);
+        self.vouched = vouched;
+    }
+
+    /// The entry of each device that counts: the last of those that a device of `vouched`
+    /// signed, or else of the others.
+    fn presented(&self, vouched: &BTreeSet<PublicKey>) -> BTreeMap<PublicKey, Device> {
+        self.entries
+            .iter()
+            .filter_map(|(key, entries)| {
+                let ((_, _), entry) = entries.iter().max_by_key(|((by, _), entry)| {
+                    (vouched.contains(by), !self.is_removed(by), entry.order())
+                })?;
+                Some((*key, entry.device.clone()))
+            })
+            .collect()
+    }
+
+    /// The devices in, from this one: those that a console in added, and those that stay in
+    /// the place of the one that had added them. `is_console` says which may add others.
+    fn reached(&self, is_console: impl Fn(&PublicKey) -> bool) -> BTreeSet<PublicKey> {
+        // Those that were removed count here for the devices that take their place.
+        let mut reached = BTreeSet::from([self.own]);
+        let is_in = |key: &PublicKey| *key == self.own || !self.is_removed(key);
+        let may_add = |key: &PublicKey| *key == self.own || is_console(key);
         loop {
             let more: Vec<PublicKey> = self
                 .entries
                 .iter()
                 .filter(|(key, entries)| {
-                    !vouched.contains(*key)
-                        && !self.is_removed(key)
-                        && entries.keys().any(|by| self.may_add(by, &vouched))
+                    !reached.contains(*key)
+                        && entries.keys().any(|(by, _)| {
+                            reached.contains(by)
+                                && may_add(by)
+                                && (is_in(by) || self.sole_remover(by) == Some(**key))
+                        })
                 })
                 .map(|(key, _)| *key)
                 .collect();
             if more.is_empty() {
-                return vouched;
+                reached.retain(is_in);
+                return reached;
             }
-            vouched.extend(more);
+            reached.extend(more);
         }
     }
 
-    /// The consoles that alone removed one that had added them. Their player has just decided
-    /// there who stays, so they are not asked about. Where two did, one may be a thief's:
+    /// The device that alone removed `removed`. If that one had added it, its player has just
+    /// decided there who stays, so it is not asked about. Where two did, one may be a thief's:
     /// the player says which.
-    fn sole_removers(&self) -> impl Iterator<Item = PublicKey> {
-        self.removals.iter().filter_map(|(removed, removals)| {
-            let mut removers = removals.keys().filter(|by| *by != removed);
-            let remover = *removers.next()?;
-            let was_added_by_it = self
-                .entries
-                .get(&remover)
-                .is_some_and(|entries| entries.contains_key(removed));
-            (removers.next().is_none() && was_added_by_it && !self.is_removed(&remover))
-                .then_some(remover)
-        })
-    }
-
-    /// Whether an entry signed by `key` counts, when the devices `vouched` are in.
-    fn may_add(&self, key: &PublicKey, vouched: &BTreeSet<PublicKey>) -> bool {
-        vouched.contains(key)
-            && (*key == self.own
-                || self.anchor == Some(*key)
-                || self.kind_ever(key) == Some(DeviceKind::Console))
+    fn sole_remover(&self, removed: &PublicKey) -> Option<PublicKey> {
+        let mut removers = self
+            .removals
+            .get(removed)?
+            .keys()
+            .filter(|by| *by != removed);
+        let remover = *removers.next()?;
+        removers.next().is_none().then_some(remover)
     }
 
     /// Whether the removal of `device` signed by `key` counts: a device may leave, and
     /// consoles and home services remove others, even once they are out themselves.
     fn may_remove(&self, key: &PublicKey, device: &PublicKey) -> bool {
-        key == device
-            || *key == self.own
-            || self.anchor == Some(*key)
-            || self.kind_ever(key).is_some_and(DeviceKind::is_keeper)
+        key == device || *key == self.own || self.was_ever(key, DeviceKind::is_keeper)
     }
 
-    fn kind_ever(&self, key: &PublicKey) -> Option<DeviceKind> {
-        self.known()
-            .find(|device| device.key == *key)
-            .map(|device| device.kind)
+    /// Whether an entry ever said that a device is of such a kind.
+    fn was_ever(&self, key: &PublicKey, is_such: impl Fn(DeviceKind) -> bool) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|entries| entries.keys().any(|(_, kind)| is_such(*kind)))
     }
 
     fn holds_entry(&self, statement: &Statement) -> bool {
-        self.entries.values().any(|entries| {
-            entries
-                .get(&statement.by)
-                .is_some_and(|(_, known)| known == statement)
-        })
+        self.entries
+            .values()
+            .flat_map(BTreeMap::values)
+            .any(|entry| entry.statement == *statement)
     }
 
     fn holds_removal(&self, statement: &Statement) -> bool {
@@ -478,33 +532,88 @@ impl DeviceList {
             .any(|removals| removals.get(&statement.by) == Some(statement))
     }
 
-    fn has_room(&self, device: &PublicKey, statement: &Statement) -> Result<(), ListError> {
+    /// Whether an entry of `device` signed by `by` fits. In a full list, one of a device in
+    /// takes the place of a device set aside: whoever filled it and was removed keeps nobody
+    /// out.
+    fn make_room(&mut self, device: &Device, by: &PublicKey) -> bool {
         let replaces = self
             .entries
-            .get(device)
-            .is_some_and(|entries| entries.contains_key(&statement.by));
+            .get(&device.key)
+            .is_some_and(|entries| entries.contains_key(&(*by, device.kind)));
         let held: usize = self.entries.values().map(BTreeMap::len).sum();
-        if replaces || held < MAX_STATEMENTS {
-            Ok(())
-        } else {
-            Err(ListError::Full)
+        if replaces || held < MAX_ENTRIES {
+            return true;
         }
+        self.settle();
+        if !self.vouched.contains(by) {
+            return false;
+        }
+        // One that removed another is needed for its removal to count elsewhere.
+        let dropped = self
+            .entries
+            .keys()
+            .rfind(|key| {
+                self.is_undecided(key)
+                    && **key != device.key
+                    && !self
+                        .removals
+                        .values()
+                        .any(|removals| removals.contains_key(*key))
+            })
+            .copied();
+        dropped.is_some_and(|key| self.entries.remove(&key).is_some())
     }
 
     /// Puts an entry in the place of an older one of the same device by the same signer.
     /// False when the one that is there stays.
     fn insert(&mut self, device: Device, statement: Statement) -> bool {
         let entries = self.entries.entry(device.key).or_default();
-        let order = |device: &Device, statement: &Statement| (device.version, statement.signature);
+        let place = (statement.by, device.kind);
+        let entry = Entry { device, statement };
         if entries
-            .get(&statement.by)
-            .is_some_and(|(known, held)| order(known, held) >= order(&device, &statement))
+            .get(&place)
+            .is_some_and(|held| held.order() >= entry.order())
         {
             return false;
         }
-        entries.insert(statement.by, (device, statement));
+        entries.insert(place, entry);
         true
     }
+
+    /// Adds a removal of the device `key`. Which ones are held does not depend on the order in
+    /// which they came: otherwise two devices could give each other theirs for ever.
+    fn insert_removal(&mut self, key: PublicKey, statement: Statement) -> bool {
+        let removals = self.removals.entry(key).or_default();
+        let by = statement.by;
+        if removals
+            .get(&by)
+            .is_some_and(|held| held.signature >= statement.signature)
+        {
+            return false;
+        }
+        removals.insert(by, statement);
+        let is_dropped = removals.len() > MAX_REMOVERS
+            && removals
+                .pop_last()
+                .is_some_and(|(dropped, _)| dropped == by);
+        !is_dropped
+    }
+}
+
+/// The last entry of each device that signed one, whatever kind it says.
+fn last_words(entries: &Entries) -> impl Iterator<Item = &Entry> {
+    entries
+        .iter()
+        .filter(|((by, _), entry)| {
+            entries
+                .iter()
+                .all(|((other, _), later)| other != by || later.order() <= entry.order())
+        })
+        .map(|(_, entry)| entry)
+}
+
+fn is_signed_by(entries: &Entries, by: &PublicKey) -> bool {
+    entries.keys().any(|(signer, _)| signer == by)
 }
 
 /// The devices of `these` that `others` does not have.
@@ -520,11 +629,11 @@ fn difference(
 }
 
 fn read_entry(statement: &Statement) -> Option<Device> {
-    statement.read(ENTRY).filter(is_valid)
+    statement.read(ENTRY, MAX_ENTRY).filter(is_valid)
 }
 
 fn read_removal(statement: &Statement) -> Option<PublicKey> {
-    let removed: RemovedDevice = statement.read(REMOVAL)?;
+    let removed: RemovedDevice = statement.read(REMOVAL, MAX_REMOVAL)?;
     Some(removed.key)
 }
 
@@ -534,8 +643,10 @@ fn is_valid(device: &Device) -> bool {
 
 /// Whether a device can have this name: it shows on the other consoles.
 pub fn is_device_name(name: &str) -> bool {
-    let is_format = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     (1..=MAX_DEVICE_NAME).contains(&name.chars().count())
         && name.trim() == name
-        && !name.contains(|c: char| c.is_control() || is_format(c))
+        && !name.contains(|c: char| c.is_control() || is_bidi_format(c))
 }
+
+#[cfg(test)]
+mod tests;

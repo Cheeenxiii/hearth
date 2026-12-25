@@ -125,17 +125,19 @@ fn digest(context: &str, keys: &[&PublicKey], values: &[&Digest]) -> Digest {
 mod tests {
     use super::*;
 
-    fn side() -> Side {
-        Side {
-            key: SecretKey::generate().unwrap().public(),
-            transport: SecretKey::generate().unwrap().public(),
-        }
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn side() -> Result<Side, KeyError> {
+        Ok(Side {
+            key: SecretKey::generate()?.public(),
+            transport: SecretKey::generate()?.public(),
+        })
     }
 
     #[test]
-    fn the_digits_depend_on_every_key_and_value() {
-        let (asking, asked) = (side(), side());
-        let (a, b) = (Random::generate().unwrap(), Random::generate().unwrap());
+    fn the_digits_depend_on_every_key_and_value() -> TestResult {
+        let (asking, asked) = (side()?, side()?);
+        let (a, b) = (Random::generate()?, Random::generate()?);
         let digits = Digits::new((&asking, &a), (&asked, &b));
         assert_eq!(digits, Digits::new((&asking, &a), (&asked, &b)));
         assert_eq!(digits.to_string().len(), 6);
@@ -143,33 +145,36 @@ mod tests {
         let others = [
             Digits::new((&asked, &a), (&asking, &b)),
             Digits::new((&asking, &b), (&asked, &a)),
-            Digits::new((&side(), &a), (&asked, &b)),
-            Digits::new((&asking, &a), (&side(), &b)),
+            Digits::new((&side()?, &a), (&asked, &b)),
+            Digits::new((&asking, &a), (&side()?, &b)),
         ];
         assert!(others.iter().filter(|other| **other == digits).count() < 2);
+        Ok(())
     }
 
     #[test]
-    fn a_commitment_binds_the_value_and_who_made_it() {
-        let asking = side();
-        let random = Random::generate().unwrap();
+    fn a_commitment_binds_the_value_and_who_made_it() -> TestResult {
+        let asking = side()?;
+        let random = Random::generate()?;
         let commitment = random.commitment(&asking);
         assert_eq!(random.commitment(&asking), commitment);
-        assert_ne!(random.commitment(&side()), commitment);
-        assert_ne!(Random::generate().unwrap().commitment(&asking), commitment);
+        assert_ne!(random.commitment(&side()?), commitment);
+        assert_ne!(Random::generate()?.commitment(&asking), commitment);
+        Ok(())
     }
 
     #[test]
-    fn an_introduction_proves_its_own_transport_key_alone() {
-        let key = SecretKey::generate().unwrap();
-        let transport = SecretKey::generate().unwrap().public();
+    fn an_introduction_proves_its_own_transport_key_alone() -> TestResult {
+        let key = SecretKey::generate()?;
+        let transport = SecretKey::generate()?.public();
         let introduction = Introduction::new(&key, &transport, DeviceKind::Console, "Console");
         assert!(introduction.is_proven(&transport));
-        assert!(!introduction.is_proven(&SecretKey::generate().unwrap().public()));
+        assert!(!introduction.is_proven(&SecretKey::generate()?.public()));
         let stolen = Introduction {
-            key: SecretKey::generate().unwrap().public(),
+            key: SecretKey::generate()?.public(),
             ..introduction
         };
         assert!(!stolen.is_proven(&transport));
+        Ok(())
     }
 }

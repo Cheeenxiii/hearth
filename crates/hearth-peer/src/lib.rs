@@ -13,7 +13,7 @@ mod store;
 mod transport;
 
 pub use devices::{
-    Changes, Device, DeviceKind, DeviceList, ListError, MAX_DEVICE_NAME, MAX_STATEMENTS, Statement,
+    Changes, Device, DeviceKind, DeviceList, ListError, MAX_DEVICE_NAME, MAX_ENTRIES, Statement,
     Statements, is_device_name,
 };
 pub use key::{InvalidHex, KeyError, PublicKey, SecretKey, Signature};

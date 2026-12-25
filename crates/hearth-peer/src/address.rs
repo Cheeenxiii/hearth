@@ -40,8 +40,10 @@ fn shares_a_prefix(address: Ipv6Addr) -> bool {
 mod tests {
     use super::*;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     #[test]
-    fn only_addresses_of_a_home_are_let_in() {
+    fn only_addresses_of_a_home_are_let_in() -> TestResult {
         for home in [
             "192.168.1.20",
             "10.0.0.3",
@@ -51,7 +53,7 @@ mod tests {
             "fd12:3456::1",
             "::ffff:192.168.1.20",
         ] {
-            assert!(is_of_the_home(home.parse().unwrap()), "{home}");
+            assert!(is_of_the_home(home.parse()?), "{home}");
         }
         for elsewhere in [
             "8.8.8.8",
@@ -59,7 +61,8 @@ mod tests {
             "2001:4860:4860::8888",
             "::ffff:8.8.8.8",
         ] {
-            assert!(!is_of_the_home(elsewhere.parse().unwrap()), "{elsewhere}");
+            assert!(!is_of_the_home(elsewhere.parse()?), "{elsewhere}");
         }
+        Ok(())
     }
 }

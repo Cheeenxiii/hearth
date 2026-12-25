@@ -161,31 +161,36 @@ impl fmt::Debug for SecretKey {
 mod tests {
     use super::*;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     #[test]
-    fn a_signature_holds_for_its_message_and_its_use_alone() {
-        let key = SecretKey::generate().unwrap();
+    fn a_signature_holds_for_its_message_and_its_use_alone() -> TestResult {
+        let key = SecretKey::generate()?;
         let signature = key.sign("entry", b"message");
         assert!(key.public().verifies("entry", b"message", &signature));
         assert!(!key.public().verifies("removal", b"message", &signature));
         assert!(!key.public().verifies("entry", b"other", &signature));
-        let other = SecretKey::generate().unwrap().public();
+        let other = SecretKey::generate()?.public();
         assert!(!other.verifies("entry", b"message", &signature));
+        Ok(())
     }
 
     #[test]
-    fn a_key_is_the_same_once_stored() {
-        let key = SecretKey::generate().unwrap();
-        let read = SecretKey::from_pkcs8(key.to_pkcs8()).unwrap();
+    fn a_key_is_the_same_once_stored() -> TestResult {
+        let key = SecretKey::generate()?;
+        let read = SecretKey::from_pkcs8(key.to_pkcs8())?;
         assert_eq!(read.public(), key.public());
         assert!(SecretKey::from_pkcs8(b"nothing").is_err());
+        Ok(())
     }
 
     #[test]
-    fn a_key_has_one_written_form() {
-        let text = SecretKey::generate().unwrap().public().to_string();
-        assert_eq!(text.parse::<PublicKey>().unwrap().to_string(), text);
+    fn a_key_has_one_written_form() -> TestResult {
+        let text = SecretKey::generate()?.public().to_string();
+        assert_eq!(text.parse::<PublicKey>()?.to_string(), text);
         for wrong in [&text.to_uppercase(), &text[1..], &format!("{text}0"), "é"] {
             assert!(wrong.parse::<PublicKey>().is_err() || *wrong == text);
         }
+        Ok(())
     }
 }
