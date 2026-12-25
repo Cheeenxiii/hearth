@@ -1,6 +1,6 @@
 # 0046: Saves and profiles that another console recognises
 
-Status: accepted (2026-12-23), amends [0029](0029-player-profiles.md) and [0041](0041-recipes.md)
+Status: accepted (2026-12-23), amends [0029](0029-player-profiles.md) and [0041](0041-recipes.md), amended by [0070](0070-one-home-of-paired-devices.md) (players are matched once for a home, favourites are shared, and consoles carry the saves of games they do not have)
 
 ## Context
 Local sync comes after the beta, but formats only gain fields after the first release. Two questions were left open by [0029](0029-player-profiles.md): how another console recognises a profile, and which of two saves is the newer. A wrong answer loses hours of play, so both are settled before the release. How consoles find each other, pair and transfer is for the ADR of "Local sync".

@@ -41,6 +41,7 @@ use crate::controllers_view::{ControllersView, controller_page_row};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
+use crate::drives_view::DrivesView;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found};
@@ -559,6 +560,7 @@ impl ShellController {
             (before.network != after.network, Self::network_changed),
             (before.devices != after.devices, Self::devices_changed),
             (before.storage != after.storage, Self::storage_changed),
+            (before.drives != after.drives, Self::drives_changed),
             (before.connected != after.connected, Self::connected_changed),
             (before.test != after.test, Self::test_changed),
             (
@@ -731,11 +733,15 @@ impl ShellController {
                         drive: copying.drive(),
                         found: Arc::clone(copying.found()),
                         games: copying.games().to_vec(),
+                        place: copying.place(),
                     });
                 }
                 return;
             }
             Effect::StopImport => return self.ask_importer(importer::Command::Stop),
+            Effect::ImportPlaceGone => {
+                return self.ask_importer(importer::Command::PlaceGone);
+            }
             Effect::RemoveGame(game) => {
                 return self.ask_importer(importer::Command::Remove(game));
             }
@@ -744,7 +750,7 @@ impl ShellController {
             }
             Effect::Storage(command) => {
                 if self.services.storage.try_send(command).is_err() {
-                    error!("nothing measures the storage any more");
+                    error!("nothing looks after the storage any more");
                 }
                 return;
             }
@@ -1798,6 +1804,14 @@ impl ShellController {
         self.view.import.remaining_seconds
     }
 
+    pub(crate) fn imports_to_drive(&self) -> bool {
+        self.view.import.to_drive
+    }
+
+    pub(crate) fn import_lost_drive(&self) -> bool {
+        self.view.import.lost_drive
+    }
+
     pub(crate) fn import_imported(&self) -> i32 {
         self.view.import.imported
     }
@@ -2061,6 +2075,10 @@ impl ShellController {
         &self.view.devices
     }
 
+    pub(crate) fn drives_view(&self) -> &DrivesView {
+        &self.view.drives
+    }
+
     pub(crate) fn storage_view(&self) -> &StorageView {
         &self.view.storage
     }
@@ -2203,6 +2221,7 @@ struct View {
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
     storage: StorageView,
+    drives: DrivesView,
     devices: DevicesView,
     connected: ControllersView,
     /// None while no controller is tested.
@@ -2453,6 +2472,10 @@ struct ImportView {
     already: i32,
     failures: Arc<[NotImported]>,
     first_line: i32,
+    /// Whether the games go to a drive.
+    to_drive: bool,
+    /// Whether that drive was removed.
+    lost_drive: bool,
 }
 
 impl ImportView {
@@ -2482,8 +2505,8 @@ impl ImportView {
             focus: optional_index(import.focused_drive().or(import.focused_game())),
             selected: index(selected),
             selected_bytes: bytes(selected_bytes),
-            free_bytes: import.free().map_or(-1.0, bytes),
-            fits: import.selection_fits(),
+            free_bytes: shell.free_for_games().map_or(-1.0, bytes),
+            fits: shell.selection_fits(),
             games: index(
                 copying
                     .map(|copying| copying.games().len())
@@ -2502,6 +2525,8 @@ impl ImportView {
                 |outcome| Arc::clone(outcome.not_imported()),
             ),
             first_line: index(outcome.map_or(0, Outcome::first_line)),
+            to_drive: shell.imports_to_drive(),
+            lost_drive: outcome.is_some_and(Outcome::lost_its_place),
         }
     }
 }
@@ -2763,6 +2788,7 @@ impl NoticeView {
                 | NoticeKind::RolledBack(version),
                 _,
             ) => version.clone(),
+            (NoticeKind::ConnectDrive(drive), _) => drive.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
@@ -2792,8 +2818,9 @@ impl NoticeView {
                 Subject::Profiles => -7,
                 Subject::UpdateOnline => -8,
                 Subject::Sound => -9,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -10),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -11),
+                Subject::GamesDrives => -10,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -11),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -12),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -3030,6 +3057,7 @@ impl View {
                 .collect(),
             network: NetworkView::of(shell),
             storage: StorageView::of(shell),
+            drives: DrivesView::of(shell),
             devices: DevicesView::of(shell),
             connected: ControllersView::of(shell),
             test: shell.controller_test().cloned(),
@@ -3073,6 +3101,7 @@ impl View {
             };
         }
         self.storage = self.storage.after(&before.storage);
+        self.drives = self.drives.after(&before.drives);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -3180,6 +3209,8 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
         Some(Confirm::DeleteSave) => ffi::Dialog::DeleteSaveDialog,
+        Some(Confirm::ForgetDrive { .. }) => ffi::Dialog::ForgetDriveDialog,
+        Some(Confirm::PrepareDrive) => ffi::Dialog::PrepareDriveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
@@ -3294,6 +3325,7 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Pairing => ffi::SettingsPlace::AtPairing,
         Place::StorageGames(_) => ffi::SettingsPlace::AtStorageGames,
         Place::KeptSaves(_) => ffi::SettingsPlace::AtKeptSaves,
+        Place::GamesDrive { .. } => ffi::SettingsPlace::AtGamesDrive,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -3308,6 +3340,9 @@ fn settings_page_focus(shell: &Shell) -> i32 {
             optional_index(shell.storage_games().iter().position(|&at| at == game))
         }
         Place::KeptSaves(row) => index(row),
+        Place::GamesDrive { id, focus } => {
+            optional_index(shell.drive_page(id).iter().position(|&at| at == focus))
+        }
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
@@ -3372,6 +3407,9 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::KeptSaves => ffi::SettingsRow::KeptSavesRow,
         SettingsRow::SystemData => ffi::SettingsRow::SystemDataRow,
         SettingsRow::FreeSpace => ffi::SettingsRow::FreeSpaceRow,
+        SettingsRow::NewGamesPlace => ffi::SettingsRow::NewGamesPlaceRow,
+        SettingsRow::GamesDrive(_) => ffi::SettingsRow::GamesDriveRow,
+        SettingsRow::Disk(_) => ffi::SettingsRow::DiskRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
@@ -3581,6 +3619,15 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
         NoticeKind::SaveNotDeleted => ffi::NoticeKind::SaveNotDeleted,
+        NoticeKind::DriveRemovedInGame => ffi::NoticeKind::DriveRemovedInGame,
+        NoticeKind::ConnectDrive(_) => ffi::NoticeKind::ConnectDrive,
+        NoticeKind::DriveReady => ffi::NoticeKind::DriveReady,
+        NoticeKind::DriveNotPrepared => ffi::NoticeKind::DriveNotPrepared,
+        NoticeKind::DriveEjected => ffi::NoticeKind::DriveEjected,
+        NoticeKind::DriveNotEjected => ffi::NoticeKind::DriveNotEjected,
+        NoticeKind::DriveNotForgotten => ffi::NoticeKind::DriveNotForgotten,
+        NoticeKind::GamesDriveUnreadable => ffi::NoticeKind::GamesDriveUnreadable,
+        NoticeKind::WaitForDrive => ffi::NoticeKind::WaitForDrive,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,

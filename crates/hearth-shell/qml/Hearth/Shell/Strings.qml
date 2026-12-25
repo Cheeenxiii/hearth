@@ -336,13 +336,20 @@ QtObject {
         return [controller.name ?? "", battery >= 0 ? percent(battery) : ""].filter(part => part !== "").join(" · ");
     }
 
-    //: Why the open game can't be removed: %1 is its title.
+    //: Why the open game can't be removed, or its drive ejected: %1 is its
+    //: title.
     readonly property string closeFirst: qsTr("Close %1 first")
     //: Why the buttons of a controller can't be tested: %1 is the title of
     //: the open game.
     readonly property string closeToTest: qsTr("Close %1 to test buttons")
     //: %1 is the title of a game.
     readonly property string gameClosing: qsTr("%1 is closing")
+
+    // For one of the shell's `gamesDrives` or `disks`.
+    function driveName(drive) {
+        //: A disk that does not say its name.
+        return drive?.name || qsTr("Unnamed drive");
+    }
 
     // For one of the shell's `devices`, `headphones` or `foundDevices`.
     function deviceIcon(device) {
@@ -542,7 +549,7 @@ QtObject {
             //: %Ln games are on the console; %L1 others are not.
             return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
         case Shell.NotEnoughSpace:
-            return qsTr("Not enough space on the console");
+            return qsTr("Not enough space for these games");
         case Shell.NothingSelected:
             return qsTr("Include a game to import it");
         case Shell.GameBeyondConsole:
@@ -619,6 +626,28 @@ QtObject {
             return qsTr("%1 couldn't be removed").arg(name);
         case Shell.SaveNotDeleted:
             return qsTr("The save couldn't be deleted");
+        case Shell.DriveRemovedInGame:
+            //: %1 is the title of a game.
+            return qsTr("%1 was closed because its drive was removed").arg(name);
+        case Shell.ConnectDrive:
+            if (name === "")
+                return qsTr("Connect the drive this game is on to play it");
+            //: %1 is the name of a drive, such as "Samsung T7".
+            return qsTr("Connect the drive %1 to play this game").arg(name);
+        case Shell.DriveReady:
+            return qsTr("The drive is ready, and new games go to it");
+        case Shell.DriveNotPrepared:
+            return qsTr("The drive couldn't be prepared for games");
+        case Shell.DriveEjected:
+            return qsTr("The drive can be removed now");
+        case Shell.DriveNotEjected:
+            return qsTr("The drive couldn't be ejected");
+        case Shell.DriveNotForgotten:
+            return qsTr("The drive couldn't be forgotten");
+        case Shell.GamesDriveUnreadable:
+            return qsTr("The games on the drive can't be read");
+        case Shell.WaitForDrive:
+            return qsTr("Wait until the drive is ready");
         case Shell.DiscNotChanged:
             //: The player chose another disc of the open game, which could not be read.
             return qsTr("The disc couldn't be changed");

@@ -19,6 +19,8 @@ Rectangle {
     property real coverSize: 2 * metrics.homeTile
     property bool focused: false
     property bool paused: false
+    // Whether the game is on a drive that is not connected.
+    property bool away: false
     property bool spinner: false
     property bool showsTitle: true
     // Width over height of the cover; 1 without one.
@@ -91,6 +93,22 @@ Rectangle {
         wrapMode: Text.Wrap
         maximumLineCount: 3
         elide: Text.ElideRight
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root.away
+        radius: root.radius
+        color: Tokens.scrim
+
+        Icon {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: root.metrics.space3
+            name: "hard-drive"
+            size: root.metrics.iconRow
+            color: Tokens.textPrimary
+        }
     }
 
     Rectangle {

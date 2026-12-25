@@ -201,7 +201,7 @@ mod tests {
     use std::slice;
 
     use hearth_games::SystemId;
-    use hearth_library::{DISC_READER, Interrupt, Library, Reason};
+    use hearth_library::{DISC_READER, Interrupt, Library, Place, Reason};
 
     use super::*;
 
@@ -226,7 +226,7 @@ mod tests {
             )?
             .context("the scan was interrupted")?;
         assert_eq!(contents.new_games().count(), 3);
-        let report = library.import(&contents.games, &interrupt, |_| {});
+        let report = library.import(&contents.games, Place::Console, &interrupt, |_| {});
         let reasons: Vec<_> = report.not_imported.iter().map(|game| game.reason).collect();
         assert_eq!(reasons, [Reason::Damaged]);
         let mut games = library.games()?;

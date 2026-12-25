@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
     DISC_READER, DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt,
-    Interruption, Library, Reason,
+    Interruption, Library, Place, Reason,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -114,9 +114,12 @@ impl Console {
     }
 
     fn import(&self) -> Result<ImportReport, Box<dyn std::error::Error>> {
-        Ok(self
-            .library
-            .import(&self.scan()?.games, &Interrupt::new(), |_| {}))
+        Ok(self.library.import(
+            &self.scan()?.games,
+            Place::Console,
+            &Interrupt::new(),
+            |_| {},
+        ))
     }
 
     /// Imports the drive's games, and interrupts once more than `bytes` are copied.
@@ -128,7 +131,7 @@ impl Console {
         let interrupt = Interrupt::new();
         Ok(self
             .library
-            .import(&self.scan()?.games, &interrupt, |event| {
+            .import(&self.scan()?.games, Place::Console, &interrupt, |event| {
                 if let ImportEvent::Progress { copied, .. } = event
                     && copied > bytes as u64
                 {
@@ -143,9 +146,11 @@ impl Console {
     /// Imports the drive's games: the report, and the most bytes that were there before.
     fn resume(&self) -> Result<(ImportReport, u64), Box<dyn std::error::Error>> {
         let mut most = 0;
-        let report = self
-            .library
-            .import(&self.scan()?.games, &Interrupt::new(), |event| {
+        let report = self.library.import(
+            &self.scan()?.games,
+            Place::Console,
+            &Interrupt::new(),
+            |event| {
                 if let ImportEvent::Progress {
                     copied,
                     kept,
@@ -155,7 +160,8 @@ impl Console {
                     assert!(kept <= copied && copied <= total);
                     most = most.max(kept);
                 }
-            });
+            },
+        );
         Ok((report, most))
     }
 
@@ -283,8 +289,14 @@ fn a_disc_is_one_game_with_all_its_files() -> TestResult {
         .data
         .join("library/games")
         .join(disc_id().to_string());
-    assert_eq!(game.content_dir, Some(dir.join("content")));
-    assert_eq!(game.content, dir.join("content/Game.cue"));
+    assert_eq!(
+        game.reachable_files()?.content_dir,
+        Some(dir.join("content"))
+    );
+    assert_eq!(
+        game.reachable_files()?.content,
+        dir.join("content/Game.cue")
+    );
     assert_eq!(fs::read(game.cover.ok_or("no cover")?)?, png);
     assert_eq!(
         files_below(&dir)?,
@@ -312,7 +324,12 @@ fn files_are_found_in_any_case_and_kept_as_the_sheet_names_them() -> TestResult 
         console.import()?.imported,
         [GameId::of_files(vec![digest(ONE)])]
     );
-    let dir = console.only_game()?.content_dir.ok_or("one file")?;
+    let dir = console
+        .only_game()?
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert_eq!(files_below(&dir)?, ["GAME.CUE", "tracks/one.bin"]);
     Ok(())
 }
@@ -478,7 +495,12 @@ fn archives_and_packages_hold_discs() -> TestResult {
     assert_eq!(found.refused[0].file.entry.as_deref(), Some("Lacks.cue"));
     assert_eq!(found.refused[0].reason, Reason::Damaged);
     assert_eq!(console.import()?.imported, [disc_id()]);
-    let dir = console.only_game()?.content_dir.ok_or("one file")?;
+    let dir = console
+        .only_game()?
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert_eq!(
         files_below(&dir)?,
         ["Game (Track 1).bin", "Game (Track 2).bin", "Game.cue"]
@@ -538,14 +560,17 @@ fn a_copy_cut_short_by_a_crash_goes_on_from_the_last_checkpoint() -> TestResult 
     console.lengthen_track(LARGE)?;
     let games = console.scan()?.games;
     let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        console
-            .library
-            .import(&games, &Interrupt::new(), |event| match event {
+        console.library.import(
+            &games,
+            Place::Console,
+            &Interrupt::new(),
+            |event| match event {
                 ImportEvent::Progress { copied, .. } if copied > LARGE + SHEET.len() as u64 => {
                     panic!("power cut")
                 }
                 _ => {}
-            })
+            },
+        )
     }));
     assert!(crash.is_err());
 
@@ -601,9 +626,12 @@ fn a_disc_outlives_a_damaged_database() -> TestResult {
     // Without its row, it waits in place to be imported again.
     let console = console.reopen_after(|database| Ok(fs::remove_file(database)?))?;
     assert!(console.library.games()?.is_empty());
-    assert!(disc.content.exists());
+    assert!(disc.reachable_files()?.content.exists());
     assert_eq!(console.import()?.imported, [disc_id()]);
-    assert_eq!(console.only_game()?.content, disc.content);
+    assert_eq!(
+        console.only_game()?.reachable_files()?.content,
+        disc.reachable_files()?.content
+    );
     Ok(())
 }
 
@@ -678,7 +706,12 @@ fn another_game_of_several_files_replaces_the_copy_kept() -> TestResult {
     let (report, kept) = console.resume()?;
     assert_eq!(report.imported, [GameId::from_digest(digest(OTHER))]);
     assert_eq!(kept, 0);
-    let dir = console.only_game()?.content_dir.ok_or("one file")?;
+    let dir = console
+        .only_game()?
+        .reachable_files()?
+        .content_dir
+        .clone()
+        .ok_or("one file")?;
     assert_eq!(files_below(&dir)?, ["b.bin", "b.cue"]);
     Ok(())
 }
@@ -729,7 +762,7 @@ fn leftovers_of_a_crash_wait_for_the_worker() -> TestResult {
 fn a_game_whose_files_are_gone_is_removed_at_the_next_opening() -> TestResult {
     let mut console = Console::with_disc()?;
     console.import()?;
-    fs::remove_file(console.only_game()?.content)?;
+    fs::remove_file(&console.only_game()?.reachable_files()?.content)?;
     console = console.reopen()?;
     assert_eq!(console.library.games()?, []);
     Ok(())

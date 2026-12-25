@@ -1,6 +1,6 @@
 // What the player's session does without a prompt: the language, the clock and
 // the time zone from the shell's settings. Mounting USB drives needs no rule:
-// udisks2 allows it to the active local session, and mounts read-only
+// udisks2 allows it to the active local session, and mounts them read-only
 // (/usr/lib/hearth/mount_options.conf).
 polkit.addRule(function (action, subject) {
     var actions = [
@@ -56,6 +56,27 @@ polkit.addRule(function (action, subject) {
 // policy lets the active local session turn Wi-Fi on, search and connect.
 polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+
+// The shell prepares a drive for games, which erases it. The unit refuses the
+// disk the system runs from (ADR 0057).
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        /^hearth-prepare-drive@[a-z0-9]+\.service$/.test(action.lookup("unit")) &&
+        action.lookup("verb") === "start" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+
+// Such a drive may be an internal disk, which udisks2 mounts for an
+// administrator only. No other partition of an internal disk is mounted.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.udisks2.filesystem-mount-system" &&
+        action.lookup("partition.type") === "e1f4600f-fa75-42a6-bcdd-747b984b9cff" &&
         subject.user === "hearth" && subject.local && subject.active) {
         return polkit.Result.YES;
     }

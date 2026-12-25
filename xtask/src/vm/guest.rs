@@ -216,6 +216,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             IMPORTED_PACKAGE,
             DAMAGED_PACKAGE,
         ],
+        Scenario::GamesDrive => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::WindowsGame => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -383,6 +384,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::SeveralConsoles => {
@@ -1059,7 +1061,7 @@ pub fn credentials(
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
@@ -1215,7 +1217,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1478,6 +1480,7 @@ mod tests {
             (Scenario::Import, IMPORTED_COVER),
             (Scenario::Import, IMPORTED_PACKAGE),
             (Scenario::Import, DAMAGED_PACKAGE),
+            (Scenario::GamesDrive, TEST_ROM),
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),

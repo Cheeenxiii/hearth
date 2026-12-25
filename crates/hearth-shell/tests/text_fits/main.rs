@@ -24,10 +24,11 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
+    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
+    NotImported, Place, STORAGE_RESERVE, Save,
 };
 use hearth_shell::controller::ShellController;
-use hearth_shell::drives::DriveId;
+use hearth_shell::drives::{DriveId, GamesDrives, GamesPartition};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
 use hearth_shell::installation::{self, Disk};
@@ -37,7 +38,7 @@ use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
     PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
-use hearth_shell::storage;
+use hearth_shell::storage::{self, DriveReport};
 use hearth_shell::updates;
 
 use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
@@ -315,7 +316,8 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
     region(check, scale)?;
-    storage(check, scale)
+    storage(check, scale)?;
+    games_drives(check, scale)
 }
 
 /// Settings > Storage, its pages and the dialog about a save.
@@ -404,6 +406,126 @@ fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
             &format!("deleting a save, {profiles} profiles"),
         );
     }
+    Ok(())
+}
+
+/// The drives for games in Settings > Storage, their pages and their dialogs.
+fn games_drives(check: &mut Check, scale: UiScale) -> Result<()> {
+    let id = GamesDriveId::from_bytes([1; 16]);
+    let drive = |report| Input::Storage(storage::Report::Drive(report));
+    let known = |connected| {
+        drive(DriveReport::Known(vec![GamesDrive {
+            id,
+            model: DISK.into(),
+            size: 2_000_398_934_016,
+            connected,
+        }]))
+    };
+    let partition = |id, disk: &str| GamesPartition {
+        id,
+        at: Some("/run/media/games".into()),
+        is_damaged: false,
+        disk: disk.into(),
+        is_removable: true,
+    };
+    let disk = |name: &str| Disk {
+        name: name.into(),
+        model: Some(DISK.into()),
+        size: 2_000_398_934_016,
+        drive: String::new(),
+    };
+    let found = |partitions| {
+        Input::GamesDrives(GamesDrives {
+            partitions,
+            disks: vec![disk("sda"), disk("sdb")],
+        })
+    };
+    let open = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.input(known(false));
+        console.input(found(vec![partition(id, "sda")]));
+        console.input(known(true));
+        console.input(drive(DriveReport::Connected {
+            id,
+            games: vec![Game {
+                place: Place::Drive(id),
+                ..console::game(1)?
+            }],
+        }));
+        Ok(console)
+    };
+
+    let mut console = open()?;
+    console.input(Input::Import(Report::FreeSpace(vec![
+        (Place::Console, 300_000_000_000),
+        (Place::Drive(id), 1_900_000_000_000),
+    ])));
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.press(Action::Right);
+    for row in ["new games", "a drive", "a disk"] {
+        console.press(Action::Down);
+        check.home(&mut console, "SettingsView", &format!("settings, {row}"));
+    }
+    console.press(Action::Accept);
+    check.home(&mut console, "PrepareDriveDialog", "erasing a drive");
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(&mut console, "SettingsView", "settings, a disk prepared");
+    console.presses(&[Action::Up, Action::Accept]);
+    check.home(&mut console, "ChoicePage", "the page of a drive");
+    console.input(found(Vec::new()));
+    console.input(known(false));
+    check.home(&mut console, "ChoicePage", "the page of a drive away");
+    console.press(Action::Accept);
+    check.home(&mut console, "ForgetDriveDialog", "forgetting a drive");
+    console.press(Action::Back);
+    console.input(found(vec![GamesPartition {
+        at: None,
+        is_damaged: true,
+        ..partition(id, "sda")
+    }]));
+    check.home(&mut console, "ChoicePage", "the page of a damaged drive");
+    console.press(Action::Back);
+    check.home(&mut console, "SettingsView", "settings, a damaged drive");
+
+    let mut console = Console::new(1, scale)?;
+    let other = GamesDriveId::from_bytes([2; 16]);
+    console.input(found(vec![partition(other, "sda")]));
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.presses(&[Action::Right, Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "PrepareDriveDialog",
+        "erasing the drive of another console",
+    );
+
+    for (scene, report) in [
+        ("not prepared", DriveReport::NotPrepared),
+        ("ejected", DriveReport::Ejected),
+        ("not ejected", DriveReport::NotEjected(id)),
+        ("not forgotten", DriveReport::NotForgotten),
+        ("unreadable", DriveReport::Unreadable(id)),
+    ] {
+        let mut console = Console::new(1, scale)?;
+        console.input(known(false));
+        console.input(found(vec![partition(id, "sda")]));
+        console.input(drive(report));
+        check.view(
+            &mut console,
+            "NoticeLayer",
+            "NoticeLayer",
+            &format!("notice of a drive {scene}"),
+        );
+    }
+    let mut console = open()?;
+    console.input(found(Vec::new()));
+    console.input(known(false));
+    console.presses(&[Action::Right, Action::Accept]);
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a game whose drive is away",
+    );
     Ok(())
 }
 
@@ -1150,7 +1272,10 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let mut console = open(1)?;
     console.plug(1);
-    console.import(Report::FreeSpace(STORAGE_RESERVE + 1_234_567_890));
+    console.import(Report::FreeSpace(vec![(
+        Place::Console,
+        STORAGE_RESERVE + 1_234_567_890,
+    )]));
     console.import(scanned(Some(Arc::clone(&found))));
     check.home(&mut console, "ImportChoice", "import choosing games");
     for row in 0..found.contents.games.len() {
@@ -1161,7 +1286,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             &format!("import on game {row}"),
         );
     }
-    console.import(Report::FreeSpace(STORAGE_RESERVE));
+    console.import(Report::FreeSpace(vec![(Place::Console, STORAGE_RESERVE)]));
     check.home(&mut console, "ImportChoice", "import without room");
 
     // Every game, as the scan chose them, or one of them; then what became of them.
@@ -1334,6 +1459,7 @@ fn installer(check: &mut Check, scale: UiScale) -> Result<()> {
         name: name.to_owned(),
         model: model.map(str::to_owned),
         size: 2_000_398_934_016,
+        drive: String::new(),
     };
     let mut console = Console::installer(scale)?;
     check.home(&mut console, "InstallerView", "installer, language");

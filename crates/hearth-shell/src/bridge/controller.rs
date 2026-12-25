@@ -167,6 +167,7 @@ pub mod ffi {
         AtPairing,
         AtStorageGames,
         AtKeptSaves,
+        AtGamesDrive,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -224,6 +225,11 @@ pub mod ffi {
         KeptSavesRow,
         SystemDataRow,
         FreeSpaceRow,
+        NewGamesPlaceRow,
+        /// One for each of `games_drives`.
+        GamesDriveRow,
+        /// One for each of `disks`.
+        DiskRow,
         LanguageRow,
         KeyboardLayoutRow,
         ZoneRow,
@@ -314,6 +320,15 @@ pub mod ffi {
         /// A switch of the device keeps Bluetooth off.
         BluetoothBlocked,
         CannotSearchDevices,
+    }
+
+    /// What the page of a drive for games offers.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DriveAction {
+        NoDriveAction,
+        EjectDrive,
+        ForgetDrive,
     }
 
     /// The room left on the console's storage.
@@ -501,6 +516,8 @@ pub mod ffi {
         CloseDialog,
         RemoveGameDialog,
         DeleteSaveDialog,
+        ForgetDriveDialog,
+        PrepareDriveDialog,
         StopImportDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
@@ -575,6 +592,16 @@ pub mod ffi {
         CloseFailed,
         NotRemoved,
         SaveNotDeleted,
+        DriveRemovedInGame,
+        /// The game is on the drive named, which is not connected.
+        ConnectDrive,
+        DriveReady,
+        DriveNotPrepared,
+        DriveEjected,
+        DriveNotEjected,
+        DriveNotForgotten,
+        GamesDriveUnreadable,
+        WaitForDrive,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -944,6 +971,8 @@ pub mod ffi {
         #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
         #[qproperty(i32, import_remaining_seconds, READ = import_remaining_seconds, NOTIFY = import_changed)]
+        #[qproperty(bool, imports_to_drive, READ = imports_to_drive, NOTIFY = import_changed)]
+        #[qproperty(bool, import_lost_drive, READ = import_lost_drive, NOTIFY = import_changed)]
         #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
@@ -1000,6 +1029,13 @@ pub mod ffi {
         #[qproperty(StorageRoom, storage_room, READ = storage_room, NOTIFY = storage_changed)]
         #[qproperty(QList_QVariant, kept_saves, READ = kept_saves, NOTIFY = storage_changed)]
         #[qproperty(QMap_QString_QVariant, asked_save, READ = asked_save, NOTIFY = storage_changed)]
+        #[qproperty(QList_i32, away_games, READ = away_games, NOTIFY = drives_changed)]
+        #[qproperty(QList_QVariant, games_drives, READ = games_drives, NOTIFY = drives_changed)]
+        #[qproperty(i32, page_drive, READ = page_drive, NOTIFY = drives_changed)]
+        #[qproperty(i32, new_games_drive, READ = new_games_drive, NOTIFY = drives_changed)]
+        #[qproperty(QList_QVariant, disks, READ = disks, NOTIFY = drives_changed)]
+        #[qproperty(QMap_QString_QVariant, forgotten_drive, READ = forgotten_drive, NOTIFY = drives_changed)]
+        #[qproperty(QMap_QString_QVariant, asked_disk, READ = asked_disk, NOTIFY = drives_changed)]
         #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
@@ -1302,6 +1338,8 @@ pub mod ffi {
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;
         fn import_remaining_seconds(self: &ShellController) -> i32;
+        fn imports_to_drive(self: &ShellController) -> bool;
+        fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
@@ -1445,6 +1483,26 @@ pub mod ffi {
         /// The one that `DeleteSaveDialog` is about; it stands while that fades
         /// out.
         fn asked_save(self: &ShellController) -> QMap_QString_QVariant;
+        /// The games whose drive is not connected.
+        fn away_games(self: &ShellController) -> QList_i32;
+        /// The drives that keep games, as maps: `name`, empty when it is not known,
+        /// `size`, `connected`, `damaged`, `free`, -1 until it is known, `action`, a
+        /// `DriveAction`, and `games`, the largest first.
+        fn games_drives(self: &ShellController) -> QList_QVariant;
+        /// The one whose page shows, which stands while that fades out; -1 for none.
+        fn page_drive(self: &ShellController) -> i32;
+        /// The one that new games go to; -1 for the console.
+        fn new_games_drive(self: &ShellController) -> i32;
+        /// The disks that can be erased to keep games, as maps: `name` and `size`,
+        /// as for the drives, `preparing`, and `foreign`, whether it holds games that the
+        /// console does not know.
+        fn disks(self: &ShellController) -> QList_QVariant;
+        /// The one that `PrepareDriveDialog` is about; it stands while that fades
+        /// out.
+        fn asked_disk(self: &ShellController) -> QMap_QString_QVariant;
+        /// `name` and `size` of the drive that `ForgetDriveDialog` is about, which
+        /// stands likewise.
+        fn forgotten_drive(self: &ShellController) -> QMap_QString_QVariant;
         fn airplane_mode(self: &ShellController) -> bool;
         /// Whether Bluetooth is to be on, which only airplane mode changes.
         fn bluetooth_on(self: &ShellController) -> bool;
@@ -1695,6 +1753,9 @@ pub mod ffi {
         fn test_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn storage_changed(self: Pin<&mut ShellController>);
+
+        #[qsignal]
+        fn drives_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -10,7 +10,9 @@ use std::time::{Duration, SystemTime};
 use cxx::UniquePtr;
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName, Save, Usage};
+use hearth_library::{
+    DriveContents, Game, GameFiles, Interrupt, Place, Play, Profile, ProfileName, Save, Usage,
+};
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -101,7 +103,7 @@ fn engines() -> Result<Engines, Box<dyn Error>> {
 }
 
 /// Game `index` of the console: long names, then short ones.
-fn game(index: usize) -> Result<Game, Box<dyn Error>> {
+pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
     let title = match index {
         0 => GAME.to_owned(),
         1 => OTHER_GAME.to_owned(),
@@ -112,8 +114,11 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         // The console whose controller has the most buttons.
         system: SystemId::Ps1,
         title,
-        content: PathBuf::from(format!("/library/games/{index}/game.chd")),
-        content_dir: None,
+        place: Place::Console,
+        files: Some(GameFiles {
+            content: PathBuf::from(format!("/library/games/{index}/game.chd")),
+            content_dir: None,
+        }),
         installed: false,
         cover: None,
         size: 734_003_200 - index as u64,
@@ -149,7 +154,7 @@ pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
         Ok(contents.ok_or("the scan was interrupted")?)
     };
     fs::write(drive[0].join(format!("{OTHER_GAME}.gba")), "known")?;
-    library.import(&read()?.games, &Interrupt::new(), |_| {});
+    library.import(&read()?.games, Place::Console, &Interrupt::new(), |_| {});
     for title in [GAME, "Copper Tide", "Moss Hollow", "Opal Ridge", "Quartz"] {
         fs::write(drive[0].join(format!("{title}.gba")), title)?;
     }
