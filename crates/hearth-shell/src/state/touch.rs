@@ -190,6 +190,7 @@ impl Shell {
         }
         self.touch.focus_hidden = None;
         if element.list == List::LibraryTabs {
+            self.stop_repeat();
             self.sound = self.move_sound(false);
             return Vec::new();
         }
@@ -305,8 +306,9 @@ impl Shell {
                 }
                 (List::HomeButtons, HomeView::Recent) => self.home.focus_button_at(index),
                 (List::LibraryTabs, HomeView::Library) => {
-                    let tab = self.library_tabs().get(index).copied();
-                    tab.inspect(|&tab| self.home.show_tab(tab)).is_some()
+                    let tabs = self.library_tabs();
+                    let other = tabs.get(index).filter(|&&tab| tab != self.home.library_tab);
+                    other.inspect(|&&tab| self.home.show_tab(tab)).is_some()
                 }
                 (List::Library, HomeView::Library) if index < self.titles().len() => {
                     self.home.library_focus = index;
