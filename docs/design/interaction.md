@@ -64,7 +64,7 @@ A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folder
 
 ## Touch
 
-[ADR 0058](../adr/0058-home-by-touch.md); text entry has its own rules ([keyboard.md](keyboard.md#touch)). What is said of apps is to build. A finger opens a game or an app from home, and an app has its own button to leave it. Everything else asks for a controller or a keyboard. The system has no gesture: over a game or an app every touch goes to the program, and none leaves it.
+[ADR 0058](../adr/0058-home-by-touch.md); text entry has its own rules ([keyboard.md](keyboard.md#touch)). What is said of apps is to build. A finger opens a game or an app from home, and an app has its own button to leave it. Everything else asks for a controller or a keyboard. The system has no gesture: over a game or an app every touch goes to the program, but on the panel of the [keyboard over it](keyboard.md#over-a-program), and none leaves it.
 
 | Where | Gesture | Effect |
 |---|---|---|
