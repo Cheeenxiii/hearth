@@ -11,7 +11,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use hearth_games::{ConsoleButtons, Engines, GameId, SystemId};
-use hearth_library::{Game, Play};
+use hearth_library::{Game, Place, Play};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
@@ -178,6 +178,13 @@ impl Library {
         Some(row)
     }
 
+    /// The drive of `place` went: its games stay, without their files.
+    pub fn put_out_of_reach(&mut self, place: Place) {
+        for game in self.games.iter_mut().filter(|game| game.place == place) {
+            game.files = None;
+        }
+    }
+
     /// Stops listing the game at `index`; returns its id and the row it had.
     pub fn remove(&mut self, index: usize) -> Option<(GameId, usize)> {
         let row = self.row(index)?;
@@ -219,6 +226,7 @@ pub(crate) mod tests {
     use std::time::{Duration, SystemTime};
 
     use hearth_games::{InvalidGameId, SystemId};
+    use hearth_library::GameFiles;
 
     use super::*;
 
@@ -228,8 +236,11 @@ pub(crate) mod tests {
             id: format!("{index:064x}").parse()?,
             system: SystemId::Gba,
             title: format!("{index:04}"),
-            content: PathBuf::from(format!("/library/games/{index:04}/game.gba")),
-            content_dir: None,
+            place: Place::Console,
+            files: Some(GameFiles {
+                content: PathBuf::from(format!("/library/games/{index:04}/game.gba")),
+                content_dir: None,
+            }),
             installed: false,
             program: None,
             cover: None,
@@ -390,7 +401,7 @@ pub(crate) mod tests {
         assert_eq!(library.add(new.clone()), None, "listed once");
         assert_eq!(library.len(), 3);
         let completed = Game {
-            content: PathBuf::from("/library/games/0002/content/game.m3u"),
+            size: new.size + 1,
             ..new
         };
         assert_eq!(library.update(&completed), Some(2));

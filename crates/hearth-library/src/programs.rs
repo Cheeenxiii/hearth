@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use hearth_games::{GameId, SystemId};
-use hearth_recipe::{Content, Download, Layer, LayerPath, Offered, Place, PlayerFile, Recipe};
+use hearth_recipe::{Content, Download, Layer, LayerPath, Offered, PlayerFile, Recipe};
 use tracing::{info, warn};
 
 use crate::cover::ArtFormat;
@@ -29,6 +29,7 @@ use crate::library::{
 };
 use crate::limits::ENTRIES_LIMIT;
 use crate::package::{self, Archive};
+use crate::places::{Place, Root};
 use crate::preparation;
 use crate::recipe::{self, RecipeFileError};
 use crate::scan::{MAX_DEPTH, Reason};
@@ -289,7 +290,8 @@ fn below(place: &LayerPath, name: &str) -> String {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct KnownProgram {
     pub revision: u64,
-    /// Whether it is installed. The saves of one that was removed can still be there.
+    /// Whether it is installed and its files are there: its drive can be away. The saves of
+    /// one that was removed can still be there.
     pub installed: bool,
     /// The player's files that it has and that the other version can use, by their ids.
     pub files: BTreeMap<String, PathBuf>,
@@ -299,12 +301,12 @@ pub struct KnownProgram {
 /// installed program.
 fn supplied_in(content: &Path, file: &PlayerFile) -> Option<PathBuf> {
     match (&file.place, &file.offered) {
-        (Some(Place::At(place)), _) => Some(content.join(below(place, ""))),
-        (Some(Place::In(place)), Offered::Names(names)) => names
+        (Some(hearth_recipe::Place::At(place)), _) => Some(content.join(below(place, ""))),
+        (Some(hearth_recipe::Place::In(place)), Offered::Names(names)) => names
             .iter()
             .map(|name| content.join(below(place, name)))
             .find(|path| path.exists()),
-        (Some(Place::In(_)), _) => None,
+        (Some(hearth_recipe::Place::In(_)), _) => None,
         (None, _) => fs::read_dir(content.join(GIVEN_DIR))
             .ok()?
             .flatten()
@@ -326,9 +328,11 @@ fn serves(old: &PlayerFile, new: &PlayerFile) -> bool {
         _ => false,
     };
     let has_name = match (&new.place, &old.place) {
-        (Some(Place::At(_)), _) | (_, Some(Place::In(_))) | (None, None) => true,
+        (Some(hearth_recipe::Place::At(_)), _)
+        | (_, Some(hearth_recipe::Place::In(_)))
+        | (None, None) => true,
         // Only the extension is left of a file without a place, and nothing of the others.
-        (Some(Place::In(_)), _) | (None, Some(Place::At(_))) => false,
+        (Some(hearth_recipe::Place::In(_)), _) | (None, Some(hearth_recipe::Place::At(_))) => false,
     };
     is_offered && has_name
 }
@@ -370,14 +374,14 @@ impl<'a> Supplied<'a> {
                 }]
             };
         let to = match (&file.place, &file.offered) {
-            (Some(Place::At(place)), _) => below(place, ""),
-            (Some(Place::In(place)), Offered::Names(names)) => {
+            (Some(hearth_recipe::Place::At(place)), _) => below(place, ""),
+            (Some(hearth_recipe::Place::In(place)), Offered::Names(names)) => {
                 let spelled = names
                     .iter()
                     .find(|one| one.to_lowercase() == name.to_lowercase());
                 below(place, spelled.unwrap_or(&name))
             }
-            (Some(Place::In(place)), _) => below(place, &name),
+            (Some(hearth_recipe::Place::In(place)), _) => below(place, &name),
             (None, _) if metadata.is_dir() => format!("{GIVEN_DIR}/{}", file.id),
             (None, _) => match format::extension_of(&name) {
                 Some(extension) => format!("{GIVEN_DIR}/{}.{extension}", file.id),
@@ -446,20 +450,37 @@ impl Copying<'_> {
 }
 
 impl Library {
-    /// Installs the program of `found`, in place of a version that is installed. `supplied`
-    /// has what the player supplies, a file or a folder for each id. The program must not
-    /// run: the files under it would go. Blocks for as long as the copies take: call it off
+    /// Installs the program of `found` at `place`, or where a version of it is, which it
+    /// replaces. `supplied` has what the player supplies, a file or a folder for each id.
+    /// The program must not run: the files under it would go. Blocks for as long as the copies take: call it off
     /// the UI thread.
     pub fn install_program(
         &self,
         found: &FoundRecipe,
         supplied: &BTreeMap<String, PathBuf>,
+        place: Place,
         interrupt: &Interrupt,
         mut progress: impl FnMut(InstallProgress),
     ) -> Result<Game, NotInstalled> {
         let _import = lock(&self.import_lock);
         self.importing.store(true, Ordering::Relaxed);
-        let installed = self.assemble(found, supplied, interrupt, &mut progress);
+        let installed = self
+            .root_for(&found.recipe, place)
+            .map_err(NotInstalled::from)
+            .and_then(|root| {
+                let root = root.ok_or(NotInstalled::Interrupted(Interruption::DriveRemoved))?;
+                let installed = self.assemble(found, supplied, &root, interrupt, &mut progress);
+                match installed {
+                    // A write that fails does not tell a damaged drive from one that went.
+                    Err(NotInstalled::Library(error)) if root.place != Place::Console => {
+                        Err(match interrupt.wait(REMOVAL_REPORTED_WITHIN) {
+                            Some(interruption) => NotInstalled::Interrupted(interruption),
+                            None => NotInstalled::Library(error),
+                        })
+                    }
+                    installed => installed,
+                }
+            });
         self.importing.store(false, Ordering::Relaxed);
         match installed {
             // A read that fails does not tell a damaged file from a drive that went.
@@ -475,10 +496,37 @@ impl Library {
 
     /// The recipe of an installed program; `None` for another game, or one that is damaged.
     pub fn recipe(&self, game: &Game) -> Option<Recipe> {
-        let dir = self.game_dir(&game.id);
-        game.program
-            .and_then(|_| installed_in(game.id, &dir))
-            .map(|(recipe, _)| recipe)
+        game.program?;
+        let (recipe, _) = self.program_in(game.id, &self.root_of(game.place)?)?;
+        Some(recipe)
+    }
+
+    /// The recipe and the cover of the program `id` under `root`; `None` when it is not
+    /// there or is damaged.
+    pub(crate) fn program_in(
+        &self,
+        id: GameId,
+        root: &Root,
+    ) -> Option<(Recipe, Option<ArtFormat>)> {
+        let dir = root.game_dir(&id);
+        let recipe = recipe_in(id, &dir)?;
+        let cover = recipe.cover.as_deref().and_then(ArtFormat::of_name);
+        let cover = cover.filter(|art| {
+            match root.place {
+                Place::Console => dir.join(art.file_name()),
+                Place::Drive(_) => self.cover_path(&id, *art),
+            }
+            .is_file()
+        });
+        Some((recipe, cover))
+    }
+
+    /// The directories where the program of `recipe` goes: those of the version that is
+    /// there, or those of `place`. `None` while the drive of `place` is away.
+    fn root_for(&self, recipe: &Recipe, place: Place) -> Result<Option<Root>, Error> {
+        let known = self.game(&GameId::of_recipe(&recipe.id))?;
+        let there = known.and_then(|known| self.root_of(known.place));
+        Ok(there.or_else(|| self.root_of(place)))
     }
 
     /// What the console has of the program that `recipe` installs. A recipe from a drive
@@ -489,9 +537,11 @@ impl Library {
         let Some(record) = self.program_record(&id)? else {
             return Ok(None);
         };
-        let present = installed_in(id, &self.game_dir(&id));
-        let content = self.game_dir(&id).join(CONTENT_DIR);
-        let old_files = present.iter().flat_map(|(present, _)| &present.files);
+        let place = self.place_of(&id)?.unwrap_or_default();
+        let dir = self.root_of(place).map(|root| root.game_dir(&id));
+        let present = dir.as_deref().and_then(|dir| recipe_in(id, dir));
+        let content = dir.unwrap_or_default().join(CONTENT_DIR);
+        let old_files = present.iter().flat_map(|present| &present.files);
         let files = old_files.filter_map(|old| {
             recipe
                 .files
@@ -510,6 +560,7 @@ impl Library {
         &self,
         found: &FoundRecipe,
         supplied: &BTreeMap<String, PathBuf>,
+        root: &Root,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(InstallProgress),
     ) -> Result<Game, NotInstalled> {
@@ -531,18 +582,19 @@ impl Library {
 
         let downloads = recipe.downloads.iter().map(|download| download.size);
         let downloaded = downloads.fold(0, u64::saturating_add);
-        let space = import::space(self.root())?;
-        let device = fs::metadata(self.root())?.dev();
+        let space = import::space(&root.path)?;
+        let device = fs::metadata(&root.path)?.dev();
         let room = supplied
             .iter()
             .map(|supplied| supplied.room(&space, device));
         self.make_room(
+            root,
             room.fold(downloaded, u64::saturating_add)
                 .saturating_add(unpack::room(&recipe.downloads))
                 .saturating_add(recipe.preparation_space.unwrap_or_default())
                 .saturating_add(recipe::FILE_LIMIT + recipe::CONTENT_LIMIT),
         )?;
-        let staging = Staging::create(&self.incoming_dir())?;
+        let staging = Staging::create(&root.incoming_dir())?;
         let content = staging.path().join(CONTENT_DIR);
         let work = staging.path().join("work");
         fs::create_dir(&work)?;
@@ -604,7 +656,7 @@ impl Library {
             )?;
         }
 
-        self.move_in(recipe, cover, staging, interrupt)
+        self.move_in(recipe, cover, root, staging, interrupt)
     }
 
     /// Puts a download, the file `file`, in the directory of the program.
@@ -677,9 +729,9 @@ impl Library {
         Ok(())
     }
 
-    /// Whether `path` was a file of a game that has just been removed from the console.
+    /// Whether `path` was a file of a game that has just been removed from the library.
     fn has_lost(&self, path: &Path) -> bool {
-        path.starts_with(self.root()) && !path.exists()
+        !path.exists() && self.roots().iter().any(|root| path.starts_with(&root.path))
     }
 
     /// Refuses a recipe that would make an app of a game, or a game of an app, even one that
@@ -713,6 +765,7 @@ impl Library {
         &self,
         recipe: &Recipe,
         cover: Option<ArtFormat>,
+        root: &Root,
         staging: Staging,
         interrupt: &Interrupt,
     ) -> Result<Game, NotInstalled> {
@@ -726,15 +779,17 @@ impl Library {
             return Err(NotInstalled::Interrupted(Interruption::Stopped));
         }
         let _commit = lock(&self.commit_lock);
-        let place = self.game_dir(&id);
-        let installed = if self.is_installed(&id)? {
+        let known = self.game(&id)?;
+        if known.is_some() {
             info!(game = %id, revision = recipe.revision, "a program takes the place of another version");
-            self.replace(&game, None, || staging.exchange(&place))?
-        } else {
-            self.record(&game)?;
-            staging.commit(&place, &self.incoming_dir())?;
-            self.mark_installed(&id, None)?
-        };
+        }
+        if let (Place::Drive(_), Some(art)) = (root.place, cover) {
+            staging.move_cover(art, &self.cover_path(&id, art))?;
+        }
+        let installed = self.put_in_place(&game, None, root, staging, known.as_ref())?;
+        if let Place::Drive(_) = root.place {
+            self.delete_other_covers(&id, cover);
+        }
         Ok(installed)
     }
 }
@@ -869,13 +924,11 @@ fn brought(layer: Layer) -> String {
     format!("{BROUGHT_DIR}/{}", layer.as_str())
 }
 
-/// The program in the directory `dir` of the library, as its recipe says.
-pub(crate) fn installed_in(id: GameId, dir: &Path) -> Option<(Recipe, Option<ArtFormat>)> {
+/// The recipe of the program `id`, whose directory in the library is `dir`.
+fn recipe_in(id: GameId, dir: &Path) -> Option<Recipe> {
     let text = fs::read_to_string(dir.join(CONTENT_DIR).join(hearth_recipe::RECIPE)).ok()?;
     let recipe = Recipe::parse(&text)
         .inspect_err(|error| warn!(%id, %error, "cannot read the recipe of a program"))
         .ok()?;
-    let cover = recipe.cover.as_deref().and_then(ArtFormat::of_name);
-    let cover = cover.filter(|art| dir.join(art.file_name()).is_file());
-    (GameId::of_recipe(&recipe.id) == id).then_some((recipe, cover))
+    (GameId::of_recipe(&recipe.id) == id).then_some(recipe)
 }

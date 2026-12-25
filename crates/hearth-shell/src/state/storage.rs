@@ -2,11 +2,10 @@
 //! to remove, and the saves of the games that are not there any more
 //! (`docs/design/content.md`, "Storage").
 
-use std::cmp::Reverse;
-
 use hearth_games::GameId;
-use hearth_library::{STORAGE_RESERVE, Save, Usage};
+use hearth_library::{Place as GamesPlace, STORAGE_RESERVE, Save, Usage};
 
+use super::games_drives::DriveFocus;
 use super::settings::{Place, Section};
 use super::{Confirm, Effect, NoticeKind, Shell, Subject};
 use crate::storage::{Command, Report};
@@ -80,9 +79,7 @@ impl Shell {
 
     /// The games on the console, the largest first.
     pub fn storage_games(&self) -> Vec<usize> {
-        let mut games = self.library.rows().to_vec();
-        games.sort_by_key(|&game| Reverse(self.library.get(game).map(|game| game.size)));
-        games
+        self.games_in(GamesPlace::Console)
     }
 
     /// The save that a dialog asks to delete, whether a menu is over it or not.
@@ -133,9 +130,12 @@ impl Shell {
         }
     }
 
-    pub(super) fn storage_reported(&mut self, report: Report) {
+    pub(super) fn storage_reported(&mut self, report: Report) -> Vec<Effect> {
         match report {
-            Report::SaveNotDeleted => self.notify(NoticeKind::SaveNotDeleted, Subject::Console),
+            Report::SaveNotDeleted => {
+                self.notify(NoticeKind::SaveNotDeleted, Subject::Console);
+                Vec::new()
+            }
             Report::Measured(usage) => {
                 self.storage.unanswered = self.storage.unanswered.saturating_sub(1);
                 // A game that leaves may still be on the disk: its end measures again.
@@ -143,8 +143,8 @@ impl Shell {
                     && !self.import.removes_games()
                     && let Some(usage) = usage
                 {
-                    let games = self.library.rows().iter();
-                    let games = games.filter_map(|&game| self.library.get(game));
+                    let games = self.storage_games().into_iter();
+                    let games = games.filter_map(|game| self.library.get(game));
                     let saves = usage.saves.iter().map(|save| save.size);
                     self.storage.other = games
                         .map(|game| game.size)
@@ -152,7 +152,9 @@ impl Shell {
                         .fold(usage.total.saturating_sub(usage.free), u64::saturating_sub);
                     self.storage_measured(usage);
                 }
+                Vec::new()
             }
+            Report::Drive(report) => self.drive_reported(report),
         }
     }
 
@@ -211,14 +213,34 @@ impl Shell {
         }
     }
 
-    /// `game`, which was in the list at `row`, left the console: the next one takes
-    /// the focus, or else the one before; without any, the page closes.
-    pub(super) fn storage_game_removed(&mut self, row: usize) {
-        let games = self.storage_games();
-        self.settings_screen.place = games
-            .get(row)
-            .or(games.last())
-            .map_or(Place::Rows, |&game| Place::StorageGames(game));
+    /// The game that a page of Settings lists the games beside, and its place among
+    /// them.
+    pub(super) fn listed_game(&self, game: usize) -> Option<usize> {
+        let games = match self.settings_screen.place() {
+            Place::StorageGames(_) => self.storage_games(),
+            Place::GamesDrive { id, .. } => self.games_on_drive(id),
+            _ => return None,
+        };
+        games.iter().position(|&at| at == game)
+    }
+
+    /// The game that a page of Settings listed at `row` left the library: the next one
+    /// takes the focus, or else the one before; without any, the page closes.
+    pub(super) fn listed_game_removed(&mut self, row: usize) {
+        let next = |games: Vec<usize>| games.get(row).or(games.last()).copied();
+        match self.settings_screen.place() {
+            Place::GamesDrive { id, .. } => match next(self.games_on_drive(id)) {
+                Some(game) => {
+                    let focus = DriveFocus::Game(game);
+                    self.settings_screen.place = Place::GamesDrive { id, focus };
+                }
+                None => self.settle_drive_page(),
+            },
+            _ => {
+                self.settings_screen.place =
+                    next(self.storage_games()).map_or(Place::Rows, Place::StorageGames);
+            }
+        }
     }
 
     /// The player confirmed that the focused save goes: its row does at once.

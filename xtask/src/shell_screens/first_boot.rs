@@ -141,6 +141,7 @@ pub fn capture_all(
         label: "GAMES",
         size: 64_000_000_000,
         mounts_at: Some(&fixture::usb_drive(data)?),
+        for_games: None,
     })?;
     logged("USB drive read")?;
     capture("6-import")?;

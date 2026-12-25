@@ -30,6 +30,7 @@ mod controllers;
 mod devices;
 mod displays;
 mod first_boot;
+mod games_drives;
 mod home;
 mod idle;
 mod import;
@@ -64,12 +65,13 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
     ProfileId, ProgramSettings, SaveError, SeenButtons, SystemId,
 };
+use hearth_library::GamesDriveId;
 use hearth_library::{Play, Profile};
 use hearth_recipe::Kind;
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
-use crate::drives::{Drive, DriveId};
+use crate::drives::{Drive, DriveId, GamesDrives};
 use crate::importer::Report;
 use crate::installation::{self, Disk};
 use crate::language::Language;
@@ -83,6 +85,8 @@ use airplane::Radios;
 use battery::{BatteryStatus, Change};
 use devices::Pairing;
 use displays::{DisplayEffect, Displays};
+use games_drives::Drives;
+pub use games_drives::{DriveAction, DriveFocus};
 use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
@@ -438,6 +442,8 @@ pub enum Input {
     InputIdle(bool),
     /// `hearth_shell_v1.app_plays`.
     AppPlays(bool),
+    /// The drives that keep games, after each change of them.
+    GamesDrives(GamesDrives),
     /// The disks that the installer may erase.
     Disks(Vec<Disk>),
     /// How the installation goes.
@@ -590,6 +596,8 @@ pub enum Effect {
     /// it.
     StartImport,
     StopImport,
+    /// The drive that the import copies to went.
+    ImportPlaceGone,
     /// Deletes a game from the console, but for its saves and its history.
     /// `Report::Removed` answers it.
     RemoveGame(GameId),
@@ -683,6 +691,10 @@ pub enum Confirm {
     Close,
     /// Remove a game from the console; over its options panel or its details.
     RemoveGame { game: usize },
+    /// Forget a drive for games that is not connected; over its page.
+    ForgetDrive { id: GamesDriveId },
+    /// Erase the disk chosen to keep games on it; over Settings.
+    PrepareDrive,
     /// Delete the focused save, whose game is not on the console; over the list
     /// of them.
     DeleteSave,
@@ -722,6 +734,8 @@ impl Confirm {
             | Self::Close
             | Self::RemoveGame { .. }
             | Self::DeleteSave
+            | Self::ForgetDrive { .. }
+            | Self::PrepareDrive
             | Self::StopImport
             | Self::Erase
             | Self::Install
@@ -1166,6 +1180,7 @@ enum Accepts {
         removable: bool,
     },
     DeleteSave(ProfileId, GameId),
+    DrivePage(GamesDriveId, Option<DriveAction>),
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
@@ -1286,6 +1301,7 @@ pub struct Shell {
     add: Option<Add>,
     import: Import,
     storage: Storage,
+    drives: Drives,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
     who_plays: Option<WhoPlays>,
@@ -1412,6 +1428,7 @@ impl Shell {
             add: None,
             import: Import::default(),
             storage: Storage::default(),
+            drives: Drives::default(),
             profiles: Profiles::default(),
             who_plays: None,
             update: SystemUpdate::default(),
@@ -1651,10 +1668,10 @@ impl Shell {
             .is_none_or(|title| self.library.runs(title.system))
     }
 
-    /// Whether the game can leave the console: it has no unit, nor may it have
-    /// one that a previous shell left.
+    /// Whether the game can leave the console: its files are within reach, it has no
+    /// unit, nor may it have one that a previous shell left.
     pub fn is_removable(&self, game: usize) -> bool {
-        !self.recovering && self.session_game() != Some(game)
+        !self.recovering && self.session_game() != Some(game) && self.missing_drive(game).is_none()
     }
 
     /// A page of the panel, which is a screen of its own, stays where the
@@ -1752,7 +1769,7 @@ impl Shell {
     }
 
     /// The dialog over Settings, under quick access or not.
-    fn settings_dialog(&self) -> Option<Confirm> {
+    pub(crate) fn settings_dialog(&self) -> Option<Confirm> {
         match self.screen {
             Screen::Settings { dialog }
             | Screen::QuickAccess {
@@ -1801,8 +1818,11 @@ impl Shell {
             airplane_mode: self.airplane_mode(),
             controllers: self.unpaired_controllers().count(),
             players: self.can_order_players(),
-            games: !self.library.is_empty(),
+            games: !self.storage_games().is_empty(),
             kept_saves: !self.kept_saves().is_empty(),
+            places: self.has_places(),
+            drives: self.games_drives().len(),
+            disks: self.preparable_disks().len(),
             devices: listed(self.paired_devices().count()),
             headphones: listed(self.paired_headphones().count()),
         }
@@ -2355,6 +2375,7 @@ impl Shell {
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
             self.profiles.next_deadline_ms(),
+            self.drives.next_deadline_ms(),
             self.displays.next_deadline_ms(),
             self.sound_output
                 .next_deadline_ms()
@@ -2399,6 +2420,7 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Battery(_)
                     | Input::Drives(_)
+                    | Input::GamesDrives(_)
                     | Input::Import(_)
                     | Input::Storage(_)
                     | Input::Bluetooth(_)
@@ -3081,10 +3103,8 @@ impl Shell {
                 effects
             }
             Input::Import(report) => self.import_reported(report),
-            Input::Storage(report) => {
-                self.storage_reported(report);
-                Vec::new()
-            }
+            Input::GamesDrives(drives) => self.games_drives_changed(drives),
+            Input::Storage(report) => self.storage_reported(report),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
                 Vec::new()
@@ -3116,19 +3136,27 @@ impl Shell {
 
     /// The player confirmed that a game goes: its tile does at once, with the
     /// layers and the page over it, and its row in Settings with the dialog
-    /// alone. The focus goes to the next game, or else to the one before.
+    /// alone.
     fn remove_game(&mut self, game: usize) -> Vec<Effect> {
-        let listed = if self.settings_open() {
+        if self.settings_open() {
             self.dismiss_dialog();
-            self.storage_games().iter().position(|&at| at == game)
         } else {
             self.screen = Screen::HOME;
-            None
-        };
-        let in_row = self.recent().slot(self.home.recent_focus);
-        let Some((id, row)) = self.library.remove(game) else {
+        }
+        let Some(id) = self.unlist(game) else {
             return Vec::new();
         };
+        self.import_removes(id);
+        vec![Effect::RemoveGame(id)]
+    }
+
+    /// The game leaves the lists, and the layers about it close. The focus goes to
+    /// the next game, or else to the one before.
+    fn unlist(&mut self, game: usize) -> Option<GameId> {
+        self.close_layers_about(game);
+        let listed = self.listed_game(game);
+        let in_row = self.recent().slot(self.home.recent_focus);
+        let (id, row) = self.library.remove(game)?;
         if row < self.home.library_focus {
             self.home.library_focus -= 1;
         }
@@ -3142,10 +3170,50 @@ impl Shell {
             self.home.view = HomeView::Recent;
         }
         if let Some(row) = listed {
-            self.storage_game_removed(row);
+            self.listed_game_removed(row);
         }
-        self.import_removes(id);
-        vec![Effect::RemoveGame(id)]
+        Some(id)
+    }
+
+    /// The files of the game are out of reach: a dialog that asks to remove it, to
+    /// close another one for it, or who plays it, closes.
+    fn close_questions(&mut self, game: usize) {
+        self.who_plays.take_if(|who| who.game == game);
+        let about = |dialog: &mut Option<Dialog>| {
+            dialog.take_if(|dialog| {
+                [Confirm::RemoveGame { game }, Confirm::Switch { to: game }]
+                    .contains(&dialog.confirm)
+            });
+        };
+        if let Screen::Home { dialog, .. }
+        | Screen::Settings { dialog }
+        | Screen::QuickAccess {
+            over: MenuOver::Home { dialog, .. } | MenuOver::Settings { dialog },
+            ..
+        } = &mut self.screen
+        {
+            about(dialog);
+        }
+    }
+
+    /// Closes the panel, the page and the dialogs about a game that leaves the
+    /// library, under quick access or not.
+    fn close_layers_about(&mut self, game: usize) {
+        if let Screen::Home { options, dialog }
+        | Screen::QuickAccess {
+            over: MenuOver::Home { options, dialog },
+            ..
+        } = &mut self.screen
+        {
+            let about = options.is_some_and(|options| options.game == game)
+                || dialog.is_some_and(|dialog| dialog.confirm == Confirm::Switch { to: game });
+            if about {
+                (*options, *dialog) = (None, None);
+            }
+        }
+        if self.settings_dialog() == Some(Confirm::RemoveGame { game }) {
+            self.show_settings_dialog(None);
+        }
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new
@@ -3576,6 +3644,13 @@ impl Shell {
                         Accepts::DeleteSave(save.profile, save.game)
                     })
                 }
+                Place::GamesDrive { id, focus } => match focus {
+                    DriveFocus::Action => Accepts::DrivePage(id, self.drive_action(id)),
+                    DriveFocus::Game(game) => Accepts::StorageGame {
+                        game,
+                        removable: self.is_removable(game),
+                    },
+                },
                 Place::Network(row) => Accepts::NetworkPage {
                     row,
                     connected: self
@@ -3665,7 +3740,10 @@ impl Shell {
     /// Whether something is written that sleep or a restart would break: an
     /// import that copies, an update or an installation.
     pub fn writing(&self) -> bool {
-        self.import.copying().is_some() || self.update.applying() || self.installing()
+        self.import.copying().is_some()
+            || self.update.applying()
+            || self.installing()
+            || self.preparing_disk().is_some()
     }
 
     /// Tells the open game when the console begins to work, and when it is done.
@@ -3755,6 +3833,8 @@ impl Shell {
             (NoticeKind::WaitForUpdate, Subject::Update)
         } else if self.installing() {
             (NoticeKind::WaitForInstallation, Subject::Installation)
+        } else if self.preparing_disk().is_some() {
+            (NoticeKind::WaitForDrive, Subject::GamesDrives)
         } else {
             (NoticeKind::WaitForImport, Subject::Import)
         };
@@ -4091,6 +4171,7 @@ impl Shell {
             effects.extend(self.request_critical(request));
         }
         effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
+        self.tick_drives();
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
@@ -4866,6 +4947,14 @@ impl Shell {
                 self.show_settings_dialog(Some(Confirm::DeleteSave));
                 Vec::new()
             }
+            (Place::GamesDrive { id, focus }, Act::Move(direction)) => {
+                if self.move_on_drive_page(id, focus, direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            (Place::GamesDrive { id, focus }, Act::Accept) => self.act_drive_page(id, focus),
             (Place::ControllerTest, Act::Back) => {
                 self.settings_screen.place = Place::Controller(ControllerRow::Test);
                 Vec::new()
@@ -4891,6 +4980,7 @@ impl Shell {
                 | Place::Pairing
                 | Place::StorageGames(_)
                 | Place::KeptSaves(_)
+                | Place::GamesDrive { .. }
                 | Place::Language(_)
                 | Place::DateAndTime(_)
                 | Place::About
@@ -4985,6 +5075,16 @@ impl Shell {
                 self.stop_repeat();
                 Vec::new()
             }
+            (Act::Accept, Some(RowKind::GamesDrive)) => {
+                if let Some(SettingsRow::GamesDrive(row)) = row {
+                    self.open_drive_page(row);
+                }
+                Vec::new()
+            }
+            (Act::Accept, Some(RowKind::Disk)) => match row {
+                Some(SettingsRow::Disk(row)) => self.act_disk(row),
+                _ => Vec::new(),
+            },
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
@@ -5106,6 +5206,7 @@ impl Shell {
                 | Place::Pairing
                 | Place::StorageGames(_)
                 | Place::KeptSaves(_)
+                | Place::GamesDrive { .. }
                 | Place::Language(_)
                 | Place::About
                 | Place::FactoryReset(_)
@@ -5347,6 +5448,7 @@ impl Shell {
             Some(SettingsRow::Wifi) => self.switch_wifi(),
             Some(SettingsRow::AirplaneMode) => self.switch_airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
+            Some(SettingsRow::NewGamesPlace) => self.change_new_games_place(forward),
             Some(row) => {
                 self.preferences.change(row, forward);
                 if row == SettingsRow::LookForUpdates {
@@ -5370,11 +5472,25 @@ impl Shell {
         } else if !self.runs(game) {
             self.notify(NoticeKind::GameBeyondConsole, Subject::Game(game));
             Vec::new()
-        } else if self.ask_who_plays(game) {
+        } else if self.asks_for_drive(game) || self.ask_who_plays(game) {
             Vec::new()
         } else {
             self.play(game)
         }
+    }
+
+    /// Tells to connect the drive of `game`, if it is away.
+    fn asks_for_drive(&mut self, game: usize) -> bool {
+        let Some(drive) = self.missing_drive(game) else {
+            return false;
+        };
+        if self.drive_damaged(drive.id) {
+            self.notify(NoticeKind::GamesDriveUnreadable, Subject::GamesDrives);
+        } else {
+            let kind = NoticeKind::ConnectDrive(drive.model.clone());
+            self.notify(kind, Subject::Game(game));
+        }
+        true
     }
 
     /// Launches `game`, once the player has agreed to close the open one.
@@ -5417,8 +5533,15 @@ impl Shell {
         self.begin(game)
     }
 
-    /// The game starts for the current profile, once that is the one chosen.
+    /// The game starts for the current profile, once that is the one chosen. Its drive may
+    /// have gone while another game closed.
     fn begin(&mut self, game: usize) -> Vec<Effect> {
+        if self.asks_for_drive(game) {
+            if self.is_launching(game) {
+                self.leave_launch();
+            }
+            return self.change_profile();
+        }
         if !self.profiles.settled() {
             return self.change_profile();
         }
@@ -5563,6 +5686,8 @@ impl Shell {
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::RemoveGame { game }, _) => self.remove_game(game),
             (Confirm::DeleteSave, _) => self.delete_save(),
+            (Confirm::ForgetDrive { id }, _) => self.forget_drive(id),
+            (Confirm::PrepareDrive, _) => self.prepare_drive(),
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::Install, _) => self.install(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),

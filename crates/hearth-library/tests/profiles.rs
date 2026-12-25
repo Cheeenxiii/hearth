@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
-    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName, Save,
+    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Place, Play, Profile, ProfileName,
+    Save,
 };
 use tempfile::TempDir;
 
@@ -44,7 +45,9 @@ impl Console {
                 |_| {},
             )?
             .ok_or("scan interrupted")?;
-        let report = self.library.import(&contents.games, &interrupt, |_| {});
+        let report = self
+            .library
+            .import(&contents.games, Place::Console, &interrupt, |_| {});
         assert_eq!(report.imported.len(), games.len());
         Ok(())
     }
