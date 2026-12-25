@@ -24,7 +24,7 @@ const NO_CRYPTO: u8 = 1 << 2;
 const PARTITION_LIMIT: u64 = 1024 * 1024;
 
 /// Checks that the title in the file `entry` of `folder` is not encrypted, from its headers.
-pub(crate) fn check(entry: &Found, folder: &mut dyn Folder) -> Result<(), PackageError> {
+pub fn check(entry: &Found, folder: &mut dyn Folder) -> Result<(), PackageError> {
     let start = header(entry, 0, folder)?;
     if start.starts_with(b"3DSX") {
         return Ok(());
@@ -67,7 +67,7 @@ fn check_title(header: &[u8; HEADER]) -> Result<(), PackageError> {
 
 #[cfg(test)]
 mod tests {
-    use hearth_games::SystemId;
+    use hearth_game::SystemId;
 
     use super::*;
     use crate::files::At;

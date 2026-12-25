@@ -11,7 +11,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use hearth_games::SystemId;
+use hearth_game::SystemId;
 
 use crate::cue;
 use crate::disc::{self, Image};
@@ -20,10 +20,10 @@ use crate::format::{self, System};
 use crate::package::PackageError;
 
 /// The console whose engine changes discs.
-pub(crate) const SYSTEM: SystemId = SystemId::Ps1;
+pub const SYSTEM: SystemId = SystemId::Ps1;
 
 /// The extension of a list of discs.
-pub(crate) const LIST_EXTENSION: &str = "m3u";
+pub const LIST_EXTENSION: &str = "m3u";
 
 /// The name on the console of the list of a set that came without one.
 const LIST_NAME: &str = "game.m3u";
@@ -36,7 +36,7 @@ const DISC_LIMIT: usize = 99;
 
 /// The console and the files of the disc whose image or sheet, `entry`, is at `path`: that
 /// one first.
-pub(crate) fn of_disc(
+pub fn of_disc(
     image: Image,
     path: &str,
     entry: &Found,
@@ -70,7 +70,7 @@ pub(crate) fn of_disc(
 }
 
 /// The files of the set that the list `name` gives.
-pub(crate) fn of_list(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
+pub fn of_list(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
     let names = listed(name, folder)?;
     let distinct: HashSet<_> = names.iter().collect();
     if names.len() > DISC_LIMIT || distinct.len() < names.len() {
@@ -92,7 +92,7 @@ pub(crate) fn of_list(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFil
 }
 
 /// The files of a set that came without a list, from those of each disc in order.
-pub(crate) fn of_set(discs: Vec<Vec<GameFile>>) -> Result<Vec<GameFile>, PackageError> {
+pub fn of_set(discs: Vec<Vec<GameFile>>) -> Result<Vec<GameFile>, PackageError> {
     gather(LIST_NAME, discs)
 }
 
@@ -128,7 +128,7 @@ fn gather(list: &str, discs: Vec<Vec<GameFile>>) -> Result<Vec<GameFile>, Packag
 
 /// Adds the discs that the list `name` gives to `claimed`: they are not games of their
 /// own. False when it lists no disc, such as a list of music, which is no game either.
-pub(crate) fn claim(name: &str, folder: &mut dyn Folder, claimed: &mut HashSet<At>) -> bool {
+pub fn claim(name: &str, folder: &mut dyn Folder, claimed: &mut HashSet<At>) -> bool {
     // A list that cannot be read is refused with its reason once examined.
     let Ok(discs) = listed(name, folder) else {
         return true;
@@ -170,7 +170,7 @@ fn listed(name: &str, folder: &mut dyn Folder) -> Result<Vec<String>, PackageErr
 
 /// The numbers of the discs of a game whose engine opens `content`; none unless it is a
 /// list, which the import wrote.
-pub(crate) fn numbers(content: &Path) -> io::Result<Vec<u32>> {
+pub fn numbers(content: &Path) -> io::Result<Vec<u32>> {
     if content.extension().is_none_or(|it| it != LIST_EXTENSION) {
         return Ok(Vec::new());
     }
@@ -186,7 +186,7 @@ pub(crate) fn numbers(content: &Path) -> io::Result<Vec<u32>> {
 
 /// Discs of one folder whose names make them one game.
 #[derive(PartialEq, Eq, Debug)]
-pub(crate) struct Set {
+pub struct Set {
     /// The name they share, lowercase, with their folder and extension.
     pub name: String,
     /// Which of the names given they are, in the order of the discs.
@@ -194,7 +194,7 @@ pub(crate) struct Set {
 }
 
 /// The sets among the disc files `names`, whose folders are written with `/`.
-pub(crate) fn sets(names: &[&str]) -> Vec<Set> {
+pub fn sets(names: &[&str]) -> Vec<Set> {
     let mut sets: HashMap<String, Vec<(u32, usize)>> = HashMap::new();
     for (index, name) in names.iter().enumerate() {
         if let Some((shared, number)) = numbered(name) {

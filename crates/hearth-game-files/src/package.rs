@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use hearth_games::{SystemId, TITLE_LIMIT};
+use hearth_game::{SystemId, TITLE_LIMIT};
 use serde::Deserialize;
 use zip::ZipArchive;
 use zip::read::{ArchiveOffset, Config};
@@ -21,6 +21,7 @@ use crate::cover::{ArtFormat, COVER_LIMIT, Cover, Images};
 use crate::files::{At, Found, Names};
 use crate::format::{self, FileType};
 use crate::title;
+use crate::windows;
 
 /// Name of the manifest inside a package.
 const MANIFEST: &str = "hearth.toml";
@@ -42,11 +43,11 @@ const COMMENT_LIMIT: u64 = 1024 * 1024;
 /// Most end records searched; an archive has one, and its comment may hold another.
 const END_RECORD_LIMIT: usize = 4;
 
-pub(crate) type Archive = ZipArchive<File>;
+pub type Archive = ZipArchive<File>;
 
 /// Why a package or archive cannot be imported; each maps to a reason shown to the player.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, thiserror::Error)]
-pub(crate) enum PackageError {
+pub enum PackageError {
     /// The archive or its manifest is malformed, truncated or fails its checksums.
     #[error("damaged package")]
     Damaged,
@@ -71,21 +72,24 @@ struct Manifest {
     title: String,
     system: String,
     game: String,
+    folder: Option<String>,
     cover: Option<String>,
 }
 
 /// What a package's manifest declares, checked against its entries.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Package {
+pub struct Package {
     pub title: String,
     pub system: SystemId,
     pub game: Entry,
+    /// The folder in the package that holds all of a Windows game, `game` included.
+    pub folder: Option<String>,
     pub cover: Option<Cover>,
 }
 
 /// A game file inside an archive.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub index: usize,
     /// The entry's name, as written in the archive.
     pub name: String,
@@ -95,7 +99,7 @@ pub(crate) struct Entry {
 }
 
 /// Opens a ZIP archive, refusing one whose central directory is too large to hold.
-pub(crate) fn open(path: &Path) -> Result<Archive, PackageError> {
+pub fn open(path: &Path) -> Result<Archive, PackageError> {
     let mut file = File::open(path).map_err(from_io)?;
     check_central_directory(&mut file)?;
     // A known offset makes the reader use the ZIP64 record the locator names, the one
@@ -108,10 +112,7 @@ pub(crate) fn open(path: &Path) -> Result<Archive, PackageError> {
 }
 
 /// Reads and checks a package's manifest. `systems` are the systems this console runs.
-pub(crate) fn read_package(
-    archive: &mut Archive,
-    systems: &[SystemId],
-) -> Result<Package, PackageError> {
+pub fn read_package(archive: &mut Archive, systems: &[SystemId]) -> Result<Package, PackageError> {
     let text = {
         let entry = archive.by_name(MANIFEST).map_err(from_zip)?;
         if entry.size() > MANIFEST_LIMIT {
@@ -153,8 +154,14 @@ pub(crate) fn read_package(
     let index = archive
         .index_for_name(&manifest.game)
         .ok_or(PackageError::Damaged)?;
-    let game = entry(archive, index)?;
-    if !game.kind.may_be_for(&[system]) {
+    let kind = match (system, &manifest.folder) {
+        (SystemId::Pc, Some(_)) => windows::program_type(&manifest.game),
+        (SystemId::Pc, None) | (_, Some(_)) => return Err(PackageError::Damaged),
+        _ => format::file_type(&manifest.game),
+    }
+    .ok_or(PackageError::NotRecognised)?;
+    let game = entry(archive, index, kind)?;
+    if !kind.may_be_for(&[system]) {
         return Err(PackageError::NotRecognised);
     }
     let cover = match manifest.cover {
@@ -178,6 +185,7 @@ pub(crate) fn read_package(
         title,
         system,
         game,
+        folder: manifest.folder,
         cover,
     })
 }
@@ -186,10 +194,7 @@ pub(crate) fn read_package(
 /// holds. Entries under a system folder (`__MACOSX/`, hidden folders) or with a system name
 /// are skipped, as on the drive itself. Also whether the drive gave every entry: one that
 /// it failed to read is left out.
-pub(crate) fn games(
-    archive: &mut Archive,
-    systems: &[SystemId],
-) -> (Vec<Entry>, Images<usize>, bool) {
+pub fn games(archive: &mut Archive, systems: &[SystemId]) -> (Vec<Entry>, Images<usize>, bool) {
     let mut images = Images::default();
     let mut read = true;
     let mut games = Vec::new();
@@ -225,7 +230,7 @@ pub(crate) fn games(
 
 /// Every file of an archive by its name with `/` as separator, for the games that need
 /// others beside them.
-pub(crate) fn names(archive: &mut Archive) -> Result<Names<usize>, PackageError> {
+pub fn names(archive: &mut Archive) -> Result<Names<usize>, PackageError> {
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let file = match archive.by_index_raw(index).map_err(from_zip) {
@@ -243,7 +248,7 @@ pub(crate) fn names(archive: &mut Archive) -> Result<Names<usize>, PackageError>
 }
 
 /// The entry at `index`, if it can be read, as its archive declares it.
-pub(crate) fn found(archive: &mut Archive, index: usize) -> Result<Found, PackageError> {
+pub fn found(archive: &mut Archive, index: usize) -> Result<Found, PackageError> {
     let file = archive.by_index_raw(index).map_err(from_zip)?;
     check_readable(&file)?;
     Ok(Found {
@@ -254,16 +259,15 @@ pub(crate) fn found(archive: &mut Archive, index: usize) -> Result<Found, Packag
 }
 
 /// Whether the archive holds a package manifest.
-pub(crate) fn is_package(archive: &Archive) -> bool {
+pub fn is_package(archive: &Archive) -> bool {
     archive.index_for_name(MANIFEST).is_some()
 }
 
-/// The game file at `index`: a readable file entry whose name is a game file's.
-fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
+/// The game file at `index`, a readable file entry, which is of the type `kind`.
+fn entry(archive: &mut Archive, index: usize, kind: FileType) -> Result<Entry, PackageError> {
     let file = archive.by_index_raw(index).map_err(from_zip)?;
     check_readable(&file)?;
     let name = file.name().map_err(from_zip)?.into_owned();
-    let kind = format::file_type(&name).ok_or(PackageError::NotRecognised)?;
     Ok(Entry {
         index,
         kind,
@@ -274,7 +278,7 @@ fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
 
 /// Refuses directories, encrypted entries and compression methods other than store and
 /// deflate.
-pub(crate) fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), PackageError> {
+pub fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), PackageError> {
     use zip::CompressionMethod::{Deflated, Stored};
     if !file.is_file() {
         return Err(PackageError::Damaged);
@@ -285,7 +289,7 @@ pub(crate) fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn from_zip(error: ZipError) -> PackageError {
+pub fn from_zip(error: ZipError) -> PackageError {
     match error {
         ZipError::Io(error) => from_io(error),
         ZipError::UnsupportedArchive(_) => PackageError::NotRecognised,
@@ -295,7 +299,7 @@ pub(crate) fn from_zip(error: ZipError) -> PackageError {
 
 /// A read error of the drive comes from the operating system. The ZIP reader makes the
 /// others itself, from what the archive holds, and may seek where no file reaches.
-pub(crate) fn from_io(error: io::Error) -> PackageError {
+pub fn from_io(error: io::Error) -> PackageError {
     match error.raw_os_error() {
         Some(_) if error.kind() != io::ErrorKind::InvalidInput => PackageError::Unreadable,
         _ => PackageError::Damaged,

@@ -9,9 +9,8 @@ use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 
 use crate::games::{AbandonedUnit, Error, Games, Result, absolute_utf8};
-use crate::manifest::InstallerKind;
 use crate::unit::{InstallationPlan, Termination, UnitName, address_families, installer_path};
-use crate::{Engine, Exit, SystemId};
+use crate::{Engine, Exit, InstallerKind, SystemId};
 
 /// Exit status of an engine whose installer failed or waits for an answer, or whose program
 /// refused the player's files.

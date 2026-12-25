@@ -1,10 +1,8 @@
 //! Ending a scan or an import from another thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-
-use crate::library::lock;
 
 /// Why a scan or an import ended early.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,7 +15,7 @@ pub enum Interruption {
 
 /// How long a scan or an import that failed to read the drive waits to be told that the
 /// drive went: the kernel fails the reads before udisks2 reports the removal.
-pub(crate) const REMOVAL_REPORTED_WITHIN: Duration = Duration::from_secs(2);
+pub const REMOVAL_REPORTED_WITHIN: Duration = Duration::from_secs(2);
 
 /// Shared between the thread running a scan or an import and the shell, which sets it.
 /// The first interruption set is kept: a stop after a removal is still a removal.
@@ -49,12 +47,12 @@ impl Interrupt {
     }
 
     /// Whether the player stopped it, for work that needs the drive no longer.
-    pub(crate) fn is_stopped(&self) -> bool {
+    pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Relaxed)
     }
 
     /// Waits at most `limit` for an interruption.
-    pub(crate) fn wait(&self, limit: Duration) -> Option<Interruption> {
+    pub fn wait(&self, limit: Duration) -> Option<Interruption> {
         let interruption = lock(&self.interruption);
         let (interruption, _) = self
             .set
@@ -67,6 +65,10 @@ impl Interrupt {
         lock(&self.interruption).get_or_insert(interruption);
         self.set.notify_all();
     }
+}
+
+fn lock(interruption: &Mutex<Option<Interruption>>) -> MutexGuard<'_, Option<Interruption>> {
+    interruption.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

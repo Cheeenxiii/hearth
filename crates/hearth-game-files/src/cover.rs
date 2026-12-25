@@ -15,17 +15,17 @@ use crate::format;
 use crate::package::{Archive, PackageError};
 
 /// Largest cover image accepted, in bytes.
-pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
+pub const COVER_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// Longest side of a cover accepted, in pixels.
-pub(crate) const SIDE_LIMIT: u32 = 4096;
+pub const SIDE_LIMIT: u32 = 4096;
 
 /// Most scans of a JPEG cover accepted. A decoder passes over the whole image for each
 /// scan, which can take a few bytes of the file; progressive encoders write about ten.
 const SCAN_LIMIT: usize = 100;
 
 /// The extension of a cover that is being copied, in place of that of its format.
-pub(crate) const PARTIAL_COVER: &str = "partial";
+pub const PARTIAL_COVER: &str = "partial";
 
 /// Image formats of covers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,7 +35,7 @@ pub enum ArtFormat {
 }
 
 impl ArtFormat {
-    pub(crate) fn of_name(name: &str) -> Option<Self> {
+    pub fn of_name(name: &str) -> Option<Self> {
         match format::extension_of(name)?.as_str() {
             "png" => Some(Self::Png),
             "jpg" | "jpeg" => Some(Self::Jpeg),
@@ -44,12 +44,12 @@ impl ArtFormat {
     }
 
     /// The format of the cover at `path`, by its name.
-    pub(crate) fn of_path(path: &Path) -> Option<Self> {
+    pub fn of_path(path: &Path) -> Option<Self> {
         Self::of_name(path.file_name()?.to_str()?)
     }
 
     /// The format stored under `extension` by [`ArtFormat::extension`].
-    pub(crate) fn of_extension(extension: &str) -> Option<Self> {
+    pub fn of_extension(extension: &str) -> Option<Self> {
         match extension {
             "png" => Some(Self::Png),
             "jpg" => Some(Self::Jpeg),
@@ -57,7 +57,7 @@ impl ArtFormat {
         }
     }
 
-    pub(crate) fn extension(self) -> &'static str {
+    pub fn extension(self) -> &'static str {
         match self {
             Self::Png => "png",
             Self::Jpeg => "jpg",
@@ -65,13 +65,13 @@ impl ArtFormat {
     }
 
     /// The name of a cover of this format in the directory of its game.
-    pub(crate) fn file_name(self) -> String {
+    pub fn file_name(self) -> String {
         format!("cover.{}", self.extension())
     }
 
     /// Whether `bytes` are a still image of this format, no side of which is zero or
     /// over [`SIDE_LIMIT`].
-    pub(crate) fn accepts(self, bytes: &[u8]) -> bool {
+    pub fn accepts(self, bytes: &[u8]) -> bool {
         let size = match self {
             Self::Png => png_size(bytes),
             Self::Jpeg => jpeg_size(bytes),
@@ -152,7 +152,7 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// Where a candidate's cover is, and its format.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Cover {
+pub struct Cover {
     pub at: At,
     pub art: ArtFormat,
     /// Named by the candidate's package, so a cover that fails damages the package.
@@ -164,7 +164,7 @@ impl Cover {
     /// `archive`, the archive at `source` when the caller has it open, or else from the
     /// archive opened here. A cover that fails the checks of [`ArtFormat::accepts`] is
     /// damaged.
-    pub(crate) fn read(
+    pub fn read(
         &self,
         source: &Path,
         archive: Option<&mut Archive>,
@@ -182,7 +182,7 @@ impl Cover {
 /// share a name (`Zelda.png` and `zelda.jpg`), a PNG is preferred, then the name that
 /// sorts first, so the choice does not depend on the order of the folder. The choice is
 /// by name alone: an image that fails its checks when read is not replaced by another.
-pub(crate) struct Images<T>(HashMap<String, Image<T>>);
+pub struct Images<T>(HashMap<String, Image<T>>);
 
 struct Image<T> {
     name: String,
@@ -206,7 +206,7 @@ impl<T> Default for Images<T> {
 impl<T> Images<T> {
     /// Adds `name` if it is named as a PNG or JPEG image. Its size is checked when it is
     /// read.
-    pub(crate) fn add(&mut self, name: &str, at: T) {
+    pub fn add(&mut self, name: &str, at: T) {
         let Some(art) = ArtFormat::of_name(name) else {
             return;
         };
@@ -228,12 +228,12 @@ impl<T> Images<T> {
     }
 
     /// The image sharing the name of the file `name`, and its format.
-    pub(crate) fn beside(&self, name: &str) -> Option<(&T, ArtFormat)> {
+    pub fn beside(&self, name: &str) -> Option<(&T, ArtFormat)> {
         self.0.get(&key(name)).map(|image| (&image.at, image.art))
     }
 
     /// The image with the name of the folder `name` beside it, and its format.
-    pub(crate) fn beside_folder(&self, name: &str) -> Option<(&T, ArtFormat)> {
+    pub fn beside_folder(&self, name: &str) -> Option<(&T, ArtFormat)> {
         self.0
             .get(&name.to_lowercase())
             .map(|image| (&image.at, image.art))

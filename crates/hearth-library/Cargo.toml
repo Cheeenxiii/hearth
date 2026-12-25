@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 chd = { version = "0.4", default-features = false, features = ["std", "cd_full", "verify_block_crc"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hearth-game-files = { path = "../hearth-game-files" }
 hearth-games = { path = "../hearth-games" }
 hearth-recipe = { path = "../hearth-recipe" }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }

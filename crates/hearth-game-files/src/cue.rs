@@ -12,7 +12,7 @@ const SHEET_LIMIT: u64 = 64 * 1024;
 const TRACK_LIMIT: usize = 99;
 
 /// The sheet at `path` in `folder` and the files it names, in its order.
-pub(crate) fn files(path: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
+pub fn files(path: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
     let sheet = files::locate(folder, path)?;
     if sheet.size > SHEET_LIMIT {
         return Err(PackageError::NotRecognised);
@@ -43,7 +43,7 @@ pub(crate) fn files(path: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>
 }
 
 /// The path of the file that the sheet at `path` names `track`.
-pub(crate) fn beside(path: &str, track: &str) -> String {
+pub fn beside(path: &str, track: &str) -> String {
     let folder = &path[..path.len() - format::base_name(path).len()];
     format!("{folder}{track}")
 }
@@ -64,7 +64,7 @@ fn tracks(sheet: &str) -> Vec<&str> {
 
 /// The first track of a disc, when it holds data.
 #[derive(PartialEq, Eq, Debug)]
-pub(crate) struct DataTrack {
+pub struct DataTrack {
     /// Its file, as the sheet names it.
     pub file: String,
     /// The bytes a sector takes there.
@@ -75,7 +75,7 @@ pub(crate) struct DataTrack {
 
 /// The first track of the disc of `sheet`, or `None` when it is music, or data stored in a
 /// way that Hearth does not know.
-pub(crate) fn data_track(
+pub fn data_track(
     sheet: &Found,
     folder: &mut dyn Folder,
 ) -> Result<Option<DataTrack>, PackageError> {

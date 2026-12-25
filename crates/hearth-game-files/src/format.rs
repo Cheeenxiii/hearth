@@ -1,6 +1,6 @@
 //! The game files Hearth recognises, by system.
 
-use hearth_games::SystemId;
+use hearth_game::SystemId;
 
 use crate::disc::Image;
 use crate::discs;
@@ -34,14 +34,14 @@ const TYPES: &[FileType] = &[
 
 /// A type of game file, by its extension.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct FileType {
+pub struct FileType {
     extension: &'static str,
     pub system: System,
 }
 
 /// What says the system of a game file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum System {
+pub enum System {
     /// Its extension.
     Of(SystemId),
     /// Its extension, for the Nintendo 3DS. Its headers say whether its console's keys
@@ -54,7 +54,7 @@ pub(crate) enum System {
 }
 
 impl FileType {
-    const fn of(extension: &'static str, system: SystemId) -> Self {
+    pub const fn of(extension: &'static str, system: SystemId) -> Self {
         Self {
             extension,
             system: System::Of(system),
@@ -76,7 +76,7 @@ impl FileType {
     }
 
     /// Whether such a file may hold a game for one of `systems`.
-    pub(crate) fn may_be_for(self, systems: &[SystemId]) -> bool {
+    pub fn may_be_for(self, systems: &[SystemId]) -> bool {
         match self.system {
             System::Of(system) => systems.contains(&system),
             System::N3dsTitle => systems.contains(&SystemId::N3ds),
@@ -85,7 +85,7 @@ impl FileType {
         }
     }
 
-    pub(crate) fn format(self, system: SystemId) -> GameFormat {
+    pub fn format(self, system: SystemId) -> GameFormat {
         GameFormat {
             system,
             extension: self.extension,
@@ -97,18 +97,18 @@ impl FileType {
 pub const PACKAGE_EXTENSION: &str = "hearth";
 
 /// Extension of ZIP archives, whose game files are imported like raw files.
-pub(crate) const ZIP_EXTENSION: &str = "zip";
+pub const ZIP_EXTENSION: &str = "zip";
 
 /// A recognised game file: its system and its extension as written in the table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct GameFormat {
+pub struct GameFormat {
     pub system: SystemId,
     pub extension: &'static str,
 }
 
 impl GameFormat {
     /// A set of discs, whose entry file is their list.
-    pub(crate) const SET: Self = Self {
+    pub const SET: Self = Self {
         system: discs::SYSTEM,
         extension: discs::LIST_EXTENSION,
     };
@@ -116,7 +116,7 @@ impl GameFormat {
 
 /// The type of a game file from its name (a file name, or a ZIP entry name with `/` or
 /// `\` separators), whatever the case of its extension.
-pub(crate) fn file_type(name: &str) -> Option<FileType> {
+pub fn file_type(name: &str) -> Option<FileType> {
     let extension = extension_of(name)?;
     TYPES
         .iter()
@@ -128,7 +128,7 @@ pub(crate) fn file_type(name: &str) -> Option<FileType> {
 /// system data rather than the player's: hidden entries (including the `._` metadata
 /// files macOS writes beside every file on FAT and exFAT, and its `__MACOSX` folder in
 /// archives) and the recycle bin and volume data of Windows.
-pub(crate) fn is_system_entry(name: &str) -> bool {
+pub fn is_system_entry(name: &str) -> bool {
     name.starts_with('.')
         || ["__MACOSX", "$RECYCLE.BIN", "System Volume Information"]
             .iter()
@@ -136,12 +136,12 @@ pub(crate) fn is_system_entry(name: &str) -> bool {
 }
 
 /// The last component of a file or entry name.
-pub(crate) fn base_name(name: &str) -> &str {
+pub fn base_name(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
 /// The base name without its extension.
-pub(crate) fn stem(name: &str) -> &str {
+pub fn stem(name: &str) -> &str {
     let base = base_name(name);
     match base.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
@@ -150,7 +150,7 @@ pub(crate) fn stem(name: &str) -> &str {
 }
 
 /// The lowercase extension of a file or entry name.
-pub(crate) fn extension_of(name: &str) -> Option<String> {
+pub fn extension_of(name: &str) -> Option<String> {
     let base = base_name(name);
     let (stem, extension) = base.rsplit_once('.')?;
     (!stem.is_empty()).then(|| extension.to_ascii_lowercase())

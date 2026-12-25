@@ -6,7 +6,7 @@
 //! article that catalogs move to the end of the name (`Legend of Zelda, The - A Link to
 //! the Past`) comes back to the front.
 
-use hearth_games::{TITLE_LIMIT, is_bidi_format};
+use hearth_game::{TITLE_LIMIT, is_bidi_format};
 
 /// Articles that catalog names move behind a comma, with the separator that follows
 /// each when it is put back in front.
@@ -32,7 +32,7 @@ const ARTICLES: &[(&str, &str)] = &[
 /// `title` with control characters turned into spaces, without bidirectional formatting
 /// characters (which would reorder the text around it), runs of white space or
 /// characters beyond [`TITLE_LIMIT`].
-pub(crate) fn sanitize(title: &str) -> String {
+pub fn sanitize(title: &str) -> String {
     let words = title
         .chars()
         .filter(|&c| !is_bidi_format(c))
@@ -49,7 +49,7 @@ pub(crate) fn sanitize(title: &str) -> String {
 
 /// The title shown for a game known only by `name`, a file name without its extension
 /// or a catalog name. Falls back to the sanitized name when cleaning leaves nothing.
-pub(crate) fn clean(name: &str) -> String {
+pub fn clean(name: &str) -> String {
     let name = sanitize(name);
     let separated = separate_words(&name);
     let untagged = remove_tags(&separated);
@@ -76,7 +76,7 @@ const INSTALLER_WORDS: &[&str] = &[
 
 /// The title shown for the game that an installer called `name`, without its extension,
 /// installs: without those words and versions, as in `setup_star_quest_1.2_(64bit)`.
-pub(crate) fn of_installer(name: &str) -> String {
+pub fn of_installer(name: &str) -> String {
     let cleaned = clean(name);
     let title = cleaned
         .split_whitespace()

@@ -10,21 +10,21 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hearth_games::SystemId;
+use hearth_game::SystemId;
 use tracing::warn;
 
 use crate::title;
 
-pub(crate) type Sha1 = [u8; 20];
+pub type Sha1 = [u8; 20];
 
 /// The catalogs of a directory, each read on first use.
-pub(crate) struct Catalog {
+pub struct Catalog {
     dir: PathBuf,
     systems: HashMap<SystemId, HashMap<Sha1, String>>,
 }
 
 impl Catalog {
-    pub(crate) fn new(dir: &Path) -> Self {
+    pub fn new(dir: &Path) -> Self {
         Self {
             dir: dir.to_owned(),
             systems: HashMap::new(),
@@ -32,7 +32,7 @@ impl Catalog {
     }
 
     /// The title of the game file of `system` whose SHA-1 is `sha1`, cleaned for display.
-    pub(crate) fn title(&mut self, system: SystemId, sha1: &Sha1) -> Option<String> {
+    pub fn title(&mut self, system: SystemId, sha1: &Sha1) -> Option<String> {
         let dir = &self.dir;
         let names = self
             .systems

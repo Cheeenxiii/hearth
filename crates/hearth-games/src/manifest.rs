@@ -1,12 +1,11 @@
 //! Engine manifests: `/usr/share/hearth/engines/<id>.toml`.
 
 use std::collections::HashMap;
-use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
+use hearth_game::{InstallerKind, SystemId, UnknownSystem};
 use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
@@ -15,81 +14,6 @@ use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
-
-/// A system Hearth runs games for.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum SystemId {
-    Gba,
-    Gb,
-    Gbc,
-    Nes,
-    Snes,
-    Md,
-    Ps1,
-    Nds,
-    N3ds,
-    Psp,
-    /// Windows games.
-    Pc,
-    /// Native games and apps, installed from recipes.
-    Native,
-}
-
-impl SystemId {
-    pub const ALL: [Self; 12] = [
-        Self::Gba,
-        Self::Gb,
-        Self::Gbc,
-        Self::Nes,
-        Self::Snes,
-        Self::Md,
-        Self::Ps1,
-        Self::Nds,
-        Self::N3ds,
-        Self::Psp,
-        Self::Pc,
-        Self::Native,
-    ];
-
-    /// The id used in manifests and in the `{system}` placeholder.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Gba => "gba",
-            Self::Gb => "gb",
-            Self::Gbc => "gbc",
-            Self::Nes => "nes",
-            Self::Snes => "snes",
-            Self::Md => "md",
-            Self::Ps1 => "ps1",
-            Self::Nds => "nds",
-            Self::N3ds => "3ds",
-            Self::Psp => "psp",
-            Self::Pc => "pc",
-            Self::Native => "native",
-        }
-    }
-}
-
-impl fmt::Display for SystemId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
-#[error("unknown system id {0:?}")]
-pub struct UnknownSystem(pub String);
-
-impl FromStr for SystemId {
-    type Err = UnknownSystem;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|system| system.as_str() == s)
-            .ok_or_else(|| UnknownSystem(s.to_owned()))
-    }
-}
 
 /// One argument of an engine's command line.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -157,26 +81,6 @@ impl PrepareArg {
 
 fn is_placeholder(arg: &str) -> bool {
     arg.starts_with('{') && arg.ends_with('}')
-}
-
-/// The tool an installer was made with, which says how to have it install unattended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum InstallerKind {
-    Nsis,
-    InnoSetup,
-    /// A package of Windows Installer.
-    Msi,
-}
-
-impl InstallerKind {
-    /// The value of the `{installer_kind}` placeholder.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Nsis => "nsis",
-            Self::InnoSetup => "inno",
-            Self::Msi => "msi",
-        }
-    }
 }
 
 impl Arg {

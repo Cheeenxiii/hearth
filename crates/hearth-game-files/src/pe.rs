@@ -24,7 +24,7 @@ const MANIFEST_LIMIT: u32 = 1 << 16;
 
 /// The manifest of the program in `file`; `None` for a program without one, or a file that is
 /// no program.
-pub(crate) fn manifest(file: &mut (impl Read + Seek)) -> io::Result<Option<String>> {
+pub fn manifest(file: &mut (impl Read + Seek)) -> io::Result<Option<String>> {
     match Program::open(file).and_then(|program| program.map_or(Ok(None), Program::manifest)) {
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
         manifest => manifest,

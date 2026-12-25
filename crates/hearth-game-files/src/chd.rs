@@ -6,7 +6,6 @@
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::process::{Command, ExitCode, Output, Stdio};
 use std::rc::Rc;
@@ -16,10 +15,10 @@ use chd::Chd;
 use chd::header::Header;
 use chd::map::{CompressionTypeLegacy, CompressionTypeV5, MapEntry};
 use chd::metadata::{KnownMetadata, Metadata, MetadataTag as _};
-use hearth_games::SystemId;
-use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
+use hearth_game::SystemId;
 use tracing::error;
 
+use crate::confinement;
 use crate::disc::{HEADED_SECTOR, RAW_SECTOR, SECTOR, data, identify};
 use crate::interrupt::Interrupt;
 use crate::package::{self, PackageError};
@@ -43,7 +42,7 @@ const POLL: Duration = Duration::from_millis(5);
 
 /// The program that reads CHD files, stopped when `interrupt` is set.
 #[derive(Clone, Copy)]
-pub(crate) struct DiscReader<'a> {
+pub struct DiscReader<'a> {
     pub program: &'a Path,
     pub interrupt: &'a Interrupt,
 }
@@ -51,7 +50,7 @@ pub(crate) struct DiscReader<'a> {
 impl DiscReader<'_> {
     /// The console of the disc in the file at `path`. A program that cannot run, or that is
     /// stopped, has not read the file.
-    pub(crate) fn system(self, path: &Path) -> Result<Option<SystemId>, PackageError> {
+    pub fn system(self, path: &Path) -> Result<Option<SystemId>, PackageError> {
         let file = File::open(path).map_err(package::from_io)?;
         let output = self.run(file).map_err(|error| {
             error!(program = %self.program.display(), %error, "cannot run the reader of discs");
@@ -88,7 +87,10 @@ impl DiscReader<'_> {
 /// The program `hearth-disc`: writes the console of the disc in the CHD file that is its
 /// standard input, or nothing for a disc of none known.
 pub fn read_disc() -> ExitCode {
-    match limit().map_err(package::from_io).and_then(|()| tell()) {
+    match confinement::confine(MEMORY, WORK)
+        .map_err(package::from_io)
+        .and_then(|()| tell())
+    {
         Ok(system) => {
             if let Some(system) = system {
                 print!("{system}");
@@ -103,26 +105,9 @@ pub fn read_disc() -> ExitCode {
     }
 }
 
-/// Bounds what a file can make the process take. Its end is expected, so no core is
-/// dumped.
-fn limit() -> io::Result<()> {
-    for (resource, limit) in [(Resource::As, MEMORY), (Resource::Cpu, WORK)] {
-        let limit = Rlimit {
-            current: Some(limit),
-            maximum: Some(limit),
-        };
-        setrlimit(resource, limit)?;
-    }
-    set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
-    Ok(())
-}
-
 fn tell() -> Result<Option<SystemId>, PackageError> {
-    let file = io::stdin()
-        .as_fd()
-        .try_clone_to_owned()
-        .map_err(package::from_io)?;
-    DiscChd::open(file.into())?.map_or(Ok(None), |mut chd| {
+    let file = confinement::standard_input().map_err(package::from_io)?;
+    DiscChd::open(file)?.map_or(Ok(None), |mut chd| {
         identify(&mut |number| chd.sector(number))
     })
 }

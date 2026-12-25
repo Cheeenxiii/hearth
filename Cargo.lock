@@ -1400,6 +1400,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-game"
+version = "0.0.0"
+dependencies = [
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "hearth-game-files"
+version = "0.0.0"
+dependencies = [
+ "chd",
+ "flate2",
+ "hearth-game",
+ "rustix 1.1.6",
+ "serde",
+ "sha1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "hearth-games"
 version = "0.0.0"
 dependencies = [
@@ -1410,6 +1437,7 @@ dependencies = [
  "clap",
  "futures-util",
  "hearth-engine",
+ "hearth-game",
  "hearth-machine-report",
  "hearth-test-save",
  "rustix 1.1.6",
@@ -1434,6 +1462,7 @@ version = "0.0.0"
 dependencies = [
  "chd",
  "flate2",
+ "hearth-game-files",
  "hearth-games",
  "hearth-recipe",
  "libc",
