@@ -40,10 +40,11 @@ done
 tools/mkimage -f auto -A arm64 -O linux -T kernel -C none -a 0 -e 0 -n U-Boot \
     -d u-boot-nodtb.bin "$@" "$work/u-boot.fit"
 
+cd "$work/vboot"
+# Its warnings are errors by default, and it calls functions that OpenSSL 3 deprecates.
+make --jobs "$(nproc)" USE_FLASHROM=0 WERROR= futil
 # The keys are public: in developer mode, the only one that starts Hearth, the
 # firmware accepts any.
-cd "$work/vboot"
-make --jobs "$(nproc)" USE_FLASHROM=0 futil
 keys=tests/devkeys
 kernel="$work/chromebook.kernel"
 echo > "$work/command-line"
