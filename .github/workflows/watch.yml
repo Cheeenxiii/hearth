@@ -1,0 +1,57 @@
+# What Hearth is made of ages without it: once a week, the parts that have a newer version, in one
+# issue (ADR 0072). Nothing is updated.
+name: Watch
+
+on:
+  schedule:
+    - cron: "33 0 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: watch
+
+jobs:
+  parts:
+    name: Newer versions of the parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Compare the parts
+        id: watch
+        run: cargo xtask parts watch | tee "$RUNNER_TEMP/report.md"
+        shell: bash
+      - name: Write the report in the issue
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          COMPARED: ${{ steps.watch.outcome == 'success' }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Parts with a newer version
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          if [ "$COMPARED" != true ]; then
+            printf '## Could not be compared\n\n- Every part: %s fails.\n' "$RUN" > "$report"
+          fi
+          issue=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' \
+            --jq 'map(select(.title == env.TITLE)) | first | .number // empty')
+          if ! grep --quiet --extended-regexp '^## (A newer version exists|Could not be compared)$' "$report"; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "$RUN finds no newer version."
+            fi
+          elif [ -z "$issue" ]; then
+            gh issue create --title "$TITLE" --body-file "$report"
+          elif [ "$(gh api "repos/$GH_REPO/issues/$issue" --jq .body)" != "$(cat "$report")" ]; then
+            gh issue edit "$issue" --body-file "$report"
+            # An edit alone notifies nobody.
+            gh issue comment "$issue" --body "$RUN changed the report above."
+          fi

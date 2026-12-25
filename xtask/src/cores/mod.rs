@@ -15,6 +15,7 @@ use hearth_games::{Engine, SystemId};
 
 use crate::repo_root;
 use recipe::Recipe;
+pub use recipe::is_full_commit;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -31,7 +32,7 @@ enum Command {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let cores = Core::load_all(&repo_root().join("cores"))?;
+    let cores = all(&repo_root())?;
     match &args.command {
         Command::Check => {
             let annotate = std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true");
@@ -56,13 +57,18 @@ pub fn run(args: &Args) -> Result<()> {
     }
 }
 
+/// Every core of the repository at `root`, checked, sorted by name.
+pub fn all(root: &Path) -> Result<Vec<Core>> {
+    Core::load_all(&root.join("cores"))
+}
+
 /// A core: its directory under `cores/`, its recipe, its patches, its engine
 /// manifest and its list of multitap games.
-struct Core {
-    name: String,
-    recipe: Recipe,
+pub struct Core {
+    pub name: String,
+    pub recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
-    patches: Vec<PathBuf>,
+    pub patches: Vec<PathBuf>,
     /// The files of `licenses/`: licence texts that the source leaves out.
     licenses: Vec<PathBuf>,
     /// Text of `recipe.toml`.
@@ -135,7 +141,7 @@ fn files(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// The patches of `dir`, sorted by name; none when it does not exist.
-fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+pub fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
     let patches = files(dir)?;
     for path in &patches {
         ensure!(
