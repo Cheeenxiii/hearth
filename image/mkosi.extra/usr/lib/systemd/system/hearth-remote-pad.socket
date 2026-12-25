@@ -1,0 +1,9 @@
+[Unit]
+Description=Controllers of other devices (protocols/remote-pad.md)
+
+[Socket]
+ListenSequentialPacket=/run/hearth-remote-pad
+# The session, which receives them from the network. Games and apps have no /run.
+SocketUser=hearth
+SocketMode=0600
+RemoveOnStop=yes

@@ -1,0 +1,53 @@
+[Unit]
+Description=Make gamepads of the controllers of other devices
+Requires=hearth-remote-pad.socket
+After=hearth-remote-pad.socket
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/hearth-remote-pad
+# One gamepad each. Whoever opens /dev/uinput types anywhere on the console, so
+# only the service manager does: the program gets these files, which it can make
+# gamepads of, and has no way to open another one.
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+OpenFile=/dev/uinput
+# The files are opened from the control group of the service.
+DeviceAllow=/dev/uinput rw
+PrivateDevices=yes
+
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+IPAddressDeny=any
+LockPersonality=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+PrivateUsers=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+KeyringMode=private
+MemoryMax=16M
+MemorySwapMax=0
+# The program is one; the service manager needs another to set PrivateUsers= up.
+TasksMax=2

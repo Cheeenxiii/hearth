@@ -1,0 +1,19 @@
+feat(manager): take the controllers of other devices
+
+InputPlumber leaves alone the input devices that programs create, but for
+those with a known name. Add the names of the gamepads that Hearth makes of
+the controllers of other devices.
+
+diff --git a/src/input/manager.rs b/src/input/manager.rs
+index a42019b..1fb290c 100644
+--- a/src/input/manager.rs
++++ b/src/input/manager.rs
+@@ -56,6 +56,8 @@ const UDEV_INIT_MAX_RECHECKS: u32 = 30;
+ /// Sysnames prefixes that udev never initializes, dropped without recheck
+ const UDEVS_SKIP_RECHECK: &[&str] = &["trigger"];
+ const VIRT_DEVICE_WHITELIST: &[&str] = &[
++    "Hearth remote controller",
++    "Hearth guest controller",
+     "Sunshine PS5 (virtual) pad",
+     "Sunshine X-Box One (virtual) pad",
+     "Sunshine gamepad (virtual) motion sensors",

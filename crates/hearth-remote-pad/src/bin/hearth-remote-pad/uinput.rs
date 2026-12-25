@@ -64,10 +64,10 @@ const READ_MAX: usize = 16;
 /// The name of the gamepads of `kind`. InputPlumber takes a device that a
 /// program made only under one of these names, and tells the compositor whose
 /// it is by the configuration that names it.
-fn name(kind: Kind) -> &'static [u8] {
+fn name(kind: Kind) -> &'static str {
     match kind {
-        Kind::Remote => b"Hearth remote controller",
-        Kind::Guest => b"Hearth guest controller",
+        Kind::Remote => "Hearth remote controller",
+        Kind::Guest => "Hearth guest controller",
     }
 }
 
@@ -131,8 +131,8 @@ impl Uinput {
             name: [0; libc::UINPUT_MAX_NAME_SIZE],
             ff_effects_max: EFFECTS as u32,
         };
-        for (to, from) in setup.name.iter_mut().zip(name(kind)) {
-            *to = *from as c_char;
+        for (to, from) in setup.name.iter_mut().zip(name(kind).bytes()) {
+            *to = from as c_char;
         }
         // SAFETY: `UI_DEV_SETUP` reads a `uinput_setup`.
         Ok(unsafe { ioctl(&self.file, Setter::<UI_DEV_SETUP, _>::new(setup)) }?)
@@ -341,5 +341,52 @@ impl Gamepad for Uinput {
 
     fn destroy(&mut self) -> io::Result<()> {
         self.command::<UI_DEV_DESTROY>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file of the image.
+    macro_rules! image {
+        ($path:literal) => {
+            include_str!(concat!("../../../../../image/", $path))
+        };
+    }
+
+    #[test]
+    fn the_image_knows_the_gamepads_by_their_names_and_products() {
+        let patch = image!(
+            "inputplumber/patches/0013-feat-manager-take-the-controllers-of-other-devices.patch"
+        );
+        let rules = image!("mkosi.extra/usr/lib/udev/rules.d/72-hearth-controllers.rules");
+        for (kind, configuration) in [
+            (
+                Kind::Remote,
+                image!("mkosi.extra/usr/share/inputplumber/devices/40-hearth-remote.yaml"),
+            ),
+            (
+                Kind::Guest,
+                image!("mkosi.extra/usr/share/inputplumber/devices/40-hearth-guest.yaml"),
+            ),
+        ] {
+            let name = name(kind);
+            assert!(patch.contains(&format!("+    \"{name}\",\n")), "{name}");
+            assert!(rules.contains(name), "{name}");
+            assert!(configuration.contains(&format!("      name: {name}\n")));
+        }
+        let labels = image!("mkosi.extra/usr/lib/udev/hwdb.d/70-hearth-button-labels.hwdb");
+        for (known, value) in [
+            (Labels::Xbox, "xbox"),
+            (Labels::PlayStation, "playstation"),
+            (Labels::Nintendo, "nintendo"),
+        ] {
+            let entry = format!(
+                "input:b{BUS_VIRTUAL:04X}v0000p{:04X}*\n HEARTH_BUTTON_LABELS={value}\n",
+                product(known)
+            );
+            assert!(labels.contains(&entry), "{entry}");
+        }
     }
 }

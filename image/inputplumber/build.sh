@@ -3,8 +3,8 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches. 0006 and 0008 are Hearth's own, and 0009 says when it goes; the
-# others are dropped once an upstream release includes them:
+# Patches. 0006, 0008 and 0013 are Hearth's own, and 0009 says when it goes;
+# the others are dropped once an upstream release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
 #   gamepad.
@@ -37,6 +37,9 @@
 #   report until it moves.
 # - 0012: a controller whose failed read comes before udev's removal keeps its
 #   virtual gamepad once unplugged, and the console never learns that it went.
+# - 0013: the gamepads that hearth-remote-pad makes of the controllers of other
+#   devices are taken like physical controllers, though a program makes them
+#   (protocols/remote-pad.md).
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

@@ -1,0 +1,18 @@
+# A controller of a player of another console who joined the game.
+# hearth-remote-pad makes its gamepad (protocols/remote-pad.md), and the compositor
+# knows whose it is by the name of this file's composite device. It has a virtual
+# gamepad only: no mouse and no keyboard.
+version: 1
+kind: CompositeDevice
+name: Hearth guest controller
+matches: []
+maximum_sources: 1
+source_devices:
+  - group: gamepad
+    evdev:
+      name: Hearth guest controller
+      vendor_id: "0000"
+      product_id: "000[013]"
+      handler: event*
+target_devices:
+  - xb360

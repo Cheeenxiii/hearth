@@ -2411,6 +2411,35 @@ fn bytes(value: &OwnedValue) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// A configuration of InputPlumber in the image.
+    macro_rules! configuration {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../../image/mkosi.extra/usr/share/inputplumber/devices/",
+                $name
+            ))
+        };
+    }
+
+    #[test]
+    fn the_image_names_the_controllers_of_other_devices() {
+        for (configuration, name) in [
+            (configuration!("40-hearth-remote.yaml"), REMOTE_CONTROLLER),
+            (
+                configuration!("40-hearth-remote-playstation.yaml"),
+                REMOTE_CONTROLLER,
+            ),
+            (configuration!("40-hearth-guest.yaml"), GUEST_CONTROLLER),
+            (
+                configuration!("40-hearth-guest-playstation.yaml"),
+                GUEST_CONTROLLER,
+            ),
+        ] {
+            let named = format!("name: {name}");
+            assert!(configuration.lines().any(|line| line == named), "{name}");
+        }
+    }
+
     #[test]
     fn the_focus_decides_the_mode_of_a_controller_not_under_test() {
         assert_eq!(mode_for(ControllerFocus::Game, false), MODE_PASS);
