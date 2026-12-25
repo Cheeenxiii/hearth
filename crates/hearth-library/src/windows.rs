@@ -136,6 +136,16 @@ fn keeps_programs(folder: &str) -> bool {
         || PLATFORM_FOLDERS.iter().any(|start| name.starts_with(start))
 }
 
+/// The folder `path`, or the one above it that it only keeps the programs of.
+pub(crate) fn above_programs(mut path: &str) -> &str {
+    while let Some((above, name)) = path.rsplit_once('/')
+        && keeps_programs(name)
+    {
+        path = above;
+    }
+    path
+}
+
 /// Adds the programs of the folder `dir`, at `below` in the game's. What cannot be read is
 /// passed over, and fails the search at its end.
 fn find_programs(
@@ -220,7 +230,7 @@ fn has_word_ending(stem: &str, ends: &[&str]) -> bool {
 }
 
 /// The words of a name, lowercase, as in `StarQuest-setup_x64`.
-fn words(name: &str) -> Vec<String> {
+pub(crate) fn words(name: &str) -> Vec<String> {
     let mut spaced = String::new();
     let mut after_small = false;
     for c in name.chars() {

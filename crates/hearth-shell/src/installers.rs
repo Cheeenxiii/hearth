@@ -114,6 +114,7 @@ fn installation<'a>(engine: &'a Engine, run: InstallerRun<'a>) -> Installation<'
         installer: run.installer,
         files: run.files,
         staging_dir: run.staging_dir,
+        content_dir: run.content_dir,
     }
 }
 
