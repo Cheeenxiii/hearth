@@ -48,6 +48,8 @@ jobs:
           TARGET_CC: musl-gcc
         run: cargo build --release --locked --package hearth-home --target "$TARGET"
       - name: The program needs no library
+        # Named, it has `pipefail`: without it, a readelf that fails would pass.
+        shell: bash
         run: |
           install -D --target-directory="$RUNNER_TEMP/tree/usr/bin" "target/$TARGET/release/hearth-home"
           mkdir "$RUNNER_TEMP/tree/data"
