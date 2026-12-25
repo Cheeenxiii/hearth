@@ -1,0 +1,155 @@
+From 48c962f156a2ed77a22be990cad3563619e12feb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:24:27 +0000
+Subject: [PATCH] drm/sun4i: let the display engine of the H616 be built as
+ modules
+
+The driver of the planes calls the mixer's, and the mixer's calls it: they
+go into one module, as in linux-next. And sun4i-drm calls the two functions
+of the TCON's that stop and start its clocks.
+---
+ drivers/gpu/drm/sun4i/Kconfig         |  8 --------
+ drivers/gpu/drm/sun4i/Makefile        |  4 ++--
+ drivers/gpu/drm/sun4i/sun4i_tcon.c    |  2 ++
+ drivers/gpu/drm/sun4i/sun50i_planes.c |  9 +--------
+ drivers/gpu/drm/sun4i/sun50i_planes.h |  2 ++
+ drivers/gpu/drm/sun4i/sun8i_mixer.c   | 25 ++++++++++++++++++++++++-
+ 6 files changed, 31 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/gpu/drm/sun4i/Kconfig b/drivers/gpu/drm/sun4i/Kconfig
+index 946dd7606..b56ba00aa 100644
+--- a/drivers/gpu/drm/sun4i/Kconfig
++++ b/drivers/gpu/drm/sun4i/Kconfig
+@@ -85,12 +85,4 @@ config DRM_SUN8I_TCON_TOP
+ 	  TCON TOP is responsible for configuring display pipeline for
+ 	  HDMI, TVE and LCD.
+ 
+-config DRM_SUN50I_PLANES
+-	tristate
+-	default DRM_SUN4I if DRM_SUN8I_MIXER!=n
+-	help
+-	  Chose this option if you have an Allwinner Soc with the
+-	  Display Engine 3.3 or newer. Planes are shared resource
+-	  between multiple mixers.
+-
+ endif
+diff --git a/drivers/gpu/drm/sun4i/Makefile b/drivers/gpu/drm/sun4i/Makefile
+index 03f002abe..501e3d867 100644
+--- a/drivers/gpu/drm/sun4i/Makefile
++++ b/drivers/gpu/drm/sun4i/Makefile
+@@ -16,7 +16,8 @@ sun8i-drm-hdmi-y		+= sun8i_hdmi_phy_clk.o
+ 
+ sun8i-mixer-y			+= sun8i_mixer.o sun8i_ui_layer.o \
+ 				   sun8i_vi_layer.o sun8i_ui_scaler.o \
+-				   sun8i_vi_scaler.o sun8i_csc.o
++				   sun8i_vi_scaler.o sun8i_csc.o \
++				   sun50i_planes.o
+ 
+ sun4i-tcon-y			+= sun4i_crtc.o
+ sun4i-tcon-y			+= sun4i_tcon_dclk.o
+@@ -38,4 +39,3 @@ obj-$(CONFIG_DRM_SUN6I_DSI)	+= sun6i_mipi_dsi.o
+ obj-$(CONFIG_DRM_SUN8I_DW_HDMI)	+= sun8i-drm-hdmi.o
+ obj-$(CONFIG_DRM_SUN8I_MIXER)	+= sun8i-mixer.o
+ obj-$(CONFIG_DRM_SUN8I_TCON_TOP) += sun8i_tcon_top.o
+-obj-$(CONFIG_DRM_SUN50I_PLANES)	+= sun50i_planes.o
+diff --git a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+index 45a55e6ca..2c789f07e 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+@@ -837,6 +837,7 @@ void sun4i_tcon_suspend(struct sun4i_tcon *tcon)
+ 	sun4i_tcon_disable_clocks(tcon);
+ 	sun4i_tcon_pm(tcon)->clocks_suspended = true;
+ }
++EXPORT_SYMBOL(sun4i_tcon_suspend);
+ 
+ int sun4i_tcon_resume(struct sun4i_tcon *tcon)
+ {
+@@ -851,6 +852,7 @@ int sun4i_tcon_resume(struct sun4i_tcon *tcon)
+ 	enable_irq(sun4i_tcon_pm(tcon)->irq);
+ 	return 0;
+ }
++EXPORT_SYMBOL(sun4i_tcon_resume);
+ 
+ static int sun4i_tcon_init_clocks(struct device *dev,
+ 				  struct sun4i_tcon *tcon)
+diff --git a/drivers/gpu/drm/sun4i/sun50i_planes.c b/drivers/gpu/drm/sun4i/sun50i_planes.c
+index a99c01122..43c67f0f3 100644
+--- a/drivers/gpu/drm/sun4i/sun50i_planes.c
++++ b/drivers/gpu/drm/sun4i/sun50i_planes.c
+@@ -81,7 +81,6 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
+ 
+ 	return drm_planes;
+ }
+-EXPORT_SYMBOL(sun50i_planes_setup);
+ 
+ static void sun50i_planes_init_mapping(struct sun50i_planes *planes)
+ {
+@@ -189,17 +188,11 @@ const struct of_device_id sun50i_planes_of_table[] = {
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, sun50i_planes_of_table);
+-EXPORT_SYMBOL(sun50i_planes_of_table);
+ 
+-static struct platform_driver sun50i_planes_platform_driver = {
++struct platform_driver sun50i_planes_platform_driver = {
+ 	.probe		= sun50i_planes_probe,
+ 	.driver		= {
+ 		.name		= "sun50i-planes",
+ 		.of_match_table	= sun50i_planes_of_table,
+ 	},
+ };
+-module_platform_driver(sun50i_planes_platform_driver);
+-
+-MODULE_AUTHOR("Jernej Skrabec <jernej.skrabec@gmail.com>");
+-MODULE_DESCRIPTION("Allwinner DE33 planes driver");
+-MODULE_LICENSE("GPL");
+diff --git a/drivers/gpu/drm/sun4i/sun50i_planes.h b/drivers/gpu/drm/sun4i/sun50i_planes.h
+index 446feaeb0..d7eca6822 100644
+--- a/drivers/gpu/drm/sun4i/sun50i_planes.h
++++ b/drivers/gpu/drm/sun4i/sun50i_planes.h
+@@ -40,4 +40,6 @@ struct drm_plane **
+ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
+ 		    unsigned int mixer);
+ 
++extern struct platform_driver sun50i_planes_platform_driver;
++
+ #endif /* _SUN50I_PLANES_H_ */
+diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+index 6b0dd2159..67f5e4c96 100644
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+@@ -1037,7 +1037,30 @@ static struct platform_driver sun8i_mixer_platform_driver = {
+ 		.of_match_table	= sun8i_mixer_of_table,
+ 	},
+ };
+-module_platform_driver(sun8i_mixer_platform_driver);
++
++static int __init sun8i_mixer_module_init(void)
++{
++	int ret;
++
++	ret = platform_driver_register(&sun50i_planes_platform_driver);
++	if (ret)
++		return ret;
++
++	ret = platform_driver_register(&sun8i_mixer_platform_driver);
++	if (ret)
++		platform_driver_unregister(&sun50i_planes_platform_driver);
++
++	return ret;
++}
++
++static void __exit sun8i_mixer_module_exit(void)
++{
++	platform_driver_unregister(&sun8i_mixer_platform_driver);
++	platform_driver_unregister(&sun50i_planes_platform_driver);
++}
++
++module_init(sun8i_mixer_module_init);
++module_exit(sun8i_mixer_module_exit);
+ 
+ MODULE_AUTHOR("Icenowy Zheng <icenowy@aosc.io>");
+ MODULE_DESCRIPTION("Allwinner DE2 Mixer driver");
+-- 
+2.43.0
+

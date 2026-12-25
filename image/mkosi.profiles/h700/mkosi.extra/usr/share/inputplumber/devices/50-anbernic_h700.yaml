@@ -14,8 +14,7 @@ source_devices:
     evdev:
       name: gpio-keys-gamepad
       handler: event*
-    # The device tree names the buttons by position, not by the Xbox labels.
-    capability_map_id: swap_west_north
+    capability_map_id: anbernic_h700
   - group: gamepad
     evdev:
       name: adc-joystick
