@@ -15707,8 +15707,17 @@ fn a_tap_opens_a_tab_of_the_library() -> TestResult {
     console.input(Input::TouchScreen(true));
     let apps = console.shell.library_tabs().len() - 1;
     console.press(Action::Right);
+    console.input(Input::Pressed(Action::Right));
     assert_eq!(console.tap(List::LibraryTabs, apps), []);
+    console.wait(1_000);
     assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
+    console.press(Action::Right);
+    assert_eq!(console.tap(List::LibraryTabs, apps), []);
+    assert_eq!(
+        console.shell.home().library_focus,
+        1,
+        "the open tab keeps its focus"
+    );
     assert_eq!(console.tap(List::Library, 3), [], "past the last app");
     assert_eq!(
         console.tap(List::Library, 1),
