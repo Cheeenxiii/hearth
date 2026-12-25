@@ -57,9 +57,9 @@
 //! - `3`: every gamepad event is intercepted. The volume keys are keyboard
 //!   events, which go to a virtual keyboard this fake does not have.
 //!
-//! Quick reaches the D-Bus target in every mode and changes none while the
-//! device's profile maps the quick button to a D-Bus event, as the image's
-//! default profile does (ADR 0012); it is a gamepad event otherwise. A switch to
+//! Quick and Screenshot reach the D-Bus target in every mode and change none
+//! while the device's profile maps their button to a D-Bus event, as the image's
+//! default profile does (ADR 0012, 0086); they are gamepad events otherwise. A switch to
 //! mode `0` or `1` releases what the D-Bus target reported pressed, and the load
 //! of a profile does not. The target reports changes only, so it does not report
 //! the release that follows again.
@@ -176,10 +176,12 @@ impl Drop for SystemBus {
 
 /// The event of the Guide button, the only one mode `1` intercepts.
 const GUIDE: &str = "ui_guide";
-/// The event of the quick button.
-const QUICK: &str = "ui_quick";
-/// The target of a profile's mapping that makes Quick a D-Bus event.
-const QUICK_TARGET: &str = "- dbus: ui_quick";
+/// The events of the buttons that a profile can map to a D-Bus event, each with
+/// the target of that mapping.
+const MAPPED: [(&str, &str); 2] = [
+    ("ui_quick", "- dbus: ui_quick"),
+    ("ui_screenshot", "- dbus: ui_screenshot"),
+];
 
 /// The intercept mode of a device and every mode written to it.
 #[derive(Default)]
@@ -195,8 +197,11 @@ impl ModeState {
     /// `profile`; applies the switch a Guide press causes in mode `1`.
     fn reports(&mut self, profile: &str, event: &str, value: f64) -> bool {
         let pressed = value != 0.0;
+        let mapped = MAPPED
+            .iter()
+            .any(|&(name, target)| event == name && profile.contains(target));
         let intercepted = match self.current {
-            _ if event == QUICK && profile.contains(QUICK_TARGET) => true,
+            _ if mapped => true,
             1 if event == GUIDE && pressed => {
                 self.current = 3;
                 true
@@ -265,8 +270,8 @@ fn send(
     Ok(reported)
 }
 
-/// The device profile a device starts with: two mappings of the image's default
-/// profile.
+/// The device profile a device starts with: some of the mappings of the image's
+/// default profile.
 pub const DEFAULT_PROFILE: &str = "\
 version: 1
 kind: DeviceProfile
@@ -285,6 +290,18 @@ mapping:
       button: QuickAccess
   target_events:
   - dbus: ui_quick
+- name: QuickAccess2
+  source_event:
+    gamepad:
+      button: QuickAccess2
+  target_events:
+  - dbus: ui_screenshot
+- name: Screenshot
+  source_event:
+    gamepad:
+      button: Screenshot
+  target_events:
+  - dbus: ui_screenshot
 ";
 
 /// A profile loaded into a device.
@@ -1703,27 +1720,35 @@ fn serve_motors(connection: &Connection, index: u32, shared: &Shared) -> anyhow:
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_PROFILE, ModeState, QUICK_TARGET};
+    use super::{DEFAULT_PROFILE, MAPPED, ModeState};
 
-    /// What the image changes in InputPlumber's default profile.
-    const PROFILE_PATCH: &str = include_str!(
-        "../../../image/inputplumber/patches/0006-feat-profiles-send-the-quick-access-button-to-D-Bus-.patch"
-    );
+    /// What the image changes in InputPlumber's default profile, a patch for
+    /// each of the events of [`MAPPED`].
+    const PROFILE_PATCHES: [&str; MAPPED.len()] = [
+        include_str!(
+            "../../../image/inputplumber/patches/0006-feat-profiles-send-the-quick-access-button-to-D-Bus-.patch"
+        ),
+        include_str!(
+            "../../../image/inputplumber/patches/0014-feat-profiles-send-the-screenshot-button-to-D-Bus-ta.patch"
+        ),
+    ];
 
     fn trimmed<'a>(lines: impl Iterator<Item = &'a str>) -> String {
         lines.map(str::trim).collect::<Vec<_>>().join("\n")
     }
 
     #[test]
-    fn the_quick_button_is_mapped_as_in_the_profile_of_the_image() {
-        let added = trimmed(
-            PROFILE_PATCH
-                .lines()
-                .filter(|line| !line.starts_with("+++"))
-                .filter_map(|line| line.strip_prefix('+')),
-        );
-        assert!(added.contains(QUICK_TARGET), "{added}");
-        assert!(trimmed(DEFAULT_PROFILE.lines()).contains(&added), "{added}");
+    fn buttons_are_mapped_as_in_the_profile_of_the_image() {
+        for ((_, target), patch) in MAPPED.into_iter().zip(PROFILE_PATCHES) {
+            let added = trimmed(
+                patch
+                    .lines()
+                    .filter(|line| !line.starts_with("+++"))
+                    .filter_map(|line| line.strip_prefix('+')),
+            );
+            assert!(added.contains(target), "{added}");
+            assert!(trimmed(DEFAULT_PROFILE.lines()).contains(&added), "{added}");
+        }
     }
 
     #[test]
@@ -1743,16 +1768,19 @@ mod tests {
         state.write(1);
         assert!(!state.reports(DEFAULT_PROFILE, "ui_accept", 1.0));
         assert!(state.reports(DEFAULT_PROFILE, "ui_quick", 1.0));
+        assert!(state.reports(DEFAULT_PROFILE, "ui_screenshot", 1.0));
         assert!(state.reports(DEFAULT_PROFILE, "ui_guide", 1.0));
-        assert_eq!(state.write(1), ["ui_guide", "ui_quick"]);
+        assert_eq!(state.write(1), ["ui_guide", "ui_quick", "ui_screenshot"]);
     }
 
     #[test]
-    fn quick_goes_to_the_game_under_a_profile_that_does_not_map_it() {
-        let mut state = ModeState::default();
-        state.write(1);
-        assert!(!state.reports("name: Other", "ui_quick", 1.0));
-        state.write(3);
-        assert!(state.reports("name: Other", "ui_quick", 1.0));
+    fn a_button_goes_to_the_game_under_a_profile_that_does_not_map_it() {
+        for (event, _) in MAPPED {
+            let mut state = ModeState::default();
+            state.write(1);
+            assert!(!state.reports("name: Other", event, 1.0));
+            state.write(3);
+            assert!(state.reports("name: Other", event, 1.0));
+        }
     }
 }

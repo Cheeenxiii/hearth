@@ -1,0 +1,234 @@
+fix(sources): report the capture button of Switch and Xbox controllers
+
+- hid-nintendo reports the capture button of the Pro Controller and of the
+  left Joy-Con as BTN_Z (procon_button_mappings and left_joycon_button_mappings
+  in drivers/hid/hid-nintendo.c), which InputPlumber takes for the quick access
+  button. The Switch controllers get a capability map of their own, with the
+  swap of X and Y they had.
+- The Xbox Series controller over Bluetooth is read from hidraw: its share
+  button was parsed and never reported. It is the consumer usage Record (0xb2)
+  of its descriptor, KEY_RECORD in drivers/hid/hid-input.c. The other models
+  have no such button.
+
+Over USB, xpad reports the share button as KEY_RECORD (MAP_SHARE_BUTTON in
+drivers/input/joystick/xpad.c), which already is the screenshot button.
+
+diff --git a/rootfs/usr/share/inputplumber/capability_maps/switch_pro.yaml b/rootfs/usr/share/inputplumber/capability_maps/switch_pro.yaml
+new file mode 100644
+index 0000000..d5efae0
+--- /dev/null
++++ b/rootfs/usr/share/inputplumber/capability_maps/switch_pro.yaml
+@@ -0,0 +1,44 @@
++# yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/capability_map_v2.json
++# Schema version number
++version: 2
++
++# The type of configuration schema
++kind: CapabilityMap
++
++# Name for the device event map
++name: Nintendo Switch Controllers
++
++# Unique identifier of the capability mapping
++id: switch_pro
++
++# List of mapped events
++mapping:
++  - name: North Button
++    source_events:
++      - evdev:
++          event_type: KEY
++          event_code: BTN_WEST
++          value_type: button
++    target_event:
++      gamepad:
++        button: North
++
++  - name: West Button
++    source_events:
++      - evdev:
++          event_type: KEY
++          event_code: BTN_NORTH
++          value_type: button
++    target_event:
++      gamepad:
++        button: West
++
++  - name: Capture Button
++    source_events:
++      - evdev:
++          event_type: KEY
++          event_code: BTN_Z
++          value_type: button
++    target_event:
++      gamepad:
++        button: Screenshot
+diff --git a/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml b/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
+index 9cd197c..7d891f2 100644
+--- a/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
++++ b/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
+@@ -25,8 +25,9 @@ source_devices:
+       product_id: "2009"
+       name: "*Pro Controller"
+       handler: event*
+-    # The driver reports the buttons by position, not by the Xbox labels.
+-    capability_map_id: swap_west_north
++    # The driver reports the buttons by position, not by the Xbox labels, and
++    # the capture button as BTN_Z.
++    capability_map_id: switch_pro
+   - group: gamepad
+     udev:
+       attributes:
+@@ -40,7 +41,7 @@ source_devices:
+           value: "1"
+       sys_name: "event*"
+       subsystem: input
+-    capability_map_id: swap_west_north
++    capability_map_id: switch_pro
+   #- group: imu
+   #  evdev:
+   #    name: Nintendo Co., Ltd. Pro Controller (IMU)
+diff --git a/src/drivers/xpad_uhid/driver.rs b/src/drivers/xpad_uhid/driver.rs
+index 9f6b61e..5189e5d 100644
+--- a/src/drivers/xpad_uhid/driver.rs
++++ b/src/drivers/xpad_uhid/driver.rs
+@@ -29,6 +29,11 @@ const ELITE_PACKET_SIZE: usize = 20;
+ // Source: https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h
+ const ELITE_SERIES_2_BLE_PID: u16 = 0x0b22;
+ 
++// The only model with a share button. The others may report the view button in
++// its place.
++// Source: https://github.com/atar-axis/xpadneo/blob/master/hid-xpadneo/src/xpadneo/quirks.c
++const XBOX_SERIES_BLE_PID: u16 = 0x0b13;
++
+ // HID buffer read timeout
+ const HID_TIMEOUT: i32 = 10;
+ 
+@@ -54,6 +58,7 @@ pub struct Driver {
+     dpad: DPadState,
+     filtered_events: Vec<Event>,
+     has_paddles: bool,
++    has_share: bool,
+ }
+ 
+ impl Driver {
+@@ -78,6 +83,7 @@ impl Driver {
+             dpad: Default::default(),
+             filtered_events: vec![],
+             has_paddles: udevice.id_product() == ELITE_SERIES_2_BLE_PID,
++            has_share: udevice.id_product() == XBOX_SERIES_BLE_PID,
+         })
+     }
+ 
+@@ -295,6 +301,14 @@ impl Driver {
+                     })),
+                 );
+             }
++            if self.has_share && state.button_state.share != old_state.button_state.share {
++                self.emit(
++                    &mut events,
++                    Event::Button(ButtonEvent::Share(BinaryInput {
++                        pressed: state.button_state.share,
++                    })),
++                );
++            }
+             let (paddles, old_paddles) = (state.active_paddles(), old_state.active_paddles());
+             if paddles.l4 != old_paddles.l4 {
+                 self.emit(
+diff --git a/src/drivers/xpad_uhid/event.rs b/src/drivers/xpad_uhid/event.rs
+index 8bf3858..150f821 100644
+--- a/src/drivers/xpad_uhid/event.rs
++++ b/src/drivers/xpad_uhid/event.rs
+@@ -66,6 +66,8 @@ pub enum ButtonEvent {
+     Menu(BinaryInput),
+     /// Guide button
+     Guide(BinaryInput),
++    /// Share button
++    Share(BinaryInput),
+     /// Z-axis button on the left stick
+     ThumbL(BinaryInput),
+     /// Z-axis button on the right stick
+@@ -120,6 +122,7 @@ impl ButtonEvent {
+             | Self::View(input)
+             | Self::Menu(input)
+             | Self::Guide(input)
++            | Self::Share(input)
+             | Self::ThumbL(input)
+             | Self::ThumbR(input)
+             | Self::DPadUp(input)
+diff --git a/src/drivers/xpad_uhid/hid_report_test.rs b/src/drivers/xpad_uhid/hid_report_test.rs
+index ec9231c..eb71a1c 100644
+--- a/src/drivers/xpad_uhid/hid_report_test.rs
++++ b/src/drivers/xpad_uhid/hid_report_test.rs
+@@ -61,3 +61,13 @@ fn test_elite_paddles_ignored_with_profile_active() {
+         );
+     }
+ }
++
++#[test]
++fn test_share_button() {
++    for (byte, expected) in [(0x00, false), (0x01, true)] {
++        let mut data = elite_report(0x00, 0x00);
++        data[16] = byte;
++        let report = XBoxSeriesInputDataReport::unpack(&data).unwrap();
++        assert_eq!(report.button_state.share, expected);
++    }
++}
+diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
+index 722a3e4..62889b9 100644
+--- a/src/input/source/evdev/gamepad.rs
++++ b/src/input/source/evdev/gamepad.rs
+@@ -1029,4 +1029,23 @@ mod tests {
+             ]
+         );
+     }
++
++    #[test]
++    fn switch_capture_button_is_the_screenshot_button() {
++        let map: CapabilityMapConfigV2 = serde_yaml::from_str(include_str!(
++            "../../../../rootfs/usr/share/inputplumber/capability_maps/switch_pro.yaml"
++        ))
++        .expect("the capability map should parse");
++        let mut translator = EventTranslator::new(&map, HashMap::new());
++        for (value, pressed) in [(1, true), (0, false)] {
++            let event = InputEvent::new(EventType::KEY.0, KeyCode::BTN_Z.0, value);
++            let events: Vec<_> = translator
++                .translate(&event)
++                .iter()
++                .map(|event| (event.as_capability(), event.pressed()))
++                .collect();
++            let button = Capability::Gamepad(Gamepad::Button(GamepadButton::Screenshot));
++            assert_eq!(events, [(button, pressed)]);
++        }
++    }
+ }
+diff --git a/src/input/source/hidraw/xpad_uhid.rs b/src/input/source/hidraw/xpad_uhid.rs
+index cf0e5fa..05efb59 100644
+--- a/src/input/source/hidraw/xpad_uhid.rs
++++ b/src/input/source/hidraw/xpad_uhid.rs
+@@ -411,6 +411,9 @@ impl EventCapability for event::Event {
+                 event::ButtonEvent::ThumbR(_) => {
+                     Capability::Gamepad(Gamepad::Button(GamepadButton::RightStick))
+                 }
++                event::ButtonEvent::Share(_) => {
++                    Capability::Gamepad(Gamepad::Button(GamepadButton::Screenshot))
++                }
+                 event::ButtonEvent::L4(_) => {
+                     Capability::Gamepad(Gamepad::Button(GamepadButton::LeftPaddle1))
+                 }
+@@ -462,6 +465,7 @@ impl EventCapability for event::Event {
+                     GamepadButton::LeftStick => event::ButtonEvent::ThumbL(Default::default()),
+                     GamepadButton::RightBumper => event::ButtonEvent::RB(Default::default()),
+                     GamepadButton::RightStick => event::ButtonEvent::ThumbR(Default::default()),
++                    GamepadButton::Screenshot => event::ButtonEvent::Share(Default::default()),
+                     GamepadButton::LeftPaddle1 => event::ButtonEvent::L4(Default::default()),
+                     GamepadButton::LeftPaddle2 => event::ButtonEvent::L5(Default::default()),
+                     GamepadButton::RightPaddle1 => event::ButtonEvent::R4(Default::default()),
+@@ -514,6 +518,7 @@ pub const CAPABILITIES: &[Capability] = &[
+     Capability::Gamepad(Gamepad::Button(GamepadButton::RightPaddle2)),
+     Capability::Gamepad(Gamepad::Button(GamepadButton::RightStick)),
+     Capability::Gamepad(Gamepad::Button(GamepadButton::RightTrigger)),
++    Capability::Gamepad(Gamepad::Button(GamepadButton::Screenshot)),
+     Capability::Gamepad(Gamepad::Button(GamepadButton::Select)),
+     Capability::Gamepad(Gamepad::Button(GamepadButton::South)),
+     Capability::Gamepad(Gamepad::Button(GamepadButton::Start)),

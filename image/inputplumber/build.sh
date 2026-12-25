@@ -3,7 +3,7 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches. 0006 and 0008 are Hearth's own, and 0009 says when it goes; the
+# Patches. 0006, 0008 and 0014 are Hearth's own, and 0009 says when it goes; the
 # others are dropped once an upstream release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
@@ -37,6 +37,12 @@
 #   report until it moves.
 # - 0012: a controller whose failed read comes before udev's removal keeps its
 #   virtual gamepad once unplugged, and the console never learns that it went.
+# - 0014: the default profile sends the screenshot button, and the second system
+#   button of a handheld, to the compositor as 0006 does the quick button, so
+#   that they take a picture of a game that does not see them (ADR 0086).
+# - 0015: the capture button of the Switch controllers is the quick button, and
+#   the share button of the Xbox Series controller over Bluetooth is not
+#   reported.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.
