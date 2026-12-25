@@ -45,6 +45,7 @@ mod profiles;
 mod settings;
 mod sound;
 mod sound_output;
+mod storage;
 #[cfg(test)]
 pub(crate) mod tests;
 mod update;
@@ -74,6 +75,7 @@ use crate::language::Language;
 use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
+use crate::storage::{Command as StorageCommand, Report as StorageReport};
 use crate::updates::{self, Update};
 use add::Add;
 use airplane::Radios;
@@ -91,6 +93,7 @@ use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
 use sound_output::OutputChange;
+use storage::Storage;
 
 pub use add::AddRow;
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
@@ -120,6 +123,7 @@ pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
 pub use sound_output::{SETTLE_MS, SoundOutput};
+pub use storage::Room;
 pub use update::{OnlineSearch, Origin, Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -286,6 +290,8 @@ pub enum Input {
     DefaultName(String),
     /// The answer to an [`Effect::Profile`].
     Profile(ProfileReport),
+    /// The answer to an [`Effect::Storage`].
+    Storage(StorageReport),
     /// `hearth_shell_v1.foreground`; `None` is home.
     Foreground(Option<String>),
     /// `hearth_shell_v1.game_mapped`.
@@ -566,6 +572,8 @@ pub enum Effect {
     RemoveGame(GameId),
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    /// `Input::Storage` answers it.
+    Storage(StorageCommand),
     /// Looks for an update of the system on a USB drive; `Input::Update`
     /// answers it if there is one.
     LookForUpdate {
@@ -652,6 +660,9 @@ pub enum Confirm {
     Close,
     /// Remove a game from the console; over its options panel or its details.
     RemoveGame { game: usize },
+    /// Delete the focused save, whose game is not on the console; over the list
+    /// of them.
+    DeleteSave,
     /// Stop the import that copies; over its screen.
     StopImport,
     /// Close the open game for `to` to become the current profile; over
@@ -687,6 +698,7 @@ impl Confirm {
             | Self::RemoveProfile
             | Self::Close
             | Self::RemoveGame { .. }
+            | Self::DeleteSave
             | Self::StopImport
             | Self::Erase
             | Self::Install
@@ -1123,6 +1135,11 @@ enum Accepts {
         game: usize,
     },
     RemoveGame(usize),
+    StorageGame {
+        game: usize,
+        removable: bool,
+    },
+    DeleteSave(ProfileId, GameId),
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
@@ -1242,6 +1259,7 @@ pub struct Shell {
     /// While it is open, under Import or not.
     add: Option<Add>,
     import: Import,
+    storage: Storage,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
     who_plays: Option<WhoPlays>,
@@ -1365,6 +1383,7 @@ impl Shell {
             chosen_language: None,
             add: None,
             import: Import::default(),
+            storage: Storage::default(),
             profiles: Profiles::default(),
             who_plays: None,
             update: SystemUpdate::default(),
@@ -1744,6 +1763,8 @@ impl Shell {
             airplane_mode: self.airplane_mode(),
             controllers: self.unpaired_controllers().count(),
             players: self.can_order_players(),
+            games: !self.library.is_empty(),
+            kept_saves: !self.kept_saves().is_empty(),
             devices: listed(self.paired_devices().count()),
             headphones: listed(self.paired_headphones().count()),
         }
@@ -2174,6 +2195,13 @@ impl Shell {
         }
     }
 
+    /// The game that has a unit, which keeps it from being removed and the buttons
+    /// of controllers from being tested, and whether it is closing.
+    pub fn blocked_by(&self) -> Option<(usize, bool)> {
+        let session = self.session.as_ref()?;
+        Some((session.game, session.stopping.is_some()))
+    }
+
     /// The game whose unit is alive, whatever it is doing.
     pub fn session_game(&self) -> Option<usize> {
         self.session.as_ref().map(|session| session.game)
@@ -2334,6 +2362,7 @@ impl Shell {
                     | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Storage(_)
                     | Input::Bluetooth(_)
                     | Input::Network(_)
                     | Input::NetworkTime(_)
@@ -2348,6 +2377,7 @@ impl Shell {
         let sleep_offered = self.sleep_offered();
         let on_panel = self.displays.picture_on_panel();
         let power_menu_was_in_front = self.power_menu_in_front();
+        let storage_was_shown = self.storage_shown();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
@@ -2390,6 +2420,7 @@ impl Shell {
         }
         effects.extend(self.follow_networks());
         effects.extend(self.follow_update_online());
+        effects.extend(self.follow_storage(storage_was_shown));
         effects.extend(self.follow_test());
         effects.extend(self.follow_network_time());
         effects.extend(self.follow_devices());
@@ -2946,6 +2977,10 @@ impl Shell {
                 effects
             }
             Input::Import(report) => self.import_reported(report),
+            Input::Storage(report) => {
+                self.storage_reported(report);
+                Vec::new()
+            }
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
                 Vec::new()
@@ -2976,10 +3011,16 @@ impl Shell {
     }
 
     /// The player confirmed that a game goes: its tile does at once, with the
-    /// layers and the page over it. The focus goes to the next game, or else to
-    /// the one before.
+    /// layers and the page over it, and its row in Settings with the dialog
+    /// alone. The focus goes to the next game, or else to the one before.
     fn remove_game(&mut self, game: usize) -> Vec<Effect> {
-        self.screen = Screen::HOME;
+        let listed = if self.settings_open() {
+            self.dismiss_dialog();
+            self.storage_games().iter().position(|&at| at == game)
+        } else {
+            self.screen = Screen::HOME;
+            None
+        };
         let in_row = self.recent().slot(self.home.recent_focus);
         let Some((id, row)) = self.library.remove(game) else {
             return Vec::new();
@@ -2995,6 +3036,9 @@ impl Shell {
         }
         if self.home.view == HomeView::Library && !row.library_tile() {
             self.home.view = HomeView::Recent;
+        }
+        if let Some(row) = listed {
+            self.storage_game_removed(row);
         }
         self.import_removes(id);
         vec![Effect::RemoveGame(id)]
@@ -3419,6 +3463,15 @@ impl Shell {
                 Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
                 Place::DateAndTime(edited) => self.clock_accepts(edited),
                 Place::Language(_) | Place::About => Accepts::Nothing,
+                Place::StorageGames(game) => Accepts::StorageGame {
+                    game,
+                    removable: self.is_removable(game),
+                },
+                Place::KeptSaves(row) => {
+                    self.kept_saves().get(row).map_or(Accepts::Nothing, |save| {
+                        Accepts::DeleteSave(save.profile, save.game)
+                    })
+                }
                 Place::Network(row) => Accepts::NetworkPage {
                     row,
                     connected: self
@@ -4614,6 +4667,7 @@ impl Shell {
             (Act::Accept, SystemButton::Power) => self.open_power_menu(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
+                self.storage.forget();
                 self.screen = Screen::SETTINGS;
             }
             (Act::Back, _) => self.home.system_focus = None,
@@ -4644,11 +4698,14 @@ impl Shell {
                     self.boundary(Some(direction), repeat)
                 }
             }
-            (Place::Sections, Act::Accept | Act::Move(Direction::Right)) => {
+            (Place::Sections, Act::Accept | Act::Move(Direction::Right))
+                if self.settings_row().is_some() =>
+            {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
                 Vec::new()
             }
+            (Place::Sections, Act::Accept) => self.boundary(None, repeat),
             (Place::Rows, _) => self.act_settings_row(action, repeat),
             (Place::Controller(row), Act::Move(direction @ (Direction::Up | Direction::Down))) => {
                 match step_in(&self.controller_rows(), Some(row), direction) {
@@ -4662,6 +4719,33 @@ impl Shell {
             (Place::Controller(ControllerRow::Test), Act::Accept) => self.act_test_buttons(),
             (Place::Controller(ControllerRow::Forget), Act::Accept) => {
                 self.show_settings_dialog(Some(Confirm::ForgetDevice));
+                Vec::new()
+            }
+            (Place::StorageGames(game), Act::Move(direction)) => {
+                match step_in(&self.storage_games(), Some(game), direction) {
+                    Some(game) => {
+                        self.settings_screen.place = Place::StorageGames(game);
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            (Place::StorageGames(game), Act::Accept) => {
+                self.act_storage_game(game);
+                Vec::new()
+            }
+            (Place::KeptSaves(row), Act::Move(direction)) => {
+                let rows: Vec<_> = (0..self.kept_saves().len()).collect();
+                match step_in(&rows, Some(row), direction) {
+                    Some(row) => {
+                        self.settings_screen.place = Place::KeptSaves(row);
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            (Place::KeptSaves(_), Act::Accept) => {
+                self.show_settings_dialog(Some(Confirm::DeleteSave));
                 Vec::new()
             }
             (Place::ControllerTest, Act::Back) => {
@@ -4687,6 +4771,8 @@ impl Shell {
                 | Place::ControllerTest
                 | Place::PlayerOrder
                 | Place::Pairing
+                | Place::StorageGames(_)
+                | Place::KeptSaves(_)
                 | Place::Language(_)
                 | Place::DateAndTime(_)
                 | Place::About
@@ -4769,6 +4855,18 @@ impl Shell {
                 Vec::new()
             }
             (Act::Accept, Some(RowKind::Pairing)) => self.act_pair(),
+            (Act::Accept, Some(RowKind::StorageGames)) => {
+                if let Some(&largest) = self.storage_games().first() {
+                    self.settings_screen.place = Place::StorageGames(largest);
+                    self.stop_repeat();
+                }
+                Vec::new()
+            }
+            (Act::Accept, Some(RowKind::KeptSaves)) => {
+                self.settings_screen.place = Place::KeptSaves(0);
+                self.stop_repeat();
+                Vec::new()
+            }
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
@@ -4888,6 +4986,8 @@ impl Shell {
                 | Place::ControllerTest
                 | Place::PlayerOrder
                 | Place::Pairing
+                | Place::StorageGames(_)
+                | Place::KeptSaves(_)
                 | Place::Language(_)
                 | Place::About
                 | Place::FactoryReset(_)
@@ -5341,6 +5441,7 @@ impl Shell {
             (Confirm::Close, Screen::QuickAccess { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::RemoveGame { game }, _) => self.remove_game(game),
+            (Confirm::DeleteSave, _) => self.delete_save(),
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::Install, _) => self.install(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),

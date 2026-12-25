@@ -143,7 +143,7 @@ pub struct Library {
     /// An import runs.
     pub(crate) importing: AtomicBool,
     /// Held while a game directory moves into or out of `games/` with its row, so that an
-    /// import and a removal of the same game never interleave.
+    /// import and a removal of the same game, or of a save of it, never interleave.
     pub(crate) commit_lock: Mutex<()>,
     /// Held while save directories are created, measured or deleted, so that none is
     /// created for a profile being removed.

@@ -11,6 +11,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use cxx::UniquePtr;
 use cxx_qt::QObject;
@@ -21,9 +22,9 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_games::{Exit, SaveError, Termination};
+use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
 };
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
@@ -36,6 +37,7 @@ use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
     PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
+use hearth_shell::storage;
 use hearth_shell::updates;
 
 use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
@@ -272,6 +274,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         ("Display", 9),
         ("Sound", 2),
         ("Controllers", 6),
+        ("Storage", 1),
         ("Language and region", 5),
         ("System", 3),
     ];
@@ -301,7 +304,97 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "ResetDialog", "confirming the factory reset");
     console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
-    region(check, scale)
+    region(check, scale)?;
+    storage(check, scale)
+}
+
+/// Settings > Storage, its pages and the dialog about a save.
+fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
+    let save = |player, title: Option<&str>| -> Result<Save> {
+        Ok(Save {
+            profile: console::profile(player)?.id,
+            game: GameId::from_digest([0xff; 32]),
+            title: title.map(Into::into),
+            installed: false,
+            size: 888_800_000,
+            written: SystemTime::UNIX_EPOCH,
+        })
+    };
+    for (scene, free) in [
+        ("with room", 300_000_000_000),
+        ("almost full", 1_900_000_000),
+        ("full", 0),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.open_storage(vec![save(0, Some(GAME))?], free);
+        check.home(
+            &mut console,
+            "SettingsView",
+            &format!("settings, a storage {scene}"),
+        );
+    }
+    let mut console = Console::new(0, scale)?;
+    console.open_storage(Vec::new(), 300_000_000_000);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, a storage without a game",
+    );
+
+    let mut console = Console::new(3, scale)?;
+    console.suspend();
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(
+        &mut console,
+        "ChoicePage",
+        "the games that fill the storage, one of them open",
+    );
+    console.press(Action::Accept);
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a game to close before it is removed",
+    );
+    let mut many = Console::new(500, scale)?;
+    many.open_storage(Vec::new(), 300_000_000_000);
+    many.presses(&[Action::Right, Action::Accept]);
+    many.presses(&[Action::Down; 40]);
+    check.home(&mut many, "ChoicePage", "hundreds of games, scrolled");
+    console.input(Input::Storage(storage::Report::SaveNotDeleted));
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a save that is not deleted",
+    );
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "RemoveGameDialog",
+        "removing a game from the storage",
+    );
+
+    for profiles in [1, 2] {
+        let mut console = Console::with_profiles(3, profiles, scale)?;
+        let saves = vec![save(0, Some(GAME))?, save(profiles - 1, None)?];
+        console.open_storage(saves, 300_000_000_000);
+        console.presses(&[Action::Right, Action::Down]);
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "ChoicePage",
+            &format!("the saves without a game, {profiles} profiles"),
+        );
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "DeleteSaveDialog",
+            &format!("deleting a save, {profiles} profiles"),
+        );
+    }
+    Ok(())
 }
 
 /// Settings > System > System update, from a drive without any to an end.
@@ -315,7 +408,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
         console.presses(&[Action::Down, Action::Right, Action::Accept]);
-        console.presses(&[Action::Down; 4]);
+        console.presses(&[Action::Down; 5]);
         console.presses(&[Action::Right, Action::Accept]);
         console.plug(1);
         Ok(console)
@@ -406,7 +499,7 @@ fn cable() -> Input {
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Down; 4]);
     console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);

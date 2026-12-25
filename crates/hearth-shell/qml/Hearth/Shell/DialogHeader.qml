@@ -1,7 +1,7 @@
 import QtQuick
 import Hearth.Design
 
-// The top of a dialog about a game or a profile: its picture, then the title,
+// The top of a dialog about a game or a profile: its picture, if any, then the title,
 // with a line under it that may start with a smaller picture.
 Row {
     id: root
@@ -12,13 +12,15 @@ Row {
     default property alias picture: art.data
     property alias subtitlePicture: small.data
     // The width that holds the title on one line.
-    readonly property real titleWidth: art.width + spacing + heading.implicitWidth
+    readonly property real titleWidth: artRoom + heading.implicitWidth
+    readonly property real artRoom: art.visible ? art.width + spacing : 0
 
     spacing: metrics.space4
 
     Item {
         id: art
 
+        visible: children.length > 0
         anchors.verticalCenter: parent.verticalCenter
         width: root.metrics.dialogArt
         height: width
@@ -28,7 +30,7 @@ Row {
         id: text
 
         anchors.verticalCenter: parent.verticalCenter
-        width: root.width - art.width - root.spacing
+        width: root.width - root.artRoom
         spacing: small.visible ? root.metrics.space2 : 0
 
         UiText {

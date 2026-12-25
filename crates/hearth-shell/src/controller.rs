@@ -58,10 +58,11 @@ use crate::state::{
     Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
     KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
     Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
-    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
-    Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject,
-    UpdateStep, Warning,
+    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell, Side,
+    SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
 };
+use crate::storage;
+use crate::storage_view::StorageView;
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
 use hearth_system::service;
@@ -83,6 +84,7 @@ pub struct Services {
     pub language: Sender<Language>,
     pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
+    pub storage: Sender<storage::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
     pub installer: Sender<String>,
@@ -556,6 +558,7 @@ impl ShellController {
             ),
             (before.network != after.network, Self::network_changed),
             (before.devices != after.devices, Self::devices_changed),
+            (before.storage != after.storage, Self::storage_changed),
             (before.connected != after.connected, Self::connected_changed),
             (before.test != after.test, Self::test_changed),
             (
@@ -737,6 +740,12 @@ impl ShellController {
             }
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
+            }
+            Effect::Storage(command) => {
+                if self.services.storage.try_send(command).is_err() {
+                    error!("nothing measures the storage any more");
+                }
+                return;
             }
             Effect::Profile(request) => Command::Profile(request),
             Effect::HistoryChanged => return self.history_changed(),
@@ -2044,6 +2053,10 @@ impl ShellController {
         &self.view.devices
     }
 
+    pub(crate) fn storage_view(&self) -> &StorageView {
+        &self.view.storage
+    }
+
     pub(crate) fn network_view(&self) -> &NetworkView {
         &self.view.network
     }
@@ -2181,6 +2194,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
+    storage: StorageView,
     devices: DevicesView,
     connected: ControllersView,
     /// None while no controller is tested.
@@ -2506,7 +2520,7 @@ struct ProfilesView {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct ProfileView {
+pub struct ProfileView {
     /// The number of a default name; 0 for a name the player chose.
     number: i32,
     /// The name the player chose; empty for a default name.
@@ -2515,7 +2529,7 @@ struct ProfileView {
 }
 
 impl ProfileView {
-    fn of(profile: &Profile) -> Self {
+    pub fn of(profile: &Profile) -> Self {
         let (number, name) = match &profile.name {
             ProfileName::Default(number) => (i32::try_from(*number).unwrap_or(i32::MAX), ""),
             ProfileName::Chosen(name) => (0, name.as_str()),
@@ -2527,7 +2541,7 @@ impl ProfileView {
         }
     }
 
-    fn to_map(&self) -> QMap<QMapPair_QString_QVariant> {
+    pub fn to_map(&self) -> QVariantMap {
         let mut map = QMap::default();
         map.insert(QString::from("number"), QVariant::from(&self.number));
         for (key, value) in [("name", &self.name), ("avatar", &self.avatar)] {
@@ -2971,7 +2985,7 @@ impl View {
                     .settings_row()
                     .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
             ),
-            settings_page_focus: settings_page_focus(settings),
+            settings_page_focus: settings_page_focus(shell),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
@@ -2994,6 +3008,7 @@ impl View {
                 .map(settings_section)
                 .collect(),
             network: NetworkView::of(shell),
+            storage: StorageView::of(shell),
             devices: DevicesView::of(shell),
             connected: ControllersView::of(shell),
             test: shell.controller_test().cloned(),
@@ -3036,6 +3051,7 @@ impl View {
                 ..before.add.clone()
             };
         }
+        self.storage = self.storage.after(&before.storage);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -3072,6 +3088,8 @@ impl View {
         self
     }
 }
+
+pub type QVariantMap = QMap<QMapPair_QString_QVariant>;
 
 /// A list of maps for QML, from the entries of each.
 pub fn maps<const LENGTH: usize>(
@@ -3140,6 +3158,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
+        Some(Confirm::DeleteSave) => ffi::Dialog::DeleteSaveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
@@ -3250,6 +3269,8 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::ControllerTest => ffi::SettingsPlace::AtControllerTest,
         Place::PlayerOrder => ffi::SettingsPlace::AtPlayerOrder,
         Place::Pairing => ffi::SettingsPlace::AtPairing,
+        Place::StorageGames(_) => ffi::SettingsPlace::AtStorageGames,
+        Place::KeptSaves(_) => ffi::SettingsPlace::AtKeptSaves,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -3258,8 +3279,12 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     }
 }
 
-fn settings_page_focus(settings: &SettingsScreen) -> i32 {
-    match settings.place() {
+fn settings_page_focus(shell: &Shell) -> i32 {
+    match shell.settings_screen().place() {
+        Place::StorageGames(game) => {
+            optional_index(shell.storage_games().iter().position(|&at| at == game))
+        }
+        Place::KeptSaves(row) => index(row),
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
@@ -3286,6 +3311,7 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
         Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
         Section::Network => ffi::SettingsSection::NetworkSection,
+        Section::Storage => ffi::SettingsSection::StorageSection,
         Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
@@ -3318,6 +3344,11 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
         SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
         SettingsRow::OtherNetwork => ffi::SettingsRow::OtherNetworkRow,
+        SettingsRow::GamesOnConsole => ffi::SettingsRow::StorageGamesRow,
+        SettingsRow::Saves => ffi::SettingsRow::SavesRow,
+        SettingsRow::KeptSaves => ffi::SettingsRow::KeptSavesRow,
+        SettingsRow::SystemData => ffi::SettingsRow::SystemDataRow,
+        SettingsRow::FreeSpace => ffi::SettingsRow::FreeSpaceRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
@@ -3523,6 +3554,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
+        NoticeKind::SaveNotDeleted => ffi::NoticeKind::SaveNotDeleted,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
@@ -3579,6 +3611,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
         NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
         NoticeKind::CloseToTest => ffi::NoticeKind::CloseToTest,
+        NoticeKind::CloseFirst => ffi::NoticeKind::CloseFirst,
         NoticeKind::GameClosing => ffi::NoticeKind::GameClosing,
         NoticeKind::TestFailed => ffi::NoticeKind::TestFailed,
     }
