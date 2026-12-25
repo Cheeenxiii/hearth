@@ -163,10 +163,12 @@ fn check_summary(report: &toml::Table, dmi: Option<&Dmi>) -> Result<()> {
         since(SHELL_UNIT) >= since(COMPOSITOR_UNIT).map(|started| started + UNANSWERED),
         "the shell did not wait for the tests"
     );
-    // The guest has no player.
+    // The guest has no player, and the controller of a handheld twin has no motors.
     for outcome in outcomes {
+        let text = |key: &str| outcome.get(key).and_then(toml::Value::as_str);
         ensure!(
-            outcome.get("verdict").and_then(toml::Value::as_str) == Some("blocked"),
+            text("verdict") == Some("blocked")
+                || (text("test"), text("verdict")) == (Some("vibration"), Some("not-applicable")),
             "a test that nobody answered is told as {outcome}"
         );
     }
@@ -242,6 +244,16 @@ mod tests {
     fn a_shell_that_did_not_wait_for_the_tests_fails() -> Result<()> {
         let report = toml::from_str(&summary().replace("= 176", "= 21"))?;
         assert!(check_summary(&report, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_vibration_can_be_not_applicable() -> Result<()> {
+        for (test, passes) in [("vibration", true), ("sound", false)] {
+            let told = format!("test = \"{test}\"\n        verdict = \"not-applicable\"");
+            let report = toml::from_str(&summary().replacen("verdict = \"blocked\"", &told, 1))?;
+            assert_eq!(check_summary(&report, None).is_ok(), passes, "{test}");
+        }
         Ok(())
     }
 
