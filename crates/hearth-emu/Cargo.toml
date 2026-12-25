@@ -42,6 +42,7 @@ futures-util = { version = "0.3", default-features = false }
 hearth-games = { path = "../hearth-games" }
 hearth-test-pipewire = { path = "../hearth-test-pipewire" }
 hearth-test-ps1 = { path = "../hearth-test-ps1" }
+hearth-test-psp = { path = "../hearth-test-psp" }
 hearth-test-save = { path = "../hearth-test-save" }
 hearth-test-sega-8-bit = { path = "../hearth-test-sega-8-bit" }
 png = "0.18"

@@ -1,0 +1,6 @@
+description = "PC whose processor does not announce SSE 4.2, connected to a 720p TV"
+cpu = "host,sse4.2=off"
+
+[[outputs]]
+connector = "Virtual-1"
+mode = "1280x720"

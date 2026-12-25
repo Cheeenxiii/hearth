@@ -51,15 +51,23 @@ impl Memory {
                 game: 320,
                 ..one_screen
             },
+            // Its game draws in 3D without a GPU, on more processors, each with memory of its own.
+            Scenario::MachineFit => Self {
+                shell: 704,
+                game: 320,
+                ..one_screen
+            },
             // Both start the Windows test game, and Proton copies files to prepare the first
             // start. The kernel keeps more of them in memory in the one that has no shell.
             Scenario::Games => Self {
                 game: 1344,
                 ..one_screen
             },
+            // On an output of four times the pixels.
             Scenario::WindowsGame => Self {
+                compositor: 512,
+                shell: 1024,
                 game: 960,
-                ..one_screen
             },
             _ => one_screen,
         }
