@@ -1,5 +1,7 @@
 //! `org.hearth.Game1`, served by the engine on its unit's control socket.
 
+use std::collections::HashSet;
+
 use zbus::proxy;
 
 /// The connection is peer-to-peer, where names mean nothing, but a proxy needs a
@@ -53,6 +55,12 @@ pub(crate) trait Game1 {
 
     #[zbus(property)]
     fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
+
+    #[zbus(property)]
+    fn unlocked(&self) -> zbus::Result<Vec<(u32, u64)>>;
+
+    #[zbus(property)]
+    fn progress(&self) -> zbus::Result<Vec<(u32, u32, u32)>>;
 }
 
 /// Whether the console keeps up with a game, by the last times that it was played.
@@ -106,9 +114,96 @@ pub struct DiscDrive {
     pub failed: bool,
 }
 
+/// How many achievements of a game are believed: the engine may be one that a player brought.
+const MOST_ACHIEVEMENTS: usize = 4096;
+
+/// An achievement that was unlocked since the game started.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Unlocked {
+    /// The id that the watch list of the launch gave it.
+    pub id: u32,
+    /// In seconds since 1 January 1970, by the console's clock.
+    pub at: u64,
+}
+
+impl Unlocked {
+    /// Reads the `Unlocked` property at `now`, in seconds since 1970: each id once, and none
+    /// unlocked later than that.
+    pub(crate) fn from_property(value: &[(u32, u64)], now: u64) -> Vec<Self> {
+        let mut seen = HashSet::new();
+        value
+            .iter()
+            .take(MOST_ACHIEVEMENTS)
+            .filter(|&&(id, _)| id != 0 && seen.insert(id))
+            .map(|&(id, at)| Self {
+                id,
+                at: at.min(now),
+            })
+            .collect()
+    }
+}
+
+/// How far the player is in an achievement that counts something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AchievementProgress {
+    /// The id that the watch list of the launch gave it.
+    pub id: u32,
+    /// The count, from 1 to `target`.
+    pub value: u32,
+    /// What it takes to unlock it.
+    pub target: u32,
+}
+
+impl AchievementProgress {
+    /// Reads the `Progress` property: each id once, without those that count nothing.
+    pub(crate) fn from_property(value: &[(u32, u32, u32)]) -> Vec<Self> {
+        let mut seen = HashSet::new();
+        value
+            .iter()
+            .take(MOST_ACHIEVEMENTS)
+            .filter(|&&(id, value, target)| id != 0 && value != 0 && target != 0 && seen.insert(id))
+            .map(|&(id, value, target)| Self {
+                id,
+                value: value.min(target),
+                target,
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlocks_are_bounded() {
+        let read = Unlocked::from_property(&[(7, 10), (0, 10), (3, u64::MAX), (7, 20)], 100);
+        let expected = [Unlocked { id: 7, at: 10 }, Unlocked { id: 3, at: 100 }];
+        assert_eq!(read, expected);
+        let many: Vec<_> = (1..=2 * MOST_ACHIEVEMENTS as u32)
+            .map(|id| (id, 1))
+            .collect();
+        assert_eq!(Unlocked::from_property(&many, 100).len(), MOST_ACHIEVEMENTS);
+    }
+
+    #[test]
+    fn progress_is_bounded() {
+        let read = AchievementProgress::from_property(&[
+            (7, 37, 100),
+            (0, 1, 2),
+            (2, 0, 5),
+            (3, 1, 0),
+            (4, 9, 5),
+            (7, 38, 100),
+        ]);
+        let progress = |id, value, target| AchievementProgress { id, value, target };
+        assert_eq!(read, [progress(7, 37, 100), progress(4, 5, 5)]);
+        let many: Vec<_> = (1..=2 * MOST_ACHIEVEMENTS as u32)
+            .map(|id| (id, 1, 2))
+            .collect();
+        let read = AchievementProgress::from_property(&many);
+        assert_eq!(read.len(), MOST_ACHIEVEMENTS);
+    }
 
     #[test]
     fn reads_the_speed_property() {

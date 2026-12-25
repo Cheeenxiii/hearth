@@ -26,6 +26,12 @@ pub const PAUSE_RECEIVED: &str = "pause-received";
 /// Holds the settings received last, in the save directory: the picture, the surround,
 /// whether the picture fills the screen, the vibration, and whether the console works.
 pub const SETTINGS_RECEIVED: &str = "settings-received";
+/// What the file of the achievements must hold.
+pub const ACHIEVEMENTS: &str = "format = 1\n";
+/// The achievement unlocked since the probe started, and when.
+pub const UNLOCKED: (u32, u64) = (7, 1_700_000_000);
+/// How far the player is in another once the game was paused: its id, the count and the target.
+pub const PROGRESS: (u32, u32, u32) = (8, 37, 100);
 /// The file the probe writes in its cache directory.
 pub const CACHE_FILE: &str = "cache-written";
 
@@ -70,6 +76,9 @@ pub struct Options {
     /// The directory `$CACHE_DIRECTORY` must name.
     #[arg(long)]
     cache_dir: PathBuf,
+    /// The file of the achievements to watch.
+    #[arg(long)]
+    achievements: PathBuf,
     #[arg(long)]
     system: String,
     #[arg(long)]
@@ -243,6 +252,22 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
         },
     );
     check(
+        "achievements-readable".to_owned(),
+        match fs::read_to_string(&options.achievements) {
+            Ok(text) if text == ACHIEVEMENTS => Ok(()),
+            other => Err(format!("{other:?}")),
+        },
+    );
+    check(
+        "achievements-read-only".to_owned(),
+        hidden(
+            File::options()
+                .write(true)
+                .open(&options.achievements)
+                .map(drop),
+        ),
+    );
+    check(
         "display-reachable".to_owned(),
         match env::var_os("WAYLAND_DISPLAY") {
             Some(display) => reachable(UnixStream::connect(display).map(drop)),
@@ -343,6 +368,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
             },
             play: Arc::clone(&play),
             disc: 1,
+            progress: Vec::new(),
         };
         let connection = zbus::block_on(
             zbus::connection::Builder::unix_stream(stream)
@@ -366,6 +392,8 @@ struct Game1 {
     play: Arc<Mutex<Play>>,
     /// The disc in the drive.
     disc: u32,
+    /// The `Progress` property.
+    progress: Vec<(u32, u32, u32)>,
 }
 
 /// The settings the shell wrote, copied to `file` at every write.
@@ -417,6 +445,8 @@ impl Game1 {
         }
         self.state_changed(&emitter).await?;
         self.play_time_changed(&emitter).await?;
+        self.progress = vec![PROGRESS];
+        self.progress_changed(&emitter).await?;
         Ok(())
     }
 
@@ -530,5 +560,15 @@ impl Game1 {
     #[zbus(property)]
     fn speed(&self) -> &str {
         ""
+    }
+
+    #[zbus(property)]
+    fn unlocked(&self) -> Vec<(u32, u64)> {
+        vec![UNLOCKED]
+    }
+
+    #[zbus(property)]
+    fn progress(&self) -> Vec<(u32, u32, u32)> {
+        self.progress.clone()
     }
 }

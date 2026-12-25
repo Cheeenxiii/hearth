@@ -113,6 +113,7 @@ pub(crate) enum Arg {
     ButtonLabels,
     ConfirmButton,
     Player,
+    Achievements,
 }
 
 /// One argument of the command line that installs a game.
@@ -181,6 +182,7 @@ impl Arg {
             "{button_labels}" => Self::ButtonLabels,
             "{confirm_button}" => Self::ConfirmButton,
             "{player}" => Self::Player,
+            "{achievements}" => Self::Achievements,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
@@ -205,6 +207,8 @@ pub(crate) struct Placeholders<'a> {
     /// Whether a driver offers Vulkan, if it is known.
     pub vulkan: Option<bool>,
     pub program: &'a ProgramSettings,
+    /// The file of the achievements to watch, if there is one.
+    pub achievements: Option<&'a str>,
 }
 
 /// The settings of the console that a native program can follow, as its recipe asks.
@@ -426,6 +430,11 @@ impl Engine {
         })
     }
 
+    /// Whether the engine watches achievements.
+    pub(crate) fn watches_achievements(&self) -> bool {
+        self.args.contains(&Arg::Achievements)
+    }
+
     /// Whether the engine runs installers.
     pub fn installs(&self) -> bool {
         self.install.is_some()
@@ -486,6 +495,7 @@ impl Engine {
                 button.to_owned()
             }
             Arg::Player => values.program.player.clone(),
+            Arg::Achievements => values.achievements.unwrap_or("none").to_owned(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -713,6 +723,7 @@ resume_points = false
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(
             command.join(" "),
@@ -782,6 +793,7 @@ exec = [
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(
             command,
@@ -865,6 +877,7 @@ exec = [
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(
             command,
@@ -905,6 +918,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(
             command,
@@ -1120,6 +1134,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
@@ -1143,6 +1158,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(
             command,
@@ -1169,6 +1185,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
@@ -1188,6 +1205,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
@@ -1220,8 +1238,37 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 gpu_power,
                 vulkan,
                 program: &program(),
+                achievements: None,
             });
             assert_eq!(command[1..], arguments);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn command_substitutes_the_file_of_the_achievements() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--achievements\", \"{achievements}\"]\n",
+        )?;
+        assert!(engine.watches_achievements());
+        assert!(!Engine::parse("e", &manifest("\"gba\""))?.watches_achievements());
+        for (achievements, argument) in [(Some("/run/a.toml"), "/run/a.toml"), (None, "none")] {
+            let command = engine.command(&Placeholders {
+                system: SystemId::Gba,
+                content: "/g",
+                files: "/g",
+                installed: false,
+                save_dir: "/s",
+                picture: PictureSettings::default(),
+                vibration: true,
+                gpu: None,
+                gpu_power: None,
+                vulkan: None,
+                program: &program(),
+                achievements,
+            });
+            assert_eq!(command, ["/bin/e", "--achievements", argument]);
         }
         Ok(())
     }
@@ -1244,6 +1291,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
         let off = engine.command(&Placeholders {
@@ -1258,6 +1306,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu_power: None,
             vulkan: None,
             program: &program(),
+            achievements: None,
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())

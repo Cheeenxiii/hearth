@@ -1,10 +1,9 @@
 //! The Wayland security context a game connects through (`wp_security_context_v1`).
 
-use std::fs;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
@@ -13,6 +12,8 @@ use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     wp_security_context_v1::WpSecurityContextV1,
 };
+
+use crate::unit_file::UnitFile;
 
 /// Sandbox engine name of every game's security context.
 const SANDBOX_ENGINE: &str = "org.hearth";
@@ -39,15 +40,15 @@ pub(crate) struct SecurityContext {
     /// adopted after a shell restart has none: the compositor stopped listening when the
     /// previous shell exited.
     _close: Option<OwnedFd>,
-    _socket: SocketFile,
+    _socket: UnitFile,
 }
 
 impl SecurityContext {
     /// Takes over the socket file of a context created by a previous shell.
-    pub(crate) fn adopt(socket: PathBuf) -> Self {
+    pub(crate) fn adopt(socket: UnitFile) -> Self {
         Self {
             _close: None,
-            _socket: SocketFile(socket),
+            _socket: socket,
         }
     }
 
@@ -64,7 +65,7 @@ impl SecurityContext {
         let manager: WpSecurityContextManagerV1 = globals.bind(&handle, 1..=1, ())?;
 
         let listener = UnixListener::bind(socket)?;
-        let socket = SocketFile(socket.to_owned());
+        let socket = UnitFile::adopt(socket.to_owned());
         let (close_reader, close_writer) =
             rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).map_err(io::Error::from)?;
         let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &handle, ());
@@ -79,20 +80,6 @@ impl SecurityContext {
             _close: Some(close_writer),
             _socket: socket,
         })
-    }
-}
-
-/// A socket file, removed when dropped.
-#[derive(Debug)]
-struct SocketFile(PathBuf);
-
-impl Drop for SocketFile {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_file(&self.0)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            tracing::warn!(path = %self.0.display(), "cannot remove a game's Wayland socket: {error}");
-        }
     }
 }
 
