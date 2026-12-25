@@ -150,6 +150,18 @@ jobs:
             }
           ]
           EOF
+          # The socket that games play through. Here it allows everything: the
+          # rules of the image need WirePlumber 0.5.15, newer than Ubuntu's, and
+          # its own scenarios check them.
+          cat > ~/.config/pipewire/pipewire.conf.d/games.conf <<'EOF'
+          module.protocol-native.args = {
+            sockets = [
+              { name = "pipewire-0" }
+              { name = "pipewire-0-manager" }
+              { name = "pipewire-games" }
+            ]
+          }
+          EOF
           systemctl --user start pipewire.service wireplumber.service
           # Game units see /home, /tmp, /var and /run replaced.
           sudo install -d --owner="$USER" /srv/hearth-shell-screens
