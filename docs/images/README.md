@@ -21,8 +21,8 @@ The games are free homebrew. Hearth does not include them. Their pictures, enlar
 | [Skyland](https://github.com/evanbowman/skyland) | Evan Bowman | MPL-2.0 |
 | [Solar Guard](https://github.com/Deft-Spade/Solar-Guard) | Deft Spade | GPL-3.0-or-later |
 | [Sushi Nights](https://github.com/Zal0/SushiNights) | Zalo | MIT |
-| [The Hat Chooses the Wizard](https://github.com/agbrs/agb/tree/master/examples/the-hat-chooses-the-wizard) | Corwin Kuiper and Gwilym Kuiper | MPL-2.0 |
-| [The Purple Night](https://github.com/agbrs/agb/tree/master/examples/the-purple-night) | Corwin Kuiper and Gwilym Kuiper | MPL-2.0 |
+| [The Hat Chooses the Wizard](https://github.com/agbrs/agb/tree/master/examples/the-hat-chooses-the-wizard) | Corwin Kuiper and Gwilym Inzani | MPL-2.0 |
+| [The Purple Night](https://github.com/agbrs/agb/tree/master/examples/the-purple-night) | Corwin Kuiper, Gwilym Inzani and Sam Williams | MPL-2.0 |
 | [Thwaite](https://github.com/pinobatch/thwaite-nes) | Damian Yerrick | GPL-3.0-or-later |
 | [Tobu Tobu Girl Deluxe](https://github.com/SimonLarsen/tobutobugirl-dx) | Tangram Games | CC-BY-4.0 |
 | [Xniq](https://git.sr.ht/~exelotl/xniq) | exelotl, Rik and Pyro_Pyro | MIT |

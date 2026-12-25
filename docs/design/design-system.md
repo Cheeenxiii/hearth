@@ -236,6 +236,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Game options: Play, Resume | `play` |
 | Quick access: Screen | `monitor` |
 | Quick access: Layout | `columns` |
+| Quick access: Swap screens, to build | `swap` |
 | Quick access: Change disc | `disc` |
 | Quick access: Close game | `x` |
 | Quick access: Sleep | `moon` |

@@ -1,11 +1,11 @@
 # 0047: A phone, a tablet or a laptop as the second screen
 
-Status: accepted (2026-12-24), to be delivered after the beta, as "Companion screen", amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue) and by [0070](0070-one-home-of-paired-devices.md) (its devices are shown with those of the home). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
+Status: accepted (2026-12-24), to be delivered after the beta, as "Companion screen", amended by [0053](0053-catalogues-for-every-player.md) (a phone can send the address of a catalogue) and by [0070](0070-one-home-of-paired-devices.md) (its devices are shown with those of the home), amended (2026-12-25: the two screens of a game trade places). Amends [0020](0020-offline-first-and-player-engines.md) (one service listens on the network), [0026](0026-display-switching-without-dialogs.md) (where screen 1 of a game goes, and displays that are never primary), [0023](0023-controllers-in-the-shell-protocol.md) (who is player 1) and [0008](0008-no-in-house-privileged-code.md) (a second use of Wayland between processes)
 
 ## Context
 Games of two screens are played on one display side by side, or on two ([multi-screen.md](../design/multi-screen.md)). A console in a dock often has one display, the television, and no touch screen in reach. Its player usually has one in a pocket.
 
-The project owner wants a phone, a tablet or a laptop to show the lower screen, with its touch, and to serve as a controller or not: the television can be played with a controller connected to the console, or with the buttons of the device.
+The project owner wants a phone, a tablet or a laptop to show the lower screen, with its touch, and to serve as a controller or not: the television can be played with a controller connected to the console, or with the buttons of the device. The two screens of a game should also trade places when the player wants it (2026-12-25): the first version of this record always gave the device the lower one.
 
 A prototype was written and tried first, outside the product. The upper screen of a DS game stayed on the console's display; the lower one, 1024x768, was shown and touched in a browser on the same machine. "What the prototype showed" gives its results.
 
@@ -20,12 +20,12 @@ A prototype was written and tried first, outside the product. The upper screen o
 
 **A web page first, applications after.** The console serves the page, so a phone needs no installation and no access to the internet. Applications come later, for what a browser refuses to a page served without a certificate: keeping the screen on, and controllers in Firefox.
 
-**Only games are shown there.** A remote display gets screen 1 of a two-screen game, and black the rest of the time. It never shows the interface, so its touches cannot reach Settings.
+**Only games are shown there.** A remote display gets one screen of a two-screen game, screen 1 unless the player [swapped them](#swapping-the-two-screens), and black the rest of the time. It never shows the interface, so its touches cannot reach Settings.
 - It is never the primary output, and it does not count as the display that must always be on.
-- It is not an external display for the modes of 0026: connecting a phone does not change what the television or the built-in panel shows. While it is there, screen 1 goes to it. In the mode Both, the built-in panel then does what it does beside a game of one screen.
+- It is not an external display for the modes of 0026: connecting a phone does not change what the television or the built-in panel shows. While it is there, the game is on the primary output and on it. In the mode Both, the built-in panel then does what it does beside a game of one screen.
 - One device at a time shows the second screen. The display has the shape of the device's screen and 1280 pixels at most on its longest side, which is more than any of these games has.
 
-**A device that leaves is a display unplugged.** Screen 1 returns where 0026 puts it, on the other output if there is one and else beside screen 0, with no pause and no dialog. A device that says nothing for 3 seconds has left. If it was also a player's controller, the usual pause for a lost controller applies.
+**A device that leaves is a display unplugged.** Its screen of the game, whichever it was, returns where 0026 puts it, on the other output if there is one and else beside the first, with no pause and no dialog. A device that says nothing for 3 seconds has left. If it was also a player's controller, the usual pause for a lost controller applies.
 
 **Nothing listens until the player adds a device.** This amends 0020, whose rule stays for every other service.
 - "Second screen" in Settings shows a QR code, which holds the address of the page and a code of six digits, and the code itself. The service runs only once a device was added, or while that page of Settings is open, and only with the setting on and a network connected.
@@ -38,6 +38,18 @@ A prototype was written and tried first, outside the product. The upper screen o
 **Controllers come as a second step**, after the picture and the touch. The buttons of the device, or of a controller connected to it, become a controller of the console through InputPlumber, which owns them all ([0009](0009-inputplumber-and-standard-hardware-knowledge.md)).
 - A controller reaches the interface, HOME and Settings. The risk that remains above is not acceptable for that: from a web page, the buttons reach only the game in front, with HOME. From an application, they are those of any controller.
 - The device that shows the touch screen is player 1 if it has buttons, unless the player chose an order. It takes the place when it connects or when the two-screen game is about to start, with `set_player_order`, never during a game, as the change stops the controllers for a moment (0023).
+
+### Swapping the two screens
+**"Swap screens", in quick access, makes the two screens of the game trade places.** The row shows while a two-screen game is in front, wherever its screens are: on the console and a device, on two displays of the console, or both on one display, where the layout says how they share it and the swap which is first.
+
+- **It acts at once and the menu stays open**, so the player sees the result on both displays and can go back with the same button. Quick access does not pause a game ([0038](0038-home-goes-home.md)), and neither does the swap: the compositor exchanges the places of the two windows, each shows its last frame at its new place, scaled, until the game draws one of the new size, as in every change of output.
+- **No touch goes to the wrong screen.** The menu already takes every touch back from the game while it is open, on every display. No finger is therefore on the game when the screens move; one that was down counts again once it is lifted and put down.
+- **Touch follows the screen of the game, not the display.** A finger on the device touches the game while the device shows the touch screen; on the other screen it does nothing, as on the console the game was made for. When the touch screen is on a display that feels no finger, such as a television, the controller moves the stylus of [engine input](../../protocols/engine-input.md), as in every game played without a touch screen. By the rules there, a console with a C-stick keeps the right stick, and the stylus only borrows it. That stylus belongs to the first player today, who may be the one holding the device. It will answer any controller: these consoles have one player, so the others have nothing else to do in the game.
+- **Nothing else moves.** The sound stays with the primary output, the interface too, and the order of the players does not change. At the next start, a device that shows the other screen is not made player 1.
+- **The game keeps the pace of the primary output**, whichever screen is there. The game host paces itself on screen 0 today, so it would follow the device once swapped, stall for as long as a silent one is waited for, and stop when a layout hides that screen. It has to follow the screen that the primary output shows.
+- **It is remembered for each game**, once for when the game has two displays and once for when it has one, with the layout. Which screen matters depends on the game, not on the device. The shell keeps it by game id in the console's settings, as it does the buttons of a game ([0034](0034-button-layouts-of-games.md)), and sends both arrangements before the game's first window: the compositor applies the one that fits the displays present, without waiting for the shell. So a device that leaves gives the game back its places on one display, both screens in view unless the player chose otherwise there, and a device that returns finds the screen it had.
+- **It knows screens, not consoles.** The compositor exchanges screen 0 and screen 1 of [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml), whatever engine draws them, so a later game of two screens gets it with nothing to add but the pace above.
+- **There is no combination of buttons for it.** No game of two screens has one in Hearth today: the engines' own are off, as the consoles had none and a game may use every button.
 
 ## What the prototype showed
 On a cloud machine of 4 cores without a GPU, which also ran the browser, with 60 touches sent by the browser's debugging protocol. Medians, with the 95th percentile in brackets.
@@ -61,6 +73,9 @@ On a cloud machine of 4 cores without a GPU, which also ran the browser, with 60
 - **Sunshine and Moonlight**: they stream a whole display and its control, which is a wider door than a second screen, and need an application on the device.
 - **Miracast or Chromecast**: made to send a phone's picture to a television. A phone's browser cannot receive them.
 - **JPEG pictures over a WebSocket**: simpler, but one lost packet holds every picture behind it, and it takes far more of the network.
+- **Both screens on the device as well as on the console**: a picture shown twice, against 0026, and twice the encoding. Seeing the whole game on a device is what "Play on another screen" is for.
+- **The device as a touch pad for a touch screen shown on the television**: the finger would not be on what it touches. The stylus of the controller does this already.
+- **A swap for each device**: a phone and a tablet would put the same game in different places, and a new device would forget the choice.
 - **An application first**: nobody can try the feature without installing something.
 
 ## Consequences
@@ -69,6 +84,9 @@ On a cloud machine of 4 cores without a GPU, which also ran the browser, with 60
 - The level 3 scenario that checks that nothing listens (0020) has more than one state. With no device added, nothing listens, except while that page of Settings is open. With one, a device that was not added, a game with the network and a website of another origin are refused.
 - Level 2 can cover the whole path without a network or a browser, by a client of the protocol and one of WebRTC.
 - The pairing and the listening rule serve "Play on another screen" as they are. "Local sync" and "Home service" pair consoles and servers, whose own programs can check each other: their ADRs reuse the code, the key and the refusal of others, not the web page.
+- `hearth_shell_v1` gains a request for the places of the two screens, on one display and on two, the layout and the swap together, which also answers [open question 2](../design/README.md#open-questions) of the design. The layouts lose one value, since the swap chooses which screen "One screen" shows. The navigation graph gains the row with the code, and the descriptions of `hearth-game-v1` and of the stylus change with it.
+- From a web page, the buttons of the device do not reach quick access: a swap then needs a controller of the console, or an application on the device.
+- Level 2 covers the swap on one and two displays, a finger down as the menu opens, a remote display that falls silent or leaves while it shows screen 0, screen 0 hidden by a layout, and the stylus moved by the second player.
 - To settle before delivery: whether H.264 can be distributed in the image under its patents, for which VP8 is the fallback that every browser plays.
 
 ## What would change it
