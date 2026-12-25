@@ -1652,6 +1652,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-remote"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "glow",
+ "hearth-decoder",
+ "khronos-egl",
+]
+
+[[package]]
 name = "hearth-report"
 version = "0.0.0"
 dependencies = [
