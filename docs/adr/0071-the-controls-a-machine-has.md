@@ -19,7 +19,7 @@ A new machine is one sheet and one line of hwdb.
 
 **The page offers what the sheet lists**, and the directions. Trackpads and system buttons are drawn, never offered.
 
-**A back button does what another button does, and takes nothing from it.** `L4`, `R4`, `L5` and `R5` do nothing in games until the player chooses. No console has such buttons, so an engine cannot place anything on them. The choice is kept for the game apart from its layout, and holds under any of them. In `set_game_buttons`, the four follow the twelve; a game never sees one of them. InputPlumber names them `LeftPaddle1`, `RightPaddle1`, `LeftPaddle2` and `RightPaddle2` (unverified on a Steam Deck).
+**A back button does what another button does, and takes nothing from it.** No console has buttons like `L4`, `R4`, `L5` and `R5`, so an engine places nothing on them, and they do nothing in its games until the player chooses. The choice is kept for the game apart from its layout, and holds under any of them. In `set_game_buttons`, the four follow the twelve. One without a choice gets no mapping, so 0034 still loads no profile while nothing moves: it stays as InputPlumber's virtual gamepad has it, and Hearth's game host does not read it. InputPlumber names them `LeftPaddle1`, `RightPaddle1`, `LeftPaddle2` and `RightPaddle2` (read in its source, not tried on a Steam Deck).
 
 ## Alternatives rejected
 - **Only free drawings, and no picture without one**: buttons on the back are the hardest to find by name alone.
@@ -30,7 +30,7 @@ A new machine is one sheet and one line of hwdb.
 ## Consequences
 - The places in a sheet are estimates from public pictures and dimensions, enough to recognise a control.
 - Button hints elsewhere follow the labels, so a Steam Deck still shows "LB" there where its button says "L1".
-- A game whose engine places no buttons, PC games among them, has no such page, so back buttons do nothing there.
+- A game whose engine places no buttons, PC games among them, has no such page: back buttons are there what the virtual gamepad makes of them, which a PC game may know.
 - Level 1 reads every sheet of the image and checks that its glyphs exist, that every control has a callout and that no two callouts share one. Whether the shapes are recognised needs a person with the machine.
 
 ## What would change it
