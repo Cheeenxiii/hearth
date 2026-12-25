@@ -12,7 +12,7 @@ The project owner also decided that the console looks for updates periodically, 
 ## Decision
 ### What the list holds
 - **Apps of the project only**: their code is in its repositories, changed under its rules, built by its CI from public sources. A program by someone else is never listed, not even rebuilt or changed by the project. The libraries an app brings are named with their licences, as in any recipe.
-- **Of `type = "app"` only.** The shell refuses a game or an engine from this list, so it cannot grow into a catalogue.
+- **Of `type = "app"` only.** A list with a game is refused, and nothing else than an app is offered from it, so it cannot grow into a catalogue. An entry of a type that a console does not know is left out, and the rest of the list still holds: an older Hearth keeps its updates of apps.
 - **Each app is reviewed before it is listed**: what it reads, what it sends over a network, its licences, and the names and marks it shows. The project answers for what it lists, unlike for a source the player adds. An app that a rights holder could contest, such as one about the games of one maker, goes to a catalogue instead, or nowhere.
 
 ### Where it comes from
