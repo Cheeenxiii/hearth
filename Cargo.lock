@@ -1280,6 +1280,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-album"
+version = "0.0.0"
+dependencies = [
+ "hearth-games",
+ "png",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "hearth-compositor"
 version = "0.0.0"
 dependencies = [

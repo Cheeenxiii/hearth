@@ -38,3 +38,7 @@ pub use names::{TITLE_LIMIT, is_bidi_format, is_storable};
 pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};
+
+/// Bytes that what the console keeps always leaves free on its storage, so that games can
+/// still save ([feedback.md](../../../docs/design/feedback.md#storage)).
+pub const STORAGE_RESERVE: u64 = 512_000_000;

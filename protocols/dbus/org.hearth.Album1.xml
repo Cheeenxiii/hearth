@@ -1,0 +1,44 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  org.hearth.Album1: takes pictures of the game in front, and keeps them in the
+  album of the console (docs/adr/0086-pictures-and-clips-of-games.md).
+
+  Transport: the session bus. The program hearth-album owns the name
+  org.hearth.Album1 and serves this interface at /org/hearth/Album1. The bus
+  starts it at the first call, and it leaves once it has had nothing to do for
+  10 s. The shell is the only client; game units reach no bus.
+
+  The files are the album: a client reads /var/lib/hearth/album/ to list what
+  it holds, and deletes files there itself. The program never lists nor
+  deletes an entry.
+
+  Errors, all below org.hearth.Album1.Error, beside
+  org.freedesktop.DBus.Error.InvalidArgs for a game id that is not one:
+
+    NoGame:  the game shows no picture, or has none any more.
+    NoRoom:  the storage would keep less free than an import leaves for saves.
+             Nothing was written.
+    Failed:  anything else, such as a storage that cannot be written. The
+             message is for the journal, not for the player.
+-->
+<node>
+  <interface name="org.hearth.Album1">
+
+    <!--
+      Takes a picture of a game and saves it. Returns once the file is durable,
+      with its small picture beside it. Calls are independent: one made while
+      another is answered takes a picture of its own.
+
+      game_id: the id of the game, 64 hexadecimal digits.
+      title:   the title of the game, written in the file.
+      entry_name: the name of the file in the album, such as
+               20261225T224019Z-<game id>.png.
+    -->
+    <method name="TakePicture">
+      <arg name="game_id" type="s" direction="in"/>
+      <arg name="title" type="s" direction="in"/>
+      <arg name="entry_name" type="s" direction="out"/>
+    </method>
+  </interface>
+</node>

@@ -18,11 +18,10 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use hearth_games::GameId;
+use hearth_games::{GameId, STORAGE_RESERVE};
 use rusqlite::{OptionalExtension, params};
 use tracing::{info, warn};
 
-use crate::import::STORAGE_RESERVE;
 use crate::library::{Library, Result, decoded, lock, remove_tree, sql_size, sync_dir};
 
 /// The UUID of the file system of a drive for games: its name in whatever port it is.
