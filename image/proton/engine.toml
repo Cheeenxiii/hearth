@@ -6,6 +6,10 @@ exec = [
     "--content-dir", "{content_dir}",
     "--installed", "{installed}",
     "--vibration", "{vibration}",
+    "--gpu", "{gpu}",
+    "--gpu-power", "{gpu_power}",
+    "--pixel-power", "225",
+    "--vulkan", "{vulkan}",
     "{content}",
 ]
 install = [

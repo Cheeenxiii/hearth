@@ -15,7 +15,9 @@ mod rendering;
 mod screen;
 mod screens;
 mod split;
+mod timer;
 
+pub use self::egl::{Description, Gpu};
 pub use self::hardware::CoreContext;
 pub use self::original::Cache;
 pub use self::rendering::{Game, Kind, frame_period};
@@ -31,7 +33,7 @@ use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};
 
-use self::egl::{Gpu, Surface};
+use self::egl::Surface;
 use self::marker::Marker;
 use self::renderer::Renderer;
 use self::rendering::{Inputs, Level, Rendering, State};

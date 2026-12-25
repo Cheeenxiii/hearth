@@ -18,10 +18,9 @@ struct Feedback {
 }
 
 /// The device number of the GPU that the compositor's clients draw with.
-pub fn main_device() -> anyhow::Result<u64> {
-    let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
+pub fn main_device(connection: &Connection) -> anyhow::Result<u64> {
     let (globals, mut queue) =
-        registry_queue_init::<Feedback>(&connection).context("cannot list its globals")?;
+        registry_queue_init::<Feedback>(connection).context("cannot list its globals")?;
     let handle = queue.handle();
     let dmabuf: ZwpLinuxDmabufV1 = globals
         .bind(&handle, DMABUF_VERSION..=DMABUF_VERSION, ())

@@ -17,7 +17,7 @@ components=(OpenXR-SDK dav1d dxvk-igdext ffmpeg fonts/liberation-fonts graphene
     gst-orc gst-plugins-rs gstreamer libsoup openvr protonfixes vkd3d wine)
 # Those whose build takes in other repositories, which they record in turn. The
 # other components record only tests and tools.
-composed=(dxvk dxvk-nvapi vkd3d-proton)
+composed=(dxvk dxvk-nvapi extras/dxvk-sarek vkd3d-proton)
 names='(^|/)(licen[cs]es?|copying|copyrights?|notices?|patents|readme\.ijg)([.-][^/]*)?$'
 
 work=$(mktemp --directory)

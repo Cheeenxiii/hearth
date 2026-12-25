@@ -60,6 +60,8 @@ pub enum NoticeKind {
     DisplayFailed,
     /// The game ended before showing its first frame.
     StartFailed,
+    /// The machine lacks what the engine of the game needs.
+    GameBeyondConsole,
     /// The game stopped answering pause or resume and was closed.
     Unresponsive,
     /// Closing the game failed; it is still suspended.
@@ -213,6 +215,7 @@ impl NoticeKind {
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::GameBeyondConsole
             | Self::BluetoothOff
             | Self::BluetoothNeeded
             | Self::DeviceConnecting
@@ -276,6 +279,7 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
+            | Self::GameBeyondConsole
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation

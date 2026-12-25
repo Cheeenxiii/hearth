@@ -11,6 +11,7 @@
 //! centred: source pixel (x, y) covers screen pixels from (40 + 5x, 5y).
 
 mod hardware;
+mod levels;
 #[path = "../support/mod.rs"]
 mod support;
 mod test_core;

@@ -61,7 +61,7 @@ use hearth_design::text_entry::{
 };
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
-    ProgramSettings, SaveError, SeenButtons,
+    ProgramSettings, SaveError, SeenButtons, SystemId,
 };
 use hearth_library::{Play, Profile};
 use hearth_wireless::{bluetooth, network as wireless};
@@ -272,6 +272,9 @@ pub enum Input {
         /// The one of `profiles` whose history `library` has.
         current: ProfileId,
     },
+    /// The systems whose engine needs something that this machine lacks. Comes once the
+    /// machine is known, and again when that changes.
+    Beyond(Vec<SystemId>),
     /// The first screen is loaded, after [`Effect::LoadScreens`]: it replaces
     /// the boot scene.
     ScreenReady,
@@ -324,6 +327,12 @@ pub enum Input {
     SaveError(Option<SaveError>),
     /// The disc drive of the open game's console, at first and at each change.
     Discs(Discs),
+    /// Whether the console does not keep up with a game, by the last times it was
+    /// played.
+    Slow {
+        game: GameId,
+        slow: bool,
+    },
     /// The open game did not take the disc of an [`Effect::ChangeDisc`].
     DiscNotTaken,
     /// A `StartGame` failed; the exit status when the unit ran.
@@ -442,6 +451,7 @@ impl Input {
                 | Self::GameStarted { .. }
                 | Self::SaveError(_)
                 | Self::Discs(_)
+                | Self::Slow { .. }
                 | Self::DiscNotTaken
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
@@ -464,6 +474,9 @@ pub enum Effect {
     /// Turns off the motors of every controller, which a frozen game may have
     /// left on.
     StopVibration,
+    /// Tells the open game whether the console does work of its own from now on,
+    /// which can hold it back.
+    ConsoleBusy(bool),
     /// `hearth_controller_v1.start_input` of this controller, whose events are
     /// [`Input::Test`].
     StartTest(u32),
@@ -994,6 +1007,8 @@ struct Session {
     length: Duration,
     /// What the library's record does not count of it yet.
     unrecorded: Duration,
+    /// Whether the console works, as the game was told last.
+    console_busy: bool,
 }
 
 impl Session {
@@ -1009,6 +1024,7 @@ impl Session {
             leads: false,
             length: Duration::ZERO,
             unrecorded: Duration::ZERO,
+            console_busy: false,
         }
     }
 }
@@ -1589,9 +1605,17 @@ impl Shell {
     fn game_conditions(&self, game: usize) -> GameConditions {
         GameConditions {
             suspended: self.suspended_game() == Some(game),
+            runs: self.runs(game),
             removable: self.is_removable(game),
             has_buttons: self.library.buttons(game).is_some(),
         }
+    }
+
+    /// Whether the console runs `game`, as far as is known.
+    pub fn runs(&self, game: usize) -> bool {
+        self.library
+            .get(game)
+            .is_none_or(|title| self.library.runs(title.system))
     }
 
     /// Whether the game can leave the console: it has no unit, nor may it have
@@ -2395,6 +2419,7 @@ impl Shell {
         effects.extend(self.follow_devices());
         effects.extend(self.follow_player_order());
         effects.extend(self.follow_radios());
+        effects.extend(self.follow_work());
         effects.extend(self.let_go());
         effects.extend(self.show_next_history());
         self.profiles.follow_spinner(now_ms);
@@ -2740,6 +2765,10 @@ impl Shell {
                 self.profiles.load(profiles, current);
                 vec![Effect::LoadScreens]
             }
+            Input::Beyond(systems) => {
+                self.library.set_beyond(systems);
+                Vec::new()
+            }
             Input::ScreenReady => self.screen_ready(),
             Input::SceneShown => {
                 self.scene_due_ms = None;
@@ -2800,6 +2829,10 @@ impl Shell {
             Input::SaveError(error) => {
                 self.saves.error = error;
                 self.tell_save_error();
+                Vec::new()
+            }
+            Input::Slow { game, slow } => {
+                self.library.set_slow(&game, slow);
                 Vec::new()
             }
             Input::Discs(discs) => {
@@ -3509,6 +3542,15 @@ impl Shell {
     /// import that copies, an update or an installation.
     pub fn writing(&self) -> bool {
         self.import.copying().is_some() || self.update.applying() || self.installing()
+    }
+
+    /// Tells the open game when the console begins to work, and when it is done.
+    fn follow_work(&mut self) -> Option<Effect> {
+        let busy = self.writing();
+        let started = |session: &&mut Session| session.instance.is_some();
+        let session = self.session.as_mut().filter(started)?;
+        (std::mem::replace(&mut session.console_busy, busy) != busy)
+            .then_some(Effect::ConsoleBusy(busy))
     }
 
     /// A level key acts on every screen, a game in front included, and over
@@ -4309,7 +4351,12 @@ impl Shell {
             match options {
                 Some(options) if options.page.is_some() => {}
                 Some(_) => self.screen = Screen::HOME,
-                None => self.screen = Screen::home(self.focused_game().map(Options::new)),
+                None => {
+                    self.screen = Screen::home(
+                        self.focused_game()
+                            .map(|game| Options::new(game, self.game_conditions(game))),
+                    )
+                }
             }
         }
     }
@@ -5149,6 +5196,9 @@ impl Shell {
             Vec::new()
         } else if self.open_game() == Some(game) {
             self.resume_from_home()
+        } else if !self.runs(game) {
+            self.notify(NoticeKind::GameBeyondConsole, Subject::Game(game));
+            Vec::new()
         } else if self.ask_who_plays(game) {
             Vec::new()
         } else {

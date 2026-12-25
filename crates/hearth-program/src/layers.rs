@@ -17,16 +17,16 @@ use rustix::mount::{
 
 /// A directory the engine reaches although it is hidden from the game.
 #[derive(Debug)]
-struct Directory(File);
+pub struct Directory(File);
 
 impl Directory {
-    fn open(path: &Path) -> anyhow::Result<Directory> {
+    pub fn open(path: &Path) -> anyhow::Result<Directory> {
         File::open(path)
             .map(Directory)
             .with_context(|| format!("cannot open {}", path.display()))
     }
 
-    fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
     }
 }

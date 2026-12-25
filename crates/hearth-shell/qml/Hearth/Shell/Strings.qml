@@ -533,6 +533,8 @@ QtObject {
             return qsTr("Not enough space on the console");
         case Shell.NothingSelected:
             return qsTr("Include a game to import it");
+        case Shell.GameBeyondConsole:
+            return qsTr("This console can't run this game");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
