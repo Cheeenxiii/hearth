@@ -178,7 +178,7 @@ The component `online` of systemd-sysupdate has the same transfers with the late
 
 ### Update authenticity
 
-An update read from a USB drive or downloaded is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source. In the image, with a public key made for each build tree; the release key does not exist yet. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)). The kernel image's own signature is not made yet.
+An update read from a USB drive or downloaded is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source. In the image, with a public key made for each build tree, or the one of a release ([ADR 0060](../adr/0060-releases-signed-outside-ci.md)); the release key does not exist yet. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)).
 
 ### Factory reset request
 
