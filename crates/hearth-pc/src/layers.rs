@@ -112,10 +112,12 @@ impl Layers {
         Ok(layers)
     }
 
-    /// Mounts the environment with `setup` in the directory `staging` above,
-    /// for an installer to write to, then hides the directories.
+    /// Mounts the environment, what the installers of `game` wrote if there is
+    /// one, and `setup` in the directory `staging` above, for an installer to
+    /// write to, then hides the directories.
     pub fn mount_setup(
         environment: &Environment,
+        game: Option<&Path>,
         staging: &Path,
         scratch: &Scratch,
         cache: &Path,
@@ -123,9 +125,12 @@ impl Layers {
         let mut layers = Layers::with_data(environment, scratch)?;
         let target = prefix(layers.data());
         let setup = Layer::in_directory(staging, SETUP);
-        layers
-            .0
-            .overlay(&[&prefix(environment.path())], &setup, &target)?;
+        let system = prefix(environment.path());
+        let lower: Vec<_> = game.into_iter().chain([system.as_path()]).collect();
+        layers.0.overlay(&lower, &setup, &target)?;
+        if let Some(game) = game {
+            layers.0.hide(game)?;
+        }
         layers.0.hide(staging)?;
         layers.0.hide(cache)?;
         Ok(layers)

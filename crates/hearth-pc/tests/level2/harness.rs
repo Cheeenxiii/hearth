@@ -90,12 +90,27 @@ impl Console {
         self.install_on(None, kind, script)
     }
 
+    /// The same over the game in `setup`, which it updates.
+    pub fn update(&mut self, display: Option<&str>, script: &str) -> anyhow::Result<Option<i32>> {
+        self.run_installer(display, "inno", script, Some("setup"))
+    }
+
     /// The same, on a `display` if there is one.
     pub fn install_on(
         &mut self,
         display: Option<&str>,
         kind: &str,
         script: &str,
+    ) -> anyhow::Result<Option<i32>> {
+        self.run_installer(display, kind, script, None)
+    }
+
+    fn run_installer(
+        &mut self,
+        display: Option<&str>,
+        kind: &str,
+        script: &str,
+        game: Option<&str>,
     ) -> anyhow::Result<Option<i32>> {
         self.units += 1;
         let runtime = self.path(format!("unit-{}", self.units));
@@ -109,8 +124,12 @@ impl Console {
             Some(display) => engine.env("WAYLAND_DISPLAY", display),
             None => engine.env_remove("WAYLAND_DISPLAY"),
         };
+        engine.arg("install");
+        if let Some(game) = game {
+            engine.arg("--content-dir").arg(self.path(game));
+        }
         let status = engine
-            .args(["install", "--kind", kind, "--proton"])
+            .args(["--kind", kind, "--proton"])
             .arg(self.path("proton"))
             .arg("--staging-dir")
             .arg(self.path("staging"))
@@ -130,7 +149,12 @@ impl Console {
 
     /// Starts `program` of what an installer left.
     pub fn start_installed(&mut self, program: &str, player: &str) -> anyhow::Result<Game> {
-        self.start_in("staging/setup", program, player, true)
+        self.start_of("staging/setup", program, player)
+    }
+
+    /// Starts `program` of what an installer wrote in the directory `setup`.
+    pub fn start_of(&mut self, setup: &str, program: &str, player: &str) -> anyhow::Result<Game> {
+        self.start_in(setup, program, player, true)
     }
 
     fn start_in(
