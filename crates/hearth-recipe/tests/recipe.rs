@@ -333,7 +333,7 @@ fn what_breaks_the_format_is_refused() {
         assert!(
             matches!(
                 refused,
-                Err(RecipeError::Invalid(_) | RecipeError::Syntax(_))
+                Err(RecipeError::Invalid(_) | RecipeError::Syntax(..))
             ),
             "{from} as {to}: {refused:?}"
         );

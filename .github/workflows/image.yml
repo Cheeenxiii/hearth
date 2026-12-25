@@ -177,7 +177,8 @@ jobs:
     needs: scope
     if: ${{ inputs.version || (needs.scope.outputs.image == 'true' && github.event_name != 'pull_request') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # The image takes up to an hour of it when every core and InputPlumber is compiled.
+    timeout-minutes: 120
     outputs:
       vm-inputs: ${{ steps.vm-inputs.outputs.artifact-id }}
     container: &arch
@@ -321,7 +322,8 @@ jobs:
           install -D --mode=0755 --target-directory="$radios" target/release/hearth-test-radios \
             /usr/bin/hostapd /usr/bin/iw /usr/bin/busybox /usr/bin/btattach
           install -D --mode=0644 --target-directory="$radios" \
-            tests/radios/gamepad.py tests/radios/hostapd.conf tests/radios/udhcpd.conf
+            tests/radios/bluetooth.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
+            tests/radios/dnsd.conf
           curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
             https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
           echo "e31b0f9fc49112538638040f38bfb19feefd7a5038340fc33f1607372f342052  $radios/bumble.whl" \
