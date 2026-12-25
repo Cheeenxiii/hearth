@@ -6,17 +6,23 @@ in one of its own, so nothing it draws in the frontend's needs a depth, unless
 the option ppsspp_skip_buffer_effects is on.
 
 diff --git a/libretro/LibretroGLContext.h b/libretro/LibretroGLContext.h
-index f02d84792..75ca310ee 100644
+index 3fd90a59..6e7799bb 100644
 --- a/libretro/LibretroGLContext.h
 +++ b/libretro/LibretroGLContext.h
-@@ -10,3 +10,3 @@
+@@ -8,12 +8,15 @@ class LibretroGLContext : public LibretroHWRenderContext {
+ public:
+ 	LibretroGLContext()
  #ifdef USING_GLES2
 -		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGLES2)
 +		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGLES3, 3, 0)
  #else
-@@ -16,2 +16,5 @@
+ 		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGL)
+ #endif
+ 	{
  		hw_render_.bottom_left_origin = true;
 +#ifdef USING_GLES2
 +		hw_render_.depth = false;
 +#endif
  	}
+ 
+    bool NeedsSeparateEmuThread() const override { return true; }
