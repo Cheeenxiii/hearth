@@ -46,7 +46,7 @@ jobs:
       # The shell's tests measure the text of the interface.
       - name: Install the interface typeface
         run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
+          install -D --mode=0644 --target-directory="$HOME/.local/share/fonts" image/typeface/Manrope.ttf
           fc-cache --force
       # Ubuntu confines unprivileged user namespaces, which the engine for
       # Windows games mounts its layers in.
