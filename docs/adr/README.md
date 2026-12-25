@@ -70,3 +70,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0065](0065-gog-and-itch-io.md) | GOG and itch.io, two more stores of the same kind | proposed |
 | [0070](0070-one-home-of-paired-devices.md) | One home of paired devices, and one keeper for each thing they share | accepted, not built |
 | [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |
+| [0090](0090-achievements.md) | Achievements: a record of Hearth's own, filled by RetroAchievements in its casual mode | accepted |

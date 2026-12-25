@@ -19,6 +19,7 @@ exec = [
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
     "--dpad-stick", "left",
+    "--achievements", "{achievements}",
     "{content}",
 ]
 ```
@@ -60,6 +61,7 @@ there, one per core, and the image installs each as
 | `{button_labels}` | The marks of the controller last used: `position` when they are not known, `xbox`, `playstation` or `nintendo`. |
 | `{confirm_button}` | The button that confirms on it: `bottom` or `right` ([ADR 0044](../docs/adr/0044-confirm-follows-the-controller.md)). |
 | `{player}` | The name of the profile that plays, as the player typed it. |
+| `{achievements}` | Absolute path of the [file of the achievements](achievements.md) to watch, or `none`. |
 
 `{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their

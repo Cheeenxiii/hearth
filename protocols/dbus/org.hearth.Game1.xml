@@ -199,5 +199,22 @@
       before Resume().
     -->
     <property name="ConsoleBusy" type="b" access="readwrite"/>
+    <!--
+      The achievements unlocked since the engine started, oldest first: the id
+      that the file of protocols/achievements.md gives, and when, in seconds
+      since 1 January 1970 by the console's clock. It only grows. Empty for an
+      engine that watches none. Changes are announced with PropertiesChanged,
+      during play, as they happen. The shell records each one it does not have
+      yet, so one that connects late misses nothing.
+    -->
+    <property name="Unlocked" type="a(ut)" access="read"/>
+
+    <!--
+      How far the player is in the achievements that count something: the id,
+      the count and what it takes to unlock it, at the last pause. Those that
+      count nothing, or whose count is still 0, are left out. Updated, and
+      announced with PropertiesChanged, on every pause, before Pause() returns.
+    -->
+    <property name="Progress" type="a(uuu)" access="read"/>
   </interface>
 </node>
