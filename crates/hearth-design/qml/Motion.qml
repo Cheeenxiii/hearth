@@ -8,6 +8,9 @@ QtObject {
     // Whether the interface fades where it would move.
     property bool reduced: false
 
+    // Whether a finger that may act is down.
+    property bool touched: false
+
     // The focused element was pressed, and acts.
     signal pressed
 }

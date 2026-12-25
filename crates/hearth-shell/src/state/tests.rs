@@ -10,8 +10,8 @@ use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_IN
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
-    Game, ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
-    Usage,
+    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
+    NotImported, Place as GamesPlace, STORAGE_RESERVE, Save, Usage,
 };
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
@@ -23,7 +23,7 @@ use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
 use super::update::RETRY_MS;
 use super::*;
-use crate::drives::{Drive, DriveId};
+use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
@@ -31,7 +31,7 @@ use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
-use crate::storage;
+use crate::storage::{self, DriveReport};
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -275,6 +275,7 @@ impl Console {
                 | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
+                | Subject::GamesDrives
                 | Subject::Battery => None,
             })
             .collect()
@@ -2435,7 +2436,8 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
             Input::Recovered(Some(RecoveredGame {
                 game: 3,
                 instance: UNIT.into(),
-                paused: false
+                paused: false,
+                ending: false,
             }))
         ),
         []
@@ -2479,7 +2481,8 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
             Input::Recovered(Some(RecoveredGame {
                 game: 2,
                 instance: UNIT.into(),
-                paused: false
+                paused: false,
+                ending: false,
             }))
         ),
         [Effect::GameShown]
@@ -2498,6 +2501,7 @@ fn a_restarted_shell_that_finds_a_game_does_not_repeat_the_first_boot() -> TestR
         game: 2,
         instance: UNIT.into(),
         paused: true,
+        ending: false,
     })));
     assert!(matches!(console.screen(), Screen::Home { .. }));
     assert_eq!(console.first_boot_step(), None);
@@ -2513,6 +2517,7 @@ fn a_restarted_shell_resumes_a_paused_game_in_front() -> TestResult {
             game: 4,
             instance: UNIT.into(),
             paused: true,
+            ending: false,
         })),
     );
     shell.handle(0, Input::GameMapped(UNIT.into()));
@@ -2561,7 +2566,8 @@ fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
                 Input::Recovered(Some(RecoveredGame {
                     game: 1,
                     instance: UNIT.into(),
-                    paused
+                    paused,
+                    ending: false,
                 }))
             ),
             effects
@@ -2593,6 +2599,7 @@ fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
             game: 2,
             instance: UNIT.into(),
             paused: true,
+            ending: false,
         })),
     );
     assert_eq!(shell.handle(0, Input::Pressed(Action::Accept)), []);
@@ -2619,6 +2626,7 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
                 game: 2,
                 instance: UNIT.into(),
                 paused: false,
+                ending: false,
             })),
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
@@ -2749,6 +2757,42 @@ fn a_game_whose_toplevel_goes_is_stopped_with_a_notice() -> TestResult {
     assert_eq!(console.wait(1), [Effect::StopGame]);
     assert_eq!(console.end(Exit::Normal), [Effect::MapNotices]);
     assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 2)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_writes_its_save_as_it_ends_is_not_stopped() -> TestResult {
+    let mut gone_first = Console::new(20)?;
+    gone_first.play(2, UNIT);
+    gone_first.input(Input::GameGone(UNIT.into()));
+    gone_first.input(Input::GameEnding);
+    let mut ending_first = Console::new(20)?;
+    ending_first.play(2, UNIT);
+    ending_first.input(Input::GameEnding);
+    ending_first.input(Input::GameGone(UNIT.into()));
+    for mut console in [gone_first, ending_first] {
+        console.input(Input::Foreground(None));
+        assert_eq!(console.screen(), &home());
+        assert_eq!(console.wait(10 * GONE_GRACE_MS), []);
+        console.end(Exit::Normal);
+        assert_eq!(console.notices(), []);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_that_does_not_pause_because_it_is_ending_has_not_failed() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(2, UNIT);
+    console.input(Input::GameEnding);
+    assert_eq!(
+        console.input(Input::GameEffectFailed),
+        [Effect::ShowHome],
+        "nothing stops the unit"
+    );
+    assert_eq!(console.screen(), &home());
+    console.end(Exit::Normal);
+    assert_eq!(console.notices(), []);
     Ok(())
 }
 
@@ -3045,6 +3089,7 @@ fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
         game: 1,
         instance: UNIT.into(),
         paused: false,
+        ending: false,
     })));
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(console.screen(), &Screen::Playing);
@@ -3777,6 +3822,7 @@ fn recovered(paused: bool) -> Input {
         game: 1,
         instance: UNIT.into(),
         paused,
+        ending: false,
     }))
 }
 
@@ -4825,8 +4871,11 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     console.drives(&[1]);
     console.scanned(1, Some(&games));
     let first = games.contents.games[0].size();
-    console.import(Report::FreeSpace(STORAGE_RESERVE + first));
-    assert!(!console.shell.import().selection_fits());
+    console.import(Report::FreeSpace(vec![(
+        GamesPlace::Console,
+        STORAGE_RESERVE + first,
+    )]));
+    assert!(!console.shell.selection_fits());
     console.settle();
     console.input(Input::Pressed(Action::Accept));
     assert!(!console.shell.element_pressed());
@@ -4834,7 +4883,7 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
-    assert!(console.shell.import().selection_fits());
+    assert!(console.shell.selection_fits());
     console.press(Action::Up);
     console.press(Action::Accept);
     console.press(Action::Up);
@@ -4994,7 +5043,7 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
     console.import(Report::Imported(new));
     assert_eq!(console.recent()[0], 3, "in front");
     let completed = hearth_library::Game {
-        content: "/library/games/0003/content/game.m3u".into(),
+        size: 2,
         ..console.shell.library().get(3).ok_or("not listed")?.clone()
     };
     assert_eq!(
@@ -11634,6 +11683,7 @@ fn internal_disk(name: &str) -> Disk {
         name: name.into(),
         model: None,
         size: 512_000_000_000,
+        drive: String::new(),
     }
 }
 
@@ -14066,5 +14116,989 @@ fn nothing_surrounds_a_picture_that_fills_the_screen() -> TestResult {
             .contains(&SettingsRow::Surround)
     );
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::FillScreen));
+    Ok(())
+}
+
+/// The only finger of the tests about touch.
+const FINGER: i32 = 1;
+
+impl Console {
+    fn touch(&mut self, touch: Touch) -> Vec<Effect> {
+        let mut effects = self.input(Input::Touch(Touch::Landed { finger: FINGER }));
+        effects.extend(self.input(Input::Touch(touch)));
+        effects
+    }
+
+    fn tap(&mut self, list: List, index: usize) -> Vec<Effect> {
+        self.settle();
+        self.touch(Touch::Tapped {
+            finger: FINGER,
+            element: Element { list, index },
+        })
+    }
+
+    fn tap_back(&mut self) -> Vec<Effect> {
+        self.touch(Touch::Back { finger: FINGER })
+    }
+
+    fn tap_no_controller(&mut self) -> Vec<Effect> {
+        self.touch(Touch::Dismissed { finger: FINGER })
+    }
+
+    /// A console with a touch screen, and nothing else to drive it.
+    fn by_touch_alone(len: usize) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(len)?;
+        console.input(Input::TouchScreen(true));
+        assert_eq!(console.unplug_keyboard(), []);
+        Ok(console)
+    }
+}
+
+#[test]
+fn a_tap_on_a_tile_does_what_accept_does_on_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    assert_eq!(
+        console.tap(List::RecentRow, ROW_SLOTS),
+        [],
+        "the Library tile"
+    );
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+
+    console.tap(List::RecentRow, ROW_SLOTS);
+    assert_eq!(console.tap(List::Library, 20), [], "past the last game");
+    let game = console.shell.library().rows()[7];
+    assert_eq!(console.tap(List::Library, 7), [Effect::StartGame { game }]);
+    assert_eq!(console.shell.home().library_focus, 7);
+    Ok(())
+}
+
+#[test]
+fn a_tap_opens_the_screens_of_the_buttons_of_home() -> TestResult {
+    let opens = |index| -> Result<Screen, InvalidGameId> {
+        let mut console = Console::new(3)?;
+        console.input(Input::TouchScreen(true));
+        console.tap(List::HomeButtons, index);
+        assert_eq!(console.shell.power_menu().is_some(), index == 3);
+        Ok(*console.screen())
+    };
+    assert_eq!(opens(0)?, Screen::Profiles { dialog: None });
+    assert_eq!(opens(1)?, Screen::Add);
+    assert_eq!(opens(2)?, Screen::SETTINGS);
+    assert_eq!(opens(3)?, Screen::HOME);
+    assert_eq!(opens(4)?, Screen::HOME, "no such button");
+    Ok(())
+}
+
+#[test]
+fn a_finger_reaches_only_the_layer_in_front() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.press(Action::Option);
+    assert!(console.shell.options().is_some());
+    assert_eq!(console.tap(List::RecentRow, 1), []);
+    assert_eq!(console.tap_back(), []);
+    assert!(console.shell.options().is_some());
+    console.press(Action::Back);
+
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    assert!(console.shell.power_menu().is_some());
+    assert_eq!(console.tap(List::RecentRow, 1), []);
+    assert_eq!(
+        console.tap(List::PowerRows, 1),
+        [Effect::Request(PowerRequest::Restart)],
+        "no game is open"
+    );
+    Ok(())
+}
+
+#[test]
+fn no_touch_leaves_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.play(0, UNIT);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.tap(List::RecentRow, 1), []);
+    assert_eq!(console.screen(), &Screen::Playing);
+
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    let before = console.shell.power_menu();
+    assert!(before.is_some());
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.shell.power_menu(), before);
+    Ok(())
+}
+
+#[test]
+fn no_touch_answers_for_a_lost_controller() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.takes_part(1);
+    console.takes_part(2);
+    console.play(0, UNIT);
+    console.wait(GRACE_MS);
+    console.disconnect(2);
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.tap_no_controller(), []);
+    assert_eq!(console.tap(List::RecentRow, 0), []);
+    assert_eq!(console.tap(List::PowerRows, 0), []);
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
+fn the_first_tap_on_what_closes_a_game_only_focuses_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.suspend(0, UNIT);
+    console.focus_in_library(4);
+    console.press(Action::Accept);
+    let focus = |console: &Console| match console.screen() {
+        Screen::Home { dialog, .. } => dialog.map(|dialog| dialog.focus),
+        _ => None,
+    };
+    assert_eq!(focus(&console), Some(DialogButton::Cancel));
+    assert_eq!(console.tap(List::DialogButtons, 1), []);
+    assert_eq!(focus(&console), Some(DialogButton::Confirm));
+
+    // A press in between starts over, also on the button that has the focus.
+    console.press(Action::Right);
+    assert_eq!(console.tap(List::DialogButtons, 1), []);
+    assert_eq!(console.tap(List::DialogButtons, 1), [Effect::StopGame]);
+    Ok(())
+}
+
+#[test]
+fn a_finger_can_change_its_mind_in_who_is_playing() -> TestResult {
+    let mut console = Console::with_profiles(3, 3)?;
+    console.input(Input::TouchScreen(true));
+    let game = console.recent()[1];
+    assert_eq!(console.tap(List::RecentRow, 1), []);
+    assert_eq!(console.shell.who_plays().map(|(game, _)| game), Some(game));
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.shell.who_plays(), None);
+    console.tap(List::RecentRow, 1);
+    assert_eq!(console.tap(List::WhoPlays, 3), [], "no such profile");
+    console.tap(List::WhoPlays, 2);
+    assert!(matches!(
+        console.screen(),
+        Screen::Launching(Launch { game: launched, .. }) if *launched == game
+    ));
+    Ok(())
+}
+
+#[test]
+fn only_the_first_finger_acts() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    let element = Element {
+        list: List::RecentRow,
+        index: 1,
+    };
+    let finger = FINGER + 1;
+    assert_eq!(
+        console.input(Input::Touch(Touch::Tapped { finger, element })),
+        []
+    );
+    assert_eq!(console.screen(), &Screen::HOME);
+    Ok(())
+}
+
+#[test]
+fn a_finger_that_moved_does_not_tap_until_it_lands_again() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    let finger = FINGER;
+    let element = Element {
+        list: List::RecentRow,
+        index: ROW_SLOTS,
+    };
+    console.input(Input::Touch(Touch::Landed { finger }));
+    console.input(Input::Touch(Touch::Moved { finger }));
+    console.input(Input::Touch(Touch::Tapped { finger, element }));
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+
+    console.touch(Touch::Tapped { finger, element });
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn the_touch_that_lights_the_screen_does_nothing_else() -> TestResult {
+    let mut settings = attended();
+    settings.preferences.screen_off = ScreenOff::TwoMinutes;
+    let mut console = Console::with(opened(library(20)?, settings));
+    console.input(Input::TouchScreen(true));
+    console.wait(2 * 60_000);
+    assert!(console.shell.idle.is_idle());
+    assert_eq!(console.tap(List::RecentRow, 1), []);
+    assert!(!console.shell.idle.is_idle());
+    assert_eq!(console.screen(), &Screen::HOME);
+    assert!(!console.tap(List::RecentRow, 1).is_empty());
+    Ok(())
+}
+
+#[test]
+fn accept_first_shows_a_focus_scrolled_away() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    let away = Touch::Scrolled {
+        list: List::RecentRow,
+        shows_focus: false,
+    };
+    console.touch(away);
+    assert!(console.shell.focus_hidden());
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(!console.shell.focus_hidden());
+    assert_eq!(console.screen(), &Screen::HOME);
+
+    console.touch(away);
+    assert_eq!(console.press(Action::Option), []);
+    assert_eq!(
+        console.screen(),
+        &Screen::HOME,
+        "no options of a hidden game"
+    );
+
+    console.touch(away);
+    console.press(Action::Guide);
+    assert!(!console.shell.focus_hidden());
+
+    console.touch(away);
+    console.press(Action::Right);
+    assert!(!console.shell.focus_hidden());
+    assert_eq!(console.shell.home().recent_focus, 1);
+    assert!(!console.press(Action::Accept).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_touch_screen_is_enough_on_home() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    assert_eq!(console.wait(60_000), []);
+    console.tap(List::RecentRow, ROW_SLOTS);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    assert_eq!(console.prompt(), None);
+
+    console.input(Input::TouchScreen(false));
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn what_needs_a_controller_says_so() -> TestResult {
+    for (list, index) in [(List::RecentRow, 1), (List::HomeButtons, 2)] {
+        let mut console = Console::by_touch_alone(20)?;
+        assert_eq!(console.tap(list, index), [LISTEN, Effect::MapNoController]);
+        assert!(console.shell.touch_dismisses());
+        assert_eq!(
+            console.tap_no_controller(),
+            [STOP_LISTENING, Effect::UnmapNoController]
+        );
+        assert_eq!(console.screen(), &Screen::HOME);
+
+        console.tap(list, index);
+        let effects = console.connect(1, None);
+        assert!(effects.contains(&Effect::UnmapNoController));
+        assert_eq!(console.screen(), &Screen::HOME, "nothing started");
+        console.press(Action::Down);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_last_controller_gone_from_home_is_missed_until_a_tap() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.connect(1, None);
+    assert!(console.disconnect(1).contains(&Effect::MapNoController));
+    assert_eq!(
+        console.tap_no_controller(),
+        [STOP_LISTENING, Effect::UnmapNoController]
+    );
+
+    // Over the options of a game, which no finger uses, both close.
+    console.connect(1, None);
+    console.press(Action::Option);
+    assert!(console.disconnect(1).contains(&Effect::MapNoController));
+    console.tap_no_controller();
+    assert_eq!(console.screen(), &Screen::HOME);
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_touch_screen_does_not_replace_a_controller_in_a_game_nor_in_settings() -> TestResult {
+    let mut playing = Console::new(20)?;
+    playing.play(0, UNIT);
+    let mut settings = Console::new(20)?;
+    settings.tap(List::HomeButtons, 2);
+    assert_eq!(settings.screen(), &Screen::SETTINGS);
+    for mut console in [playing, settings] {
+        let screen = *console.screen();
+        console.input(Input::TouchScreen(true));
+        assert!(console.unplug_keyboard().contains(&Effect::MapNoController));
+        assert!(!console.shell.touch_dismisses());
+        console.tap_no_controller();
+        assert!(console.prompt().is_some());
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_scroll_of_the_library_does_not_hide_the_focus_of_the_row() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.tap(List::RecentRow, ROW_SLOTS);
+    let away = Touch::Scrolled {
+        list: List::Library,
+        shows_focus: false,
+    };
+    console.touch(away);
+    assert!(console.shell.focus_hidden());
+    console.tap_back();
+    assert!(!console.shell.focus_hidden());
+    console.touch(away);
+    assert!(!console.shell.focus_hidden(), "the grid stops late");
+    console.press(Action::Accept);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_press_takes_over_from_the_finger() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    assert!(console.shell.touch_acts());
+    console.press(Action::Right);
+    assert!(!console.shell.touch_acts());
+    let element = Element {
+        list: List::RecentRow,
+        index: 3,
+    };
+    let tapped = Touch::Tapped {
+        finger: FINGER,
+        element,
+    };
+    assert_eq!(console.input(Input::Touch(tapped)), []);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_choice_that_closes_a_game_is_armed_only_while_its_layer_shows() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.suspend(0, UNIT);
+    let open_menu = |console: &mut Console| {
+        console.input(Input::PowerKey { pressed: true });
+        console.wait(POWER_HOLD_MS);
+        console.input(Input::PowerKey { pressed: false });
+        assert!(console.shell.power_menu().is_some());
+    };
+    open_menu(&mut console);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    console.tap_back();
+    open_menu(&mut console);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    // The no-controller layer comes and goes over the menu.
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.disconnect(1);
+    assert!(console.prompt().is_some());
+    console.connect(1, None);
+    assert_eq!(console.prompt(), None);
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    assert_eq!(
+        console.tap(List::PowerRows, 2),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_finger_down_as_the_console_sleeps_or_stops_does_nothing() -> TestResult {
+    for ends in [Input::GoingToSleep, Input::ShuttingDown] {
+        let mut console = Console::new(20)?;
+        console.input(Input::TouchScreen(true));
+        console.settle();
+        console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+        console.input(ends);
+        let screen = *console.screen();
+        let element = Element {
+            list: List::RecentRow,
+            index: 1,
+        };
+        let tapped = Touch::Tapped {
+            finger: FINGER,
+            element,
+        };
+        assert_eq!(console.input(Input::Touch(tapped)), []);
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_controller_gone_during_a_launch_is_not_missed() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.connect(1, None);
+    assert!(!console.tap(List::RecentRow, 1).is_empty());
+    assert!(matches!(console.screen(), Screen::Launching(_)));
+    assert!(!console.disconnect(1).contains(&Effect::MapNoController));
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_answers_a_finger_over_a_missing_controller() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.tap(List::HomeButtons, 2);
+    console.input(Input::TouchScreen(true));
+    console.unplug_keyboard();
+    assert!(console.prompt().is_some());
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.tap_back();
+    assert!(!console.shell.critical_dialog_in_front());
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_touch_screen_that_goes_takes_its_finger_along() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.input(Input::TouchScreen(false));
+    assert!(!console.shell.touch_acts());
+    assert!(console.prompt().is_some());
+    assert!(!console.shell.touch_dismisses());
+    console.tap_no_controller();
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_tap_on_the_no_controller_layer_never_reaches_under_it() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 3);
+    assert!(console.prompt().is_some());
+    console.tap_no_controller();
+    assert_eq!(console.prompt(), None);
+    console.tap_no_controller();
+    assert_eq!(console.shell.home().view, HomeView::Library);
+
+    console.tap(List::Library, 3);
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.connect(1, None);
+    console.input(Input::Touch(Touch::Dismissed { finger: FINGER }));
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_finger_down_as_another_layer_comes_does_nothing_in_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    assert!(!console.shell.touch_acts());
+    Ok(())
+}
+
+const DRIVE: GamesDriveId = GamesDriveId::from_bytes([1; 16]);
+/// The game on it, in [`with_a_drive`].
+const ON_DRIVE: usize = 19;
+const OTHER_DRIVE: GamesDriveId = GamesDriveId::from_bytes([2; 16]);
+
+fn known_drive(id: GamesDriveId, connected: bool) -> GamesDrive {
+    GamesDrive {
+        id,
+        model: "Backup".into(),
+        size: 2_000_000_000_000,
+        connected,
+    }
+}
+
+fn games_disk(name: &str) -> Disk {
+    Disk {
+        name: name.into(),
+        model: Some("Backup".into()),
+        size: 2_000_000_000_000,
+        drive: format!("Backup_{name}"),
+    }
+}
+
+/// A partition for games on `sda`.
+fn partition(id: GamesDriveId, is_removable: bool) -> GamesPartition {
+    GamesPartition {
+        id,
+        at: Some("/run/media/games".into()),
+        is_damaged: false,
+        disk: "sda".into(),
+        is_removable,
+    }
+}
+
+/// Game `index`, on a drive, whose files are within reach or not.
+fn on_drive(index: usize, id: GamesDriveId, in_reach: bool) -> Result<Game, InvalidGameId> {
+    let game = game(index)?;
+    Ok(Game {
+        place: GamesPlace::Drive(id),
+        files: game.files.filter(|_| in_reach),
+        ..game
+    })
+}
+
+impl Console {
+    fn drive(&mut self, report: DriveReport) -> Vec<Effect> {
+        self.input(Input::Storage(storage::Report::Drive(report)))
+    }
+
+    /// What udisks2 finds of the drives for games.
+    fn find_drives(&mut self, partitions: Vec<GamesPartition>, disks: &[&str]) -> Vec<Effect> {
+        self.input(Input::GamesDrives(GamesDrives {
+            partitions,
+            disks: disks.iter().copied().map(games_disk).collect(),
+        }))
+    }
+
+    /// [`DRIVE`] is connected, with its game.
+    fn connect_drive(&mut self, is_removable: bool) -> TestResult {
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+        self.find_drives(vec![partition(DRIVE, is_removable)], &["sda"]);
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, true)]));
+        self.drive(DriveReport::Connected {
+            id: DRIVE,
+            games: vec![on_drive(ON_DRIVE, DRIVE, true)?],
+        });
+        Ok(())
+    }
+
+    /// The drives for games are taken away.
+    fn disconnect_drive(&mut self) -> Vec<Effect> {
+        let effects = self.find_drives(vec![], &[]);
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+        effects
+    }
+
+    /// Focuses a row of the Storage section, from its sections.
+    fn focus_storage_row(&mut self, row: SettingsRow) {
+        self.press(Action::Right);
+        while self.shell.settings_row() != Some(row) {
+            assert_eq!(self.press(Action::Down), [], "{row:?}");
+        }
+        assert_eq!(self.shell.settings_row(), Some(row));
+    }
+
+    fn settings_confirm(&self) -> Option<Confirm> {
+        self.shell.settings_dialog()
+    }
+}
+
+/// A game on [`DRIVE`], which is not connected, after others on the console.
+fn with_a_drive() -> Result<Console, InvalidGameId> {
+    let mut library = library(ON_DRIVE + 1)?;
+    library.update(&on_drive(ON_DRIVE, DRIVE, false)?);
+    Ok(Console::with(ready(
+        Shell::new(attended()),
+        library,
+        players(1),
+    )))
+}
+
+#[test]
+fn a_disk_is_erased_after_a_question_then_takes_the_new_games() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![], &["sda"]);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    assert_eq!(console.settings_confirm(), Some(Confirm::PrepareDrive));
+    assert_eq!(console.shell.asked_disk(), Some(&games_disk("sda")));
+    assert_eq!(console.press(Action::Accept), [], "Cancel has the focus");
+    assert_eq!(console.settings_confirm(), None);
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Prepare(games_disk(
+            "sda"
+        )))]
+    );
+    assert!(console.shell.writing());
+    assert_eq!(
+        console.find_drives(vec![partition(DRIVE, true)], &["sda"]),
+        [],
+        "its file system may not be finished"
+    );
+    assert_eq!(
+        console.drive(DriveReport::Prepared),
+        [Effect::Storage(storage::Command::Add {
+            id: DRIVE,
+            at: "/run/media/games".into(),
+            model: "Backup".into(),
+            size: 2_000_000_000_000,
+        })]
+    );
+    assert_eq!(
+        console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)])),
+        [Effect::Storage(storage::Command::Connect {
+            id: DRIVE,
+            at: "/run/media/games".into(),
+        })]
+    );
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, true)]));
+    assert_eq!(
+        console.drive(DriveReport::Connected {
+            id: DRIVE,
+            games: vec![],
+        }),
+        [
+            Effect::StoreSettings,
+            Effect::ReadFreeSpace,
+            Effect::MapNotices,
+        ]
+    );
+    assert_eq!(console.kinds(), [NoticeKind::DriveReady]);
+    assert!(!console.shell.writing());
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::GamesDrive(0)),
+        "the focus stays on the disk, now a drive"
+    );
+    assert_eq!(console.shell.preparable_disks(), Vec::<&Disk>::new());
+    Ok(())
+}
+
+#[test]
+fn a_disk_whose_file_system_never_comes_is_not_prepared() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![partition(OTHER_DRIVE, true)], &["sda"]);
+    assert!(console.shell.holds_foreign_games(&games_disk("sda")));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.drive(DriveReport::Prepared),
+        [],
+        "the library was asked about what it held before"
+    );
+    console.wait(30_000);
+    assert_eq!(console.kinds(), [NoticeKind::DriveNotPrepared]);
+    assert!(!console.shell.writing());
+    Ok(())
+}
+
+#[test]
+fn a_disk_that_goes_is_not_erased() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![], &["sda", "sdb"]);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.find_drives(vec![], &["sdb"]);
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.settings_confirm(), None, "A was for the first one");
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_drive_is_away_asks_for_it() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    assert_eq!(
+        console.shell.missing_drive(ON_DRIVE),
+        Some(&known_drive(DRIVE, false))
+    );
+    assert!(!console.shell.is_removable(ON_DRIVE));
+    console.focus_in_library(ON_DRIVE);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
+    );
+
+    console.connect_drive(true)?;
+    assert_eq!(console.shell.missing_drive(ON_DRIVE), None);
+    console.settle();
+    console.press(Action::Accept);
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+    Ok(())
+}
+
+#[test]
+fn a_drive_taken_away_ends_the_game_that_runs_from_it() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.play(ON_DRIVE, UNIT);
+    let effects = console.disconnect_drive();
+    assert!(effects.contains(&Effect::Storage(storage::Command::Disconnect(DRIVE))));
+    assert!(effects.contains(&Effect::ShowHome));
+    assert!(effects.contains(&Effect::StopGame));
+    console.end(Exit::Crashed(Termination::Signal(9)));
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::DriveRemovedInGame, ON_DRIVE)]
+    );
+    assert_eq!(
+        console.shell.missing_drive(ON_DRIVE),
+        Some(&known_drive(DRIVE, false)),
+        "its tile stays"
+    );
+    Ok(())
+}
+
+#[test]
+fn another_game_goes_on_when_a_drive_goes() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.play(0, UNIT);
+    assert_eq!(
+        console.disconnect_drive(),
+        [Effect::Storage(storage::Command::Disconnect(DRIVE))]
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_drive_is_ejected_then_forgotten_with_its_games() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    let page = |focus| Place::GamesDrive { id: DRIVE, focus };
+    assert_eq!(console.place().1, page(DriveFocus::Action));
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Eject));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Eject {
+            id: DRIVE,
+            disk: games_disk("sda"),
+        })]
+    );
+    assert_eq!(
+        console.find_drives(vec![partition(DRIVE, true)], &["sda"]),
+        [],
+        "it does not connect again while it is unmounted"
+    );
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let unmounted = GamesPartition {
+        at: None,
+        ..partition(DRIVE, true)
+    };
+    console.find_drives(vec![unmounted], &["sda"]);
+    console.drive(DriveReport::Ejected);
+    assert_eq!(console.kinds(), [NoticeKind::DriveEjected]);
+
+    console.settle();
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Forget));
+    console.press(Action::Accept);
+    assert_eq!(
+        console.settings_confirm(),
+        Some(Confirm::ForgetDrive { id: DRIVE })
+    );
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Forget(DRIVE))]
+    );
+    assert_eq!(
+        console.shell.library().len(),
+        ON_DRIVE + 1,
+        "until it is done"
+    );
+    console.drive(DriveReport::Known(vec![]));
+    assert_eq!(console.shell.library().len(), ON_DRIVE);
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn a_drive_connected_again_is_not_forgotten() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.connect_drive(true)?;
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    Ok(())
+}
+
+#[test]
+fn a_drive_whose_game_is_open_is_not_ejected() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.suspend(ON_DRIVE, UNIT);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.notices(), [(NoticeKind::CloseFirst, ON_DRIVE)]);
+    assert!(console.shell.drive_connected(DRIVE));
+    Ok(())
+}
+
+#[test]
+fn a_drive_inside_the_console_is_not_ejected() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(false)?;
+    assert_eq!(console.shell.drive_action(DRIVE), None);
+    assert_eq!(
+        console.shell.drive_page(DRIVE),
+        [DriveFocus::Game(ON_DRIVE)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_question_about_a_game_closes_with_its_drive() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.settings_confirm(),
+        Some(Confirm::RemoveGame { game: ON_DRIVE })
+    );
+    console.press(Action::Right);
+    console.disconnect_drive();
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.shell.library().len(), ON_DRIVE + 1);
+    Ok(())
+}
+
+#[test]
+fn the_games_of_a_drive_take_nothing_of_the_console() -> TestResult {
+    let mut library = sized(&[5, 30, 20])?;
+    library.update(&Game {
+        size: 30,
+        ..on_drive(1, DRIVE, true)?
+    });
+    let shell = ready(Shell::new(attended()), library, players(1));
+    let mut console = Console::with(shell);
+    console.open_storage(&[]);
+    let taken = 100_000_000_000 - STORAGE_RESERVE;
+    assert_eq!(console.shell.storage_other(), taken - 25);
+    Ok(())
+}
+
+#[test]
+fn new_games_go_to_the_console_while_their_drive_is_away() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::NewGamesPlace);
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    console.disconnect_drive();
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Console);
+    console.connect_drive(true)?;
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    Ok(())
+}
+
+#[test]
+fn a_drive_prepared_by_a_shell_that_ended_is_recorded_by_the_next() -> TestResult {
+    let mut console = Console::new(1)?;
+    let add = Effect::Storage(storage::Command::Add {
+        id: DRIVE,
+        at: "/run/media/games".into(),
+        model: "Backup".into(),
+        size: 2_000_000_000_000,
+    });
+    let partitions = vec![partition(DRIVE, true)];
+    assert_eq!(console.find_drives(partitions.clone(), &["sda"]), [add]);
+    assert_eq!(console.find_drives(partitions, &["sda", "sdb"]), []);
+    Ok(())
+}
+
+#[test]
+fn a_drive_that_cannot_be_read_says_so_and_can_be_forgotten() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let damaged = GamesPartition {
+        at: None,
+        is_damaged: true,
+        ..partition(DRIVE, true)
+    };
+    console.find_drives(vec![damaged], &["sda"]);
+    assert_eq!(console.kinds(), [NoticeKind::GamesDriveUnreadable]);
+    assert!(console.shell.drive_damaged(DRIVE));
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Forget));
+    console.disconnect_drive();
+    assert!(!console.shell.drive_damaged(DRIVE));
+    console.drive(DriveReport::Unreadable(DRIVE));
+    assert!(
+        !console.shell.drive_damaged(DRIVE),
+        "it went during its check"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_open_game_stays_when_the_drive_of_the_next_one_goes() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.suspend(0, UNIT);
+    console.focus_in_library(ON_DRIVE);
+    console.settle();
+    console.press(Action::Accept);
+    let switch = Confirm::Switch { to: ON_DRIVE };
+    let asked = Screen::Home {
+        options: None,
+        dialog: Some(Dialog::new(switch)),
+    };
+    assert_eq!(*console.screen(), asked);
+    console.disconnect_drive();
+    assert_eq!(*console.screen(), home());
+
+    console.connect_drive(true)?;
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    console.disconnect_drive();
+    let effects = console.end(Exit::Normal);
+    assert!(!effects.contains(&Effect::StartGame { game: ON_DRIVE }));
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
+    );
     Ok(())
 }

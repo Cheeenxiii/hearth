@@ -9,6 +9,11 @@ use sd_notify::NotifyState;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
+/// Time to put what the game wrote on the storage once the game has ended. The
+/// storage may first have to take everything else that is pending on it, such
+/// as a game being imported.
+const SAVE_TIMEOUT: Duration = Duration::from_mins(1);
+
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
 
@@ -59,8 +64,9 @@ pub fn notify_alive() {
     notify(NotifyState::Watchdog);
 }
 
-/// Asks the service manager to wait `more` for [`notify_ready`], from now on.
-pub fn extend_start(more: Duration) {
+/// Asks the service manager to wait `more` for [`notify_ready`], or for the end
+/// after [`notify_stopping`], from now on.
+pub fn extend_timeout(more: Duration) {
     let microseconds = u32::try_from(more.as_micros()).unwrap_or(u32::MAX);
     notify(NotifyState::ExtendTimeoutUsec(microseconds));
 }
@@ -73,6 +79,7 @@ pub fn notify_progress(thousandths: u32) {
 /// Tells the service manager that the engine is ending and may still write a save.
 pub fn notify_stopping() {
     notify(NotifyState::Stopping);
+    extend_timeout(SAVE_TIMEOUT);
 }
 
 fn notify(state: NotifyState<'_>) {

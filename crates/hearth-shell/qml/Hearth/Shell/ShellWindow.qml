@@ -26,6 +26,8 @@ Rectangle {
     readonly property bool revealed: bootScene.opacity < 1
     readonly property bool shuttingDown: shell.screen === Shell.ShuttingDown
     readonly property bool covered: shuttingDown && !revealed
+    // How far a finger moves before it scrolls, which the host sets.
+    readonly property int touchSlop: primary ? metrics.touchSlop : 0
 
     color: Tokens.bgBase
     onContentReadyChanged: if (contentReady)

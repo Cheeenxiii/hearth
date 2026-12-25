@@ -41,6 +41,7 @@ SystemDialog {
     shown: here && shell.criticalFocus >= 0
     overPowerMenu: shell.criticalInFront
     active: shown && overPowerMenu
+    takesTouch: !shell.layersOverGame && !shell.criticalOverGame
     hints: {
         if (shell.requestPending)
             return [];
@@ -83,5 +84,7 @@ SystemDialog {
         labels: root.buttons
         focusIndex: root.active ? root.shell.criticalFocus : -1
         held: root.shell.requestPending
+        takesTouch: root.takesTouch && root.active
+        onTapped: (index, finger) => root.shell.touchTapped(finger, Shell.CriticalButtons, index)
     }
 }
