@@ -40,7 +40,7 @@ Read in its source, and unverified until an account is used:
 - **Steam does not go this way**: its client is Valve's own, with a screen of its own ([0064](0064-steam-as-valves-own-client.md)).
 
 ### In Hearth's own list
-- **One exception, for Epic alone.** 0052 lists apps only, and sends to a catalogue what a rights holder could contest. This store is listed all the same: it downloads only games the player owns, from where Epic publishes them, with the player's own account, and gives nobody a game they do not have. Another store needs a decision of its own.
+- **One exception, for Epic alone.** 0052 lists apps only, and sends to a catalogue what a rights holder could contest. This store is listed all the same: it downloads only games the player owns, from where Epic publishes them, with the player's own account, and gives nobody a game they do not have. Another store needs a decision of its own ([0065](0065-gog-and-itch-io.md)).
 - **What the exception accepts.** Epic can contest the program: Legendary presents itself as Epic's launcher, and the [terms](#what-the-terms-say) neither allow nor name that. The project answers for it, and a claim can reach the whole of Hearth, as 0052 warns. Epic could also close an account. The dialog of the installation says that the store is made by Hearth, neither by Epic nor with it.
 - **Withdrawing it needs no new system.** A new signed list, with a higher number, leaves it out. A console that has that list stops offering the store, and refuses it from a drive or an older list too, with words that say it is no longer offered. An installed store stays, with its games, and gets no more updates. Hearth deletes nothing on a console.
 - **The limits of that.** A console offers the store until it has read the newer list, which one without a network never does, nor one whose search for updates is off and whose page is never opened. Erasing the player's data brings back the list of the image until the next look. So the next image has to hold the new list too.
@@ -50,10 +50,10 @@ Read in its source, and unverified until an account is used:
 ### Who does what
 | The store's program | Hearth |
 |---|---|
-| Says which page signs in, and turns its answer into a session | Shows the page, with the pointer and the keyboard |
+| Says which page signs in, or gives a code to scan, and turns the answer into a session | Shows the page, with the pointer and the keyboard, or the code |
 | Lists the games owned: title, cover, version, add-ons | Shows them, in its own words |
 | Writes the files of one game in the directory it is given, and checks them | Gives that directory, freezes and stops the download, takes the game into the library whole |
-| Gives the program to start and its arguments, with and without a network | Starts it with `hearth-pc`, offline if the store does not answer |
+| Gives the program to start, or leaves it to the import, and its arguments, with and without a network if the game has a use for one | Starts it with `hearth-pc`, offline if the store does not answer |
 | Fetches and sends one save | Decides which way, and keeps what is replaced |
 
 - **One contract, `protocols/store.md`.** Each request starts the program once: a JSON object on its standard input, then JSON objects on its output, one per line, the last a result or an error from a closed list. Nothing of the program stays in memory between requests, and its text for people goes to the journal only.
@@ -61,8 +61,10 @@ Read in its source, and unverified until an account is used:
 - **Lost network.** A request that meets it ends with "no network" after a few tries. Hearth freezes a download as soon as it knows, and starts the request again if it ended.
 - **Limits.** A download is stopped when it writes more than it announced, or reaches the room Hearth keeps free. A line and an answer have a largest size, and titles and covers pass the checks of [0018](0018-game-library.md) and [0021](0021-game-visuals.md).
 - **Its unit** has the sandbox of a recipe, the network under the address filter of 0020, a directory of its own for the session, and the one directory of the request. It sees no game, no other save, no drive, and listens to nothing.
-- **What it answers is checked as anything from outside.** Files enter by the checks of an import. The program to start is a path inside the game, the folder of its saves a relative one, and neither is followed through a link. The arguments reach that game only. A store cannot choose the engine, a setting of Proton or a variable.
-- **Windows games only**, at first, with the default settings of Proton.
+- **What it answers is checked as anything from outside.** Files enter by the checks of an import. The program to start is a path inside the game, the folders of its saves relative ones, and none is followed through a link. The arguments reach that game only. A store cannot choose the engine, a setting of Proton or a variable.
+- **What a game needs beside its files**, such as a library of Windows to install, is a program of the game that the store names. It runs once, by the rules of [0054](0054-installers-of-windows-games.md), and what it writes joins the game.
+- **Windows games first**, with the default settings of Proton. A store may say that a game is for Linux: `hearth-native` runs it, under the limits of 0041.
+- **Other stores were held against this contract**: GOG and itch.io, in [0065](0065-gog-and-itch-io.md).
 - **Removing the store** signs out and stops its transfers. Its games stay and start offline, since Hearth keeps their offline arguments with them. The name of the player is a placeholder there, filled at each start by the rules of `{player}` in 0041.
 
 ### The program for Epic
@@ -101,9 +103,9 @@ Read in its source, and unverified until an account is used:
 
 ### Saves
 - **Before a start and after a clean end, when there is a network.** Neither the start nor the return home waits for more than a few seconds.
-- **Dates decide nothing.** Hearth records what the console and the store held when they last agreed. One side changed: it is copied to the other. Both did: the player chooses. Whatever is replaced is kept first, as [0046](0046-saves-and-profiles-across-consoles.md) wants. "Stores" comes before "Local sync", so it builds that part of 0046, the revisions and the earlier saves, for the one folder a store knows.
+- **Dates decide nothing.** Hearth records what the console and the store held when they last agreed. One side changed: it is copied to the other. Both did: the player chooses. Whatever is replaced is kept first, as [0046](0046-saves-and-profiles-across-consoles.md) wants. "Stores" comes before "Local sync", so it builds that part of 0046, the revisions and the earlier saves, for the folders a store knows, taken together as one save.
 - **For "Local sync", a save that came from a store is one more change** made on this console: it gets a revision that comes from the one it replaced. Two consoles that both use the store and "Local sync" can then be asked which save to keep, since the rest of the player's layer differs. That record settles it.
-- **The folder** is the one the store declares, looked for in the player's layer of the game.
+- **The folders** are those the store declares, looked for in the player's layer of the game. A store that keeps no saves declares none, and nothing is said of it.
 
 ## Alternatives rejected
 - **Waiting for Epic's client**: no date, and nothing says that a controller can drive it. It is looked at when it comes.
@@ -130,4 +132,4 @@ Read in its source, and unverified until an account is used:
 - To prove: a download frozen for hours, whose addresses at Epic may have expired; Epic's page in the web view, with its checks against robots; games with an anti-cheat, whose Linux parts Proton does not hold.
 
 ## What would change it
-Epic refusing third-party clients, or a claim: the store leaves the list, and the installed games stay. A second store that the contract does not fit. Epic's own client for Linux, driven by a controller. Legendary dormant again.
+Epic refusing third-party clients, or a claim: the store leaves the list, and the installed games stay. A store that the contract does not fit. Epic's own client for Linux, driven by a controller. Legendary dormant again.

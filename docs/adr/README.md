@@ -65,3 +65,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
 | [0063](0063-stores-installed-apart.md) | A store is installed apart and puts its games in the library, Epic first | proposed |
 | [0064](0064-steam-as-valves-own-client.md) | Steam: Valve's own client, one program in front like a game | proposed |
+| [0065](0065-gog-and-itch-io.md) | GOG and itch.io, two more stores of the same kind | proposed |

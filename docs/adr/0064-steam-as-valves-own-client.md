@@ -1,6 +1,6 @@
 # 0064: Steam: Valve's own client, one program in front like a game
 
-Status: proposed (2026-12-25), not built. It follows Epic ([0063](0063-stores-installed-apart.md)). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (the network of a store), [0051](0051-one-place-to-add-games-and-apps.md) (turned on from "Add", its downloads not in the list) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
+Status: proposed (2026-12-25), not built. It comes after the stores of [0063](0063-stores-installed-apart.md). Completes [0020](0020-offline-first-and-player-engines.md), and would amend it (the network of a store), [0051](0051-one-place-to-add-games-and-apps.md) (turned on from "Add", its downloads not in the list) and [0032](0032-windows-games-through-proton.md) (gamescope, for this one program).
 
 ## Context
 [0020](0020-offline-first-and-player-engines.md) chose Valve's official client, downloaded when the player turns Steam on. Left open: the terms, signing in with a controller, the sandbox, and how the client and its games fit Hearth.
