@@ -20,6 +20,8 @@ pub const GAME_B: [u8; 3] = [40, 90, 210];
 pub const GAME_ENGINE: &str = "org.hearth";
 /// The same for apps.
 const APP_ENGINE: &str = "org.hearth.app";
+/// The same for programs with a pointer.
+const POINTER_ENGINE: &str = "org.hearth.pointer";
 
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
@@ -68,6 +70,11 @@ pub fn connect_game(shell: &mut Client, instance_id: &str) -> anyhow::Result<Gam
 /// Connects an app in the same way.
 pub fn connect_app(shell: &mut Client, instance_id: &str) -> anyhow::Result<Game> {
     connect(shell, APP_ENGINE, instance_id)
+}
+
+/// Connects a program with a pointer in the same way.
+pub fn connect_with_pointer(shell: &mut Client, instance_id: &str) -> anyhow::Result<Game> {
+    connect(shell, POINTER_ENGINE, instance_id)
 }
 
 fn connect(shell: &mut Client, engine: &str, instance_id: &str) -> anyhow::Result<Game> {

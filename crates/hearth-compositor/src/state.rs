@@ -36,6 +36,7 @@ use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
 use crate::input::keyboards::Keyboards;
+use crate::input::pointer::Pointer;
 use crate::input::touch::Touch;
 use crate::input::{ButtonLabels, ConfirmChoice, ControllerFocus, UiAction};
 use crate::layout::Layer;
@@ -103,6 +104,7 @@ pub struct Hearth {
     /// dispatch, since the seat needs the whole state to move focus.
     pub keyboard_focus: Option<WlSurface>,
     pub touch: Touch,
+    pub pointer: Pointer,
     pub controller_focus: ControllerFocus,
     pub activity: Activity,
     /// Controller actions forwarded pressed to the shell and not released,
@@ -288,6 +290,7 @@ impl Hearth {
             shell: None,
             keyboard_focus: None,
             touch: Touch::default(),
+            pointer: Pointer::default(),
             controller_focus,
             activity,
             shell_pressed: HashMap::new(),
@@ -333,7 +336,10 @@ impl Hearth {
     /// socket of a security context.
     pub fn insert_client(&mut self, stream: UnixStream, kind: ClientKind) {
         let game = match &kind {
-            ClientKind::Game { instance_id, .. } => Some(instance_id.clone()),
+            ClientKind::Game {
+                instance_id,
+                program,
+            } => Some((instance_id.clone(), *program)),
             ClientKind::Shell | ClientKind::Untrusted => None,
         };
         let data = ClientState {
@@ -345,8 +351,8 @@ impl Hearth {
             tracing::warn!(%error, "rejected a client");
             return;
         }
-        if let Some(instance_id) = game {
-            self.game_connected(&instance_id);
+        if let Some((instance_id, program)) = game {
+            self.game_connected(&instance_id, program);
         }
     }
 
@@ -577,7 +583,12 @@ impl Hearth {
     fn send_frame_callbacks(&self, output: &Output, layers: &[Layer]) {
         let time = self.clock.now();
         let throttle = Some(refresh_interval(output));
-        for (tree, _) in self.visible_toplevels(layers).flat_map(Toplevel::trees) {
+        let windows = self.visible_toplevels(layers).flat_map(Toplevel::trees);
+        let cursors = layers.iter().filter_map(|layer| match layer {
+            Layer::Cursor(cursor) => Some(cursor.surface.clone()),
+            Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
+        });
+        for tree in windows.map(|(tree, _)| tree).chain(cursors) {
             send_frames_surface_tree(&tree, output, time, throttle, |_, _| Some(output.clone()));
         }
     }
@@ -917,9 +928,9 @@ impl State {
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
     /// where the layout put it, cancels the touches it took a toplevel away
-    /// from, tells the shell of a touch screen on the primary output, forgets
-    /// the surfaces of clients that are gone, and sends the events queued for
-    /// clients.
+    /// from, tells the shell of a touch screen on the primary output, has the
+    /// pointer follow what is under it, forgets the surfaces of clients that
+    /// are gone, and sends the events queued for clients.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         self.hearth.follow_app();
@@ -934,6 +945,7 @@ impl State {
         }
         self.cancel_misplaced_touches();
         self.hearth.follow_primary_touch();
+        self.follow_pointer();
         let backend = &self.backend;
         self.hearth
             .retain_frames_held(|id| backend.holds_snapshot(id));

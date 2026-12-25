@@ -10,8 +10,8 @@ use crate::client::{Action, ButtonLabels, Client, ConfirmChoice, Role, ShellEven
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, Game, capture_centre, connect_game, foreground_game, return_home, show_home,
-    show_overlay, start_shell,
+    GAME_A, Game, capture_centre, connect_game, connect_with_pointer, foreground_game, return_home,
+    show_home, show_overlay, start_shell,
 };
 use hearth_test_inputplumber::{DEFAULT_PROFILE, FakeInputPlumber, ProfileLoad, SystemBus};
 
@@ -804,6 +804,41 @@ fn a_button_held_while_the_buttons_change_is_released() -> anyhow::Result<()> {
     shell.wait_shell_event("the end of accept", |event| {
         *event == released(Action::Accept)
     })
+}
+
+#[test]
+fn controllers_move_the_pointer_of_the_program_that_has_one() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    shell.set_game_buttons(ButtonLabels::Position, &SOUTH_AND_EAST_EXCHANGED)?;
+    let mut program = connect_with_pointer(&mut shell, "program")?;
+    program.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "program")?;
+    rig.wait_mode(GAME_MODE)?;
+    let in_program = rig.plumber.wait_profile_load(rig.controller, 1)?;
+    ensure!(
+        in_program.yaml.contains("speed_pps") && !in_program.yaml.contains("button: East"),
+        "the stick does not move the pointer: {in_program:?}"
+    );
+
+    let overlay = show_overlay(&mut shell)?;
+    let covered = rig.plumber.wait_profile_load(rig.controller, 2)?;
+    ensure!(
+        covered
+            == ProfileLoad {
+                yaml: DEFAULT_PROFILE.to_owned(),
+                mode: SHELL_MODE,
+            },
+        "the stick still moves the pointer: {covered:?}"
+    );
+    shell.unmap(&overlay)?;
+    let uncovered = rig.plumber.wait_profile_load(rig.controller, 3)?;
+    ensure!(
+        uncovered == in_program,
+        "the pointer did not come back: {uncovered:?}"
+    );
+    Ok(())
 }
 
 #[test]

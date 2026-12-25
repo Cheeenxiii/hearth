@@ -3,24 +3,30 @@
 //! The standard globals are the minimum a game needs: surfaces and their
 //! viewports, shared memory and dmabuf buffers, outputs, `xdg_shell`
 //! toplevels, and a seat with a keyboard, and with touch while there is a
-//! touch screen. The seat never has a pointer, so no client can show a
-//! cursor. The shell also sees `wp_security_context_manager_v1`, through
-//! which it connects games. Games do not see `xdg-output`: it would tell the
-//! real size of an output to one that is shown a smaller one. The protocols
-//! for text are in `text`.
+//! touch screen. The seat has a pointer only while a program that the shell
+//! opened with one is in front (ADR 0056), so no other client can show a
+//! cursor, and none can ask for one of the usual shapes. The shell also sees
+//! `wp_security_context_manager_v1`, through which it connects games. Games
+//! do not see `xdg-output`: it would tell the real size of an output to one
+//! that is shown a smaller one. The protocols for text are in `text`.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
+use smithay::input::pointer::CursorImageStatus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1;
 use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_keyboard::WlKeyboard;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
-use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
+use smithay::reexports::wayland_server::protocol::wl_pointer::WlPointer;
+use smithay::reexports::wayland_server::protocol::wl_seat::{self, WlSeat};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::protocol::wl_touch::WlTouch;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource, delegate_dispatch,
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, delegate_dispatch,
     delegate_global_dispatch,
 };
 use smithay::utils::Serial;
@@ -33,6 +39,9 @@ use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportN
 use smithay::wayland::output::{
     OutputHandler, OutputManagerState, OutputUserData, WlOutputData, XdgOutputUserData,
 };
+use smithay::wayland::seat::{
+    KeyboardUserData, PointerUserData, SeatGlobalData, SeatUserData, TouchUserData,
+};
 use smithay::wayland::security_context::{
     SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
 };
@@ -41,7 +50,7 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
-    delegate_compositor, delegate_dmabuf, delegate_seat, delegate_security_context, delegate_shm,
+    delegate_compositor, delegate_dmabuf, delegate_security_context, delegate_shm,
     delegate_viewporter, delegate_xdg_shell,
 };
 
@@ -67,6 +76,7 @@ impl CompositorHandler for State {
         let drawn = attaches_buffer(surface);
         on_commit_buffer_handler::<Self>(surface);
 
+        self.hearth.cursor_committed(surface);
         self.hearth.popup_committed(surface);
         let toplevel = self.hearth.toplevel_surface(surface);
         self.hearth.toplevel_committed(&toplevel, surface);
@@ -189,6 +199,40 @@ impl SeatHandler for State {
     }
 
     fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.hearth.set_cursor(image);
+    }
+}
+
+impl Dispatch<WlSeat, SeatUserData<State>> for State {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &WlSeat,
+        request: wl_seat::Request,
+        data: &SeatUserData<State>,
+        handle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if matches!(request, wl_seat::Request::GetPointer { .. }) {
+            state.pointer_requested(client);
+        }
+        <SeatState<State> as Dispatch<WlSeat, SeatUserData<State>, Self>>::request(
+            state, client, resource, request, data, handle, data_init,
+        );
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &WlSeat,
+        data: &SeatUserData<State>,
+    ) {
+        <SeatState<State> as Dispatch<WlSeat, SeatUserData<State>, Self>>::destroyed(
+            state, client, resource, data,
+        );
+    }
 }
 
 impl OutputHandler for State {
@@ -241,7 +285,10 @@ delegate_shm!(State);
 delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
 delegate_viewporter!(State);
-delegate_seat!(State);
+delegate_global_dispatch!(State: [WlSeat: SeatGlobalData<State>] => SeatState<State>);
+delegate_dispatch!(State: [WlPointer: PointerUserData<State>] => SeatState<State>);
+delegate_dispatch!(State: [WlKeyboard: KeyboardUserData<State>] => SeatState<State>);
+delegate_dispatch!(State: [WlTouch: TouchUserData<State>] => SeatState<State>);
 delegate_global_dispatch!(State: [WlOutput: WlOutputData] => OutputManagerState);
 delegate_dispatch!(State: [WlOutput: OutputUserData] => OutputManagerState);
 delegate_dispatch!(State: [ZxdgOutputManagerV1: ()] => OutputManagerState);

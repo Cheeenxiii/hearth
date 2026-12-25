@@ -2,10 +2,11 @@
 //!
 //! The bridge writes each composite device's `InterceptMode` from the
 //! controller focus and the raw input stream, loads the device profile that
-//! holds the buttons games see while a game has focus (ADR 0034), lets games
-//! make the device vibrate or not, and turns the `InputEvent` signals of its
-//! D-Bus targets into [`ControllerEvent`]s on the main loop, each with the
-//! button labels of its device. A composite
+//! holds the buttons games see while a game has focus (ADR 0034), or that moves
+//! the pointer of a program that has one (ADR 0056), lets games make the device
+//! vibrate or not, and turns the `InputEvent` signals of its D-Bus targets into
+//! [`ControllerEvent`]s on the main loop, each with the button labels of its
+//! device. A composite
 //! device is a controller once the manager's `GamepadOrder` lists it, which
 //! InputPlumber does when the device's first gamepad target is attached, with
 //! its name, connection and driver device from udev; the bridge writes
@@ -50,7 +51,7 @@ use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
 
 use crate::input::actions::{Decoder, GUIDE_EVENT};
-use crate::input::buttons::{self, GameButtons, Profile};
+use crate::input::buttons::{self, GameButtons, Layout, Profile};
 use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
@@ -112,10 +113,9 @@ const MODE_GAMEPAD_ONLY: u32 = 3;
 /// The mode of a device: the controller under test keeps its gamepad
 /// events from the shell whatever the focus is (ADR 0023).
 fn mode_for(focus: ControllerFocus, is_tested: bool) -> u32 {
-    if is_tested || focus == ControllerFocus::Game {
-        MODE_PASS
-    } else {
-        MODE_GAMEPAD_ONLY
+    match focus {
+        ControllerFocus::Shell if !is_tested => MODE_GAMEPAD_ONLY,
+        ControllerFocus::Shell | ControllerFocus::Game | ControllerFocus::Pointer => MODE_PASS,
     }
 }
 
@@ -124,8 +124,8 @@ fn mode_for(focus: ControllerFocus, is_tested: bool) -> u32 {
 struct Setup {
     /// Its `InterceptMode`.
     mode: u32,
-    /// What its buttons are seen as.
-    buttons: GameButtons,
+    /// What it does in the program in front.
+    layout: Layout,
     /// Whether games may make it vibrate; none when it cannot.
     vibration: Option<bool>,
 }
@@ -417,7 +417,7 @@ struct Device {
 struct SetupFailure {
     setup: Setup,
     mode_refused: bool,
-    buttons_refused: bool,
+    layout_refused: bool,
     vibration_refused: bool,
 }
 
@@ -427,9 +427,9 @@ struct LoadedProfile {
     /// The profile InputPlumber gave the device, read when the bridge first
     /// replaces it.
     base: Option<Profile>,
-    /// The buttons of the profile the device has; none when it is not known,
+    /// The layout of the profile the device has; none when it is not known,
     /// after an earlier compositor or a load that failed.
-    buttons: Option<GameButtons>,
+    layout: Option<Layout>,
 }
 
 /// The result of a method call, reported to the signal loop.
@@ -440,7 +440,7 @@ enum Completion {
         device: u64,
         setup: Setup,
         mode_written: zbus::Result<()>,
-        buttons_changed: anyhow::Result<()>,
+        layout_changed: anyhow::Result<()>,
         vibration_set: zbus::Result<()>,
         loaded: Box<LoadedProfile>,
     },
@@ -537,30 +537,26 @@ impl Calls {
             let change_input = async {
                 let body = (COMPOSITE_DEVICE, "InterceptMode", Value::from(setup.mode));
                 let write_mode = call(&connection, path.as_str(), PROPERTIES, "Set", &body);
-                let change_buttons = within_timeout(change_buttons(
-                    &connection,
-                    &path,
-                    setup.buttons,
-                    &mut loaded,
-                ));
+                let change_layout =
+                    within_timeout(change_layout(&connection, &path, setup.layout, &mut loaded));
                 if setup.mode == MODE_PASS {
-                    let buttons_changed = change_buttons.await;
-                    (write_mode.await, buttons_changed)
+                    let layout_changed = change_layout.await;
+                    (write_mode.await, layout_changed)
                 } else {
                     match write_mode.await {
-                        Ok(reply) => (Ok(reply), change_buttons.await),
+                        Ok(reply) => (Ok(reply), change_layout.await),
                         Err(error) => (Err(error), Ok(())),
                     }
                 }
             };
-            let ((mode_written, buttons_changed), vibration_set) =
+            let ((mode_written, layout_changed), vibration_set) =
                 future::zip(change_input, set_vibration).await;
             Completion::SetUp {
                 path,
                 device,
                 setup,
                 mode_written: mode_written.map(drop),
-                buttons_changed,
+                layout_changed,
                 vibration_set,
                 loaded: Box::new(loaded),
             }
@@ -774,15 +770,15 @@ impl Calls {
     }
 }
 
-/// Loads the device profile under which a device's buttons are seen as
-/// `buttons`, unless it is `loaded`, which follows what the device has.
-async fn change_buttons(
+/// Loads the device profile under which a device does what `layout` says,
+/// unless it is `loaded`, which follows what the device has.
+async fn change_layout(
     connection: &Connection,
     path: &OwnedObjectPath,
-    buttons: GameButtons,
+    layout: Layout,
     loaded: &mut LoadedProfile,
 ) -> anyhow::Result<()> {
-    if loaded.buttons == Some(buttons) {
+    if loaded.layout == Some(layout) {
         return Ok(());
     }
     let device = Proxy::new(connection, BUS_NAME, path, COMPOSITE_DEVICE).await?;
@@ -793,10 +789,10 @@ async fn change_buttons(
             Profile::parse(&profile)?
         }
     };
-    let profile = loaded.base.insert(base).with_buttons(&buttons)?;
-    loaded.buttons = None;
+    let profile = loaded.base.insert(base).with_layout(layout)?;
+    loaded.layout = None;
     let () = device.call("LoadProfileFromYaml", &(profile,)).await?;
-    loaded.buttons = Some(buttons);
+    loaded.layout = Some(layout);
     Ok(())
 }
 
@@ -1208,7 +1204,12 @@ impl Bridge {
                     }
                 }
             }
-            Command::SetConfirm(choice) => self.confirm = choice,
+            Command::SetConfirm(choice) => {
+                self.confirm = choice;
+                if self.focus == ControllerFocus::Pointer {
+                    self.apply_setups(calls);
+                }
+            }
             Command::SetOrder(order) => {
                 self.queued_order = Some(order);
                 self.write_queued_order(calls);
@@ -1223,19 +1224,21 @@ impl Bridge {
     }
 
     /// What the device at `path` is to do: only a game sees other buttons
-    /// than those pressed.
+    /// than those pressed, and only a program with a pointer has it moved.
     fn setup_for(&self, path: &OwnedObjectPath, device: &Device) -> Setup {
         let is_tested = self
             .stream
             .as_ref()
             .is_some_and(|stream| stream.device == *path);
-        let buttons = match self.focus {
-            ControllerFocus::Game => self.game_buttons.get(&device.facts.labels).copied(),
+        let labels = device.facts.labels;
+        let layout = match self.focus {
+            ControllerFocus::Game => (self.game_buttons.get(&labels).copied()).map(Layout::Gamepad),
+            ControllerFocus::Pointer => Some(Layout::Pointer(self.confirm.place(labels))),
             ControllerFocus::Shell => None,
         };
         Setup {
             mode: mode_for(self.focus, is_tested),
-            buttons: buttons.unwrap_or_default(),
+            layout: layout.unwrap_or_default(),
             vibration: self.vibrating.contains(path).then_some(self.vibration),
         }
     }
@@ -1395,7 +1398,7 @@ impl Bridge {
                 device,
                 setup,
                 mode_written,
-                buttons_changed,
+                layout_changed,
                 vibration_set,
                 loaded,
             } => {
@@ -1404,10 +1407,10 @@ impl Bridge {
                     device,
                     setup,
                     mode_written,
-                    buttons_changed,
+                    layout_changed,
                     vibration_set,
                 );
-                self.follow_buttons(&path, device, *loaded);
+                self.follow_layout(&path, device, *loaded);
                 self.set_up_next(calls, &path, device);
             }
             Completion::VibrationStopped { path, result } => {
@@ -1567,7 +1570,7 @@ impl Bridge {
         id: u64,
         setup: Setup,
         mode_written: zbus::Result<()>,
-        buttons_changed: anyhow::Result<()>,
+        layout_changed: anyhow::Result<()>,
         vibration_set: zbus::Result<()>,
     ) {
         let Some(device) = self.device_mut(path, id) else {
@@ -1576,12 +1579,11 @@ impl Bridge {
         let refused = SetupFailure {
             setup,
             mode_refused: mode_written.is_err(),
-            buttons_refused: buttons_changed.is_err(),
+            layout_refused: layout_changed.is_err(),
             vibration_refused: vibration_set.is_err(),
         };
-        let failure =
-            (refused.mode_refused || refused.buttons_refused || refused.vibration_refused)
-                .then_some(refused);
+        let failure = (refused.mode_refused || refused.layout_refused || refused.vibration_refused)
+            .then_some(refused);
         if failure.is_some() {
             device.retry_setup_at = Some(Instant::now() + RETRY_DELAY);
             if device.failure == failure {
@@ -1603,10 +1605,10 @@ impl Bridge {
                 "cannot set the intercept mode"
             ),
         }
-        if let Err(error) = buttons_changed {
+        if let Err(error) = layout_changed {
             tracing::error!(
                 device = path.as_str(),
-                "cannot change the buttons of a controller: {error:#}"
+                "cannot change what a controller does in programs: {error:#}"
             );
         }
         if let Err(error) = vibration_set {
@@ -1621,11 +1623,11 @@ impl Bridge {
     /// Takes the profile a change of a device ended with. InputPlumber
     /// releases nothing on the D-Bus target when it loads one, so the buttons
     /// that may have moved are forgotten here.
-    fn follow_buttons(&mut self, path: &OwnedObjectPath, id: u64, loaded: LoadedProfile) {
+    fn follow_layout(&mut self, path: &OwnedObjectPath, id: u64, loaded: LoadedProfile) {
         let Some(device) = self.devices.get_mut(path).filter(|d| d.id == id) else {
             return;
         };
-        let is_unchanged = device.loaded.buttons == loaded.buttons;
+        let is_unchanged = device.loaded.layout == loaded.layout;
         device.loaded = loaded;
         if is_unchanged {
             return;
@@ -2025,10 +2027,10 @@ impl Bridge {
         properties: &HashMap<String, OwnedValue>,
     ) {
         let name = properties.get(NAME).and_then(string);
-        let has_game_profile = properties
+        let has_program_profile = properties
             .get(PROFILE_NAME)
             .and_then(string)
-            .is_some_and(|name| buttons::is_game_profile(&name));
+            .is_some_and(|name| buttons::is_program_profile(&name));
         let targets = properties
             .get(DBUS_DEVICES)
             .map(object_paths)
@@ -2055,7 +2057,7 @@ impl Bridge {
             queued_setup: None,
             loaded: LoadedProfile {
                 base: None,
-                buttons: (!has_game_profile).then(GameButtons::default),
+                layout: (!has_program_profile).then(Layout::default),
             },
             retry_setup_at: None,
             failure: None,
@@ -2381,6 +2383,7 @@ mod tests {
     #[test]
     fn the_focus_decides_the_mode_of_a_controller_not_under_test() {
         assert_eq!(mode_for(ControllerFocus::Game, false), MODE_PASS);
+        assert_eq!(mode_for(ControllerFocus::Pointer, false), MODE_PASS);
         assert_eq!(mode_for(ControllerFocus::Shell, false), MODE_GAMEPAD_ONLY);
     }
 

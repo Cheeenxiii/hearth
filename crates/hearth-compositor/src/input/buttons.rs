@@ -1,13 +1,18 @@
-//! The buttons games see (ADR 0034).
+//! What a controller does in the program in front: the buttons games see
+//! (ADR 0034), or the pointer it moves (ADR 0056).
 //!
 //! The shell gives, for each family of labels, the button games see for each
 //! button of a controller. InputPlumber applies it: while a game has focus,
 //! the controller's device profile holds one mapping per button that moves,
 //! on top of the mappings of the profile InputPlumber gave it, one of which
-//! sends the quick button to the shell (ADR 0012).
+//! sends the quick button to the shell (ADR 0012). A pointer is made in the
+//! same way, by mappings to the mouse that InputPlumber has beside the virtual
+//! gamepad.
 
 use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
+
+use crate::input::ConfirmPlace;
 
 /// A button that games may see as another, in the positions of the Linux
 /// gamepad specification, as `hearth_shell_v1.game_button` numbers them.
@@ -141,19 +146,45 @@ impl GamepadInput {
     }
 }
 
-/// The name of the mappings that hold the buttons of a game.
-const MAPPING_NAME: &str = "Button in games";
+/// How fast a stick pushed all the way moves the pointer, in the units of
+/// [`crate::input::pointer`] per second.
+const POINTER_SPEED: u64 = 1200;
+
+/// InputPlumber's mappings of a controller that moves a pointer: the left
+/// stick, the button at `confirm` for a left click, and the left face button,
+/// `context` in the interface, for a right click.
+fn pointer_mappings(confirm: ConfirmPlace) -> Vec<Value> {
+    let confirm = match confirm {
+        ConfirmPlace::Bottom => Position::South,
+        ConfirmPlace::Right => Position::East,
+    };
+    let stick = map([("axis", map([("name", "LeftStick".into())]))]);
+    let motion = map([("motion", map([("speed_pps", POINTER_SPEED.into())]))]);
+    let click = |button: Position, click: &str| {
+        let click = map([("button", click.into())]);
+        raw_mapping(button.input().event(), Some(map([("mouse", click)])))
+    };
+    vec![
+        raw_mapping(map([("gamepad", stick)]), Some(map([("mouse", motion)]))),
+        click(confirm, "Left"),
+        click(Position::West, "Right"),
+    ]
+}
+
+/// The name of the mappings that are for the program in front.
+const MAPPING_NAME: &str = "In programs";
 
 /// The mapping of a device profile that turns `from` into `to`, or into
 /// nothing.
 fn mapping(from: GamepadInput, to: Option<GamepadInput>) -> Value {
+    raw_mapping(from.event(), to.map(GamepadInput::event))
+}
+
+fn raw_mapping(from: Value, to: Option<Value>) -> Value {
     map([
         ("name", MAPPING_NAME.into()),
-        ("source_event", from.event()),
-        (
-            "target_events",
-            to.map(GamepadInput::event).into_iter().collect(),
-        ),
+        ("source_event", from),
+        ("target_events", to.into_iter().collect()),
     ])
 }
 
@@ -162,16 +193,32 @@ fn map<const N: usize>(entries: [(&str, Value); N]) -> Value {
     Value::Mapping(Mapping::from_iter(entries))
 }
 
-/// Ends the name of a profile that holds the buttons of a game.
-const GAME_SUFFIX: &str = " (buttons in games)";
+/// Ends the name of a profile that holds mappings for the program in front.
+const PROGRAM_SUFFIX: &str = " (in programs)";
 
-/// Whether the profile named `name` holds the buttons of a game.
-pub fn is_game_profile(name: &str) -> bool {
-    name.ends_with(GAME_SUFFIX)
+/// Whether the profile named `name` holds mappings for the program in front.
+pub fn is_program_profile(name: &str) -> bool {
+    name.ends_with(PROGRAM_SUFFIX)
 }
 
-/// The device profile InputPlumber gave a controller, without the buttons of
-/// a game.
+/// What a controller does in the program in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// It is a gamepad with these buttons.
+    Gamepad(GameButtons),
+    /// It moves the pointer, and its button at this place clicks.
+    Pointer(ConfirmPlace),
+}
+
+impl Default for Layout {
+    /// A gamepad whose buttons are all seen as themselves.
+    fn default() -> Self {
+        Layout::Gamepad(GameButtons::default())
+    }
+}
+
+/// The device profile InputPlumber gave a controller, without the mappings for
+/// the program in front.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(flatten)]
@@ -181,11 +228,11 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Reads a profile; the buttons of a game that an earlier compositor left
-    /// in it are taken out.
+    /// Reads a profile; the mappings for a program that an earlier compositor
+    /// left in it are taken out.
     pub fn parse(yaml: &str) -> yaml_serde::Result<Profile> {
         let mut profile: Profile = yaml_serde::from_str(yaml)?;
-        if let Some(name) = profile.name.strip_suffix(GAME_SUFFIX) {
+        if let Some(name) = profile.name.strip_suffix(PROGRAM_SUFFIX) {
             profile.name = name.to_owned();
         }
         profile
@@ -194,14 +241,17 @@ impl Profile {
         Ok(profile)
     }
 
-    /// The profile under which games see `buttons`.
-    pub fn with_buttons(&self, buttons: &GameButtons) -> yaml_serde::Result<String> {
-        let mappings = buttons.mappings();
+    /// The profile under which the controller does what `layout` says.
+    pub fn with_layout(&self, layout: Layout) -> yaml_serde::Result<String> {
+        let mappings = match layout {
+            Layout::Gamepad(buttons) => buttons.mappings(),
+            Layout::Pointer(confirm) => pointer_mappings(confirm),
+        };
         if mappings.is_empty() {
             return yaml_serde::to_string(self);
         }
         let mut profile = self.clone();
-        profile.name.push_str(GAME_SUFFIX);
+        profile.name.push_str(PROGRAM_SUFFIX);
         profile.mapping.extend(mappings);
         yaml_serde::to_string(&profile)
     }
@@ -252,8 +302,8 @@ mapping:
         }
     }
 
-    fn written(buttons: &GameButtons) -> String {
-        match base().with_buttons(buttons) {
+    fn written(layout: Layout) -> String {
+        match base().with_layout(layout) {
             Ok(yaml) => yaml,
             Err(error) => panic!("profile not written: {error}"),
         }
@@ -276,16 +326,16 @@ mapping:
 
     #[test]
     fn buttons_in_place_leave_the_profile_as_it_was() {
-        assert_eq!(written(&GameButtons::default()), BASE);
+        assert_eq!(written(Layout::default()), BASE);
     }
 
     #[test]
     fn a_moved_button_is_one_mapping_after_those_of_the_profile() {
         let expected = format!(
             "{}{}",
-            BASE.replace("Default", "Default (buttons in games)"),
+            BASE.replace("Default", "Default (in programs)"),
             "\
-- name: Button in games
+- name: In programs
   source_event:
     gamepad:
       button: South
@@ -294,12 +344,12 @@ mapping:
       button: East
 "
         );
-        assert_eq!(written(&buttons(&[(0, 1)])), expected);
+        assert_eq!(written(Layout::Gamepad(buttons(&[(0, 1)]))), expected);
     }
 
     #[test]
     fn a_button_that_does_nothing_becomes_no_event() {
-        assert!(written(&buttons(&[(3, NONE)])).ends_with(
+        assert!(written(Layout::Gamepad(buttons(&[(3, NONE)]))).ends_with(
             "\
       button: North
   target_events: []
@@ -343,13 +393,55 @@ mapping:
     }
 
     #[test]
-    fn the_buttons_left_by_an_earlier_compositor_are_taken_out() {
-        let left = written(&buttons(&[(0, 1), (1, 0)]));
-        assert!(is_game_profile("Default (buttons in games)"));
-        assert!(!is_game_profile("Default"));
-        match Profile::parse(&left) {
-            Ok(profile) => assert_eq!(profile, base()),
-            Err(error) => panic!("profile refused: {error}"),
+    fn a_pointer_follows_the_left_stick_and_the_button_that_confirms() {
+        for (confirm, button) in [
+            (ConfirmPlace::Bottom, "South"),
+            (ConfirmPlace::Right, "East"),
+        ] {
+            let expected = format!(
+                "{}\
+- name: In programs
+  source_event:
+    gamepad:
+      axis:
+        name: LeftStick
+  target_events:
+  - mouse:
+      motion:
+        speed_pps: 1200
+- name: In programs
+  source_event:
+    gamepad:
+      button: {button}
+  target_events:
+  - mouse:
+      button: Left
+- name: In programs
+  source_event:
+    gamepad:
+      button: North
+  target_events:
+  - mouse:
+      button: Right
+",
+                BASE.replace("Default", "Default (in programs)")
+            );
+            assert_eq!(written(Layout::Pointer(confirm)), expected);
+        }
+    }
+
+    #[test]
+    fn the_mappings_left_by_an_earlier_compositor_are_taken_out() {
+        assert!(is_program_profile("Default (in programs)"));
+        assert!(!is_program_profile("Default"));
+        for layout in [
+            Layout::Gamepad(buttons(&[(0, 1), (1, 0)])),
+            Layout::Pointer(ConfirmPlace::Bottom),
+        ] {
+            match Profile::parse(&written(layout)) {
+                Ok(profile) => assert_eq!(profile, base()),
+                Err(error) => panic!("profile refused: {error}"),
+            }
         }
     }
 }

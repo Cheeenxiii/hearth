@@ -2,12 +2,13 @@
 //!
 //! Who a toplevel belongs to comes from its client's security context: a
 //! client outside any context is the shell; a client in a context with
-//! sandbox engine `org.hearth`, or `org.hearth.app` for an app, and an
-//! instance id is that game; any other client is never shown.
+//! sandbox engine `org.hearth`, `org.hearth.app` for an app or
+//! `org.hearth.pointer` for a program with a pointer, and an instance id is
+//! that game; any other client is never shown.
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
@@ -40,12 +41,32 @@ use crate::state::{ClientState, Hearth, logical_size};
 const GAME_SANDBOX_ENGINE: &str = "org.hearth";
 /// The same for apps, which are games but for what [`crate::activity`] says.
 const APP_SANDBOX_ENGINE: &str = "org.hearth.app";
+/// The same for programs with a pointer, which are games but for what
+/// [`crate::input::pointer`] says.
+const POINTER_SANDBOX_ENGINE: &str = "org.hearth.pointer";
+
+/// How long a program with a pointer is without a window before home takes its place: more
+/// than it takes to open the next page of an installer.
+const WINDOWLESS: Duration = Duration::from_secs(1);
+
+/// What a program is, beyond a game.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Program {
+    #[default]
+    Game,
+    App,
+    /// Played with a pointer, which a controller moves.
+    WithPointer,
+}
 
 /// Who a client is, from its security context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientKind {
     Shell,
-    Game { instance_id: String, is_app: bool },
+    Game {
+        instance_id: String,
+        program: Program,
+    },
     Untrusted,
 }
 
@@ -54,15 +75,16 @@ impl ClientKind {
         let Some(context) = context else {
             return ClientKind::Shell;
         };
-        let is_app = match context.sandbox_engine.as_deref() {
-            Some(GAME_SANDBOX_ENGINE) => false,
-            Some(APP_SANDBOX_ENGINE) => true,
+        let program = match context.sandbox_engine.as_deref() {
+            Some(GAME_SANDBOX_ENGINE) => Program::Game,
+            Some(APP_SANDBOX_ENGINE) => Program::App,
+            Some(POINTER_SANDBOX_ENGINE) => Program::WithPointer,
             _ => return ClientKind::Untrusted,
         };
         match &context.instance_id {
             Some(instance_id) if !instance_id.is_empty() => ClientKind::Game {
                 instance_id: instance_id.clone(),
-                is_app,
+                program,
             },
             _ => ClientKind::Untrusted,
         }
@@ -155,8 +177,11 @@ impl Toplevel {
 /// A connected game, by instance id.
 #[derive(Debug, Default)]
 pub struct Game {
+    program: Program,
     connections: usize,
     mapped: bool,
+    /// When its last window closed, until another is mapped.
+    windowless_since: Option<Instant>,
     /// The most lines of an output that its clients are told of.
     display_height: Option<u32>,
     /// It has drawn a picture that no output has shown.
@@ -198,6 +223,9 @@ impl Hearth {
         removed.popups.iter().for_each(Popup::dismiss);
         self.leave_all_outputs(&removed.surfaces);
         self.arrange();
+        if removed.mapped {
+            self.window_closed(&removed.kind);
+        }
     }
 
     /// Follows a request of the client to be fullscreen, on `output` if it
@@ -264,13 +292,15 @@ impl Hearth {
         }
         self.toplevels[index].mapped = mapped;
         self.toplevels[index].fade_in = None;
+        let kind = self.toplevels[index].kind.clone();
         if mapped {
-            let kind = self.toplevels[index].kind.clone();
             self.raise_mapped(index);
             if let ClientKind::Game { instance_id, .. } = kind {
                 self.game_toplevel_mapped(&instance_id);
             }
             self.fade_in_first_home();
+        } else {
+            self.window_closed(&kind);
         }
         self.arrange();
     }
@@ -458,12 +488,11 @@ impl Hearth {
         }
     }
 
-    pub fn game_connected(&mut self, instance_id: &str) {
+    pub fn game_connected(&mut self, instance_id: &str, program: Program) {
         let games = self.games.len();
-        self.games
-            .entry(instance_id.to_owned())
-            .or_default()
-            .connections += 1;
+        let game = self.games.entry(instance_id.to_owned()).or_default();
+        game.program = program;
+        game.connections += 1;
         if self.games.len() != games {
             self.games_changed();
         }
@@ -481,14 +510,60 @@ impl Hearth {
         }
         self.games.remove(instance_id);
         self.games_changed();
+        self.game_gone(instance_id);
+    }
+
+    fn game_gone(&mut self, instance_id: &str) {
         tracing::info!(instance_id, "game gone");
         shell_protocol::send_game_gone(self, instance_id);
         let request = self.stage.game_gone(instance_id, Instant::now());
         self.foreground_requested(request);
     }
 
+    /// A window of a client of this `kind` closed. A program with a pointer that has none
+    /// left for [`WINDOWLESS`] is gone until it maps one: it may work on for long, or its
+    /// background processes stay connected, with nothing to show.
+    fn window_closed(&mut self, kind: &ClientKind) {
+        let ClientKind::Game { instance_id, .. } = kind else {
+            return;
+        };
+        let has_window = (self.toplevels.iter()).any(|t| t.mapped && t.kind == *kind);
+        let Some(game) = self
+            .games
+            .get_mut(instance_id)
+            .filter(|game| game.program == Program::WithPointer && !has_window)
+        else {
+            return;
+        };
+        let closed = Instant::now();
+        game.windowless_since = Some(closed);
+        let instance_id = instance_id.clone();
+        let timer =
+            self.loop_handle
+                .insert_source(Timer::from_duration(WINDOWLESS), move |_, _, state| {
+                    state.hearth.still_windowless(&instance_id, closed);
+                    TimeoutAction::Drop
+                });
+        if let Err(error) = timer {
+            tracing::error!(%error, "cannot time the next window of a program");
+        }
+    }
+
+    fn still_windowless(&mut self, instance_id: &str, since: Instant) {
+        if let Some(game) = self
+            .games
+            .get_mut(instance_id)
+            .filter(|game| game.windowless_since == Some(since))
+        {
+            game.windowless_since = None;
+            game.mapped = false;
+            self.game_gone(instance_id);
+        }
+    }
+
     fn game_toplevel_mapped(&mut self, instance_id: &str) {
         let game = self.games.entry(instance_id.to_owned()).or_default();
+        game.windowless_since = None;
         if game.mapped {
             return;
         }
@@ -815,10 +890,39 @@ impl Hearth {
             self.shell_bound(),
             now,
         );
-        if index < layers.len() {
-            layers.swap_remove(index)
-        } else {
-            Vec::new()
+        if index >= layers.len() {
+            return Vec::new();
+        }
+        let mut layers = layers.swap_remove(index);
+        if index == 0 {
+            self.add_cursor(&mut layers);
+        }
+        layers
+    }
+
+    /// Puts the picture of the pointer just above the windows of the program
+    /// in front.
+    fn add_cursor(&self, layers: &mut Vec<Layer>) {
+        let Some(cursor) = self.cursor() else {
+            return;
+        };
+        let program = layers.iter().rposition(|layer| match layer {
+            Layer::Window { window, .. } => self.toplevels[*window].kind != ClientKind::Shell,
+            Layer::Retained { .. } | Layer::Dim { .. } | Layer::Cursor(_) => false,
+        });
+        if let Some(program) = program {
+            layers.insert(program + 1, Layer::Cursor(cursor));
+        }
+    }
+
+    /// Whether the program in front, if any, has a pointer.
+    fn foreground_has_pointer(&self) -> bool {
+        match self.stage.foreground() {
+            Foreground::Game(instance_id) => self
+                .games
+                .get(instance_id)
+                .is_some_and(|game| game.program == Program::WithPointer),
+            Foreground::Home => false,
         }
     }
 
@@ -917,13 +1021,15 @@ impl Hearth {
         let controller_focus =
             if overlay_mapped || keyboard_shown || foreground == Foreground::Home || withheld {
                 ControllerFocus::Shell
+            } else if self.foreground_has_pointer() {
+                ControllerFocus::Pointer
             } else {
                 ControllerFocus::Game
             };
         if self.controller_focus != controller_focus {
             self.controller_focus = controller_focus;
             self.inputplumber.set_focus(controller_focus);
-            if controller_focus == ControllerFocus::Game {
+            if controller_focus != ControllerFocus::Shell {
                 self.release_shell_actions();
             }
         }
@@ -1095,7 +1201,10 @@ impl Hearth {
     ) -> impl Iterator<Item = &'a Toplevel> {
         layers.iter().filter_map(|layer| match layer {
             Layer::Window { window, alpha, .. } if *alpha > 0.0 => self.toplevels.get(*window),
-            Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
+            Layer::Window { .. }
+            | Layer::Retained { .. }
+            | Layer::Dim { .. }
+            | Layer::Cursor(_) => None,
         })
     }
 
