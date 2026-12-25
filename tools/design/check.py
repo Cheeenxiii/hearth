@@ -25,22 +25,24 @@ DURATION = re.compile(r"\b(?:duration|interval): *(?P<value>.*)")
 UNITS = re.compile(r"\d[\d.]* *\* *(?:\w+\.)*metrics\.unit\b|\bmetrics\.unit *\* *\d")
 COLOUR = re.compile(
     r"[\"']#[0-9a-fA-F]{3,8}[\"']|\bQt\.(?:rgba|hsla|hsva)\("
-    r"|\b\w*[cC]olor: .*[\"'](?!transparent[\"'])\w+[\"']"
+    r"|\b(?:\w*[cC]olor|color \w+): .*[\"'](?!transparent[\"'])\w+[\"']"
     r"|\bQt\.(?:alpha|darker|lighter|tint)\([\"']"
 )
 WEIGHT = re.compile(r"\bfont\.(?:weight|bold):(?! *Tokens\.)")
 STRING = re.compile(r"\"[^\"]*\"|'[^']*'")
 # A share or a multiple of something, and a count given to a function of a component.
-FACTOR = re.compile(r"[*/] *\d[\d.]*|\d[\d.]* *\*|(?<!Math)\.\w+\(\d+\)")
+FACTOR = re.compile(r"[*/] *\d[\d.]*|(?<![\d.])\d(?:\.\d+)? *\*|(?<!Math)\.\w+\(\d+\)")
 NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
 
 
 def numbers(rule: re.Pattern[str], code: str) -> list[float]:
     """The numbers in the value of the property that `rule` finds."""
-    found = rule.search(code)
-    # A function's own statements follow its value on a line; so do other properties.
-    value = found["value"].split(";")[0] if found else ""
-    return [float(number) for number in NUMBER.findall(FACTOR.sub("", STRING.sub("", value)))]
+    return [
+        float(number)
+        for part in code.split(";")
+        if (found := rule.search(part))
+        for number in NUMBER.findall(FACTOR.sub("", STRING.sub("", found["value"])))
+    ]
 
 
 def literals(line: str) -> list[str]:
@@ -67,7 +69,8 @@ REFUSED = [
     'color: "#fff"', 'color: "red"', 'color: Qt.alpha("black", 0.3)', "width: 40",
     "width: wide ? 40 : 20", "width: parent.width - 40", "width: Math.max(300, x)",
     "Layout.preferredWidth: 300", "rowSpacing: 12", "strokeWidth: 3", "topLeftRadius: 8",
-    "property real gap: 12", "width: 3 * root.metrics.unit", "x: metrics.unit * 0.5",
+    "property real gap: 12", "width: 40 * root.scale", "height: root.a; width: 300",
+    'property color ink: "red"', "width: 3 * root.metrics.unit", "x: metrics.unit * 0.5",
     "border.width: 1", "anchors.margins: 1", "duration: a ? 200 : 100", "font.bold: true",
 ]
 ACCEPTED = [

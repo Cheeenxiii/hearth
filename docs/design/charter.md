@@ -23,4 +23,4 @@ To draw a mockup, copy the page of [`examples/gallery/pages`](../../crates/heart
 
 CI draws the gallery with each change to the code and fails on any warning, so a page cannot name a component, a value, an icon or a picture that is gone.
 
-The pieces of the gallery that the shell does not have yet, the ActionRow and the TileMark, move to `Hearth.Shell` with its first screen that uses them. The applications have the ActionRow in `Hearth.Kit`.
+The pieces of the gallery that the shell does not have yet, the ActionRow and the TileMark, move to `Hearth.Shell` with its first screen that uses them.

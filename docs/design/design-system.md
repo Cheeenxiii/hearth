@@ -227,7 +227,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 |---|---|
 | Library; Settings > Games | `squares-four` |
 | Add, on home | `plus` |
-| Transfers; notices of an import | `download-simple` |
+| Transfers; notices of an import; "Download", among an item's actions | `download-simple` |
 | Controllers (status bar on T4, Home's bottom left, Settings section, pairing row) | `game-controller` |
 | Keyboard, in the row of a device | `keyboard` |
 | Wi-Fi connected (status area) | `wifi-high` |
@@ -236,9 +236,10 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Signal of a network, from none to strong | `wifi-none`, `wifi-low`, `wifi-medium`, `wifi-high` |
 | Network that asks for a password | `lock-simple` |
 | Display mode: External, This screen, Both | `monitor`, `device-tablet`, `devices` |
+| Other consoles, the subject of a page without any | `devices` |
 | "More", the last of an item's actions | `dots-three` |
 | Settings; Settings > System | `gear-six` |
-| Game options: Play, Resume | `play` |
+| Game options and the main action of an item: Play, Resume | `play` |
 | Quick access: Screen | `monitor` |
 | Quick access: Layout | `columns` |
 | Quick access: Change disc | `disc` |
