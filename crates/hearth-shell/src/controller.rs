@@ -636,7 +636,7 @@ impl ShellController {
                 };
                 Command::Start {
                     profile,
-                    game: title.clone(),
+                    game: Box::new(title.clone()),
                     program: self.shell.program_settings(),
                 }
             }
@@ -3249,6 +3249,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Psp => ffi::System::PlayStationPortable,
         SystemId::Pc => ffi::System::Pc,
         SystemId::Native => ffi::System::Native,
+        SystemId::Declared(_) => ffi::System::Declared,
     }
 }
 

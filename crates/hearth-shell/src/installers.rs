@@ -89,7 +89,7 @@ pub struct Installers {
 impl Installers {
     /// None when the engine for Windows games installs none.
     pub fn new(games: Games, engines: &Engines) -> Option<Self> {
-        let engine = engines.for_system(SystemId::Pc)?;
+        let engine = engines.shipped_for(SystemId::Pc)?;
         engine.installs().then(|| Self {
             games,
             engine: engine.clone(),

@@ -235,6 +235,11 @@ pub(crate) fn set_file_mode(path: &Path, is_program: bool) -> Result<()> {
     set_mode(path, if is_program { PROGRAM } else { FILE })
 }
 
+/// Gives a directory the mode of what is installed.
+pub(crate) fn set_directory_mode(path: &Path) -> Result<()> {
+    set_mode(path, DIRECTORY)
+}
+
 enum Kind {
     Directory,
     Other,

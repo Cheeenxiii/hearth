@@ -99,6 +99,19 @@ pub enum NotInstalled {
     Library(Error),
 }
 
+impl NotInstalled {
+    /// The removal of the drive in place of a read that failed, when that is its cause: a
+    /// failure does not tell a damaged file from a drive that went.
+    pub(crate) fn or_removal(self, interrupt: &Interrupt) -> Self {
+        match self {
+            Self::Failed(Reason::Unreadable) => interrupt
+                .wait(REMOVAL_REPORTED_WITHIN)
+                .map_or(self, Self::Interrupted),
+            end => end,
+        }
+    }
+}
+
 impl From<Failure> for NotInstalled {
     fn from(failure: Failure) -> Self {
         match failure {
@@ -461,16 +474,7 @@ impl Library {
         self.importing.store(true, Ordering::Relaxed);
         let installed = self.assemble(found, supplied, interrupt, &mut progress);
         self.importing.store(false, Ordering::Relaxed);
-        match installed {
-            // A read that fails does not tell a damaged file from a drive that went.
-            Err(NotInstalled::Failed(Reason::Unreadable)) => {
-                Err(match interrupt.wait(REMOVAL_REPORTED_WITHIN) {
-                    Some(interruption) => NotInstalled::Interrupted(interruption),
-                    None => NotInstalled::Failed(Reason::Unreadable),
-                })
-            }
-            installed => installed,
-        }
+        installed.map_err(|end| end.or_removal(interrupt))
     }
 
     /// The recipe of an installed program; `None` for another game, or one that is damaged.

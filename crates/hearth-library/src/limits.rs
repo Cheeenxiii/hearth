@@ -13,7 +13,7 @@ use crate::tree::{self, Contents, Unreadable};
 pub(crate) const ENTRIES_LIMIT: u64 = 65_535;
 
 /// Files that can always still be created on the console's storage.
-const FILES_RESERVE: u64 = 65_536;
+pub(crate) const FILES_RESERVE: u64 = 65_536;
 
 /// The limits of one program that runs.
 pub(crate) struct Limits<'a> {

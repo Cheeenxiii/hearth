@@ -26,6 +26,7 @@ use crate::installers;
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Archive, Entry, Package, PackageError};
+use crate::player_engines::{ENGINE_EXTENSION, FoundEngine};
 use crate::programs::{self, FoundRecipe};
 use crate::recipe::{self, RECIPE_EXTENSION};
 use crate::title;
@@ -36,6 +37,9 @@ pub(crate) const MAX_DEPTH: usize = 16;
 
 /// Most recipes taken from a drive.
 const RECIPES_LIMIT: usize = 500;
+
+/// Most engines taken from a drive.
+const ENGINES_LIMIT: usize = 100;
 
 /// Most files listed for the games of several files of one archive, whose sheets may each
 /// name the same ones.
@@ -96,7 +100,7 @@ pub struct FileName {
 }
 
 impl FileName {
-    fn of(path: &Path) -> Self {
+    pub(crate) fn of(path: &Path) -> Self {
         Self {
             file: path
                 .file_name()
@@ -246,6 +250,8 @@ pub struct DriveContents {
     pub games: Vec<Candidate>,
     /// The recipes, by title.
     pub recipes: Vec<FoundRecipe>,
+    /// The files that hold an engine for developer mode, by path.
+    pub engines: Vec<FoundEngine>,
     /// Packages, game files, folders of Windows games and recipes that Hearth cannot take.
     pub refused: Vec<NotImported>,
 }
@@ -274,6 +280,7 @@ impl Library {
         let mut windows_games = Vec::new();
         let mut programs = Vec::new();
         let mut recipes = Vec::new();
+        let mut engines = Vec::new();
         let installs = self.installers.is_some() && systems.contains(&SystemId::Pc);
         let mut files = 0;
         let mut pending: Vec<_> = mounts
@@ -359,6 +366,9 @@ impl Library {
                         && format::extension_of(&name).as_deref() == Some(RECIPE_EXTENSION)
                     {
                         recipes.push(entry.path());
+                    }
+                    if format::extension_of(&name).as_deref() == Some(ENGINE_EXTENSION) {
+                        engines.push(entry.path());
                     }
                     if may_hold_games(&name) {
                         found.push((name, entry.path()));
@@ -481,6 +491,19 @@ impl Library {
                     });
                 }
             }
+        }
+        engines.sort();
+        if engines.len() > ENGINES_LIMIT {
+            warn!("the drive has too many player engines: the others are left out");
+            engines.truncate(ENGINES_LIMIT);
+        }
+        for path in engines {
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            let found = self.read_engine(path);
+            unread |= found.engine == Err(Reason::Unreadable);
+            contents.engines.push(found);
         }
         let recipes: Vec<_> = read.iter().map(|(_, recipe)| recipe).collect();
         let Some(parts) = programs::find_parts(&recipes, mounts, interrupt) else {

@@ -14,9 +14,11 @@ mod id;
 mod installation;
 mod manifest;
 mod names;
+mod player_engine;
 mod profile;
 mod requirements;
 mod security_context;
+mod system;
 mod systemd;
 mod unit;
 
@@ -33,9 +35,14 @@ pub use id::{GameId, InvalidGameId};
 pub use installation::{Installation, Packed, Preparation, Unpacking};
 pub use manifest::{
     ENGINES_DIR, Engine, Engines, InstallerKind, ManifestError, Picture, PictureSettings,
-    ProgramSettings, RefusedManifest, SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
+    ProgramSettings, RefusedManifest, SaveMedium, Surround, SystemSaves,
 };
 pub use names::{TITLE_LIMIT, is_bidi_format, is_storable};
+pub use player_engine::{
+    DeclaredConsole, ENGINE_MANIFEST, PlayerEngine, PlayerEngineDirs, PlayerEngineError,
+    PlayerEngines,
+};
 pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
+pub use system::{DeclaredSystem, SystemId, UnknownSystem};
 pub use unit::{DRIVES_DIR, Exit, Termination, UnitName};

@@ -55,10 +55,7 @@ impl Library {
         history: HashMap<GameId, Play>,
         engines: &Engines,
     ) -> Self {
-        let systems: Vec<_> = SystemId::ALL
-            .into_iter()
-            .filter(|&system| engines.for_system(system).is_some())
-            .collect();
+        let systems: Vec<_> = engines.systems().collect();
         games.retain(|game| systems.contains(&game.system));
         let buttons = systems
             .iter()

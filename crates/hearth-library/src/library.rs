@@ -156,6 +156,7 @@ pub(crate) struct ProgramRecord {
 /// The game library. Methods take `&self` and may be called from several threads: an
 /// import runs on its own thread while the shell reads and updates games.
 pub struct Library {
+    data: PathBuf,
     root: PathBuf,
     saves: PathBuf,
     catalog: PathBuf,
@@ -197,6 +198,7 @@ impl Library {
 
         let db = database::open(&root.join("library.sqlite"))?;
         let library = Self {
+            data: data.to_owned(),
             root,
             saves,
             catalog: catalog.to_owned(),
@@ -404,6 +406,11 @@ impl Library {
         }
         self.set_installed(id, false)?;
         Ok(true)
+    }
+
+    /// The player's data directory.
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
     }
 
     pub(crate) fn root(&self) -> &Path {

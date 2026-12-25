@@ -6,7 +6,8 @@ use std::path::Path;
 
 use zbus::Variant;
 
-use crate::{GameId, ProfileId, SystemId};
+use crate::manifest::Control;
+use crate::{GameId, PlayerEngine, ProfileId, SystemId};
 
 const PREFIX: &str = "hearth-game-";
 const INSTALLATION_PREFIX: &str = "hearth-install-";
@@ -121,7 +122,7 @@ impl RuntimePaths {
     }
 
     /// The `CacheDirectory=` of the games of `engine`.
-    fn engine_cache_dir(&self, engine: &str) -> String {
+    pub(crate) fn engine_cache_dir(&self, engine: &str) -> String {
         format!("{}/{engine}", self.engines_cache_dir())
     }
 
@@ -210,14 +211,18 @@ pub(crate) fn is_apart(dir: &str, runtime_dir: &str) -> bool {
     !dir.is_empty() && apart(runtime_dir) && SANDBOX_MOUNTS.into_iter().all(apart)
 }
 
-/// The sockets a game of `system` may create, in a network of its own that leads nowhere.
+/// The sockets a program may create, in a network of its own that leads nowhere, when it finds
+/// its controllers by itself, as SDL does.
+const PROGRAM_FAMILIES: &[&str] = &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"];
+
+/// The sockets a game of `system` may create on an engine of Hearth, in the same network.
 pub(crate) fn address_families(system: SystemId) -> &'static [&'static str] {
     match system {
         // Without netlink, the controllers a Windows program sees have no force feedback, and
         // Proton then sees none at all; Windows programs talk to each other through the local
         // address (ADR 0037). Native programs need netlink for their controllers too, and the
         // runtimes of some end when it is refused (ADR 0041).
-        SystemId::Pc | SystemId::Native => &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
+        SystemId::Pc | SystemId::Native => PROGRAM_FAMILIES,
         _ => &["AF_UNIX"],
     }
 }
@@ -232,6 +237,9 @@ pub(crate) struct UnitPlan<'a> {
     pub game: GameId,
     pub profile: ProfileId,
     pub engine: &'a str,
+    pub control: Control,
+    /// The engine's own directories, if the player brought it.
+    pub player: Option<&'a PlayerEngine>,
     /// The game's file, or the directory of its files.
     pub files: &'a str,
     pub save_dir: &'a str,
@@ -243,20 +251,68 @@ pub(crate) struct UnitPlan<'a> {
 pub(crate) const ENV_GAME: &str = "HEARTH_GAME";
 pub(crate) const ENV_PROFILE: &str = "HEARTH_PROFILE";
 pub(crate) const ENV_ENGINE: &str = "HEARTH_ENGINE";
+/// Only in the units of the engines that nothing can be asked of, as `none`.
+pub(crate) const ENV_CONTROL: &str = "HEARTH_CONTROL";
+pub(crate) const NO_CONTROL: &str = "none";
+
+/// PID 1 of the units whose program knows nothing of Hearth. It passes SIGTERM on, which the
+/// kernel would keep from a program in its place, and reaps what the program leaves behind.
+const INIT: &str = "/usr/bin/catatonit";
 
 impl UnitPlan<'_> {
     /// Properties for `StartTransientUnit`, as `protocols/engine-manifest.md` lists them.
     pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
         let wayland_socket = self.paths.wayland_socket(self.unit);
         let render_nodes = render_nodes(Path::new(DRI_DIR));
+        let mut environment = vec![
+            format!("WAYLAND_DISPLAY={wayland_socket}"),
+            format!("{ENV_GAME}={}", self.game),
+            format!("{ENV_PROFILE}={}", self.profile),
+            format!("{ENV_ENGINE}={}", self.engine),
+        ];
+        let mut written = vec![
+            bind(self.save_dir),
+            bind(&wayland_socket),
+            bind_optional(JOURNAL_SOCKET),
+            bind(&self.paths.unit_dir(self.unit)),
+            bind(&self.paths.engine_cache_dir(self.engine)),
+            bind_optional(&self.paths.pipewire_socket()),
+            bind_optional("/dev/input"),
+        ];
+        written.extend(render_nodes.iter().map(|node| bind_optional(node)));
+        let start = match self.control {
+            Control::Game1 => {
+                written.push(bind(&self.paths.notify_socket()));
+                [
+                    ("ExecStartEx", exec(self.program, &self.command)),
+                    ("Type", Variant::from("notify")),
+                    ("NotifyAccess", Variant::from("main")),
+                ]
+            }
+            Control::None => {
+                environment.push(format!("{ENV_CONTROL}={NO_CONTROL}"));
+                let mut command = vec![INIT.to_owned(), "--".to_owned()];
+                command.extend_from_slice(&self.command);
+                [
+                    ("ExecStartEx", exec(INIT, &command)),
+                    ("Type", Variant::from("exec")),
+                    ("NotifyAccess", Variant::from("none")),
+                ]
+            }
+        };
+        if let Some(player) = self.player {
+            written.push(bind(player.data_dir()));
+        }
+        let read = [
+            Some(bind(self.files)),
+            self.player.map(|player| bind(player.dir())),
+            self.drives.then(drives),
+        ];
         let mut properties = vec![
             (
                 "Description",
                 Variant::from(format!("Hearth game {}", self.game)),
             ),
-            ("ExecStartEx", exec(self.program, &self.command)),
-            ("Type", Variant::from("notify")),
-            ("NotifyAccess", Variant::from("main")),
             ("KillMode", Variant::from("mixed")),
             ("TimeoutStartUSec", Variant::from(START_TIMEOUT_USEC)),
             ("TimeoutStopUSec", Variant::from(STOP_TIMEOUT_USEC)),
@@ -273,40 +329,15 @@ impl UnitPlan<'_> {
                 Variant::from(vec![format!("{ENGINES_CACHE}/{}", self.engine)]),
             ),
             (
-                "Environment",
-                Variant::from(vec![
-                    format!("WAYLAND_DISPLAY={wayland_socket}"),
-                    format!("{ENV_GAME}={}", self.game),
-                    format!("{ENV_PROFILE}={}", self.profile),
-                    format!("{ENV_ENGINE}={}", self.engine),
-                ]),
+                "LogExtraFields",
+                Variant::from(vec![format!("{ENV_ENGINE}={}", self.engine).into_bytes()]),
             ),
+            ("Environment", Variant::from(environment)),
             (
                 "BindReadOnlyPaths",
-                Variant::from(
-                    std::iter::once(bind(self.files))
-                        .chain(self.drives.then(drives))
-                        .collect::<Vec<_>>(),
-                ),
+                Variant::from(read.into_iter().flatten().collect::<Vec<_>>()),
             ),
-            (
-                "BindPaths",
-                Variant::from(
-                    [
-                        bind(self.save_dir),
-                        bind(&wayland_socket),
-                        bind(&self.paths.notify_socket()),
-                        bind_optional(JOURNAL_SOCKET),
-                        bind(&self.paths.unit_dir(self.unit)),
-                        bind(&self.paths.engine_cache_dir(self.engine)),
-                        bind_optional(&self.paths.pipewire_socket()),
-                        bind_optional("/dev/input"),
-                    ]
-                    .into_iter()
-                    .chain(render_nodes.iter().map(|node| bind_optional(node)))
-                    .collect::<Vec<_>>(),
-                ),
-            ),
+            ("BindPaths", Variant::from(written)),
             (
                 "DeviceAllow",
                 Variant::from(
@@ -317,7 +348,12 @@ impl UnitPlan<'_> {
                 ),
             ),
         ];
-        properties.extend(confinement(address_families(self.system), self.paths));
+        properties.extend(start);
+        let families = match self.player {
+            Some(_) => PROGRAM_FAMILIES,
+            None => address_families(self.system),
+        };
+        properties.extend(confinement(families, self.paths));
         properties
     }
 }
@@ -515,6 +551,9 @@ const CLD_EXITED: i32 = 1;
 const CLD_KILLED: i32 = 2;
 const CLD_DUMPED: i32 = 3;
 
+/// What `catatonit` makes of SIGTERM, 15, when it ends the program: 128 and its number.
+const TERMINATED: i32 = 128 + 15;
+
 impl Exit {
     /// Classifies a failed unit from its `ExecMainCode` and `ExecMainStatus`.
     pub(crate) fn of_main_process(code: i32, status: i32) -> Self {
@@ -529,6 +568,18 @@ impl Exit {
             _ => Self::Crashed(Termination::Unknown),
         }
     }
+
+    /// Classifies the end of a program that knows nothing of the statuses above, and may end
+    /// with any after a stop that was `asked` of it. One that SIGTERM ended was asked too,
+    /// maybe by a shell that is gone.
+    pub(crate) fn of_program(code: i32, status: i32, asked: bool) -> Self {
+        match (code, status) {
+            _ if asked => Self::Normal,
+            (CLD_EXITED, 0 | TERMINATED) => Self::Normal,
+            (CLD_EXITED, status) => Self::Crashed(Termination::Status(status)),
+            _ => Self::of_main_process(code, status),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -536,6 +587,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use crate::{Engine, PlayerEngineDirs};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -624,6 +676,8 @@ mod tests {
         content: String,
         save_dir: String,
         drives: bool,
+        control: Control,
+        player: Option<PlayerEngine>,
     }
 
     impl Fixture {
@@ -639,6 +693,8 @@ mod tests {
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
                 drives: false,
+                control: Control::Game1,
+                player: None,
             }
         }
 
@@ -653,6 +709,8 @@ mod tests {
                 game: GAME.parse()?,
                 profile: PROFILE.parse()?,
                 engine: "hearth-emu",
+                control: self.control,
+                player: self.player.as_ref(),
                 files: &self.content,
                 save_dir: &self.save_dir,
                 drives: self.drives,
@@ -698,6 +756,7 @@ mod tests {
             ("AddRef", "b"),
             ("RuntimeDirectory", "as"),
             ("CacheDirectory", "as"),
+            ("LogExtraFields", "aay"),
             ("Environment", "as"),
             ("PrivateUsers", "b"),
             ("PrivatePIDs", "s"),
@@ -818,6 +877,77 @@ mod tests {
         ));
         assert!(binds.contains(&journal), "the journal socket is not bound");
         Ok(())
+    }
+
+    #[test]
+    fn a_program_that_knows_nothing_of_hearth_has_an_init_and_no_way_to_answer() -> TestResult {
+        let mut fixture = Fixture::new();
+        fixture.control = Control::None;
+        let properties = fixture.properties()?;
+        let command = [
+            "/usr/bin/catatonit",
+            "--",
+            "/usr/bin/hearth-emu",
+            "/games/a.gba",
+        ];
+        let expected = Variant::from(vec![(
+            "/usr/bin/catatonit".to_owned(),
+            command.map(str::to_owned).to_vec(),
+            vec!["no-env-expand".to_owned()],
+        )]);
+        assert_eq!(find(&properties, "ExecStartEx")?, &expected);
+        assert_eq!(find(&properties, "Type")?, &Variant::from("exec"));
+        assert_eq!(find(&properties, "NotifyAccess")?, &Variant::from("none"));
+        let control = Variant::from("HEARTH_CONTROL=none");
+        assert!(elements(&properties, "Environment")?.contains(&control));
+        let notify = bind("/run/user/1000/systemd/notify");
+        assert!(!elements(&properties, "BindPaths")?.contains(&notify));
+        Ok(())
+    }
+
+    #[test]
+    fn an_engine_of_the_player_reads_its_files_and_writes_its_data() -> TestResult {
+        let dirs = PlayerEngineDirs {
+            engines: "/var/lib/hearth/engines".into(),
+            data: "/var/lib/hearth/engine-data".into(),
+        };
+        let manifest = "format = 1\nid = \"runner\"\nname = \"Runner\"\nsystems = [\"gba\"]\n\
+                        exec = [\"{engine_dir}/run\"]\n";
+        let engine = Engine::parse_player(manifest, &dirs, &[])?;
+        let mut fixture = Fixture::new();
+        fixture.player = engine.player().cloned();
+        let properties = fixture.properties()?;
+        assert_eq!(
+            elements(&properties, "BindReadOnlyPaths")?,
+            [bind("/games/a.gba"), bind("/var/lib/hearth/engines/runner")]
+        );
+        let data = bind("/var/lib/hearth/engine-data/runner");
+        assert!(elements(&properties, "BindPaths")?.contains(&data));
+        let families = PROGRAM_FAMILIES.iter().map(|&family| family.to_owned());
+        assert_eq!(
+            find(&properties, "RestrictAddressFamilies")?,
+            &Variant::from((true, families.collect::<Vec<_>>()))
+        );
+        assert_eq!(find(&properties, "PrivateNetwork")?, &Variant::from(true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_program_may_end_with_any_status_once_it_was_asked_to() {
+        assert_eq!(Exit::of_program(CLD_EXITED, 143, true), Exit::Normal);
+        assert_eq!(Exit::of_program(CLD_KILLED, 9, true), Exit::Normal);
+        assert_eq!(Exit::of_program(CLD_EXITED, 0, false), Exit::Normal);
+        assert_eq!(Exit::of_program(CLD_EXITED, 143, false), Exit::Normal);
+        for status in [2, 4, 6, 7, 139] {
+            assert_eq!(
+                Exit::of_program(CLD_EXITED, status, false),
+                Exit::Crashed(Termination::Status(status))
+            );
+        }
+        assert_eq!(
+            Exit::of_program(CLD_KILLED, 9, false),
+            Exit::Crashed(Termination::Signal(9))
+        );
     }
 
     #[test]
