@@ -24,6 +24,17 @@ pub struct CardArgs {
 pub fn card(args: &CardArgs) -> Result<()> {
     let root = repo_root();
     let family = Family::open(&root, &args.family)?;
+    let loader = family
+        .output
+        .join("loaders")
+        .join(format!("{}.bin", args.machine));
+    if !loader.is_file() {
+        bail!(
+            "no boot loader is built for a machine named {}: {} is missing",
+            args.machine,
+            loader.display()
+        );
+    }
     let image = args.image.clone().unwrap_or_else(|| {
         root.join("out/image")
             .join(&args.family)
@@ -36,8 +47,7 @@ pub fn card(args: &CardArgs) -> Result<()> {
         .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
     run_command(
         Command::new(family.sources.join("loaders/write.sh"))
-            .arg(family.output.join("loaders"))
-            .arg(&args.machine)
+            .arg(&loader)
             .arg(&card),
     )?;
     println!("card: {}", card.display());

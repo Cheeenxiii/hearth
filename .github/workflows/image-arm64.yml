@@ -10,6 +10,7 @@ on:
       - .github/workflows/image-arm64.yml
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
+      - image/mkosi.profiles/h700/**
       - tests/u-boot/**
       - xtask/src/machines/**
       - docs/arm-machines.md
@@ -37,7 +38,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    container:
+    container: &container
       # The packages of the date in image/mkosi.conf.d/arm64.
       image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:939a172e5acdc18382a4f0313b3659777c9136b78fca863f16ee00a2b52fbfcb
       credentials:
@@ -91,10 +92,66 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  family:
+    name: Build the image of ${{ matrix.family }} and start it
+    if: ${{ !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The families of ADR 0069.
+        family: [h700]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: read
+    container: *container
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Restore the packages and the boot loaders of the family
+        id: built
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &built out/families
+          key: family-${{ matrix.family }}-${{ hashFiles(format('image/arm64/{0}/**', matrix.family), 'image/mkosi.conf', 'image/mkosi.conf.d/arm64/mkosi.conf') }}
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build image
+        run: cargo --locked xtask image --family "$FAMILY" --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: Save the packages and the boot loaders of the family
+        if: ${{ !cancelled() && steps.built.outputs.cache-hit != 'true' && hashFiles('out/families/*/loaders.inputs') != '' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *built
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - name: The console starts on a 1080p TV
+        run: target/debug/xtask vm --twin tv-1080p --image "out/image/$FAMILY/prod/hearth.raw" --cpus 4
+      - name: Compress the image
+        run: zstd -T0 -10 "out/image/$FAMILY/prod/hearth.raw" -o "out/hearth-$FAMILY.raw.zst"
+      - name: Upload the image, the boot loaders and the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: family-${{ matrix.family }}
+          path: |
+            out/hearth-*.raw.zst
+            out/families/*/loaders/
+            out/vm/*/summary.json
+            out/vm/*/*.png
+            out/vm/*/film/
+            out/vm/*/*.log
+            out/vm/*/journal.*
+            out/vm/*/guest/
+          compression-level: 0
+          if-no-files-found: ignore
+          retention-days: 7
+
   report:
     name: Report a failed night
     if: ${{ failure() && github.event_name == 'schedule' }}
-    needs: build
+    needs: [build, family]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

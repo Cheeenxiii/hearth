@@ -1,12 +1,7 @@
 #!/bin/sh
 # Puts the boot loader of a machine on its card, which holds the image already. Called by
-# `cargo xtask card`: write.sh <loaders> <machine> <card>
+# `cargo xtask card`: write.sh <loader> <card>
 set -eu
 
-loader=$1/$2.bin
-if [ ! -f "$loader" ]; then
-    echo "no machine is named $2" >&2
-    exit 1
-fi
 # Where the chip looks, after the partition table and before the first partition.
-dd if="$loader" of="$3" bs=1K seek=128 conv=notrunc status=none
+dd if="$1" of="$2" bs=1K seek=128 conv=notrunc status=none
