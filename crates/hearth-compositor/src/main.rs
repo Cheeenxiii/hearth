@@ -83,14 +83,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     // Blocks SIGTERM and SIGINT in this thread. It must come before anything
     // that starts threads (Mesa does when the renderer is created), so that
     // every thread inherits the mask and the signals reach the event loop.
-    let signal = event_loop.get_signal();
     loop_handle
         .insert_source(
             Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?,
             move |event, _, state| {
                 tracing::info!(signal = ?event.signal(), "stopping");
-                state.hearth.stopping();
-                signal.stop();
+                state.hearth.stop();
             },
         )
         .map_err(|e| e.error)?;

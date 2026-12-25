@@ -491,6 +491,13 @@ impl Hearth {
         }
     }
 
+    /// Ends the process in order, as when it is asked to.
+    pub fn stop(&self) {
+        self.service.stopping();
+        self.loop_signal.stop();
+        self.loop_signal.wakeup();
+    }
+
     /// Completes `frame` at the vertical blank that follows it. `presented`
     /// is true when it reached the output.
     pub fn frame_done(&mut self, output: &Output, frame: FrameId, presented: bool) {
@@ -614,10 +621,6 @@ impl Hearth {
                     .is_some_and(|t| t.elapsed() > PRESENTATION_DEADLINE)
             })
             .map(|e| &e.output)
-    }
-
-    pub fn stopping(&self) {
-        self.service.stopping();
     }
 
     /// An id no toplevel had before.

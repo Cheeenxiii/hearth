@@ -339,14 +339,7 @@ impl Drm {
 
     fn udev_event(&mut self, hearth: &mut Hearth, event: UdevEvent) {
         match event {
-            UdevEvent::Added { device_id, path } => {
-                if device_id == self.node.dev_id()
-                    && self.gpu.is_none()
-                    && let Err(error) = self.gpu_added(hearth, &path)
-                {
-                    tracing::error!("cannot open {}: {error:#}", path.display());
-                }
-            }
+            UdevEvent::Added { .. } => self.leave_lost_gpu(hearth),
             UdevEvent::Changed { device_id } => {
                 if device_id == self.node.dev_id() {
                     self.scan_connectors(hearth);
@@ -355,8 +348,25 @@ impl Drm {
             UdevEvent::Removed { device_id } => {
                 if device_id == self.node.dev_id() {
                     self.gpu_removed(hearth);
+                    self.leave_lost_gpu(hearth);
                 }
             }
+        }
+    }
+
+    /// Ends the process if its GPU went and there is one to open, as when a driver takes the
+    /// place of the firmware's framebuffer late. The next process opens it, and clients start
+    /// again with it: those that run draw with the GPU they were told of (ADR 0080).
+    fn leave_lost_gpu(&self, hearth: &Hearth) {
+        if self.gpu.is_some() {
+            return;
+        }
+        match display_gpu(&self.session.seat()) {
+            Ok(gpu) => {
+                tracing::warn!(device = %gpu.display(), "the displays are on another GPU now");
+                hearth.stop();
+            }
+            Err(error) => tracing::info!("no GPU to open: {error:#}"),
         }
     }
 

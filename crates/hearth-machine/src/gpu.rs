@@ -151,9 +151,9 @@ fn xe(masks: &[u8], device: &Path) -> anyhow::Result<Shaders> {
 const NOUVEAU_TURING: u64 = 0x160;
 const NOUVEAU_AMPERE: u64 = 0x170;
 
-/// In megahertz. nouveau reports no clock. This one is below the highest clock that the
-/// specifications give for nearly every card since Turing, so a game starts smaller than it
-/// could rather than larger (ADR 0080).
+/// In megahertz. nouveau reports no clock. This one is below the highest clock of the
+/// slowest GeForce since Turing, so a game starts smaller than it could rather than larger
+/// (ADR 0080).
 const NOUVEAU_CLOCK: u32 = 900;
 
 /// A unit of nouveau is a pair of processors, each of which does 64 multiplications and
