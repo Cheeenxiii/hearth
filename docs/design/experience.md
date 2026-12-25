@@ -123,6 +123,7 @@ A hold of HOME, once it has lasted 500 ms, opens quick access on every screen bu
    | Brightness | Level row, icon `sun`, left and right in 5 % steps, on the built-in panel | An enabled built-in panel has a backlight |
    | Airplane mode, icon `airplane` | A toggle row ([Airplane mode](content.md#airplane-mode)): A turns it on or off, and the menu stays open | The console has a battery and a radio, is installed and its first boot is done |
    | Layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) | Both screens of an open two-screen game share one output |
+   | Swap screens, icon `swap`, to build | A makes the two screens of the game trade places, and the menu stays open ([multi-screen.md](multi-screen.md#swap-screens)) | A two-screen game is in front |
    | Change disc, icon `disc` | Opens the list of the game's discs ([Change disc](#change-disc)) | The game in front comes on several discs |
    | Close game, icon `x` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Sleep, icon `moon` | Requests sleep ([lifecycle.md](lifecycle.md#sleep-and-wake)) | Where the device can sleep, and not while a write is in progress |

@@ -4,47 +4,66 @@ A game that quits, as by the console's own menu, went on as a black picture, and
 so did one that crashes, in the state the core keeps for its debugger. One that
 cannot start asked the frontend to shut down, which it cannot tell from a game
 that quits. The first now asks for that, the second is a crash, and
-retro_load_game fails for the third: it waits for the boot, which went on behind
-it and crashed the frontend that unloaded the game before its first frame.
+retro_load_game fails for the third, once it has waited for the program to load.
+
+A game unloaded before its first frame finished its boot first, which creates the
+renderer, and crashed: the frontend's context is gone by then.
 
 diff --git a/Core/System.cpp b/Core/System.cpp
-index 9881887..cbe9c9c 100644
+index 5fd1c2de..e804f0d0 100644
 --- a/Core/System.cpp
 +++ b/Core/System.cpp
-@@ -753,6 +753,11 @@ void PSP_Shutdown(bool success) {
- 		return;
- 	}
+@@ -132,6 +132,14 @@ int PSP_GetBootCount() {
+ 	return g_bootCount;
+ }
  
-+	// Nobody has asked yet whether the boot was over.
-+	if (g_loadingThread.joinable()) {
-+		g_loadingThread.join();
-+	}
++bool PSP_IsLoaderDone() {
++	return g_loaderDone;
++}
 +
- 	_assert_(g_bootState != BootState::Failed);
- 
- 	Core_Stop();
++bool PSP_HasLoaderFailed() {
++	return g_loaderDone && g_loaderFailed;
++}
++
+ FileLoader *PSP_LoadedFile() {
+ 	return g_loadedFile;
+ }
+diff --git a/Core/System.h b/Core/System.h
+index 4d62f6ad..0812f3fe 100644
+--- a/Core/System.h
++++ b/Core/System.h
+@@ -61,6 +61,9 @@ enum class BootState {
+ BootState PSP_GetBootState();
+ // Goes up each time a boot completes, so a reset shows even to a poller that never saw the game stop.
+ int PSP_GetBootCount();
++// The loader is the part of the boot that needs no graphics context. Only during a boot.
++bool PSP_IsLoaderDone();
++bool PSP_HasLoaderFailed();
+ inline bool PSP_IsInited() {
+ 	return PSP_GetBootState() == BootState::Complete;
+ }
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 4fb6aa8..963b6d9 100644
+index 3a470581..78a980ea 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
-@@ -6,6 +6,7 @@
+@@ -11,6 +11,7 @@
  #include <vector>
  #include <cstdlib>
  #include <mutex>
 +#include <unistd.h>
  
- #include "Common/CPUDetect.h"
- #include "Common/Log.h"
-@@ -1357,6 +1358,8 @@ namespace Libretro
- {
+ // Puts the exact compiler version in the build log, to see what libretro's buildbot runs. Clang reports
+ // this pragma as a warning, so only MSVC and GCC.
+@@ -1457,6 +1458,8 @@ unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+ namespace Libretro {
     bool useEmuThread = false;
     std::atomic<EmuThreadState> emuThreadState(EmuThreadState::DISABLED);
 +   // Set by the thread that runs the game, for the one the frontend listens to.
 +   static std::atomic<bool> gameEnded(false);
  
     static std::thread emuThread;
-    static void EmuFrame()
-@@ -1374,8 +1377,14 @@ namespace Libretro
+    static void EmuFrame() {
+@@ -1473,8 +1476,14 @@ namespace Libretro {
  
        PSP_RunLoopWhileState();
        switch (coreState) {
@@ -60,15 +79,35 @@ index 4fb6aa8..963b6d9 100644
           // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
           coreState = CORE_RUNNING_CPU;
           break;
-@@ -1548,6 +1557,7 @@ bool retro_load_game(const struct retro_game_info *game)
-    coreParam.cpuCore         =  (CPUCore)g_Config.iCpuCore;
+@@ -1586,15 +1595,10 @@ namespace Libretro {
+       }
+    }
+ 
+-   // Unload and reset can come while the loader thread is still booting. Let it finish
+-   // before shutting down, since it uses the memory and file systems PSP_Shutdown tears down.
+-   static void FinishPendingBoot() {
+-      if (g_pendingBoot) {
+-         std::string errorString;
+-         while (PSP_InitUpdate(&errorString) == BootState::Booting)
+-            sleep_ms(1, "libretro-boot-drain");
+-         g_pendingBoot = false;
+-      }
++   // The game can be unloaded before the first retro_run has created the GPU, with the
++   // context of the frontend gone. PSP_Shutdown() ends such a boot where it is.
++   static void DropPendingBoot() {
++      g_pendingBoot = false;
+       // A state queued for the boot is stale now.
+       free(unserialize_data);
+       unserialize_data = nullptr;
+@@ -1668,6 +1672,7 @@ bool retro_load_game(const struct retro_game_info *game) {
+ #endif
  
     g_pendingBoot = true;
 +   gameEnded = false;
  
     struct retro_core_option_display option_display;
  
-@@ -1566,9 +1576,6 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -1686,9 +1691,6 @@ bool retro_load_game(const struct retro_game_info *game) {
  
     set_variable_visibility();
  
@@ -78,15 +117,15 @@ index 4fb6aa8..963b6d9 100644
     // Launch the init process.
     if (!PSP_InitStart(coreParam)) {
        g_bootErrorString = coreParam.errorString;
-@@ -1578,6 +1585,17 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -1698,6 +1700,17 @@ bool retro_load_game(const struct retro_game_info *game) {
        return false;
     }
  
 +   // The rest of the boot needs the context of the frontend, so it is left to
 +   // the first retro_run.
-+   while (PSP_GetBootState() == BootState::Booting)
++   while (!PSP_IsLoaderDone())
 +      sleep_ms(1, "libretro-boot-poll");
-+   if (PSP_GetBootState() == BootState::Failed) {
++   if (PSP_HasLoaderFailed()) {
 +      PSP_InitUpdate(&g_bootErrorString);
 +      dprintf(STDERR_FILENO, "The game cannot start: %s\n", g_bootErrorString.c_str());
 +      g_pendingBoot = false;
@@ -96,16 +135,42 @@ index 4fb6aa8..963b6d9 100644
     return true;
  }
  
-@@ -1741,6 +1759,12 @@ void retro_run(void)
+@@ -1709,7 +1722,7 @@ void retro_unload_game(void) {
+ 
+ 	{
+ 		ScopedContextLock contextLock;
+-		Libretro::FinishPendingBoot();
++		Libretro::DropPendingBoot();
+ 		// A failed boot has already shut down.
+ 		if (PollBootState() != BootState::Off)
+ 			PSP_Shutdown(true);
+@@ -1729,14 +1742,16 @@ void retro_reset(void) {
+       Libretro::EmuThreadStop();
+ 
+    ScopedContextLock contextLock;
+-   Libretro::FinishPendingBoot();
++   Libretro::DropPendingBoot();
+    if (PollBootState() != BootState::Off)
+       PSP_Shutdown(true);
+ 
++   Libretro::gameEnded = false;
+    if (BootState::Complete != PSP_Init(PSP_CoreParameter(), &g_bootErrorString)) {
+       ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+       environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+    }
++   coreState = CORE_RUNNING_CPU;
+ }
+ 
+ static void retro_input(void) {
+@@ -1879,6 +1894,11 @@ void retro_run(void) {
        }
     }
  
-+   if (gameEnded)
-+   {
++   if (gameEnded) {
 +      environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
 +      return;
 +   }
 +
     // TODO: This seems dubious.
-    if (softwareRenderInitHack)
-    {
+    if (softwareRenderInitHack) {
+       log_cb(RETRO_LOG_DEBUG, "Software rendering init hack for opengl triggered.\n");
