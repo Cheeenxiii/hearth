@@ -13,13 +13,14 @@ use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
 use libloading::Library;
 
 use super::controllers::Controller;
 use super::drive::DiskControl;
-use super::environment::Environment;
+use super::environment::{Environment, OptionOverride};
 use super::ffi;
 use super::hardware::{Hardware, HardwareContext, HardwareFrame};
 use super::{Frame, FrameFormat, Frontend, Geometry, Memory, RumbleEffect, Timing};
@@ -340,6 +341,17 @@ impl Core {
         // context the core was given, if any, is current.
         self.library.call(Some(frontend), || unsafe { run() });
         self.library.leave_hardware()
+    }
+
+    /// Changes an option of the core in play, from one of its next frames on.
+    pub fn change_option(&mut self, option: OptionOverride) {
+        self.library.environment.change(option);
+    }
+
+    /// How long the GPU took to draw a frame, for each frame it was timed for, in
+    /// order. The answer comes a few frames later.
+    pub fn drawing_time(&mut self) -> Option<Duration> {
+        self.library.hardware.as_mut()?.context.drawing_time()
     }
 
     /// A memory region of the game, if it has one.

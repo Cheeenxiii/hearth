@@ -1,35 +1,32 @@
 //! The size at which a core draws a 3D game
 //! ([ADR 0048](../../../docs/adr/0048-what-a-machine-can-run.md)): the levels that the engine
-//! manifest lists, each a whole number of times the console's own size, and the one a game
-//! starts with.
+//! manifest lists, each a whole number of times the console's own size, the one a game starts
+//! with, and what its play tells of the next start.
 
+mod meter;
+
+use std::fs;
+use std::path::Path;
 use std::str::FromStr;
+use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use hearth_engine::PictureSettings;
+use hearth_engine::control::Speed;
+use hearth_engine::levels::{GpuPower, Memory, Play, Scale};
 
 use crate::libretro::OptionOverride;
-use crate::video::layout;
+use crate::video::layout::{self, Rect};
 
-/// How many times the power that a level needs the GPU must have. The needs in the manifests
-/// are estimates, and the same raw power is not the same speed from one GPU to the next.
-const MARGIN: u64 = 4;
+use self::meter::{Meter, Seen};
 
-/// The raw power of the GPU, in billions of operations a second, if its driver tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GpuPower(pub Option<u32>);
+/// The scale of a game that is drawn at its console's own size, whatever the machine.
+pub const CONSOLE_SIZE: Scale = 1;
 
-impl FromStr for GpuPower {
-    type Err = String;
-
-    fn from_str(argument: &str) -> Result<GpuPower, String> {
-        match argument {
-            "unknown" => Ok(GpuPower(None)),
-            number => number
-                .parse()
-                .map(|power| GpuPower(Some(power)))
-                .map_err(|_| "expected a whole number or unknown".to_owned()),
-        }
-    }
+/// Tells one build of a core from another.
+pub fn core_build(library: &Path) -> anyhow::Result<String> {
+    let bytes = fs::read(library).with_context(|| format!("cannot read {}", library.display()))?;
+    Ok(format!("{:08x}", crc32fast::hash(&bytes)))
 }
 
 /// The width and height of a screen of the console, in its own pixels.
@@ -60,7 +57,7 @@ impl FromStr for Size {
 /// console's pixels in both directions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Level {
-    pub scale: u32,
+    pub scale: Scale,
     pub option: OptionOverride,
 }
 
@@ -88,11 +85,16 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// The picture as it is drawn in the window.
+    pub fn picture(self, settings: PictureSettings) -> Rect {
+        let aspect = self.screen.width as f32 / self.screen.height as f32;
+        layout::picture(self.window, aspect, settings.fill_screen)
+    }
+
     /// The smallest whole number of times the console's size that covers the drawn picture.
-    fn covering(self, settings: PictureSettings) -> u32 {
+    fn covering(self, settings: PictureSettings) -> Scale {
         let Size { width, height } = self.screen;
-        let aspect = width as f32 / height as f32;
-        let picture = layout::picture(self.window, aspect, settings.fill_screen);
+        let picture = self.picture(settings);
         picture
             .width
             .div_ceil(width)
@@ -101,44 +103,208 @@ impl Shown {
     }
 }
 
-/// The level a game starts with, when nothing was measured of it: the richest whose need
-/// leaves the GPU a wide margin, and no richer than the smallest that covers the picture on
-/// every screen. Without the GPU's power, the lightest. `pixel_power` is what a pixel takes,
-/// in thousands of operations a second.
-pub fn first<'a>(
-    levels: &'a [Level],
+/// The levels whose picture shows, from the lightest: none is richer than the smallest that
+/// covers the picture on every screen.
+pub fn that_show<'a>(
+    mut levels: Vec<&'a Level>,
+    shown: &[Shown],
+    settings: PictureSettings,
+) -> Vec<&'a Level> {
+    let covering = shown.iter().map(|shown| shown.covering(settings)).max();
+    levels.sort_unstable_by_key(|level| level.scale);
+    let enough = levels
+        .iter()
+        .position(|level| covering.is_none_or(|covering| level.scale >= covering));
+    levels.truncate(enough.map_or(levels.len(), |enough| enough + 1));
+    levels
+}
+
+/// Those of `levels` whose picture the GPU can draw, no side longer than `largest`. A core
+/// draws the `screens` of its console in one picture, one above the other.
+pub fn that_fit<'a>(levels: &'a [Level], screens: &[Size], largest: u32) -> Vec<&'a Level> {
+    let width = screens.iter().map(|screen| screen.width).max();
+    let height = screens.iter().map(|screen| screen.height).sum();
+    let side = width.unwrap_or(0).max(height);
+    let fits = |level: &&Level| level.scale.checked_mul(side).is_some_and(|s| s <= largest);
+    levels.iter().filter(fits).collect()
+}
+
+/// The scale at which a game starts when nothing was measured of it: the richest of `levels`,
+/// from the lightest, whose need leaves the GPU a wide margin. Without the GPU's power, the
+/// lightest. `pixel_power` is what a pixel takes, in thousands of operations a second.
+pub fn reported(
+    levels: &[&Level],
     pixel_power: u32,
     gpu: GpuPower,
     shown: &[Shown],
-    settings: PictureSettings,
-) -> Option<&'a Level> {
-    let covering = shown.iter().map(|shown| shown.covering(settings)).max()?;
-    let ceiling = levels
-        .iter()
-        .map(|level| level.scale)
-        .filter(|&scale| scale >= covering)
-        .min()
-        .unwrap_or(covering);
+) -> Option<Scale> {
     let console: u64 = shown
         .iter()
         .map(|shown| u64::from(shown.screen.width) * u64::from(shown.screen.height))
         .sum();
-    let fits = |level: &&Level| {
-        let pixels = console * u64::from(level.scale).pow(2);
-        let need = pixels * u64::from(pixel_power) * MARGIN;
-        gpu.0
-            .is_some_and(|power| need <= u64::from(power) * 1_000_000)
-    };
-    levels
-        .iter()
-        .filter(|level| level.scale <= ceiling)
-        .filter(fits)
-        .max_by_key(|level| level.scale)
-        .or_else(|| levels.iter().min_by_key(|level| level.scale))
+    let fits = |level: &&&Level| gpu.draws(console * u64::from(level.scale).pow(2), pixel_power);
+    let richest = levels.iter().rfind(fits).or(levels.first())?;
+    Some(richest.scale)
+}
+
+/// The level that a game starts with.
+pub struct Start<'a> {
+    memory: Memory,
+    play: Play,
+    /// From the lightest.
+    levels: Vec<&'a Level>,
+}
+
+impl<'a> Start<'a> {
+    /// Starts the game of `memory` at one of `levels`, from the lightest, which is `reported`
+    /// when nothing is remembered. Without a level, the game is only measured.
+    pub fn new(mut memory: Memory, levels: Vec<&'a Level>, reported: Scale) -> Start<'a> {
+        let scales: Vec<Scale> = levels.iter().map(|level| level.scale).collect();
+        Start {
+            play: memory.start(&scales, reported),
+            memory,
+            levels,
+        }
+    }
+
+    /// Whether the console keeps up with the game, by the last times that it was played.
+    pub fn speed(&self) -> Option<Speed> {
+        self.play.speed()
+    }
+
+    pub fn level(&self) -> Option<&'a Level> {
+        let scale = self.play.scale();
+        self.levels
+            .iter()
+            .copied()
+            .find(|level| level.scale == scale)
+    }
+
+    /// Follows the game, which shows each frame for `period`. It is remembered as started at
+    /// its level, if it has one, from here on: nothing else can fail between this and its first
+    /// frame.
+    pub fn follow(mut self, period: Duration) -> Adjustment {
+        if self.levels.is_empty() {
+            self.memory.keep_in_play(&self.play);
+        } else {
+            self.memory.keep(&self.play);
+        }
+        let scale = self.play.scale();
+        let next = self
+            .levels
+            .iter()
+            .map(|level| level.scale)
+            .find(|&s| s > scale);
+        Adjustment {
+            meter: Meter::new(period, scale, next),
+            lighter: self
+                .levels
+                .into_iter()
+                .filter(|level| level.scale < scale)
+                .cloned()
+                .collect(),
+            memory: self.memory,
+            play: self.play,
+        }
+    }
+}
+
+/// What play showed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Measured {
+    /// One more stretch of it.
+    Stretch,
+    /// The game is so late that its picture has to become lighter in sight of the player, with
+    /// this option.
+    Lower(OptionOverride),
+}
+
+/// Measures the game as it is played, for the level of its next start. It goes on at a lighter
+/// one when that is needed.
+pub struct Adjustment {
+    memory: Memory,
+    play: Play,
+    meter: Meter,
+    /// The levels below the one the game is drawn at, from the lightest.
+    lighter: Vec<Level>,
+}
+
+impl Adjustment {
+    pub fn set_period(&mut self, period: Duration) {
+        self.meter.set_period(period);
+    }
+
+    /// The GPU took `time` for a frame.
+    pub fn drew(&mut self, time: Duration) {
+        self.meter.drew(time);
+    }
+
+    /// The game ran `played` frames at `now` to show the last of them. In time, it shows
+    /// `rate` of them a second. Returns what that showed, once enough was played.
+    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<Measured> {
+        match self.meter.frames(played, rate, now)? {
+            Seen::Stretch(stretch) => {
+                tracing::debug!(?stretch, "play measured");
+                if self.play.went(stretch) {
+                    self.memory.keep_in_play(&self.play);
+                }
+                Some(Measured::Stretch)
+            }
+            Seen::BadlyLate => self.go_down().map(Measured::Lower),
+        }
+    }
+
+    pub fn console_busy(&self) -> bool {
+        self.meter.console_busy()
+    }
+
+    /// Whether the console does work of its own from now on: that play tells nothing.
+    pub fn set_console_busy(&mut self, busy: bool) {
+        self.meter.set_console_busy(busy);
+    }
+
+    /// The same as [`Start::speed`], with this time included.
+    pub fn speed(&self) -> Option<Speed> {
+        self.play.speed()
+    }
+
+    /// The game comes back from a pause, which hides a change: returns the option to change
+    /// if its next start would be at a lighter level.
+    pub fn resumed(&mut self) -> Option<OptionOverride> {
+        self.meter.resumed();
+        self.play.is_late().then(|| self.go_down()).flatten()
+    }
+
+    fn go_down(&mut self) -> Option<OptionOverride> {
+        let level = self.lighter.pop()?;
+        self.meter.changed(level.scale, self.play.scale());
+        self.play.go_down(level.scale, self.lighter.is_empty());
+        self.memory.keep_in_play(&self.play);
+        tracing::info!(scale = level.scale, "level lowered in play");
+        Some(level.option)
+    }
+
+    /// The game pauses. What was measured is kept, without holding the pause back.
+    pub fn paused(&mut self) {
+        self.memory.keep_in_play(&self.play);
+    }
+
+    /// Keeps what was measured so far for the next start.
+    pub fn keep(&mut self) {
+        self.memory.keep(&self.play);
+    }
+
+    /// The game ends in order.
+    pub fn end(mut self) {
+        self.play.ended();
+        self.keep();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use hearth_engine::levels::Machine;
+
     use super::*;
 
     /// What the manifests of the PSP and the Nintendo 3DS say.
@@ -176,13 +342,23 @@ mod tests {
             .collect()
     }
 
+    /// The scale a game starts at when nothing is remembered.
+    fn first(levels: &[Level], pixel: u32, gpu: Option<u32>, shown: &[Shown]) -> Option<Scale> {
+        reported(
+            &that_show(levels.iter().collect(), shown, FIT),
+            pixel,
+            GpuPower(gpu),
+            shown,
+        )
+    }
+
     fn psp(gpu: Option<u32>, window: (u32, u32)) -> Result<Option<u32>, String> {
         let levels = levels(1..=8)?;
         let shown = [Shown {
             screen: PSP,
             window,
         }];
-        Ok(first(&levels, PSP_PIXEL, GpuPower(gpu), &shown, FIT).map(|level| level.scale))
+        Ok(first(&levels, PSP_PIXEL, gpu, &shown))
     }
 
     /// The powers read for a UHD Graphics 620, a Steam Deck and a Radeon RX 7600, from their
@@ -224,8 +400,7 @@ mod tests {
             screen: PSP,
             window: HANDHELD,
         }];
-        let level = first(&levels, PSP_PIXEL, GpuPower(strongest), &shown, FIT);
-        assert_eq!(level.map(|level| level.scale), Some(4));
+        assert_eq!(first(&levels, PSP_PIXEL, strongest, &shown), Some(4));
         Ok(())
     }
 
@@ -252,7 +427,7 @@ mod tests {
                 screen: N3DS[index],
                 window: windows[index],
             });
-            first(&levels, N3DS_PIXEL, GpuPower(Some(gpu)), &shown, FIT).map(|level| level.scale)
+            first(&levels, N3DS_PIXEL, Some(gpu), &shown)
         };
         assert_eq!(on(u32::MAX, [(640, 800), (640, 800)]), Some(2));
         assert_eq!(on(u32::MAX, [FULL_HD, HANDHELD]), Some(5));
@@ -263,10 +438,149 @@ mod tests {
     }
 
     #[test]
+    fn a_level_whose_picture_the_gpu_cannot_draw_is_left_out() -> Result<(), String> {
+        let levels = levels(1..=10)?;
+        assert_eq!(that_fit(&levels, &N3DS, 16_384).len(), 10);
+        // Two screens of 240 lines.
+        assert_eq!(that_fit(&levels, &N3DS, 4096).len(), 8);
+        assert_eq!(that_fit(&levels, &[PSP], 4096).len(), 8);
+        Ok(())
+    }
+
+    /// Starts a game at the richest of three levels, on a GPU whose picture takes `drawn`
+    /// milliseconds, and gives the options changed over 40 seconds of play, where it shows
+    /// `shown` pictures a second, with a pause at `pause`.
+    fn changed(
+        cache: &std::path::Path,
+        (shown, drawn): (u32, u64),
+        pause: Option<u32>,
+    ) -> Result<Vec<OptionOverride>, String> {
+        let levels = levels(1..=3)?;
+        let mut adjustment = started(cache, &levels, 3).follow(Duration::from_micros(16_667));
+        let start = Instant::now();
+        let mut options = Vec::new();
+        for frame in 0..40 * shown {
+            if pause == Some(frame) {
+                options.extend(adjustment.resumed());
+            }
+            adjustment.drew(Duration::from_millis(drawn));
+            let now = start + Duration::from_secs(1) * frame / shown;
+            if let Some(Measured::Lower(option)) = adjustment.frames(1, 60.0, now) {
+                options.push(option);
+            }
+        }
+        Ok(options)
+    }
+
+    fn started<'a>(cache: &std::path::Path, levels: &'a [Level], reported: Scale) -> Start<'a> {
+        let machine = Machine {
+            system: "psp".to_owned(),
+            gpu: "a GPU".to_owned(),
+            build: "a build".to_owned(),
+            pictures: vec![FULL_HD],
+        };
+        let memory = Memory::open(Some(cache), machine, "/games/a.iso".to_owned());
+        Start::new(memory, levels.iter().collect(), reported)
+    }
+
+    /// It falls to the lightest, a level at a time, and stays there.
+    #[test]
+    fn a_game_far_behind_goes_down_to_the_lightest_level() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let options = changed(cache.path(), (20, 50), None)?;
+        assert_eq!(options, ["size=2".parse()?, "size=1".parse()?]);
+        // Known at once, although the game did not end in order.
+        let levels = levels(1..=3)?;
+        let next = started(cache.path(), &levels, 3);
+        assert_eq!(next.level().map(|level| level.scale), Some(1));
+        Ok(())
+    }
+
+    /// Five minutes of it, on a GPU that takes 2 milliseconds for a frame.
+    #[test]
+    fn a_game_with_time_to_spare_starts_a_level_higher() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        let level = || {
+            started(cache.path(), &levels, 1)
+                .level()
+                .map(|level| level.scale)
+        };
+        assert_eq!(level(), Some(1));
+        let mut adjustment =
+            started(cache.path(), &levels, 1).follow(Duration::from_micros(16_667));
+        let start = Instant::now();
+        for frame in 0..60 * 315 {
+            adjustment.drew(Duration::from_millis(2));
+            let now = start + Duration::from_secs(1) * frame / 60;
+            let lowered = adjustment.frames(1, 60.0, now);
+            assert!(!matches!(lowered, Some(Measured::Lower(_))));
+        }
+        adjustment.end();
+        assert_eq!(level(), Some(2));
+        Ok(())
+    }
+
+    /// A damaged file ends the game before it is followed.
+    #[test]
+    fn a_game_that_never_ran_is_not_remembered() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        for _ in 0..3 {
+            let start = started(cache.path(), &levels, 3);
+            assert_eq!(start.level().map(|level| level.scale), Some(3));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_in_time_keeps_its_level_when_it_comes_back() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        assert_eq!(changed(cache.path(), (60, 10), Some(1500))?, []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_that_would_start_lower_goes_down_as_it_comes_back() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        let mut adjustment =
+            started(cache.path(), &levels, 3).follow(Duration::from_micros(16_667));
+        // Not far enough behind to go down at once.
+        let start = Instant::now();
+        for frame in 0..45 * 150 {
+            adjustment.drew(Duration::from_millis(20));
+            let now = start + Duration::from_secs(1) * frame / 45;
+            let lowered = adjustment.frames(1, 60.0, now);
+            assert!(!matches!(lowered, Some(Measured::Lower(_))));
+        }
+        assert_eq!(adjustment.resumed(), Some("size=2".parse()?));
+        assert_eq!(adjustment.resumed(), None);
+        Ok(())
+    }
+
+    /// The engine of a system without levels: nothing is chosen, and the play is judged.
+    #[test]
+    fn a_game_without_levels_is_measured_too() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        for before in 0..4 {
+            let start = started(cache.path(), &[], CONSOLE_SIZE);
+            assert_eq!(start.level(), None);
+            let slow = (before >= 3).then_some(Speed::Slow);
+            assert_eq!(start.speed(), slow, "after {before} starts");
+            let mut adjustment = start.follow(Duration::from_micros(16_667));
+            let start = Instant::now();
+            for frame in 0..40 * 150 {
+                let now = start + Duration::from_secs(1) * frame / 40;
+                adjustment.frames(1, 60.0, now);
+            }
+            adjustment.end();
+        }
+        Ok(())
+    }
+
+    #[test]
     fn arguments_are_read_as_the_manifest_writes_them() {
-        assert_eq!("1638".parse(), Ok(GpuPower(Some(1638))));
-        assert_eq!("unknown".parse(), Ok(GpuPower(None)));
-        assert!("-1".parse::<GpuPower>().is_err());
         assert_eq!("480x272".parse(), Ok(PSP));
         for size in ["480", "0x272", "480x", "480x272x1"] {
             assert!(size.parse::<Size>().is_err(), "{size}");

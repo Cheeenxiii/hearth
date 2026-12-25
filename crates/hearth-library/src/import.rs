@@ -679,6 +679,8 @@ fn is_storage_full(error: &io::Error) -> bool {
 pub(crate) struct Space {
     /// Bytes available to the session user.
     pub free: u64,
+    /// The bytes used, and those available to the session user.
+    pub total: u64,
     block: u64,
 }
 
@@ -692,8 +694,12 @@ impl Space {
 /// The space of the file system holding `path`.
 pub(crate) fn space(path: &Path) -> io::Result<Space> {
     let stats = statvfs(path)?;
+    let used = stats.f_blocks.saturating_sub(stats.f_bfree);
     Ok(Space {
         free: stats.f_bavail.saturating_mul(stats.f_frsize),
+        total: used
+            .saturating_add(stats.f_bavail)
+            .saturating_mul(stats.f_frsize),
         block: stats.f_frsize.max(1),
     })
 }

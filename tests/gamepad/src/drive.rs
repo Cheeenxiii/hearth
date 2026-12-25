@@ -148,42 +148,65 @@ const fn compositor(
 }
 
 /// The steps of a new console's first boot, by the name the shell records each under once
-/// it is done, and what takes each on, from the focus it starts with: A on the language, A
-/// twice to check the controller and go on, down to Next under the clock's rows, A on the
-/// size, A on Next under the profile, and A on Go to home, or on Import with games on a
-/// drive.
-const FIRST_BOOT: [(&str, Event, &[Press]); 6] = [
-    (
-        "language",
-        first_boot_step(&[("COMPLETED", "Language")]),
-        &[Press::A],
-    ),
+/// it is done.
+const FIRST_BOOT: [(&str, Event); 6] = [
+    ("language", first_boot_step(&[("COMPLETED", "Language")])),
     (
         "controller",
         first_boot_step(&[("COMPLETED", "Controller")]),
-        &[Press::A, Press::A],
     ),
     (
         "date-and-time",
         first_boot_step(&[("COMPLETED", "DateAndTime")]),
-        &[Press::Down, Press::Down, Press::Down, Press::Down, Press::A],
     ),
     (
         "interface-size",
         first_boot_step(&[("COMPLETED", "InterfaceSize")]),
-        &[Press::A],
     ),
-    (
-        "profile",
-        first_boot_step(&[("COMPLETED", "Profile")]),
-        &[Press::A],
-    ),
-    (
-        "games",
-        first_boot_step(&[("COMPLETED", "Games")]),
-        &[Press::A],
-    ),
+    ("profile", first_boot_step(&[("COMPLETED", "Profile")])),
+    ("games", first_boot_step(&[("COMPLETED", "Games")])),
 ];
+
+/// What takes a player through each step.
+type FirstBootPresses = [&'static [Press]; FIRST_BOOT.len()];
+
+/// Changes nothing, from the focus each step starts with: A on the language, A twice to check
+/// the controller and go on, down to Next under the clock's rows, A on the size, A on Next
+/// under the profile, and A on Go to home, or on Import with games on a drive.
+const KEEP_EVERYTHING: FirstBootPresses = [
+    &[Press::A],
+    &[Press::A, Press::A],
+    &[Press::Down, Press::Down, Press::Down, Press::Down, Press::A],
+    &[Press::A],
+    &[Press::A],
+    &[Press::A],
+];
+
+/// As `KEEP_EVERYTHING`, but chooses French, which comes after English, then the time of
+/// Paris, whose region and city the lists start on in French, and hours counted to twelve.
+const CHOOSE_FRENCH_AND_PARIS: FirstBootPresses = [
+    &[Press::Down, Press::A],
+    &[Press::A, Press::A],
+    &[
+        Press::A,
+        Press::A,
+        Press::A,
+        Press::Down,
+        Press::Down,
+        Press::Down,
+        Press::Right,
+        Press::Down,
+        Press::A,
+    ],
+    &[Press::A],
+    &[Press::A],
+    &[Press::A],
+];
+
+/// Where the system and the shell keep these choices.
+const LOCALE: &str = "/etc/locale.conf";
+const TIME_ZONE: &str = "/etc/localtime";
+const SETTINGS: &str = "/var/lib/hearth/settings.toml";
 
 /// The shell's record of the first boot.
 const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
@@ -248,6 +271,32 @@ impl Driver {
         Self::start_after(&[HOME_SHOWN, DRIVE_READ], handheld)
     }
 
+    /// As `start_with_drive`, for a player who chooses another language, time zone and time
+    /// format than those of a new console.
+    pub fn start_with_drive_and_choices(handheld: bool) -> Result<Self> {
+        let mut driver = Self::plug_in_after(&[HOME_SHOWN, DRIVE_READ], handheld)?;
+        driver.complete_first_boot(CHOOSE_FRENCH_AND_PARIS)?;
+        Ok(driver)
+    }
+
+    /// The choices of `start_with_drive_and_choices` outlived the restart of the console.
+    pub fn check_choices() -> Result<()> {
+        for (file, line) in [
+            (LOCALE, "LANG=fr_FR.UTF-8"),
+            (SETTINGS, "time-format = \"twelve\""),
+        ] {
+            let content = fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
+            if !content.lines().any(|other| other == line) {
+                bail!("{file} does not hold `{line}`");
+            }
+        }
+        let zone = fs::read_link(TIME_ZONE).with_context(|| format!("reading {TIME_ZONE}"))?;
+        if !zone.ends_with("Europe/Paris") {
+            bail!("the time zone is {}", zone.display());
+        }
+        Ok(())
+    }
+
     /// As `start`, with a USB drive in the console, on which the shell has found an update.
     pub fn start_with_update(handheld: bool) -> Result<Self> {
         Self::start_after(&[HOME_SHOWN, UPDATE_FOUND], handheld)
@@ -255,7 +304,7 @@ impl Driver {
 
     fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut driver = Self::plug_in_after(events, handheld)?;
-        driver.complete_first_boot()?;
+        driver.complete_first_boot(KEEP_EVERYTHING)?;
         Ok(driver)
     }
 
@@ -285,24 +334,27 @@ impl Driver {
         Ok(driver)
     }
 
+    /// The gamepad, still plugged in.
+    pub fn into_controller(self) -> Controller {
+        self.controller
+    }
+
     /// Whether an earlier boot went through the first steps of a new console.
     pub fn is_set_up() -> bool {
         Path::new(FIRST_BOOT_RECORD).exists()
     }
 
-    fn complete_first_boot(&mut self) -> Result<()> {
+    fn complete_first_boot(&mut self, presses: FirstBootPresses) -> Result<()> {
         let record = match fs::read_to_string(FIRST_BOOT_RECORD) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
             record => record.with_context(|| format!("reading {FIRST_BOOT_RECORD}"))?,
         };
         let done = FIRST_BOOT
             .iter()
-            .position(|(name, ..)| record.contains(&format!("\"{name}\"")))
+            .position(|(name, _)| record.contains(&format!("\"{name}\"")))
             .map_or(0, |last| last + 1);
-        for (_, step, presses) in FIRST_BOOT.into_iter().skip(done) {
-            for &press in presses {
-                self.controller.press(press)?;
-            }
+        for ((_, step), presses) in FIRST_BOOT.into_iter().zip(presses).skip(done) {
+            self.press_all(presses)?;
             self.wait(&[step])?;
         }
         Ok(())

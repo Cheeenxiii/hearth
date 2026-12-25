@@ -132,6 +132,23 @@ fn each_screen_is_copied_upright_from_the_core_s_framebuffer() -> anyhow::Result
 }
 
 #[test]
+fn the_gpu_times_the_frames_of_a_core() -> anyhow::Result<()> {
+    let host = Host::new()?;
+    let mut core = CoreContext::new((3, 2), SIZE)?;
+    let mut times = 0;
+    for _ in 0..20 {
+        core.enter()?;
+        fill(&core, UPPER, RED);
+        core.leave()?;
+        // Has the GPU finish the frame.
+        host.copied(&frame(&core), UPPER)?;
+        times += std::iter::from_fn(|| core.drawing_time()).count();
+    }
+    assert!(times > 0);
+    Ok(())
+}
+
+#[test]
 fn a_picture_whose_first_row_is_the_top_one_is_not_turned() -> anyhow::Result<()> {
     let host = Host::new()?;
     let mut core = CoreContext::new((3, 0), SIZE)?;

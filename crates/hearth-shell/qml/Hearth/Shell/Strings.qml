@@ -332,6 +332,8 @@ QtObject {
         return [controller.name ?? "", battery >= 0 ? percent(battery) : ""].filter(part => part !== "").join(" · ");
     }
 
+    //: Why the open game can't be removed: %1 is its title.
+    readonly property string closeFirst: qsTr("Close %1 first")
     //: Why the buttons of a controller can't be tested: %1 is the title of
     //: the open game.
     readonly property string closeToTest: qsTr("Close %1 to test buttons")
@@ -533,6 +535,8 @@ QtObject {
             return qsTr("Not enough space on the console");
         case Shell.NothingSelected:
             return qsTr("Include a game to import it");
+        case Shell.GameBeyondConsole:
+            return qsTr("This console can't run this game");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
@@ -603,6 +607,8 @@ QtObject {
         case Shell.NotRemoved:
             //: %1 is the title of a game.
             return qsTr("%1 couldn't be removed").arg(name);
+        case Shell.SaveNotDeleted:
+            return qsTr("The save couldn't be deleted");
         case Shell.DiscNotChanged:
             //: The player chose another disc of the open game, which could not be read.
             return qsTr("The disc couldn't be changed");
@@ -680,6 +686,8 @@ QtObject {
             return qsTr("The device couldn't be forgotten");
         case Shell.CloseToTest:
             return closeToTest.arg(name);
+        case Shell.CloseFirst:
+            return closeFirst.arg(name);
         case Shell.GameClosing:
             return gameClosing.arg(name);
         case Shell.TestFailed:

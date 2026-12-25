@@ -44,6 +44,10 @@ pub(super) struct Conditions {
     pub(super) devices: usize,
     /// How many headphones are listed as paired.
     pub(super) headphones: usize,
+    /// Whether there are games on the console.
+    pub(super) games: bool,
+    /// Whether there are saves of games that are not on the console.
+    pub(super) kept_saves: bool,
 }
 
 /// A section of the navigation column, in its order.
@@ -55,17 +59,19 @@ pub enum Section {
     Controllers,
     /// Shows with the hardware for a network.
     Network,
+    Storage,
     /// Language and region.
     Region,
     System,
 }
 
 impl Section {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Display,
         Self::Sound,
         Self::Controllers,
         Self::Network,
+        Self::Storage,
         Self::Region,
         Self::System,
     ];
@@ -105,10 +111,21 @@ impl Section {
                 SettingsRow::Wifi => conditions.wifi,
                 SettingsRow::OtherNetwork => conditions.networks.is_some(),
                 SettingsRow::LookForUpdates => conditions.wired || conditions.wifi,
+                SettingsRow::KeptSaves => conditions.kept_saves,
                 _ => true,
             })
             .collect();
         rows.sort_unstable();
+        rows
+    }
+
+    /// Those that take the focus.
+    pub(super) fn focusable_rows(self, conditions: Conditions) -> Vec<SettingsRow> {
+        let mut rows = self.rows(conditions);
+        rows.retain(|&row| match row {
+            SettingsRow::GamesOnConsole => conditions.games,
+            row => row.kind() != RowKind::ReadOnly,
+        });
         rows
     }
 }
@@ -159,6 +176,14 @@ pub enum SettingsRow {
     Network(usize),
     /// Joins a network that does not show its name.
     OtherNetwork,
+    /// The room they take; opens their list, unless there is none.
+    GamesOnConsole,
+    /// The room they take.
+    Saves,
+    /// Those of the games that are not on the console; shows while there are any.
+    KeptSaves,
+    SystemData,
+    FreeSpace,
     Language,
     /// The arrangement of the letters of the on-screen keyboard.
     KeyboardLayout,
@@ -195,6 +220,12 @@ pub enum RowKind {
     PlayerOrder,
     /// A opens the page that pairs, unless Bluetooth is off.
     Pairing,
+    /// A opens the list of the games.
+    StorageGames,
+    /// A opens the list of the saves without a game.
+    KeptSaves,
+    /// It never takes the focus.
+    ReadOnly,
 }
 
 /// A page opened from a row, in place of the content column.
@@ -211,7 +242,7 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks, the controllers and the devices.
-    const ALL: [Self; 31] = [
+    const ALL: [Self; 36] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -234,6 +265,11 @@ impl SettingsRow {
         Self::WiredConnection,
         Self::Wifi,
         Self::OtherNetwork,
+        Self::GamesOnConsole,
+        Self::Saves,
+        Self::KeptSaves,
+        Self::SystemData,
+        Self::FreeSpace,
         Self::Language,
         Self::KeyboardLayout,
         Self::TimeZone,
@@ -272,6 +308,11 @@ impl SettingsRow {
             | Self::Wifi
             | Self::Network(_)
             | Self::OtherNetwork => Section::Network,
+            Self::GamesOnConsole
+            | Self::Saves
+            | Self::KeptSaves
+            | Self::SystemData
+            | Self::FreeSpace => Section::Storage,
             Self::Language
             | Self::KeyboardLayout
             | Self::TimeZone
@@ -311,6 +352,9 @@ impl SettingsRow {
             Self::PairHeadphones | Self::PairController => RowKind::Pairing,
             Self::Network(_) => RowKind::Network,
             Self::OtherNetwork => RowKind::OtherNetwork,
+            Self::GamesOnConsole => RowKind::StorageGames,
+            Self::KeptSaves => RowKind::KeptSaves,
+            Self::Saves | Self::SystemData | Self::FreeSpace => RowKind::ReadOnly,
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
@@ -374,6 +418,11 @@ impl Preferences {
             | SettingsRow::Wifi
             | SettingsRow::Network(_)
             | SettingsRow::OtherNetwork
+            | SettingsRow::GamesOnConsole
+            | SettingsRow::Saves
+            | SettingsRow::KeptSaves
+            | SettingsRow::SystemData
+            | SettingsRow::FreeSpace
             | SettingsRow::Language
             | SettingsRow::KeyboardLayout
             | SettingsRow::TimeZone
@@ -412,6 +461,10 @@ pub enum Place {
     /// On the page that pairs, in place of the whole screen;
     /// [`super::Shell::focused_found`] tells where.
     Pairing,
+    /// On the list of the games on the console, on one of them.
+    StorageGames(usize),
+    /// On the list of the saves without a game, on one of its rows.
+    KeptSaves(usize),
     /// On the page of the languages, on one of them.
     Language(Language),
     /// On the page of the date and the time, on one of them.
@@ -516,6 +569,8 @@ impl SettingsScreen {
             | Place::ControllerTest
             | Place::PlayerOrder
             | Place::Pairing
+            | Place::StorageGames(_)
+            | Place::KeptSaves(_)
             | Place::UpdateStage { .. }
             | Place::About => None,
         };
@@ -531,7 +586,7 @@ impl SettingsScreen {
     /// When that row does not show any more, the next one, or else the one
     /// before it.
     pub(super) fn row(&self, conditions: Conditions) -> Option<SettingsRow> {
-        let rows = self.rows(conditions);
+        let rows = self.section.focusable_rows(conditions);
         let focused = self.focused.get(&self.section);
         rows.iter()
             .find(|&row| Some(row) >= focused)
@@ -540,12 +595,17 @@ impl SettingsScreen {
     }
 
     /// Keeps the row that has the focus: neither a row that shows again nor a
-    /// new first row takes it back.
+    /// new first row takes it back. Without any row to focus, it goes back to the
+    /// sections.
     pub(super) fn settle_row(&mut self, conditions: Conditions) {
-        if let Some(row) = self.row(conditions)
-            && (self.place != Place::Sections || self.focused.contains_key(&self.section))
-        {
-            self.focus(row);
+        match self.row(conditions) {
+            Some(row)
+                if self.place != Place::Sections || self.focused.contains_key(&self.section) =>
+            {
+                self.focus(row);
+            }
+            None if self.place == Place::Rows => self.place = Place::Sections,
+            _ => {}
         }
     }
 
@@ -558,7 +618,8 @@ impl SettingsScreen {
 
     /// Moves up or down the section's rows; false at an end.
     pub(super) fn move_row(&mut self, direction: Direction, conditions: Conditions) -> bool {
-        step_in(&self.rows(conditions), self.row(conditions), direction)
+        let rows = self.section.focusable_rows(conditions);
+        step_in(&rows, self.row(conditions), direction)
             .inspect(|&row| self.focus(row))
             .is_some()
     }
@@ -648,6 +709,8 @@ mod tests {
         players: true,
         devices: 0,
         headphones: 0,
+        games: true,
+        kept_saves: true,
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
@@ -665,6 +728,8 @@ mod tests {
         players: false,
         devices: 0,
         headphones: 0,
+        games: false,
+        kept_saves: false,
     };
 
     #[test]
