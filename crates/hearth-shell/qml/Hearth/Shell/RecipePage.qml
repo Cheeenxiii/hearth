@@ -94,7 +94,7 @@ Item {
         shell: root.shell
         metrics: root.metrics
         active: root.active
-        titleLines: 3
+        titleLines: root.metrics.narrow ? 2 : 3
         title: root.choosing ? root.recipe.choosing : root.recipe.title ?? ""
         body: {
             if (root.recipe.title === undefined)
@@ -134,7 +134,7 @@ Item {
                     ...root.shell.recipeFiles.map((file, i) => ({
                                 top: header.height + i * ruler.implicitHeight,
                                 bottom: header.height + (i + 1) * ruler.implicitHeight,
-                                stop: i === 0 ? 0 : header.height + i * ruler.implicitHeight
+                                stop: i === 0 ? section.y : header.height + i * ruler.implicitHeight
                             }))
                 ]
 
@@ -147,8 +147,9 @@ Item {
                     PillButton {
                         id: button
 
+                        x: root.metrics.narrow ? root.metrics.rowPadding : 0
                         minWidth: root.metrics.buttonStackWidth
-                        width: Math.min(implicitWidth, parent.width)
+                        width: Math.min(implicitWidth, parent.width - 2 * x)
                         metrics: root.metrics
                         held: root.refusal !== ""
                         focused: root.showsFocus && root.shell.recipeFocus === 0
@@ -239,7 +240,7 @@ Item {
 
             ScrollIndicator {
                 anchors.left: list.right
-                anchors.leftMargin: root.metrics.space4
+                anchors.leftMargin: root.metrics.scrollIndicatorGap
                 height: list.height
                 metrics: root.metrics
                 total: list.contentHeight
@@ -273,7 +274,7 @@ Item {
 
             ScrollIndicator {
                 anchors.left: list.right
-                anchors.leftMargin: root.metrics.space4
+                anchors.leftMargin: root.metrics.scrollIndicatorGap
                 height: list.height
                 metrics: root.metrics
                 total: list.contentHeight

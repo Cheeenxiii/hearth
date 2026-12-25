@@ -37,7 +37,8 @@ struct Options {
     /// Where the pictures go, as `<page>-<size>.png`.
     #[arg(long)]
     out: PathBuf,
-    /// A size of screen; those of a television and of a handheld without any.
+    /// A size of screen, with its millimetres for a built-in panel: `640x480@70x53`;
+    /// those of a television and of a handheld without any.
     #[arg(long = "size", value_parser = size, default_values = ["1920x1080", "1280x800"])]
     sizes: Vec<String>,
     pages: Vec<PathBuf>,
@@ -84,12 +85,15 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
 
 /// A size as `stage.qml` reads it.
 fn size(text: &str) -> Result<String, String> {
-    let side = |side: &str| side.parse::<NonZeroU16>().ok();
-    let (width, height) = text
-        .split_once('x')
-        .and_then(|(width, height)| Some((side(width)?, side(height)?)))
-        .ok_or("a size is a width and a height, as in 1280x800")?;
-    Ok(format!("{width}x{height}"))
+    let side = |side: &str| side.parse::<NonZeroU16>().is_ok();
+    let sides = |size: &str| {
+        size.split_once('x')
+            .is_some_and(|(width, height)| side(width) && side(height))
+    };
+    if text.split('@').count() > 2 || !text.split('@').all(sides) {
+        return Err("a size is a width and a height, as in 1280x800 or 640x480@70x53".into());
+    }
+    Ok(text.to_owned())
 }
 
 fn own_pages() -> std::io::Result<Vec<PathBuf>> {

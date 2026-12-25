@@ -63,3 +63,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
 | [0059](0059-the-network-of-a-program.md) | The network of a program is its own, joined to the console's by pasta | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
+| [0074](0074-layouts-of-their-own-for-small-screens.md) | Small screens have layouts of their own, at a scale that follows the real size of the panel | accepted |

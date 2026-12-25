@@ -9,6 +9,8 @@ Item {
     id: root
 
     required property ShellController shell
+    // Of the panel it is on, in millimetres; 0 on an external screen.
+    property real panelHeight: Panels.height(Screen.name, shell.builtInPanels)
     // Set by the host when it maps the window, and cleared when the layer
     // must go; it then fades out and `dismissed` follows.
     property bool mapped: false
@@ -53,7 +55,9 @@ Item {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 

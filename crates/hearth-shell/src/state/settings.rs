@@ -609,11 +609,18 @@ impl SettingsScreen {
         }
     }
 
-    /// Moves up or down the navigation column; false at an end.
+    /// Moves to the section before or after; false at an end.
     pub(super) fn move_section(&mut self, direction: Direction, conditions: Conditions) -> bool {
         step_in(&Section::shown(conditions), Some(self.section), direction)
             .inspect(|&section| self.section = section)
             .is_some()
+    }
+
+    /// The sections are tabs over their rows, which have the focus.
+    pub(super) fn enter_rows(&mut self, conditions: Conditions) {
+        if self.place == Place::Sections && self.row(conditions).is_some() {
+            self.place = Place::Rows;
+        }
     }
 
     /// Moves up or down the section's rows; false at an end.

@@ -262,6 +262,14 @@ impl Displays {
         self.has_choice().then(|| self.enabled_mode())
     }
 
+    /// The connectors of the panels of the machine.
+    pub fn panels(&self) -> impl Iterator<Item = &str> {
+        self.connected
+            .iter()
+            .filter(|d| d.built_in)
+            .map(|d| d.connector.as_str())
+    }
+
     pub fn has_panel(&self) -> bool {
         self.built_in().is_some()
     }

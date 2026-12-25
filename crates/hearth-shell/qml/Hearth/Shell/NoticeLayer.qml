@@ -12,6 +12,8 @@ Item {
     id: root
 
     required property ShellController shell
+    // Of the panel it is on, in millimetres; 0 on an external screen.
+    property real panelHeight: Panels.height(Screen.name, shell.builtInPanels)
 
     signal cleared
 
@@ -141,7 +143,9 @@ Item {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 
@@ -156,8 +160,8 @@ Item {
         // the delegate of a removed notice once its transition has ended.
         property int slots: 0
 
-        // Left of quick access while it is open.
-        readonly property real rightEdge: root.width - (root.shell.screen === Shell.QuickAccess ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
+        // Left of quick access while it is open in a panel.
+        readonly property real rightEdge: root.width - (root.shell.screen === Shell.QuickAccess && !metrics.narrow ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
 
         x: rightEdge - width
         y: metrics.marginTop

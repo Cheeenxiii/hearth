@@ -70,7 +70,7 @@ Item {
                 metrics: root.metrics
                 color: Tokens.textSecondary
                 wrapMode: Text.Wrap
-                text: qsTr("Runs slower than it should on this console")
+                text: Strings.slow
             }
         }
 

@@ -586,6 +586,77 @@
     </message>
 </context>
 <context>
+    <name>GameActions</name>
+    <message>
+        <source>Favourite</source>
+        <extracomment>A row that is on for a game that the player marked as a favourite.</extracomment>
+        <translation>Favori</translation>
+    </message>
+    <message>
+        <source>App details</source>
+        <translation>Détails de l’appli</translation>
+    </message>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fermer l’appli</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Remove app</source>
+        <translation>Supprimer l’appli</translation>
+    </message>
+    <message>
+        <source>Remove game</source>
+        <translation>Supprimer le jeu</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <extracomment>Closes the game or the app whose page is open.</extracomment>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <extracomment>Removes the game or the app whose page is open from the console.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Remove from favourites</source>
+        <translation>Retirer des favoris</translation>
+    </message>
+    <message>
+        <source>Add to favourites</source>
+        <translation>Ajouter aux favoris</translation>
+    </message>
+</context>
+<context>
     <name>GameButtons</name>
     <message>
         <source>Back</source>
@@ -690,10 +761,6 @@
         <translation>Taille</translation>
     </message>
     <message>
-        <source>Runs slower than it should on this console</source>
-        <translation>Tourne plus lentement que prévu sur cette console</translation>
-    </message>
-    <message>
         <source>Remove app</source>
         <translation>Supprimer l’appli</translation>
     </message>
@@ -711,91 +778,15 @@
     </message>
 </context>
 <context>
-    <name>GameOptions</name>
+    <name>GamePage</name>
     <message>
-        <source>Game details</source>
-        <translation>Détails du jeu</translation>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
     <message>
-        <source>App details</source>
-        <translation>Détails de l’appli</translation>
-    </message>
-    <message>
-        <source>Close game</source>
-        <translation>Fermer le jeu</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>Fermer l’appli</translation>
-    </message>
-    <message>
-        <source>Remove app</source>
-        <translation>Supprimer l’appli</translation>
-    </message>
-    <message>
-        <source>Resume</source>
-        <translation>Reprendre</translation>
-    </message>
-    <message>
-        <source>Play</source>
-        <translation>Jouer</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Ouvrir</translation>
-    </message>
-    <message>
-        <source>Never played</source>
-        <translation>Jamais joué</translation>
-    </message>
-    <message>
-        <source>Never opened</source>
-        <translation>Jamais ouverte</translation>
-    </message>
-    <message>
-        <source>Last opened: %1</source>
-        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
-        <translation>Dernière ouverture&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>Played %1</source>
-        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
-        <translation>Temps de jeu&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>Last played: %1</source>
-        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
-        <translation>Dernière partie&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>Buttons</source>
-        <extracomment>Where the buttons of a game are on the controller.</extracomment>
-        <translation>Boutons</translation>
-    </message>
-    <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
-        <source>Remove from favourites</source>
-        <translation>Retirer des favoris</translation>
-    </message>
-    <message>
-        <source>Add to favourites</source>
-        <translation>Ajouter aux favoris</translation>
-    </message>
-    <message>
-        <source>Favourite</source>
-        <extracomment>A row that is on for a game that the player marked as a favourite.</extracomment>
-        <translation>Favori</translation>
-    </message>
-    <message>
-        <source>Can&apos;t run on this console</source>
-        <translation>Ne fonctionne pas sur cette console</translation>
-    </message>
-    <message>
-        <source>Remove game</source>
-        <translation>Supprimer le jeu</translation>
+        <source>Added: %1</source>
+        <extracomment>%1 is the day a game or an app was added to the console, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Ajout&#xa0;: %1</translation>
     </message>
 </context>
 <context>
@@ -818,10 +809,6 @@
     <message>
         <source>App details</source>
         <translation>Détails de l’appli</translation>
-    </message>
-    <message>
-        <source>Library</source>
-        <translation>Bibliothèque</translation>
     </message>
     <message>
         <source>Open</source>
@@ -1312,6 +1299,11 @@
         <source>No games match these filters.</source>
         <translation>Aucun jeu ne correspond à ces filtres.</translation>
     </message>
+    <message>
+        <source>Page %1 of %2</source>
+        <extracomment>The library, in pages: %1 is the one that shows, and %2 how many there are.</extracomment>
+        <translation>Page %1 sur %2</translation>
+    </message>
 </context>
 <context>
     <name>LostControllers</name>
@@ -1674,10 +1666,6 @@
 </context>
 <context>
     <name>RecentView</name>
-    <message>
-        <source>Library</source>
-        <translation>Bibliothèque</translation>
-    </message>
     <message>
         <source>Settings</source>
         <translation>Paramètres</translation>
@@ -2479,6 +2467,20 @@ Leaves out a file that a program can do without.</extracomment>
         <extracomment>The panel, and the button that opens it, for the order and the filters of the library.</extracomment>
         <translation>Trier et filtrer</translation>
     </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <extracomment>A game that needs more than the console has.</extracomment>
+        <translation>Ne fonctionne pas sur cette console</translation>
+    </message>
+    <message>
+        <source>Runs slower than it should on this console</source>
+        <translation>Tourne plus lentement que prévu sur cette console</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <extracomment>The page of all the games and apps.</extracomment>
+        <translation>Bibliothèque</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln games shown</source>
         <translation>
@@ -2508,6 +2510,29 @@ Leaves out a file that a program can do without.</extracomment>
             <numerusform>%Ln&#xa0;jeu ou appli</numerusform>
             <numerusform>%Ln&#xa0;jeux et applis</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Never opened</source>
+        <translation>Jamais ouverte</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Last opened: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière ouverture&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Last played: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message numerus="yes">
         <source>%Ln to install</source>

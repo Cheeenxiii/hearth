@@ -74,6 +74,16 @@ Item {
         return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
     }
 
+    // What a list leaves of a text: the rest is under its edge.
+    function seen(text) {
+        return text.clip.scrolls ? {
+            left: text.at.left,
+            right: text.at.right,
+            top: Math.max(text.at.top, text.clip.top),
+            bottom: Math.min(text.at.bottom, text.clip.bottom)
+        } : text.at;
+    }
+
     // What is left of a frame inside its edge, which focus draws on those that
     // take it.
     function inside(frame) {
@@ -152,6 +162,12 @@ Item {
             fault(`${shows} does not show`);
         if (named.some(item => item.showsFocus === true && !hasFocus(item)))
             fault(`${shows} shows no focus`);
+        for (const card of shown(view, "DialogCard")) {
+            const at = box(card, 0, 0, card.width, card.height);
+            const hints = shown(card.parent, "HintBar").map(bar => box(bar, 0, 0, bar.width, bar.height));
+            if (at.top < 0 || at.bottom > Math.min(view.height, ...hints.map(bar => bar.top)))
+                fault("the card runs under its hints, or off the screen");
+        }
         const all = texts(view, [], {
             left: 0,
             top: 0,
@@ -186,7 +202,7 @@ Item {
         }
         all.forEach((text, i) => {
             for (const other of all.slice(i + 1)) {
-                if (other.around[0] === text.around[0] && meet(text.at, other.at))
+                if (other.around[0] === text.around[0] && meet(seen(text), seen(other)))
                     report(text, `runs over “${other.item.text}”`);
             }
         });
@@ -209,11 +225,13 @@ Item {
         Motion.reduced = shell.reducedMotion;
         const component = Qt.createComponent("Hearth.Shell", view);
         for (const size of sizes) {
-            const [width, height] = size.split("x").map(Number);
+            const [pixels, millimetres] = size.split("@");
+            const [width, height] = pixels.split("x").map(Number);
             const properties = {
                 shell: shell,
                 width: width,
-                height: height
+                height: height,
+                panelHeight: Number(millimetres?.split("x")[1] ?? 0)
             };
             // As once its window shows.
             if (["QuickAccess", "NoController", "ProgramKeyboard"].includes(view))

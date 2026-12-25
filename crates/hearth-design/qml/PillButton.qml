@@ -21,7 +21,7 @@ Rectangle {
     readonly property real iconRoom: icon === "" ? 0 : metrics.iconRow + metrics.space3
 
     implicitWidth: Math.max(minWidth, iconRoom + label.implicitWidth + 2 * metrics.buttonPadding)
-    implicitHeight: Math.max(metrics.buttonHeight, label.implicitHeight + 2 * metrics.space3)
+    implicitHeight: Math.max(metrics.buttonHeight, label.implicitHeight + 2 * metrics.frameRoom)
     radius: metrics.buttonHeight / 2
     transform: Lift {
         target: root

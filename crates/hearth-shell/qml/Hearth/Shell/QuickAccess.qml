@@ -4,13 +4,15 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Quick access, a panel from the right over any screen, and what opens over
-// it, or over the game without it. The compositor dims what is under the
-// window, which is transparent elsewhere.
+// Quick access, a panel from the right over any screen, or a sheet from the
+// bottom of a narrow one, and what opens over it, or over the game without it.
+// The compositor dims what is under the window, which is transparent elsewhere.
 Item {
     id: root
 
     required property ShellController shell
+    // Of the panel it is on, in millimetres; 0 on an external screen.
+    property real panelHeight: Panels.height(Screen.name, shell.builtInPanels)
     // Set by the host when it maps the window, and cleared when the window
     // must go; the panel then slides out, and `dismissed` follows once
     // nothing shows any more.
@@ -18,7 +20,7 @@ Item {
     // Whether the panel shows. It stays until the window goes, whatever then
     // comes to the front.
     property bool panelOpen: false
-    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !lostControllers.visible && !criticalBattery.visible && !powerMenu.visible
+    readonly property bool gone: !mapped && panel.opacity === 0 && sheet.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !lostControllers.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
@@ -26,6 +28,8 @@ Item {
     readonly property bool takesFocus: shell.screen === Shell.QuickAccess && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
+    // The width that the panel takes from what opens over it.
+    readonly property real besidePanel: metrics.narrow ? 0 : metrics.overlayPanelWidth
 
     signal dismissed
 
@@ -151,13 +155,16 @@ Item {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 
     Rectangle {
         id: panel
 
+        visible: !metrics.narrow
         width: metrics.overlayPanelWidth
         height: parent.height
         anchors.right: parent.right
@@ -214,48 +221,23 @@ Item {
             Repeater {
                 model: root.shell.menuEntries
 
-                delegate: Item {
-                    id: entry
-
+                delegate: QuickAccessRow {
                     required property int index
                     required property int modelData
-                    readonly property bool isLevel: root.isLevel(modelData)
-                    readonly property bool focused: index === root.shell.menuFocus && root.showsFocus
 
                     // The groups apart.
-                    readonly property real gapAbove: index > 0 && root.group(modelData) !== root.group(root.shell.menuEntries[index - 1]) ? metrics.space4 : 0
+                    readonly property real gapAbove: index > 0 && root.group(entry) !== root.group(root.shell.menuEntries[index - 1]) ? metrics.space4 : 0
 
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
-                    height: (isLevel ? levelRow : menuRow).implicitHeight
-
-                    MenuRow {
-                        id: menuRow
-
-                        visible: !entry.isLevel
-                        width: parent.width
-                        metrics: metrics
-                        text: root.label(entry.modelData)
-                        icon: root.icon(entry.modelData)
-                        value: entry.modelData === Shell.ScreenRow ? Strings.displayMode(root.shell.screenChoice) : ""
-                        valueMaxWidth: metrics.panelValueMaxWidth
-                        toggles: entry.modelData === Shell.AirplaneEntry
-                        on: root.shell.airplaneMode
-                        held: root.shell.requestPending
-                        focused: entry.focused
-                    }
-
-                    LevelRow {
-                        id: levelRow
-
-                        visible: entry.isLevel
-                        width: parent.width
-                        metrics: metrics
-                        icon: root.icon(entry.modelData)
-                        level: root.level(entry.modelData)
-                        muted: entry.modelData === Shell.VolumeRow && root.shell.muted
-                        focused: entry.focused
-                    }
+                    shell: root.shell
+                    metrics: metrics
+                    entry: modelData
+                    icon: root.icon(entry)
+                    text: root.label(entry)
+                    isLevel: root.isLevel(entry)
+                    level: root.level(entry)
+                    focused: index === root.shell.menuFocus && root.showsFocus
                 }
             }
         }
@@ -331,13 +313,29 @@ Item {
         }
     }
 
+    QuickAccessSheet {
+        id: sheet
+
+        visible: metrics.narrow
+        shell: root.shell
+        metrics: metrics
+        open: root.panelOpen
+        showsFocus: root.showsFocus
+        takesFocus: root.takesFocus
+        icon: root.icon
+        label: root.label
+        isLevel: root.isLevel
+        level: root.level
+        hints: root.hints()
+    }
+
     ConfirmDialog {
         id: confirmDialog
 
         shell: root.shell
         metrics: metrics
         kind: Shell.CloseDialog
-        panelWidth: metrics.overlayPanelWidth
+        panelWidth: root.besidePanel
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
         active: root.shell.screen === Shell.QuickAccess && !root.shell.systemLayerOpen
@@ -348,7 +346,7 @@ Item {
 
         shell: root.shell
         metrics: metrics
-        panelWidth: metrics.overlayPanelWidth
+        panelWidth: root.besidePanel
     }
 
     LostControllers {
@@ -356,7 +354,7 @@ Item {
 
         shell: root.shell
         metrics: metrics
-        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        panelWidth: root.panelOpen ? root.besidePanel : 0
     }
 
     CriticalBattery {
@@ -364,7 +362,7 @@ Item {
 
         shell: root.shell
         metrics: metrics
-        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        panelWidth: root.panelOpen ? root.besidePanel : 0
         here: (root.shell.screen === Shell.QuickAccess || root.shell.layersOverGame) && !root.shell.noControllerOpen
     }
 
@@ -373,7 +371,7 @@ Item {
 
         shell: root.shell
         metrics: metrics
-        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        panelWidth: root.panelOpen ? root.besidePanel : 0
         here: root.shell.screen === Shell.QuickAccess || root.shell.layersOverGame
     }
 
@@ -382,7 +380,7 @@ Item {
         enabled: root.takesFocus
 
         function onBoundaryReached(direction) {
-            nudge.play(direction);
+            (metrics.narrow ? sheet : nudge).play(direction);
         }
     }
 
@@ -392,7 +390,7 @@ Item {
         enabled: root.shell.screen === Shell.QuickAccess
 
         function onLevelBoundaryReached(direction) {
-            nudge.play(direction);
+            (metrics.narrow ? sheet : nudge).play(direction);
         }
     }
 }

@@ -1,5 +1,5 @@
 //! With the `qt` feature, builds the `Hearth.Design` QML module, with the
-//! bridges of `Icons`, `Glyphs`, `Controller` and `TextEntryView`, and exports
+//! bridges of `Icons`, `Glyphs`, `Panels`, `Controller` and `TextEntryView`, and exports
 //! it to the crates that depend on this one.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
@@ -53,11 +53,14 @@ fn build_module() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/EntryField.qml")
         .qml_file("qml/Toggle.qml");
     CxxQtBuilder::new_qml_module(module)
-        // The crate has no C++ header. cxx-qt-build would watch the whole crate for
-        // some, and writes `.qmlls.ini` there, so the second build would start over.
-        .crate_include_root(None)
+        // Only the directory of the headers: cxx-qt-build watches it for changes, and
+        // writes `.qmlls.ini` at the root, so the second build would start over.
+        .crate_include_root(Some("cpp".to_owned()))
         .qt_module("Quick")
         .file("src/bridge.rs")
+        .file("src/panels_bridge.rs")
+        .cpp_file("cpp/panels.h")
+        .cpp_file("cpp/panels.cpp")
         .file("src/text_entry_bridge.rs")
         .build()
         .export();

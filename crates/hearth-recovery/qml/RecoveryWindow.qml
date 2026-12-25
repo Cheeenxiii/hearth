@@ -16,7 +16,9 @@ Rectangle {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: Panels.height(Screen.name, root.controller.builtInPanels)
         uiScale: 1
     }
 

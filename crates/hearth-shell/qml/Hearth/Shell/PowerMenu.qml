@@ -39,6 +39,7 @@ DialogTemplate {
     shown: here && shell.powerFocus >= 0
     active: shown && !shell.criticalInFront && !shell.lostDialogOverPowerMenu
     takesTouch: !shell.layersOverGame
+    spacing: metrics.narrow ? metrics.space3 : metrics.space5
     hints: shell.requestPending ? [] : [
         {
             button: HintBar.Back,
@@ -91,7 +92,17 @@ DialogTemplate {
         }
     }
 
+    NameInText {
+        id: gameName
+
+        metrics: root.metrics
+        paragraph: closing
+        text: root.game >= 0 ? root.shell.titleName(root.game) : ""
+    }
+
     UiText {
+        id: closing
+
         width: parent.width
         visible: root.game >= 0
         metrics: root.metrics
@@ -101,10 +112,13 @@ DialogTemplate {
         text: {
             if (root.game < 0)
                 return "";
-            const name = root.shell.titleName(root.game);
+            const name = gameName.elidedText;
+            const lost = Strings.lostByClosing(root.shell.saveError, name, root.shell.titleIsApp(root.game));
+            // A failed save names the game already.
+            if (root.shell.saveError !== Shell.NoSaveError)
+                return lost;
             //: %1 is the title of the open game or app.
             const closes = qsTr("Restarting or powering off closes %1.").arg(name);
-            const lost = Strings.lostByClosing(root.shell.saveError, name, root.shell.titleIsApp(root.game));
             return lost === "" ? closes : closes + " " + lost;
         }
     }

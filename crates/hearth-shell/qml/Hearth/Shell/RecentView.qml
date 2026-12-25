@@ -6,7 +6,9 @@ import Hearth.Shell
 
 // Home's recent view, laid out from the bottom: the system row, the recent
 // row (the suspended game first, then the other games, then empty slots or
-// the Library tile) and, above it, the title of the focused tile.
+// the Library tile) and, above it, the title of the focused tile. On a narrow
+// screen the row is small under the focused title, and the system buttons are
+// on the line of the hints.
 Item {
     id: root
 
@@ -26,9 +28,11 @@ Item {
     readonly property int focusIndex: shell.recentFocus
     readonly property int focusedGame: !inSystemRow && focusIndex < shell.recentGames.length ? shell.recentGames[focusIndex] : -1
     readonly property bool libraryFocused: !inSystemRow && shell.libraryTile && focusIndex === tiles - 1
-    readonly property real systemRowTop: height - metrics.systemRowBottom - metrics.systemButton
-    readonly property real rowTop: systemRowTop - metrics.homeRowGap - metrics.homeTile
-    readonly property real step: metrics.homeTile + metrics.homeTileGap
+    readonly property real systemRowTop: metrics.narrow ? height - metrics.marginBottom - (metrics.glyphSize + metrics.homeButton) / 2 : height - metrics.systemRowBottom - metrics.homeButton
+    readonly property real tile: metrics.recentTile
+    readonly property real rowTop: metrics.narrow ? metrics.homeTop + metrics.homeTile + metrics.space5 : systemRowTop - metrics.homeRowGap - tile
+    readonly property real step: tile + metrics.homeTileGap
+    readonly property real tileRadius: metrics.narrow ? metrics.radiusMedium : metrics.radiusLarge
     // Whether every cover is loaded, or cannot be.
     readonly property bool ready: loadingCovers === 0
     // Tiles that fit whole between the margins.
@@ -105,7 +109,7 @@ Item {
 
         y: root.rowTop
         width: parent.width
-        height: root.metrics.homeTile
+        height: root.tile
         contentX: root.scroll
         contentWidth: width + Math.max(0, root.tiles - root.fit) * root.step
         interactive: root.takesTouch && root.finger.scrolls(row)
@@ -139,8 +143,8 @@ Item {
 
                     z: focused || launched ? 1 : 0
                     opacity: launched ? 1 : root.restOpacity
-                    width: root.metrics.homeTile
-                    height: root.metrics.homeTile
+                    width: root.tile
+                    height: root.tile
 
                     Tap {
                         id: tap
@@ -160,12 +164,13 @@ Item {
                     // The title, over the focused tile and clear of its ring; a
                     // tile without art shows it inside.
                     UiText {
+                        visible: !root.metrics.narrow
                         y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
                         width: parent.width
                         metrics: root.metrics
                         textStyle: UiText.Label
                         elide: Text.ElideRight
-                        text: slot.library ? qsTr("Library") : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
+                        text: slot.library ? Strings.library : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
                         opacity: slot.focused ? 1 : 0
 
                         Behavior on opacity {
@@ -190,11 +195,13 @@ Item {
                         GameTile {
                             anchors.fill: parent
                             visible: slot.game >= 0
+                            radius: root.tileRadius
+                            showsTitle: !root.metrics.narrow
                             metrics: root.metrics
                             name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
                             cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                            paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
-                            spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
+                            paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched && !root.metrics.narrow
+                            spinner: !root.metrics.narrow && slot.game >= 0 && slot.game === root.shell.spinnerGame
                             focused: slot.focused
                             onLoadingChanged: root.loadingCovers += loading ? 1 : -1
                         }
@@ -202,6 +209,8 @@ Item {
                         LibraryTile {
                             anchors.fill: parent
                             visible: slot.library
+                            radius: root.tileRadius
+                            small: root.metrics.narrow
                             metrics: root.metrics
                             games: root.shell.libraryGames
                             apps: root.shell.libraryApps
@@ -211,6 +220,7 @@ Item {
                         EmptySlot {
                             anchors.fill: parent
                             visible: slot.game < 0 && !slot.library
+                            radius: root.tileRadius
                             metrics: root.metrics
                             focused: slot.focused
                         }
@@ -220,13 +230,31 @@ Item {
         }
     }
 
+    Loader {
+        x: root.metrics.marginX
+        y: root.metrics.homeTop
+        width: parent.width - 2 * x
+        active: root.metrics.narrow
+
+        sourceComponent: FocusedTitle {
+            shell: root.shell
+            metrics: root.metrics
+            game: root.focusIndex < root.shell.recentGames.length ? root.shell.recentGames[root.focusIndex] : -1
+            library: root.shell.libraryTile && root.focusIndex === root.tiles - 1
+        }
+    }
+
     Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.systemRowTop - root.metrics.space3
-        width: buttons.width + 2 * root.metrics.space3
-        height: buttons.height + 2 * root.metrics.space3
+        id: system
+
+        readonly property real padding: root.metrics.narrow ? 0 : root.metrics.space3
+
+        x: root.metrics.narrow ? root.metrics.marginX : (parent.width - width) / 2
+        y: root.systemRowTop - padding
+        width: buttons.width + 2 * padding
+        height: buttons.height + 2 * padding
         radius: height / 2
-        color: Tokens.bgRaised
+        color: root.metrics.narrow ? "transparent" : Tokens.bgRaised
         opacity: root.restOpacity
         transform: Nudge {
             id: systemNudge
@@ -245,10 +273,9 @@ Item {
             id: buttons
 
             anchors.centerIn: parent
-            spacing: root.metrics.systemButtonGap
+            spacing: root.metrics.homeButtonGap
 
-            SystemButton {
-                metrics: root.metrics
+            HomeButton {
                 icon: "plus"
                 //: A button of home: opens the page that brings games to the console.
                 text: qsTr("Add")
@@ -264,8 +291,7 @@ Item {
                 }
             }
 
-            SystemButton {
-                metrics: root.metrics
+            HomeButton {
                 icon: "gear-six"
                 text: qsTr("Settings")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
@@ -280,8 +306,7 @@ Item {
                 }
             }
 
-            SystemButton {
-                metrics: root.metrics
+            HomeButton {
                 icon: "power"
                 //: The button that opens the menu to sleep, restart or power off.
                 text: qsTr("Power")
@@ -298,6 +323,24 @@ Item {
                 }
             }
         }
+    }
+
+    component HomeButton: SystemButton {
+        width: root.metrics.homeButton
+        metrics: root.metrics
+        iconSize: root.metrics.homeButtonIcon
+        labelled: !root.metrics.narrow
+    }
+
+    // The name of the focused button, where there is no room under it.
+    UiText {
+        visible: root.metrics.narrow
+        anchors.left: system.right
+        anchors.leftMargin: root.metrics.space4
+        anchors.verticalCenter: system.verticalCenter
+        metrics: root.metrics
+        textStyle: UiText.Label
+        text: Array.from(buttons.children).find(button => button.focused)?.text ?? ""
     }
 
     Connections {

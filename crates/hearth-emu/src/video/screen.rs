@@ -4,7 +4,7 @@ use wayland_client::protocol::wl_output::{Subpixel as WlSubpixel, Transform};
 
 /// Connector name prefixes of panels built into the device, as the kernel
 /// names them.
-const BUILT_IN_CONNECTORS: [&str; 3] = ["eDP", "DSI", "LVDS"];
+const BUILT_IN_CONNECTORS: [&str; 4] = ["eDP", "DSI", "LVDS", "DPI"];
 
 /// Where a screen sits relative to its viewer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

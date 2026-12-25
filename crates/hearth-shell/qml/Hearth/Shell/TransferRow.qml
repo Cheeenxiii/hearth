@@ -58,7 +58,7 @@ RowFrame {
         UiText {
             id: origin
 
-            anchors.top: title.bottom
+            y: root.metrics.bodyLine
             width: parent.width
             metrics: root.metrics
             textStyle: UiText.Caption
@@ -70,7 +70,7 @@ RowFrame {
         UiText {
             id: status
 
-            anchors.top: origin.bottom
+            y: origin.y + root.metrics.captionLine
             anchors.left: parent.left
             anchors.right: remaining.visible ? remaining.left : parent.right
             anchors.rightMargin: remaining.visible ? root.metrics.space2 : 0
@@ -87,7 +87,7 @@ RowFrame {
         UiText {
             id: remaining
 
-            anchors.top: origin.bottom
+            y: status.y
             anchors.right: parent.right
             visible: root.copies && root.transfer.remaining >= 0
             metrics: root.metrics

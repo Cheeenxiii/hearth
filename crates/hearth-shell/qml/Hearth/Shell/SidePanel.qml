@@ -77,7 +77,7 @@ Item {
             id: list
 
             anchors.top: subject.bottom
-            anchors.topMargin: root.metrics.space5
+            anchors.topMargin: root.metrics.narrow ? root.metrics.space3 : root.metrics.space5
             anchors.bottom: hints.top
             x: root.metrics.panelPaddingX
             width: parent.width - 2 * x

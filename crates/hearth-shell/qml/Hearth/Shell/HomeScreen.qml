@@ -17,6 +17,8 @@ WindowContent {
             return "details";
         if (shell.buttonsOpen)
             return "buttons";
+        if (itemOpen)
+            return "game";
         if (shell.firstBootOpen)
             return `first boot, ${firstBoot.page}`;
         if (shell.installerOpen)
@@ -46,7 +48,11 @@ WindowContent {
     readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.addOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
-    readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
+    readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen || itemOpen
+    // Whether the options are on the page of the game, in place of the panel.
+    readonly property bool itemOpen: metrics.narrow && shell.optionsOpen && !shell.detailsOpen && !shell.buttonsOpen
+    // The width that the panel takes from the dialogs over it.
+    readonly property real besidePanel: metrics.narrow ? 0 : metrics.overlayPanelWidth
     // The stages of Settings take its place.
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
@@ -71,11 +77,20 @@ WindowContent {
 
     ready: recent.ready
 
+    // The focus moves otherwise in the layout of a narrow screen.
+    function reportLayout() {
+        shell.setNarrow(metrics.narrow);
+    }
+
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
+        // Once the width and the height are both in.
+        onNarrowChanged: Qt.callLater(root.reportLayout)
     }
 
     Binding {
@@ -258,6 +273,16 @@ WindowContent {
                 visible: root.shell.detailsOpen
             }
 
+            GamePage {
+                id: gamePage
+
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                active: root.itemOpen && !root.layered && !root.shell.textEntry.open
+                visible: root.itemOpen
+            }
+
             GameButtons {
                 id: gameButtons
 
@@ -281,10 +306,24 @@ WindowContent {
                     showsFocus: root.showsFocus
                 }
 
+                ControllerStatus {
+                    visible: metrics.narrow && root.recentOpen && root.shell.players.length > 1 && root.shell.systemFocus !== Shell.ProfileButton
+                    metrics: metrics
+                    players: root.shell.players
+                }
+
+                DisplayModeIcon {
+                    visible: metrics.narrow && root.recentOpen && mode !== Shell.NoChoice
+                    metrics: metrics
+                    mode: root.shell.displayMode
+                }
+
                 UiText {
-                    visible: !root.recentOpen && !root.stageOpen && !root.shell.addOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
+                    visible: !(metrics.narrow && root.libraryOpen && root.shell.libraryTabs.length > 1) && !(root.settingsOpen && settings.tabsShow) && !root.itemOpen && !root.recentOpen && !root.stageOpen && !root.shell.addOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
                     metrics: metrics
                     textStyle: UiText.Title
+                    width: Math.min(implicitWidth, root.width - 2 * metrics.marginX)
+                    elide: Text.ElideRight
                     text: {
                         if (root.shell.profilesOpen || firstBoot.picturesOpen)
                             return profiles.title;
@@ -293,13 +332,15 @@ WindowContent {
                         if (root.shell.buttonsOpen)
                             //: Where the buttons of a game are on the controller.
                             return qsTr("Buttons");
-                        return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
+                        if (root.shell.settingsOpen)
+                            return metrics.narrow ? settings.title : qsTr("Settings");
+                        return Strings.library;
                     }
                 }
 
                 UiText {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.libraryOpen
+                    visible: root.libraryOpen && !(metrics.narrow && root.shell.libraryTabs.length > 1)
                     metrics: metrics
                     textStyle: UiText.Label
                     color: Tokens.textTertiary
@@ -315,7 +356,8 @@ WindowContent {
             }
 
             Row {
-                visible: root.recentOpen
+                // The system buttons take their place on a narrow screen.
+                visible: root.recentOpen && !metrics.narrow
                 anchors.left: parent.left
                 anchors.leftMargin: metrics.marginX
                 anchors.bottom: parent.bottom
@@ -337,7 +379,7 @@ WindowContent {
             HintBar {
                 id: hintBar
 
-                visible: root.takesFocus || details.active || gameButtons.active || root.shell.launchCancellable
+                visible: root.takesFocus || details.active || gamePage.active || gameButtons.active || root.shell.launchCancellable
                 anchors.right: parent.right
                 anchors.rightMargin: metrics.marginX
                 metrics: metrics
@@ -367,6 +409,8 @@ WindowContent {
                         return details.hints;
                     if (root.shell.buttonsOpen)
                         return gameButtons.hints;
+                    if (root.itemOpen)
+                        return gamePage.hints;
                     if (root.shell.launchCancellable)
                         return [
                             {
@@ -390,7 +434,7 @@ WindowContent {
                         return profiles.hints;
                     if (root.shell.libraryOpen) {
                         const game = root.shell.libraryGame;
-                        return game < 0 ? [back] : [options, back, root.playHint(game)];
+                        return game < 0 ? [back] : metrics.narrow ? [options, root.playHint(game)] : [options, back, root.playHint(game)];
                     }
                     if (recent.inSystemRow)
                         return [back, open];
@@ -436,7 +480,7 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         active: root.shell.screen === Shell.Home && root.shell.homeDialog === Shell.NoDialog && !root.shell.systemLayerOpen
-        panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
+        panelWidth: root.shell.optionsOpen ? root.besidePanel : 0
         panelAtLeft: true
     }
 
@@ -448,7 +492,7 @@ WindowContent {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && !root.shell.systemLayerOpen
-        panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
+        panelWidth: root.shell.optionsOpen ? root.besidePanel : 0
         panelAtLeft: true
     }
 
@@ -459,7 +503,7 @@ WindowContent {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && !root.shell.systemLayerOpen
-        panelWidth: metrics.overlayPanelWidth
+        panelWidth: root.besidePanel
         panelAtLeft: true
     }
 
@@ -476,7 +520,7 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         active: [Shell.Home, Shell.SettingsScreen].includes(root.shell.screen) && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
-        panelWidth: root.shell.detailsOpen || root.shell.settingsOpen ? 0 : metrics.overlayPanelWidth
+        panelWidth: root.shell.detailsOpen || root.shell.settingsOpen ? 0 : root.besidePanel
         panelAtLeft: true
     }
 

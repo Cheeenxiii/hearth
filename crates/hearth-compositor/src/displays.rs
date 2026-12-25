@@ -17,7 +17,7 @@ pub type DisplayId = u32;
 
 /// The connector types that carry a machine's own panel, as the kernel
 /// names them.
-const PANEL_CONNECTORS: [&str; 3] = ["eDP", "LVDS", "DSI"];
+const PANEL_CONNECTORS: [&str; 4] = ["eDP", "LVDS", "DSI", "DPI"];
 
 /// What a display's EDID says it is.
 #[derive(Debug, Clone, PartialEq, Eq)]

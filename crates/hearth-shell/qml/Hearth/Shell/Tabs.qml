@@ -13,6 +13,9 @@ Item {
     required property ShellController shell
     required property Metrics metrics
     required property list<string> labels
+    // An icon for each tab, which then has its label only while it is active; the
+    // tabs are centred between the glyphs, at both ends.
+    property list<string> icons
     // The position of the active tab.
     required property int current
     // Whether a finger opens a tab.
@@ -24,7 +27,11 @@ Item {
     readonly property real overflow: Math.max(0, row.width - viewport.width)
     // The room above and under the tabs that a finger takes.
     readonly property real touchRoom: Math.max(0, metrics.touchTarget - row.height) / 2
-    readonly property real ends: metrics.glyphSize + metrics.space3
+    readonly property real tabWidths: Array.from({
+        length: tabs.count
+    }, (_, i) => tabs.itemAt(i)?.width ?? 0).reduce((sum, width) => sum + width, 0)
+    readonly property bool pictured: icons.length > 0
+    readonly property real ends: metrics.glyphSize + (pictured ? metrics.space2 : metrics.space3)
     property real scroll: activeTab ? Math.max(0, Math.min(activeTab.x + (activeTab.width - viewport.width) / 2, overflow)) : 0
 
     implicitHeight: row.height
@@ -49,7 +56,7 @@ Item {
     Item {
         id: viewport
 
-        x: root.ends
+        x: root.pictured ? (parent.width - width) / 2 : root.ends
         width: Math.min(row.width, root.width - 2 * root.ends)
         height: parent.height
 
@@ -66,7 +73,8 @@ Item {
                 id: row
 
                 y: root.touchRoom
-                spacing: root.metrics.space2
+                // Tabs with icons spread as far as they can.
+                spacing: root.pictured ? Math.max(0, Math.min(root.metrics.space3, (root.width - 2 * root.ends - root.tabWidths) / Math.max(1, tabs.count - 1))) : root.metrics.space2
 
                 Repeater {
                     id: tabs
@@ -80,7 +88,7 @@ Item {
                         required property string modelData
                         readonly property bool active: index === root.current
 
-                        width: label.implicitWidth + 2 * root.metrics.tabPaddingX
+                        width: content.width + 2 * (root.pictured ? active ? root.metrics.space3 : root.metrics.space2 : root.metrics.tabPaddingX)
                         height: label.implicitHeight + 2 * root.metrics.tabPaddingY
                         radius: height / 2
                         color: active ? Tokens.bgElevated : "transparent"
@@ -106,14 +114,29 @@ Item {
                             }
                         }
 
-                        UiText {
-                            id: label
+                        Row {
+                            id: content
 
                             anchors.centerIn: parent
-                            metrics: root.metrics
-                            textStyle: UiText.Label
-                            color: tab.active ? Tokens.textPrimary : Tokens.textSecondary
-                            text: tab.modelData
+                            spacing: root.metrics.space3
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root.pictured
+                                size: root.metrics.labelLine
+                                name: root.icons[tab.index] ?? ""
+                                color: label.color
+                            }
+
+                            UiText {
+                                id: label
+
+                                visible: !root.pictured || tab.active
+                                metrics: root.metrics
+                                textStyle: UiText.Label
+                                color: tab.active ? Tokens.textPrimary : Tokens.textSecondary
+                                text: tab.modelData
+                            }
                         }
                     }
                 }
@@ -134,7 +157,7 @@ Item {
     }
 
     ControllerGlyph {
-        x: viewport.x + viewport.width + root.metrics.space3
+        x: root.pictured ? parent.width - width : viewport.x + viewport.width + root.metrics.space3
         anchors.verticalCenter: parent.verticalCenter
         place: Controller.R1Button
         buttonLabels: root.shell.buttonLabels

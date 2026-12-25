@@ -16,6 +16,13 @@ pub enum Direction {
     Right,
 }
 
+impl Direction {
+    /// Left or right.
+    pub fn is_across(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}
+
 /// When something held repeats, on the curve of the `REPEAT_*` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Repeat {

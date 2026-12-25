@@ -133,7 +133,7 @@ Item {
 
             ScrollIndicator {
                 anchors.left: list.right
-                anchors.leftMargin: root.metrics.space4
+                anchors.leftMargin: root.metrics.scrollIndicatorGap
                 height: list.height
                 metrics: root.metrics
                 total: list.contentHeight

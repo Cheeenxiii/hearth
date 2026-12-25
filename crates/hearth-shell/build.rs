@@ -19,7 +19,7 @@ const PROTOCOLS: [&str; 4] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 107] = [
+const QML_FILES: [&str; 116] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -35,6 +35,15 @@ const QML_FILES: [&str; 107] = [
     "qml/Hearth/Shell/Companion.qml",
     "qml/Hearth/Shell/RecentView.qml",
     "qml/Hearth/Shell/LibraryView.qml",
+    "qml/Hearth/Shell/FocusedTitle.qml",
+    "qml/Hearth/Shell/TitleWords.qml",
+    "qml/Hearth/Shell/NameInText.qml",
+    "qml/Hearth/Shell/NamedButton.qml",
+    "qml/Hearth/Shell/ActionRow.qml",
+    "qml/Hearth/Shell/GameActions.qml",
+    "qml/Hearth/Shell/GamePage.qml",
+    "qml/Hearth/Shell/QuickAccessRow.qml",
+    "qml/Hearth/Shell/QuickAccessSheet.qml",
     "qml/Hearth/Shell/SettingsView.qml",
     "qml/Hearth/Shell/AboutPage.qml",
     "qml/Hearth/Shell/FactoryResetStage.qml",

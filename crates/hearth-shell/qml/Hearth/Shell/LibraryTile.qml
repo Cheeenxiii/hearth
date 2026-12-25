@@ -11,14 +11,15 @@ Rectangle {
     property int games: 0
     property int apps: 0
     property bool focused: false
+    // Whether the tile holds its icon alone.
+    property bool small: false
 
     radius: metrics.radiusLarge
     color: Tokens.bgRaised
 
     Icon {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.margins: root.metrics.space4
+        x: root.small ? (parent.width - width) / 2 : root.metrics.space4
+        y: root.small ? (parent.height - height) / 2 : root.metrics.space4
         size: root.metrics.iconSize
         name: "squares-four"
         color: Tokens.textPrimary
@@ -28,6 +29,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        visible: !root.small
         anchors.margins: root.metrics.space4
         metrics: root.metrics
         textStyle: UiText.Heading

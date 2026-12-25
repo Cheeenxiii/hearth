@@ -257,6 +257,8 @@ optional = true
     }))
 }
 
+/// The entries of quick access over a game, on a console with every one.
+pub const MENU_ENTRIES: usize = 7;
 /// The pictures of the profiles.
 const AVATARS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -266,6 +268,14 @@ const AVATARS: &str = concat!(
 /// The device in sysfs of the controller `id`.
 fn device(id: u32) -> PathBuf {
     PathBuf::from(format!("/sys/devices/{id}"))
+}
+
+/// Which layout a process lays out: the focus moves otherwise in that of a narrow
+/// screen.
+pub const NARROW: &str = "TEXT_FITS_NARROW";
+
+pub fn is_narrow() -> bool {
+    std::env::var_os(NARROW).is_some()
 }
 
 pub struct Console {
@@ -444,6 +454,7 @@ impl Console {
         };
         // The controllers are no longer waited for.
         console.input(Input::Tick);
+        console.input(Input::Narrow(is_narrow()));
         console.input(Input::Recovered(None));
         console.input(Input::Foreground(None));
         console.input(Input::SleepAvailable(true));
@@ -538,10 +549,89 @@ impl Console {
         self.input(Input::Foreground(None));
     }
 
+    /// Opens Settings on the section after `sections` others.
+    fn show_section(&mut self, sections: usize) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        for _ in 0..sections {
+            self.press(if is_narrow() {
+                Action::R1
+            } else {
+                Action::Down
+            });
+        }
+    }
+
+    /// From a section of Settings to its rows, which have the focus already on a
+    /// narrow screen.
+    pub fn enter_section(&mut self) {
+        if !is_narrow() {
+            self.press(Action::Right);
+        }
+    }
+
+    /// Opens the rows of the section of Settings after `sections` others.
+    pub fn open_section(&mut self, sections: usize) {
+        self.show_section(sections);
+        self.enter_section();
+    }
+
+    /// Leaves the rows of a section of Settings for the next one.
+    pub fn next_section(&mut self) {
+        if is_narrow() {
+            self.press(Action::R1);
+        } else {
+            self.presses(&[Action::Back, Action::Down]);
+        }
+    }
+
+    /// Leaves the rows of a section of Settings for those of the one before.
+    pub fn previous_section(&mut self) {
+        if is_narrow() {
+            self.press(Action::L1);
+        } else {
+            self.presses(&[Action::Back, Action::Up, Action::Right]);
+        }
+    }
+
+    /// Opens the options of the focused game, on the one after `options` others,
+    /// which are not Game details.
+    pub fn open_options(&mut self, options: usize) {
+        self.press(Action::Option);
+        for _ in 0..options {
+            self.next_option();
+        }
+    }
+
+    pub fn next_option(&mut self) {
+        self.press(if is_narrow() {
+            Action::Right
+        } else {
+            Action::Down
+        });
+    }
+
+    /// Goes past Game details, which a narrow screen does not have.
+    pub fn pass_details(&mut self) {
+        if !is_narrow() {
+            self.press(Action::Down);
+        }
+    }
+
+    /// Goes to the entry of quick access that closes the game, above Sleep and Power.
+    pub fn focus_close(&mut self) {
+        let (on, back) = if is_narrow() {
+            (Action::Right, Action::Left)
+        } else {
+            (Action::Down, Action::Up)
+        };
+        self.presses(&[Action::Down; MENU_ENTRIES]);
+        self.presses(&[on; MENU_ENTRIES]);
+        self.presses(&[back; 2]);
+    }
+
     /// Opens the section of what fills the storage, which holds `saves`.
     pub fn open_storage(&mut self, saves: Vec<Save>, free: u64) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
-        self.presses(&[Action::Down; 3]);
+        self.show_section(3);
         self.input(Input::Storage(storage::Report::Measured(Some(Usage {
             saves,
             free,
@@ -570,9 +660,7 @@ impl Console {
 
     /// Opens the rows of Settings > Network, on the first network.
     pub fn open_networks(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
-        self.presses(&[Action::Down; 3]);
-        self.press(Action::Right);
+        self.open_section(3);
         // Past Airplane mode, Wired connection and Wi-Fi.
         self.presses(&[Action::Down; 3]);
     }
@@ -589,9 +677,7 @@ impl Console {
 
     /// Opens the rows of Settings > Controllers, on the first controller.
     pub fn open_controllers(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
-        self.presses(&[Action::Down; 2]);
-        self.press(Action::Right);
+        self.open_section(2);
     }
 
     /// Opens the rows of Settings > Controllers, on Change player order.
@@ -610,9 +696,7 @@ impl Console {
 
     /// Opens the rows of Settings > Sound, on Pair headphones.
     pub fn open_headphones_row(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
-        self.press(Action::Down);
-        self.press(Action::Right);
+        self.open_section(1);
         // Past Volume and Interface sounds.
         self.presses(&[Action::Down; 2]);
     }

@@ -14,7 +14,9 @@
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include "qwayland-hearth-shell-v1.h"
 
@@ -81,6 +83,36 @@ std::optional<Button> buttonOfKey(int key)
 
 } // namespace
 
+// A display, of which only a panel of the machine matters: its size gives the scale.
+// It is kept once removed, since a panel that comes back has the same name.
+class DisplayProxy : public QtWayland::hearth_display_v1
+{
+public:
+    DisplayProxy(RecoveryController &controller, ::hearth_display_v1 *object)
+        : QtWayland::hearth_display_v1(object)
+        , m_controller(controller)
+    {
+    }
+
+    ~DisplayProxy() override { destroy(); }
+
+    DisplayProxy(const DisplayProxy &) = delete;
+    DisplayProxy &operator=(const DisplayProxy &) = delete;
+
+protected:
+    void hearth_display_v1_connector(const QString &name, std::uint32_t built_in) override
+    {
+        QStringList panels = m_controller.getBuiltInPanels();
+        if (built_in != 0 && !panels.contains(name)) {
+            panels.append(name);
+            m_controller.setBuiltInPanels(panels);
+        }
+    }
+
+private:
+    RecoveryController &m_controller;
+};
+
 // The hearth_shell_v1 object, without the output policy: the compositor
 // chooses the enabled displays by itself.
 class RecoveryProtocol
@@ -137,7 +169,7 @@ protected:
         }
     }
 
-    // Nothing here depends on which controllers and displays there are.
+    // Nothing here depends on which controllers there are.
     void hearth_shell_v1_controller(::hearth_controller_v1 *controller, std::uint32_t) override
     {
         hearth_controller_v1_destroy(controller);
@@ -145,11 +177,12 @@ protected:
 
     void hearth_shell_v1_display(::hearth_display_v1 *display, std::uint32_t) override
     {
-        hearth_display_v1_destroy(display);
+        m_displays.push_back(std::make_unique<DisplayProxy>(m_host.m_controller, display));
     }
 
 private:
     RecoveryHost &m_host;
+    std::vector<std::unique_ptr<DisplayProxy>> m_displays;
 };
 
 RecoveryHost::RecoveryHost(RecoveryController &controller)

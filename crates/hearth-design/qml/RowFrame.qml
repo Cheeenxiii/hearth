@@ -29,7 +29,7 @@ Rectangle {
     // Where the content starts, past what leads it.
     readonly property real contentX: metrics.rowPadding + (leadingWidth > 0 ? leadingWidth + metrics.iconGap : 0)
 
-    implicitHeight: Math.max(metrics.rowHeight, textHeight + 2 * metrics.space3)
+    implicitHeight: Math.max(metrics.rowHeight, textHeight + 2 * metrics.frameRoom)
     radius: metrics.radiusMedium
     transform: Lift {
         target: root

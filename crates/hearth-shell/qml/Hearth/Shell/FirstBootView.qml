@@ -44,7 +44,6 @@ Item {
         const home = go(qsTr("Go to home"));
         return shell.firstBootGames > 0 ? [prepare, go(qsTr("Import %Ln games", "", shell.firstBootGames)), home] : [prepare, home];
     }
-    readonly property real bandHeight: metrics.contentBottom - metrics.contentTop
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -146,9 +145,9 @@ Item {
             body: qsTr("Choose the language of the console. You can change it later in Settings.")
 
             ChoiceList {
-                anchors.verticalCenter: parent.verticalCenter
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 width: parent.width
-                maxHeight: root.bandHeight
+                maxHeight: parent.height
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.LanguageStep ? root.shell.firstBootFocus : -1
@@ -166,9 +165,9 @@ Item {
             glyph: root.confirmGlyph
 
             ChoiceList {
-                anchors.verticalCenter: parent.verticalCenter
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 width: parent.width
-                maxHeight: root.bandHeight
+                maxHeight: parent.height
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.ControllerStep ? root.shell.firstBootFocus : -1
@@ -189,11 +188,19 @@ Item {
             title: qsTr("Date and time")
             body: root.shell.networkSetsClock ? Strings.networkSetsClock : qsTr("Set the clock of the console. You can change it later in Settings.")
 
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
+            RowList {
+                id: clockRows
+
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 width: parent.width
+                height: Math.min(contentHeight, parent.height)
+                metrics: root.metrics
+                focusIndex: [Shell.TimeZoneRow, Shell.DateRow, Shell.TimeRow, Shell.TimeFormatRow, Shell.NextRow].indexOf(root.clockRow)
 
                 MenuRow {
+                    id: zoneRow
+
+                    y: clockRows.topOf(zoneRow)
                     width: parent.width
                     metrics: root.metrics
                     text: qsTr("Time zone")
@@ -203,6 +210,9 @@ Item {
                 }
 
                 DateRow {
+                    id: dateRow
+
+                    y: clockRows.topOf(dateRow)
                     width: parent.width
                     shell: root.shell
                     metrics: root.metrics
@@ -210,6 +220,9 @@ Item {
                 }
 
                 TimeRow {
+                    id: timeRow
+
+                    y: clockRows.topOf(timeRow)
                     width: parent.width
                     shell: root.shell
                     metrics: root.metrics
@@ -217,6 +230,9 @@ Item {
                 }
 
                 MenuRow {
+                    id: formatRow
+
+                    y: clockRows.topOf(formatRow)
                     width: parent.width
                     metrics: root.metrics
                     text: qsTr("Time format")
@@ -224,12 +240,13 @@ Item {
                     focused: root.clockRow === Shell.TimeFormatRow && root.showsFocus
                 }
 
-                Item {
-                    width: 1
-                    height: root.metrics.space5
-                }
-
                 PillButton {
+                    id: clockNext
+
+                    readonly property real gapAbove: root.metrics.narrow ? root.metrics.space1 : root.metrics.space5
+
+                    x: root.metrics.narrow ? root.metrics.rowPadding : 0
+                    y: clockRows.topOf(clockNext)
                     minWidth: root.metrics.buttonStackWidth
                     width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
@@ -246,9 +263,9 @@ Item {
             body: qsTr("You can change it later in Settings.")
 
             ChoiceList {
-                anchors.verticalCenter: parent.verticalCenter
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 width: parent.width
-                maxHeight: root.bandHeight
+                maxHeight: parent.height
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.InterfaceSizeStep ? root.shell.firstBootFocus : -1
@@ -268,23 +285,34 @@ Item {
             title: qsTr("Your profile")
             body: qsTr("Choose a picture and a name. You can change them later from home.")
 
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
+            RowList {
+                id: profileRows
+
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 width: parent.width
+                height: Math.min(contentHeight, parent.height)
+                metrics: root.metrics
+                // Under the picture.
+                focusIndex: profile.focusIndex + 1
 
                 Avatar {
+                    id: portrait
+
+                    readonly property real gapAbove: root.metrics.narrow ? root.metrics.space1 : 0
+
                     x: root.metrics.rowPadding
-                    width: root.metrics.avatarTile
+                    y: profileRows.topOf(portrait)
+                    width: root.metrics.narrow ? root.metrics.panelArt : root.metrics.avatarTile
                     metrics: root.metrics
                     picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
                 }
 
-                Item {
-                    width: 1
-                    height: root.metrics.space4
-                }
-
                 MenuRow {
+                    id: nameRow
+
+                    readonly property real gapAbove: root.metrics.space4
+
+                    y: profileRows.topOf(nameRow)
                     width: parent.width
                     metrics: root.metrics
                     //: What a player is called.
@@ -295,6 +323,9 @@ Item {
                 }
 
                 MenuRow {
+                    id: pictureRow
+
+                    y: profileRows.topOf(pictureRow)
                     width: parent.width
                     metrics: root.metrics
                     //: The picture that stands for a player.
@@ -303,12 +334,13 @@ Item {
                     focused: profile.focusIndex === 1
                 }
 
-                Item {
-                    width: 1
-                    height: root.metrics.space5
-                }
-
                 PillButton {
+                    id: profileNext
+
+                    readonly property real gapAbove: root.metrics.narrow ? root.metrics.space1 : root.metrics.space5
+
+                    x: root.metrics.narrow ? root.metrics.rowPadding : 0
+                    y: profileRows.topOf(profileNext)
                     minWidth: root.metrics.buttonStackWidth
                     width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
@@ -330,7 +362,8 @@ Item {
                 // As wide as the longest label asks.
                 readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
 
-                anchors.verticalCenter: parent.verticalCenter
+                x: root.metrics.narrow ? root.metrics.rowPadding : 0
+                y: root.metrics.narrow ? 0 : (parent.height - height) / 2
                 spacing: root.metrics.space3
 
                 Repeater {

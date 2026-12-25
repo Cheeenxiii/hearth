@@ -14,9 +14,11 @@ StageTemplate {
     body: qsTr("Hearth takes .hearth packages, whole folders or installers of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.").arg(root.shell.gameExtensions)
 
     Column {
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width
-        spacing: root.metrics.space5
+        // Under the text of the page, or beside it.
+        x: root.stacked ? root.metrics.rowPadding : 0
+        y: root.stacked ? root.metrics.space2 : (parent.height - height) / 2
+        width: parent.width - x
+        spacing: root.stacked ? root.metrics.space2 : root.metrics.space5
 
         Repeater {
             model: [qsTr("On a computer, format the drive as exFAT or FAT32."), qsTr("Copy your games anywhere on the drive."), qsTr("Plug the drive into the console.")]
@@ -34,6 +36,7 @@ StageTemplate {
                     id: number
 
                     metrics: root.metrics
+                    textStyle: root.stacked ? UiText.Label : UiText.Body
                     color: Tokens.textTertiary
                     font.features: {
                         "tnum": 1
@@ -44,6 +47,7 @@ StageTemplate {
                 UiText {
                     width: row.width - number.width - row.spacing
                     metrics: root.metrics
+                    textStyle: number.textStyle
                     wrapMode: Text.Wrap
                     text: row.modelData
                 }

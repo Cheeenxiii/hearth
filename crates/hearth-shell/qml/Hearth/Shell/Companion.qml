@@ -62,7 +62,9 @@ WindowContent {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 
@@ -169,7 +171,20 @@ WindowContent {
                     Component.onDestruction: root.loadingCovers -= loading ? 1 : 0
                 }
 
+                TitleWords {
+                    visible: metrics.narrow
+                    anchors.left: art.right
+                    anchors.leftMargin: metrics.space5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - x - metrics.marginX
+                    metrics: metrics
+                    room: art.height
+                    name: entry.name
+                    facts: Strings.playedLines(entry.app, entry.playSeconds, entry.lastPlayed)
+                }
+
                 Column {
+                    visible: !metrics.narrow
                     anchors.left: art.right
                     anchors.leftMargin: metrics.space7
                     anchors.verticalCenter: parent.verticalCenter

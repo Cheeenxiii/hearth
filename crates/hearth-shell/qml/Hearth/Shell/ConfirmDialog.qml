@@ -84,13 +84,23 @@ QuestionDialog {
         }
     }
 
+    NameInText {
+        id: nameInText
+
+        metrics: root.metrics
+        paragraph: lost
+        text: root.gameName
+    }
+
     UiText {
+        id: lost
+
         width: parent.width
         metrics: root.metrics
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         visible: text !== ""
-        text: Strings.lostByClosing(root.shell.saveError, root.gameName, root.app)
+        text: Strings.lostByClosing(root.shell.saveError, nameInText.elidedText, root.app)
     }
 }

@@ -85,6 +85,7 @@ fn panel(game: usize) -> Options {
         removable: true,
         markable: false,
         has_buttons: false,
+        details_apart: true,
     };
     Options::new(game, conditions)
 }
@@ -97,6 +98,7 @@ fn markable(game: usize) -> Options {
         removable: true,
         markable: true,
         has_buttons: false,
+        details_apart: true,
     };
     Options::new(game, conditions)
 }
@@ -4992,6 +4994,132 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     );
     console.press(Action::Back);
     assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn a_narrow_screen_has_the_options_on_the_line_of_a_page() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Narrow(true));
+    console.press(Action::Option);
+    assert_eq!(
+        console.shell.option_entries(),
+        [GameOption::Play, GameOption::Favourite, GameOption::Remove]
+    );
+    console.press(Action::Down);
+    assert_eq!(console.focused_option(), Some(GameOption::Play));
+    console.presses(Action::Right, 4);
+    assert_eq!(console.focused_option(), Some(GameOption::Remove));
+    console.press(Action::Left);
+    assert_eq!(console.focused_option(), Some(GameOption::Favourite));
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn the_details_give_way_to_the_page_of_a_screen_that_becomes_narrow() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    console.focus_option(GameOption::Details);
+    console.press(Action::Accept);
+    console.input(Input::Narrow(true));
+    assert_eq!(console.shell.options(), Some(markable(0)));
+    Ok(())
+}
+
+#[test]
+fn a_narrow_screen_has_the_sections_of_settings_as_tabs() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::Narrow(true));
+    console.presses(Action::Down, 1);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    let place = |console: &Console| {
+        let settings = &console.shell.settings_screen;
+        (
+            settings.section(),
+            settings.place(),
+            console.shell.settings_row(),
+        )
+    };
+    let display = (
+        Section::Display,
+        Place::Rows,
+        Some(SettingsRow::InterfaceSize),
+    );
+    assert_eq!(place(&console), display, "it opens on a row");
+    console.press(Action::L1);
+    assert_eq!(place(&console), display);
+    console.press(Action::Down);
+    console.press(Action::Left);
+    let motion = (
+        Section::Display,
+        Place::Rows,
+        Some(SettingsRow::ReducedMotion),
+    );
+    assert_eq!(
+        place(&console),
+        motion,
+        "left leaves no row for the sections"
+    );
+    console.press(Action::R1);
+    assert_eq!(
+        place(&console),
+        (
+            Section::Sound,
+            Place::Rows,
+            Some(SettingsRow::InterfaceSounds)
+        )
+    );
+    console.press(Action::L1);
+    assert_eq!(place(&console), motion);
+    console.press(Action::Back);
+    assert!(matches!(console.screen(), Screen::Home { .. }));
+    Ok(())
+}
+
+#[test]
+fn a_new_first_row_does_not_take_the_focus_under_the_tabs() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    while console.place().0 != Section::Controllers {
+        console.press(Action::Down);
+    }
+    console.input(Input::Narrow(true));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::ConfirmButton)
+    );
+    console.connect(1, None);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::ConfirmButton)
+    );
+    Ok(())
+}
+
+#[test]
+fn quick_access_on_a_narrow_screen_has_its_buttons_on_a_line() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::Narrow(true));
+    console.press(Action::Quick);
+    assert_eq!(
+        console.shell.menu_entries(),
+        [MenuEntry::Volume, MenuEntry::Sleep, MenuEntry::Power]
+    );
+    let mut after = |action| {
+        console.press(action);
+        console.shell.menu_entry()
+    };
+    assert_eq!(after(Action::Right), Some(MenuEntry::Volume));
+    assert_eq!(after(Action::Up), Some(MenuEntry::Volume));
+    assert_eq!(after(Action::Down), Some(MenuEntry::Sleep));
+    assert_eq!(after(Action::Down), Some(MenuEntry::Sleep));
+    assert_eq!(after(Action::Left), Some(MenuEntry::Sleep));
+    assert_eq!(after(Action::Right), Some(MenuEntry::Power));
+    assert_eq!(after(Action::Right), Some(MenuEntry::Power));
+    assert_eq!(after(Action::Up), Some(MenuEntry::Volume));
     Ok(())
 }
 

@@ -968,6 +968,7 @@ pub mod ffi {
         #[qproperty(i32, button_choice_focus, READ = button_choice_focus, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
+        #[qproperty(QList_i32, adjusted_entries, READ = adjusted_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(QList_i32, disc_numbers, READ = disc_numbers, NOTIFY = discs_changed)]
         #[qproperty(i32, current_disc, READ = current_disc, NOTIFY = discs_changed)]
@@ -995,6 +996,7 @@ pub mod ffi {
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
         #[qproperty(i32, played_seconds, READ = played_seconds, NOTIFY = played_seconds_changed)]
         #[qproperty(DisplayMode, screen_choice, READ = screen_choice, NOTIFY = screen_choice_changed)]
+        #[qproperty(QStringList, built_in_panels, READ = built_in_panels, NOTIFY = built_in_panels_changed)]
         #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(Level, indicator_level, READ = indicator_level, NOTIFY = indicator_level_changed)]
@@ -1269,6 +1271,8 @@ pub mod ffi {
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries quick access shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
+        /// Those of `menuEntries` that left and right change.
+        fn adjusted_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
         /// The number on each disc of the game in front; none for a game of one.
@@ -1329,6 +1333,9 @@ pub mod ffi {
         fn played_seconds(self: &ShellController) -> i32;
         /// The mode the Screen rows show, before it applies.
         fn screen_choice(self: &ShellController) -> DisplayMode;
+        /// The connectors of the panels of the machine, by which Qt names their
+        /// screens.
+        fn built_in_panels(self: &ShellController) -> QStringList;
         /// The mode the screens are in.
         fn display_mode(self: &ShellController) -> DisplayMode;
         /// As they stack, from the top, each `{ kind: NoticeKind, tone:
@@ -1835,6 +1842,8 @@ pub mod ffi {
         #[qsignal]
         fn screen_choice_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn built_in_panels_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn display_mode_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn notices_changed(self: Pin<&mut ShellController>);
@@ -2071,6 +2080,10 @@ pub mod ffi {
         /// show in full.
         #[qinvokable]
         fn set_library_grid(self: Pin<&mut ShellController>, columns: i32, rows: i32);
+        /// Whether the interface has the layout of a narrow screen, on which the
+        /// focus moves otherwise.
+        #[qinvokable]
+        fn set_narrow(self: Pin<&mut ShellController>, narrow: bool);
         /// Every `System`.
         #[qinvokable]
         fn systems(self: &ShellController) -> QList_i32;

@@ -5,6 +5,7 @@ use std::pin::Pin;
 use async_channel::Sender;
 use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
+use cxx_qt_lib::QStringList;
 use hearth_design::bridge::{ButtonLabels, Direction};
 use tracing::{error, info};
 
@@ -25,6 +26,7 @@ pub struct RecoveryControllerRust {
     pub(crate) pending: bool,
     pub(crate) button_labels: ButtonLabels,
     pub(crate) confirms_right: bool,
+    pub(crate) built_in_panels: QStringList,
 }
 
 impl cxx_qt::Constructor<(RecoverySetup,)> for RecoveryController {
@@ -61,6 +63,7 @@ impl RecoveryController {
                 pending: false,
                 button_labels: ButtonLabels::Position,
                 confirms_right: false,
+                built_in_panels: QStringList::default(),
             }),
         })
     }

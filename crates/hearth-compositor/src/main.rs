@@ -56,8 +56,10 @@ struct Cli {
     #[arg(long)]
     headless: bool,
 
-    /// Virtual display connected at startup, `NAME:WIDTHxHEIGHT[:ORIENTATION]`
-    /// (orientation: normal, upside-down, left-side-up, right-side-up).
+    /// Virtual display connected at startup,
+    /// `NAME:WIDTHxHEIGHT[@WIDTHxHEIGHT][:ORIENTATION]`: its pixels, then its
+    /// millimetres (orientation: normal, upside-down, left-side-up,
+    /// right-side-up).
     #[arg(long = "output", value_name = "SPEC", requires = "headless")]
     outputs: Vec<VirtualOutputSpec>,
 

@@ -25,7 +25,7 @@ use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::pixman::{FormatCode, Image};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
+use smithay::utils::{Logical, Physical, Point, Raw, Rectangle, Size};
 
 use crate::backend::RenderOutcome;
 use crate::displays::{Description, DisplayDriver, Identity, is_panel_connector};
@@ -38,18 +38,21 @@ use crate::state::{FrameId, Hearth};
 /// Refresh rate of virtual outputs, in mHz.
 const REFRESH_MHZ: i32 = 60_000;
 
-/// A virtual connector: `NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION]`, where the
-/// size is the panel's native mode, before any rotation.
+/// A virtual connector: `NAME:WIDTHxHEIGHT[@WIDTHxHEIGHT][:PANEL-ORIENTATION]`,
+/// where the sizes are the panel's native mode and its real size in
+/// millimetres, before any rotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VirtualOutputSpec {
     pub name: String,
     pub mode: Size<i32, Physical>,
+    /// 0x0 when it is not given, as for a display that does not tell.
+    pub millimetres: Size<i32, Raw>,
     pub orientation: PanelOrientation,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum SpecError {
-    #[error("expected NAME:WIDTHxHEIGHT[:ORIENTATION], got `{0}`")]
+    #[error("expected NAME:WIDTHxHEIGHT[@WIDTHxHEIGHT][:ORIENTATION], got `{0}`")]
     Syntax(String),
     #[error("invalid size `{0}`: expected two positive integers such as 1920x1080")]
     Size(String),
@@ -73,19 +76,25 @@ impl FromStr for VirtualOutputSpec {
         if name.is_empty() || name.contains(char::is_whitespace) || parts.next().is_some() {
             return Err(SpecError::Syntax(s.to_owned()));
         }
-        let invalid_size = || SpecError::Size(size.to_owned());
-        let (w, h) = size.split_once('x').ok_or_else(invalid_size)?;
-        let w: i32 = w.parse().map_err(|_| invalid_size())?;
-        let h: i32 = h.parse().map_err(|_| invalid_size())?;
-        if w <= 0 || h <= 0 {
-            return Err(invalid_size());
-        }
+        let (mode, millimetres) = match size.split_once('@') {
+            Some((mode, millimetres)) => (mode, dimensions(millimetres)?),
+            None => (size, (0, 0)),
+        };
         Ok(VirtualOutputSpec {
             name: name.to_owned(),
-            mode: Size::from((w, h)),
+            mode: dimensions(mode)?.into(),
+            millimetres: millimetres.into(),
             orientation,
         })
     }
+}
+
+/// The two positive integers of `size`, such as `1920x1080`.
+fn dimensions(size: &str) -> Result<(i32, i32), SpecError> {
+    let positive = |side: &str| side.parse().ok().filter(|&side| side > 0);
+    size.split_once('x')
+        .and_then(|(w, h)| Some((positive(w)?, positive(h)?)))
+        .ok_or_else(|| SpecError::Size(size.to_owned()))
 }
 
 /// A display plugged into a virtual connector.
@@ -390,7 +399,7 @@ impl DisplayDriver for Headless {
         let output = Output::new(
             spec.name.clone(),
             PhysicalProperties {
-                size: (0, 0).into(),
+                size: spec.millimetres,
                 subpixel: Subpixel::Unknown,
                 make: "Hearth".into(),
                 model: "Virtual output".into(),
@@ -437,6 +446,12 @@ mod tests {
 
         let spec: VirtualOutputSpec = "HDMI-A-1:1920x1080".parse()?;
         assert_eq!(spec.orientation, PanelOrientation::Normal);
+        assert_eq!((spec.millimetres.w, spec.millimetres.h), (0, 0));
+
+        let spec: VirtualOutputSpec = "DPI-1:480x640@44x58:left-side-up".parse()?;
+        assert_eq!((spec.mode.w, spec.mode.h), (480, 640));
+        assert_eq!((spec.millimetres.w, spec.millimetres.h), (44, 58));
+        assert_eq!(spec.orientation, PanelOrientation::LeftSideUp);
         Ok(())
     }
 
@@ -464,6 +479,9 @@ mod tests {
             "eDP-1:800",
             "eDP-1:0x600",
             "eDP-1:-800x600",
+            "eDP-1:800x600@",
+            "eDP-1:800x600@150",
+            "eDP-1:800x600@0x0",
             "eDP-1:800x600:sideways",
             "eDP-1:800x600:normal:extra",
             "e DP:800x600",

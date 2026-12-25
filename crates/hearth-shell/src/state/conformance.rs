@@ -5499,6 +5499,7 @@ impl State {
             library,
             // The same all along a walk.
             platform_order: _,
+            narrow: _,
             home,
             screen,
             asked_text,

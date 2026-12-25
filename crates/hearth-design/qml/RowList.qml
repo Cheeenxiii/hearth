@@ -3,8 +3,9 @@ import Hearth.Design
 
 // The rows of a list, one under the other at their own heights, each at the
 // `top` of its place. When they do not fit they scroll by whole rows, the
-// focused one with one row of context on each side. The scroll stops for each
-// row at the `stop` of its place: its top, or that of the header above it.
+// focused one with one row of context on each side when there is room. The
+// scroll stops for each row at the `stop` of its place: its top, or that of the
+// header above it.
 Flickable {
     id: root
 
@@ -30,6 +31,11 @@ Flickable {
     property real endRoom: 0
     property real scroll: 0
 
+    // Where a row of `items` goes.
+    function topOf(item) {
+        return places[items.indexOf(item)]?.top ?? 0;
+    }
+
     function listEnd() {
         return places.length > 0 ? places[places.length - 1].bottom + endRoom : 0;
     }
@@ -41,7 +47,10 @@ Flickable {
         const stopFor = end => (places.find(place => place.stop >= end - height) ?? places[last]).stop;
         const below = focusIndex < last ? places[focusIndex + 1].bottom : listEnd();
         const above = places[Math.max(0, focusIndex - 1)].stop;
-        scroll = Math.min(Math.max(scroll, stopFor(below)), stopFor(listEnd()), above);
+        const withContext = Math.min(Math.max(scroll, stopFor(below)), stopFor(listEnd()), above);
+        // A row higher than the list shows from its start.
+        const whole = Math.min(stopFor(places[focusIndex].bottom), places[focusIndex].stop);
+        scroll = Math.max(withContext, whole);
     }
 
     onFocusIndexChanged: followFocus()

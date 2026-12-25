@@ -37,7 +37,7 @@ Row {
                 metrics: root.metrics
                 textStyle: UiText.Heading
                 wrapMode: Text.Wrap
-                maximumLineCount: 2
+                maximumLineCount: root.metrics.narrow ? 1 : 2
                 elide: Text.ElideRight
                 text: root.name
             }

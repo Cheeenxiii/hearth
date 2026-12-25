@@ -76,12 +76,31 @@ Every template has these.
 | Screen | Layout |
 |---|---|
 | 1920x1080, 1280x720, 1280x800, 1024x768, 2560x1080 | The templates as they are written: the number of columns and the height left change |
-| 640x480, 720x480, 720x720, on a panel of 3 to 4 inches | Layouts of their own, below |
+| 640x480, 720x480, 720x720, on a panel of 3 to 4 inches | Layouts of their own: [Small screens](#small-screens) |
 | Upright, on a phone or a tablet; applications only | The same pages, words and order, with the regions one under the other |
 | Touch | Everything in an application; on the console, what [interaction.md](interaction.md#touch) lists |
 | Electronic paper; Hearth Reader only | Layouts of its own, below. Nothing has the focus, so T10 has no words above its rows. Pages turn instead of scrolling, nothing fades and no tile is cut by the edge. Loading is said in words, since a spinner cannot turn. In T12, a tap in the middle shows the controls until the next one |
 
-A panel of 3 to 4 inches and electronic paper do not get the large layouts made smaller: each template has a layout drawn for them, with the same purpose, names, words, buttons and elements, and its own regions. A template says here how it is laid out there before a screen that uses it is built for them. None is settled yet.
+A panel of 3 to 4 inches and electronic paper do not get the large layouts made smaller: each template has a layout drawn for them, with the same purpose, names, words, buttons and elements, and its own regions. A template says here how it is laid out there before a screen that uses it is built for them. None is settled yet for electronic paper.
+
+### Small screens
+
+A page has its small layout when it is less than 1100 units wide or 700 high ([Units and scaling](design-system.md#units-and-scaling), [ADR 0074](../adr/0074-layouts-of-their-own-for-small-screens.md)). The frame, the components and the hints are those of the other screens; the margins, the rows and the paddings are smaller ([Sizes](design-system.md#small-screens)). What changes in the focus is in [navigation.md](navigation.md#small-screens).
+
+| Template | On a small screen |
+|---|---|
+| T1 Shelf | The tile that has the focus is shown large, `homeTile` wide, at `marginX` under the status bar, with its name in title type and its last play beside it. Under it, the recent row with small tiles (`recentTile`), which hold no words, "Paused" and the spinner being on the large one. The system buttons are at the bottom left on the line of the hints, without a pill, `homeButton` wide, and the name of the focused one is at their right. The connected controllers, when there are several, and the display-mode icon follow the profile button in the status bar |
+| T2 Grid | Whole rows make a page, which up and down turn: no row is cut and there is no fade or scroll indicator. The name of the focused tile has its own line in body type over the hints, whose left end says "Page 2 of 5" in place of the hint of B. The tabs are on the line of the title, which they replace, and the screen's action has the icon `arrows-down-up` for "Sort and filter" |
+| T3 List | One column. The sections are [Tabs](design-system.md#components) with icons over the rows, on L and R, the current one alone with its name. A page opened from a row has the name of its section as title in place of the tabs, over its own name; the controller test has its own name as title. A profile's page keeps the avatar at the right of its rows, half as wide |
+| T4 Stage | The text over the control, both at the left, from the top; its title is in title type and its body in label type. The values of its rows end at the margin, and a scroll indicator is in it. A stage with only a button stays centred vertically |
+| T5 Panel | Sort and filter keep the panel. Quick access is a sheet from the bottom, as wide as the screen and with its two upper corners rounded: the status bar's right group with the name of the game at the left, the rows that left and right change (volume, brightness, screens), the other entries on one line of round buttons with their names, then the hints. When the names do not all fit, only the focused one shows |
+| T6 Dialog | As wide as the margins leave at most, centred between the top margin and the hints. A row of profiles holds four, with a caret on each side it can scroll to |
+| T7 Companion | The same regions, with the name in title type |
+| T8 Text entry | The field takes the width of the keyboard, until a finger needs the Cancel button. The keys that name what they do are in caption type, and hold the glyph of their button only when there is room |
+| T9 Controller | Not settled |
+| T10 Browse | Not settled |
+| T11 Item | The cover at the left, `itemCover` wide, the name and the facts beside it, the [ActionRow](design-system.md#components) under both. It takes the place of the options and the details of a game: ≡ opens it, and the actions are the entries of the [options](content.md#game-options) but "Game details" |
+| T12 Player | Not settled |
 
 ## Layers
 
@@ -96,6 +115,7 @@ A panel of 3 to 4 inches and electronic paper do not get the large layouts made 
 
 - One template per screen; a screen never mixes two. The empty or failed state of a page is T4 in its place.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
+- On a [small screen](#small-screens), no panel takes room beside a dialog or a notice, and the system row is at the left.
 - Centred elements are exactly the boot scene, the failure screen, the T1 system row, the setting and the controller of T9, the row of tiles of Profiles and of "Who's playing?", the names under profile tiles and round buttons and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the area that an open panel does not cover: the centre of the output with no panel open, x = (`overlayPanelWidth` + W) / 2 over a left panel (game options, sort and filter), x = (W − `overlayPanelWidth`) / 2 over quick access. Where the area beside a panel is narrower than the dialog's width + 2 × `space4`, the dialog is centred on the output, over the panel. Notices sit at the top right of the output. Both have start-aligned text.
 - A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A greyed row whose value still matters (Date and Time while the network sets the clock) keeps it, in `textDisabled`, and its reason is the description. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).

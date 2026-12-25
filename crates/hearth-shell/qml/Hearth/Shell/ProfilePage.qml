@@ -17,7 +17,7 @@ Item {
     Column {
         x: root.metrics.marginX
         y: root.metrics.contentTop
-        width: root.width / 2 - x
+        width: avatar.x - root.metrics.space5 - x
         spacing: root.metrics.space4
 
         UiText {
@@ -77,7 +77,9 @@ Item {
     }
 
     Avatar {
-        x: root.width / 2 + root.metrics.space5
+        id: avatar
+
+        x: root.metrics.narrow ? root.width - root.metrics.marginX - width : root.width / 2 + root.metrics.space5
         y: root.metrics.contentTop
         width: root.metrics.profileAvatar
         metrics: root.metrics

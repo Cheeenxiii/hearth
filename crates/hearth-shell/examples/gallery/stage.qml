@@ -18,7 +18,8 @@ Window {
 
     property int shot: 0
     readonly property string page: pages[Math.floor(shot / sizes.length)] ?? ""
-    readonly property string size: sizes[shot % sizes.length]
+    // Its pixels, then, for a built-in panel, its millimetres.
+    readonly property list<string> size: sizes[shot % sizes.length].split("@")
     readonly property string name: page.split("/").pop().replace(/\.qml$/, "").toLowerCase()
 
     function reads(item: Item): bool {
@@ -42,7 +43,7 @@ Window {
             Qt.exit(0);
             return;
         }
-        [width, height] = size.split("x").map(Number);
+        [width, height] = size[0].split("x").map(Number);
         frame.setSource(page, {
             metrics: metrics,
             shell: shell
@@ -61,7 +62,7 @@ Window {
             return;
         }
         const taken = canvas.grabToImage(result => {
-            const file = `${out}${name}-${size}.png`;
+            const file = `${out}${name}-${size[0]}.png`;
             if (!result.saveToFile(Qt.url(file))) {
                 fail(`${file} could not be written`);
                 return;
@@ -89,7 +90,9 @@ Window {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: Number(root.size[1]?.split("x")[1] ?? 0)
         uiScale: root.shell.uiScale
     }
 

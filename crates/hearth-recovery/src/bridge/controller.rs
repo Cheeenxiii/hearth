@@ -13,6 +13,13 @@ pub mod ffi {
         type Direction = hearth_design::bridge::Direction;
     }
 
+    // SAFETY: a type of cxx-qt-lib, declared with the header that defines it.
+    #[namespace = ""]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
+    }
+
     // SAFETY: defined in cpp/recovery_host.cpp with this signature; it only
     // constructs the object.
     unsafe extern "C++" {
@@ -57,6 +64,8 @@ pub mod ffi {
         #[qproperty(bool, pending)]
         #[qproperty(ButtonLabels, button_labels)]
         #[qproperty(bool, confirms_right)]
+        // The connectors of the panels of the machine.
+        #[qproperty(QStringList, built_in_panels)]
         type RecoveryController = super::RecoveryControllerRust;
 
         /// `Effect::Press`.

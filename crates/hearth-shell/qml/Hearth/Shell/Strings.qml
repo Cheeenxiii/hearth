@@ -24,6 +24,11 @@ QtObject {
     readonly property string defaultName: qsTr("Profile %1")
     //: The panel, and the button that opens it, for the order and the filters of the library.
     readonly property string sortAndFilter: qsTr("Sort and filter")
+    //: A game that needs more than the console has.
+    readonly property string beyond: qsTr("Can't run on this console")
+    readonly property string slow: qsTr("Runs slower than it should on this console")
+    //: The page of all the games and apps.
+    readonly property string library: qsTr("Library")
     readonly property string enterName: qsTr("Enter a name")
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
@@ -66,6 +71,23 @@ QtObject {
         }
         //: A length of play: %1 hours and %2 minutes, always two digits, "12 h 05 min".
         return qsTr("%L1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0"));
+    }
+
+    // How long and when a game was last played, or when an app was last opened,
+    // each on its line. `lastPlayed` is undefined for never.
+    function playedLines(app, playSeconds, lastPlayed) {
+        if (lastPlayed === undefined)
+            return [app ? qsTr("Never opened") : qsTr("Never played")];
+        const day = WallClock.day(lastPlayed, WallClock.today);
+        if (app)
+            //: %1 is a day, such as "Today" or "18 July 2026".
+            return [qsTr("Last opened: %1").arg(day)];
+        return [
+            //: %1 is the total time a game has been played, such as "12 h 40 min".
+            qsTr("Played %1").arg(duration(playSeconds)),
+            //: %1 is a day, such as "Today" or "18 July 2026".
+            qsTr("Last played: %1").arg(day)
+        ];
     }
 
     // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is

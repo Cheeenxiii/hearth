@@ -12,7 +12,7 @@ Rectangle {
     default property alias content: column.data
 
     width: metrics.dialogWidth
-    height: column.implicitHeight + 2 * metrics.space6
+    height: column.implicitHeight + 2 * metrics.dialogPadding
     radius: metrics.radiusDialog
     color: Tokens.bgElevated
     scale: shown || Motion.reduced ? 1 : Tokens.dialogScale
@@ -31,7 +31,7 @@ Rectangle {
         id: column
 
         anchors.fill: parent
-        anchors.margins: root.metrics.space6
-        spacing: root.metrics.space5
+        anchors.margins: root.metrics.dialogPadding
+        spacing: root.metrics.narrow ? root.metrics.space4 : root.metrics.space5
     }
 }

@@ -74,6 +74,7 @@ Item {
         metrics: root.metrics
         textStyle: UiText.Heading
         elide: Text.ElideRight
+        visible: !root.metrics.narrow
         text: Strings.testButtons
     }
 
@@ -81,7 +82,7 @@ Item {
         id: tested
 
         x: root.metrics.rowPadding
-        anchors.top: heading.bottom
+        anchors.top: root.metrics.narrow ? parent.top : heading.bottom
         width: parent.width - 2 * x
         metrics: root.metrics
         textStyle: UiText.Caption
@@ -108,7 +109,7 @@ Item {
                 required property int modelData
                 readonly property bool lit: root.shell.testHeld.includes(modelData)
 
-                width: root.metrics.glyphSize + 2 * root.metrics.space2
+                width: root.metrics.testGlyph + 2 * root.metrics.testGlyphRoom
                 height: width
                 radius: root.metrics.radiusMedium
                 color: lit ? Tokens.focusFill : Tokens.bgElevated
@@ -117,7 +118,7 @@ Item {
                     anchors.centerIn: parent
                     place: button.modelData
                     buttonLabels: root.controller.labels ?? Controller.Position
-                    size: root.metrics.glyphSize
+                    size: root.metrics.testGlyph
                     color: button.lit ? Tokens.textOnFocus : Tokens.textSecondary
                 }
             }

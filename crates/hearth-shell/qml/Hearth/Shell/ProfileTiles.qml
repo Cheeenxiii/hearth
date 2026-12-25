@@ -6,7 +6,8 @@ import Hearth.Shell
 
 // The profiles in one row, oldest first, one of them marked. The tiles are
 // sized so that eight fit in `available`; a longer row scrolls by whole
-// tiles, and overflows on each side it can scroll to.
+// tiles, and overflows on each side it can scroll to; a narrow screen has no
+// room there, and shows a caret.
 Item {
     id: root
 
@@ -40,6 +41,11 @@ Item {
     property int first: 0
     property real scroll: first * step
 
+    // Whether the tile at `index` shows: on a narrow screen, not past the ends.
+    function holds(index) {
+        return !metrics.narrow || index >= first && index < first + fit;
+    }
+
     signal tapped(int index, int finger)
 
     function widthOf(columns) {
@@ -68,6 +74,25 @@ Item {
         }
     }
 
+    component MoreCaret: Icon {
+        anchors.verticalCenter: parent.top
+        anchors.verticalCenterOffset: root.tileWidth / 2
+        size: root.metrics.chevronSize
+        color: Tokens.textSecondary
+    }
+
+    MoreCaret {
+        anchors.horizontalCenter: parent.left
+        visible: root.metrics.narrow && root.first > 0
+        name: "caret-left"
+    }
+
+    MoreCaret {
+        anchors.horizontalCenter: parent.right
+        visible: root.metrics.narrow && root.first + root.fit < root.tiles
+        name: "caret-right"
+    }
+
     Row {
         id: row
 
@@ -83,6 +108,7 @@ Item {
                 required property int index
                 required property var modelData
 
+                opacity: root.holds(index) ? 1 : 0
                 width: root.tileWidth
                 ringRoom: root.ringRoom
                 metrics: root.metrics
@@ -106,6 +132,7 @@ Item {
 
         ProfileTile {
             visible: root.addTile
+            opacity: root.holds(root.tiles - 1) ? 1 : 0
             width: root.tileWidth
             ringRoom: root.ringRoom
             metrics: root.metrics

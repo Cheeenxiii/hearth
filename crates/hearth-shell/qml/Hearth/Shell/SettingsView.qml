@@ -5,7 +5,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The Settings screen: the sections on the left, and on the right the rows
-// of the selected one, or the page one of them opened.
+// of the selected one, or the page one of them opened. On a narrow screen the
+// sections are tabs over the rows.
 Item {
     id: root
 
@@ -40,7 +41,12 @@ Item {
     readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
-    readonly property real contentX: divider.x + metrics.space5
+    readonly property bool tabbed: metrics.narrow
+    // Whether the tabs show, in place of the title of the screen.
+    readonly property bool tabsShow: tabbed && (inSections || inRows)
+    // The title of the screen when its tabs do not show.
+    readonly property string title: inControllerTest ? Strings.testButtons : sectionLabel(shell.settingsSection)
+    readonly property real contentX: tabbed ? metrics.marginX - metrics.rowPadding : divider.x + metrics.space5
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -57,7 +63,7 @@ Item {
             ];
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections && shell.settingsFocus < 0)
+        if (inSections && (tabbed || shell.settingsFocus < 0))
             return [back];
         if (inSections || inZones || inLanguages || inNetwork || inController || inStorageGames || inKeptSaves || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
@@ -503,9 +509,22 @@ Item {
             Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
+    Tabs {
+        visible: root.tabsShow
+        x: root.metrics.marginX
+        y: root.metrics.tabBarTop
+        width: parent.width - 2 * x
+        shell: root.shell
+        metrics: root.metrics
+        labels: root.shell.settingsSections.map(root.sectionLabel)
+        icons: root.shell.settingsSections.map(root.sectionIcon)
+        current: root.shell.settingsSections.indexOf(root.shell.settingsSection)
+    }
+
     Column {
         id: sections
 
+        visible: !root.tabbed
         x: root.metrics.marginX - root.metrics.rowPadding
         y: root.metrics.contentTop
         width: root.metrics.settingsNavWidth
@@ -535,6 +554,7 @@ Item {
     Rectangle {
         id: divider
 
+        visible: !root.tabbed
         x: sections.x + sections.width + root.metrics.rowPadding
         y: root.metrics.contentTop
         width: 1
@@ -556,7 +576,7 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: root.contentX
             anchors.right: parent.right
-            anchors.rightMargin: root.metrics.marginX
+            anchors.rightMargin: root.tabbed ? root.contentX : root.metrics.marginX
             height: parent.height
             transform: Nudge {
                 id: contentNudge
@@ -577,8 +597,8 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     // The first row is level with the first section, its header
-                    // above.
-                    y: root.metrics.contentTop - headerRoom
+                    // above. Under tabs, its header has its own room.
+                    y: root.metrics.contentTop - (root.tabbed ? 0 : headerRoom)
                     height: {
                         const end = description.text !== "" ? description.y : usage.visible ? root.contentBottom - usage.height : -1;
                         return (end < 0 ? root.contentBottom : end - root.metrics.space4) - y;
@@ -619,7 +639,7 @@ Item {
                             readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
 
                             gapAbove: index > 0 && headed ? root.metrics.space4 : 0
-                            headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
+                            headerHeight: (index === 0 && !root.tabbed || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
                             y: rows.places[index]?.top ?? 0
                             width: rows.width
                             metrics: root.metrics
@@ -671,6 +691,24 @@ Item {
                                     text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
                                 }
                             }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: root.tabbed
+                    y: rows.y + rows.height - height
+                    width: parent.width
+                    height: root.metrics.hintFade
+                    opacity: Math.max(0, Math.min(1, (rows.contentHeight - rows.contentY - rows.height) / height))
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: Qt.alpha(Tokens.bgBase, 0)
+                        }
+                        GradientStop {
+                            position: 1
+                            color: Tokens.bgBase
                         }
                     }
                 }
@@ -836,7 +874,7 @@ Item {
         enabled: root.active
 
         function onBoundaryReached(direction) {
-            (root.inSections ? sectionsNudge : contentNudge).play(direction);
+            (root.inSections && !root.tabbed ? sectionsNudge : contentNudge).play(direction);
         }
     }
 }

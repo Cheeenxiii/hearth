@@ -114,8 +114,9 @@ Item {
             PillButton {
                 id: button
 
+                x: root.metrics.narrow ? root.metrics.rowPadding : 0
                 minWidth: root.metrics.buttonStackWidth
-                width: Math.min(implicitWidth, parent.width)
+                width: Math.min(implicitWidth, parent.width - 2 * x)
                 metrics: root.metrics
                 held: root.refusal !== ""
                 focused: root.showsFocus && root.shell.importFocus < 0
@@ -248,7 +249,7 @@ Item {
 
     ScrollIndicator {
         anchors.left: list.right
-        anchors.leftMargin: root.metrics.space4
+        anchors.leftMargin: root.metrics.scrollIndicatorGap
         y: list.y
         height: list.height
         metrics: root.metrics

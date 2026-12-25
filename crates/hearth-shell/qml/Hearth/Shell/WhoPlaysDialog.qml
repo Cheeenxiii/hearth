@@ -10,7 +10,7 @@ DialogTemplate {
 
     shown: shell.whoPlaysFocus >= 0
     takesTouch: true
-    cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * tiles.ringRoom) + 2 * metrics.space6
+    cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * tiles.ringRoom) + 2 * metrics.dialogPadding
     spacing: metrics.space6
     hints: [
         {
@@ -48,7 +48,7 @@ DialogTemplate {
         height: tiles.height
 
         Item {
-            x: -root.metrics.space6
+            x: -root.metrics.dialogPadding
             y: -tiles.ringRoom
             width: root.cardWidth
             height: parent.height + 2 * tiles.ringRoom
@@ -57,11 +57,11 @@ DialogTemplate {
             ProfileTiles {
                 id: tiles
 
-                x: Math.round(overflows ? root.metrics.space6 - ringRoom : (parent.width - width) / 2)
+                x: Math.round(overflows ? root.metrics.dialogPadding - ringRoom : (parent.width - width) / 2)
                 y: ringRoom
                 shell: root.shell
                 metrics: root.metrics
-                available: root.width - 2 * root.metrics.marginX - 2 * root.metrics.space6
+                available: root.width - 2 * root.metrics.marginX - 2 * root.metrics.dialogPadding
                 focusIndex: root.shell.whoPlaysFocus
                 markedIndex: root.shell.whoPlaysMarked
                 showsFocus: root.active

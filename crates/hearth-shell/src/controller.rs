@@ -499,6 +499,10 @@ impl ShellController {
                 Self::screen_choice_changed,
             ),
             (
+                before.built_in_panels != after.built_in_panels,
+                Self::built_in_panels_changed,
+            ),
+            (
                 before.display_mode != after.display_mode,
                 Self::display_mode_changed,
             ),
@@ -1046,6 +1050,10 @@ impl ShellController {
         let columns = usize::try_from(columns).unwrap_or_default();
         let rows = usize::try_from(rows).unwrap_or_default();
         self.handle_now(Input::LibraryGrid { columns, rows });
+    }
+
+    pub(crate) fn set_narrow(self: Pin<&mut Self>, narrow: bool) {
+        self.handle_now(Input::Narrow(narrow));
     }
 
     pub(crate) fn systems(&self) -> QList<i32> {
@@ -1710,6 +1718,10 @@ impl ShellController {
         list(self.view.menu_entries.iter().map(|entry| entry.repr))
     }
 
+    pub(crate) fn adjusted_entries(&self) -> QList<i32> {
+        list(self.view.adjusted_entries.iter().map(|entry| entry.repr))
+    }
+
     pub(crate) fn menu_focus(&self) -> i32 {
         self.view.menu_focus
     }
@@ -1836,6 +1848,10 @@ impl ShellController {
 
     pub(crate) fn screen_choice(&self) -> ffi::DisplayMode {
         self.view.screen_choice
+    }
+
+    pub(crate) fn built_in_panels(&self) -> QStringList {
+        QStringList::from(&QList::from(&self.view.built_in_panels))
     }
 
     pub(crate) fn display_mode(&self) -> ffi::DisplayMode {
@@ -2527,6 +2543,8 @@ struct View {
     confirms_right: bool,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
+    /// Those that left and right change.
+    adjusted_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     discs: DiscsView,
     request_pending: bool,
@@ -2551,6 +2569,7 @@ struct View {
     played_seconds: i32,
     screen_choice: ffi::DisplayMode,
     display_mode: ffi::DisplayMode,
+    built_in_panels: Vec<QString>,
     notices: Vec<NoticeView>,
     indicator_level: ffi::Level,
     indicator_percent: i32,
@@ -3761,6 +3780,12 @@ impl View {
                     .menu_entry()
                     .and_then(|focused| menu_entries.iter().position(|&entry| entry == focused)),
             ),
+            adjusted_entries: menu_entries
+                .iter()
+                .copied()
+                .filter(|entry| entry.is_adjusted())
+                .map(menu_entry)
+                .collect(),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
             discs: DiscsView::of(shell),
             request_pending: shell.request_pending(),
@@ -3795,6 +3820,7 @@ impl View {
             played_seconds: seconds(shell.play_time()),
             screen_choice: display_mode(shell.screen_choice()),
             display_mode: display_mode(shell.display_mode()),
+            built_in_panels: shell.built_in_panels().map(QString::from).collect(),
             notices: shell
                 .notices()
                 .iter()
@@ -3891,6 +3917,7 @@ impl View {
         self.profiles = self.profiles.after(&before.profiles);
         if self.screen != ffi::Screen::QuickAccess {
             self.menu_entries.clone_from(&before.menu_entries);
+            self.adjusted_entries.clone_from(&before.adjusted_entries);
             self.menu_focus = before.menu_focus;
         }
         if self.discs.focus < 0 {

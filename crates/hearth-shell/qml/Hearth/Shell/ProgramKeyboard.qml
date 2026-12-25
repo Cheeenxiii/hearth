@@ -9,6 +9,8 @@ Item {
     id: root
 
     required property ShellController shell
+    // Of the panel it is on, in millimetres; 0 on an external screen.
+    property real panelHeight: Panels.height(Screen.name, shell.builtInPanels)
     // Set by the host when it maps the window, and cleared when the window
     // must go; the panel then slides out, and `dismissed` follows.
     property bool mapped: false
@@ -28,7 +30,9 @@ Item {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 
@@ -57,7 +61,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: metrics.space4
             width: Math.round(Math.min(metrics.keyboardMaxWidth, root.width - 2 * metrics.marginX))
-            height: Math.round(metrics.keyboardMaxHeight)
+            height: Math.round(metrics.narrow ? root.height / 2 : metrics.keyboardMaxHeight)
             metrics: metrics
             entry: root.entry
             active: root.mapped

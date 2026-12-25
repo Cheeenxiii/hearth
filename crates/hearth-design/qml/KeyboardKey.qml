@@ -62,9 +62,9 @@ Rectangle {
             spacing: root.metrics.space2
 
             KeyGlyph {
-                visible: root.showsGlyph && name !== ""
+                visible: root.showsGlyph && name !== "" && root.width >= size + (root.word !== "" ? word.implicitWidth : size) + 3 * root.metrics.space2
                 anchors.verticalCenter: parent.verticalCenter
-                size: root.metrics.iconRow
+                size: root.metrics.keyIcon
                 kind: root.kind
                 buttonLabels: root.buttonLabels
                 color: root.glyphTint
@@ -73,16 +73,18 @@ Rectangle {
             Icon {
                 visible: root.icon !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                size: root.metrics.iconRow
+                size: root.metrics.keyIcon
                 name: root.icon
                 color: root.tint
             }
 
             UiText {
+                id: word
+
                 visible: root.word !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 metrics: root.metrics
-                textStyle: root.kind === TextEntryView.ColonKey ? UiText.Heading : UiText.Label
+                textStyle: root.kind === TextEntryView.ColonKey ? UiText.Heading : root.metrics.narrow ? UiText.Caption : UiText.Label
                 color: root.tint
                 text: root.word
             }

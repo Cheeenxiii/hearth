@@ -45,14 +45,14 @@ use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
-    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, FILE, GAME, HEADPHONES, NETWORK, OTHER_GAME,
-    PLATFORMS, PROFILE, found, network, wifi, with_recipe,
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, FILE, GAME, HEADPHONES, MENU_ENTRIES, NARROW,
+    NETWORK, OTHER_GAME, PLATFORMS, PROFILE, found, is_narrow, network, wifi, with_recipe,
 };
 
 const CHECK: &str = include_str!("check.qml");
 /// Which of `UiScale::ALL` a process checks.
 const SCALE: &str = "TEXT_FITS_SCALE";
-/// The panel of a handheld, 4:3, 16:9, 21:9 and a television.
+/// A larger handheld, 4:3, 16:9, 21:9 and a television.
 const SIZES: [&str; 5] = [
     "1280x800",
     "1024x768",
@@ -60,6 +60,8 @@ const SIZES: [&str; 5] = [
     "2560x1080",
     "3840x2160",
 ];
+/// The panels of small handhelds, with their millimetres.
+const NARROW_SIZES: [&str; 3] = ["640x480@70x53", "720x480@71x48", "720x720@71x71"];
 /// The model of a disk, in place of a name.
 const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
@@ -68,8 +70,6 @@ const NAMES: [&str; 11] = [
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
-/// The entries of quick access over a game, on a console with every one.
-const MENU_ENTRIES: usize = 7;
 /// As many as play a game together.
 const PLAYERS: u32 = 4;
 const CONTROLLER_BUTTONS: usize = 12;
@@ -81,7 +81,7 @@ const VERSION: &str = "2027.12.28.1234";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Qt has one language and one application in a process: each language has its own,
-/// and each interface size, to share the processors. It also has to stay on the first
+/// and each interface size and layout, to share the processors. It also has to stay on the first
 /// thread of the process, where the harness of Rust runs no test, so this program is its own.
 fn main() -> Result<()> {
     match std::env::var(SCALE) {
@@ -92,21 +92,24 @@ fn main() -> Result<()> {
 
 fn fits_at_every_scale() -> Result<()> {
     let checks = Language::all()
-        .flat_map(|language| (0..UiScale::ALL.len()).map(move |scale| (language, scale)));
-    let checks = checks.map(|(language, scale)| {
+        .flat_map(|language| (0..UiScale::ALL.len()).map(move |scale| (language, scale)))
+        .flat_map(|(language, scale)| [false, true].map(|narrow| (language, scale, narrow)));
+    let checks = checks.map(|(language, scale, narrow)| {
         let check = Command::new(std::env::current_exe()?)
+            .envs(narrow.then_some((NARROW, "1")))
             .env("LC_ALL", format!("{}.UTF-8", language.locale()))
             .env(SCALE, scale.to_string())
             .env("QT_QPA_PLATFORM", "offscreen")
             .env("QT_FORCE_STDERR_LOGGING", "1")
             .spawn()?;
-        Ok((language, scale, check))
+        Ok((language, scale, narrow, check))
     });
     let mut fits = true;
-    for (language, scale, mut check) in checks.collect::<Result<Vec<_>>>()? {
+    for (language, scale, narrow, mut check) in checks.collect::<Result<Vec<_>>>()? {
         let status = check.wait()?;
         let factor = UiScale::ALL[scale].factor();
-        println!("{} at x{factor:.2}: {status}", language.locale());
+        let layout = if narrow { "narrow" } else { "wide" };
+        println!("{}, {layout}, at x{factor:.2}: {status}", language.locale());
         fits &= status.success();
     }
     if !fits {
@@ -129,6 +132,10 @@ fn fits_at(scale: UiScale) -> Result<()> {
     system_update(&mut check, scale)?;
     library(&mut check, scale)?;
     options(&mut check, scale)?;
+    // Its page has no layout for a narrow screen yet.
+    if !is_narrow() {
+        buttons(&mut check, scale)?;
+    }
     apps(&mut check, scale)?;
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
@@ -186,7 +193,10 @@ impl Check {
             ("view", QVariant::from(&QString::from(view))),
             ("shows", QVariant::from(&QString::from(shows))),
             ("scene", QVariant::from(&QString::from(scene))),
-            ("sizes", list(&SIZES)),
+            (
+                "sizes",
+                list(if is_narrow() { &NARROW_SIZES } else { &SIZES }),
+            ),
             ("names", list(&NAMES)),
         ] {
             properties.insert(name.into(), value);
@@ -204,6 +214,34 @@ impl Check {
 
     fn home(&mut self, console: &mut Console, shows: &str, scene: &str) {
         self.view(console, "HomeScreen", shows, scene);
+    }
+
+    /// The options of a title, in a panel or on the line of its page.
+    fn options(&mut self, console: &mut Console, scene: &str) {
+        let shows = if is_narrow() {
+            "GamePage"
+        } else {
+            "GameOptions"
+        };
+        self.home(console, shows, scene);
+    }
+
+    /// The details of a title, which A opens from its options on a wide screen.
+    fn details(&mut self, console: &mut Console, scene: &str) {
+        if !is_narrow() {
+            console.press(Action::Accept);
+            self.home(console, "GameDetails", scene);
+            console.press(Action::Back);
+        }
+    }
+
+    fn quick_access(&mut self, console: &mut Console, scene: &str) {
+        let shows = if is_narrow() {
+            "QuickAccessSheet"
+        } else {
+            "RowList"
+        };
+        self.menu(console, shows, scene);
     }
 
     fn menu(&mut self, console: &mut Console, shows: &str, scene: &str) {
@@ -291,7 +329,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
             "SettingsView",
             &format!("settings, {section}"),
         );
-        console.press(Action::Right);
+        console.enter_section();
         for row in 0..rows {
             check.home(
                 &mut console,
@@ -302,7 +340,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
             console.press(Action::Down);
         }
         if index + 1 < sections.len() {
-            console.presses(&[Action::Back, Action::Down]);
+            console.next_section();
         }
     }
     console.press(Action::Accept);
@@ -344,7 +382,8 @@ fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
     console.open_storage(Vec::new(), 300_000_000_000);
     check.home(
         &mut console,
-        "SettingsView",
+        // None of its rows takes the focus.
+        if is_narrow() { "Tabs" } else { "SettingsView" },
         "settings, a storage without a game",
     );
 
@@ -414,9 +453,8 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     };
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
-        console.presses(&[Action::Down, Action::Right, Action::Accept]);
-        console.presses(&[Action::Down; 5]);
-        console.presses(&[Action::Right, Action::Accept]);
+        console.open_section(5);
+        console.press(Action::Accept);
         console.plug(1);
         Ok(console)
     };
@@ -505,9 +543,8 @@ fn cable() -> Input {
 /// The pages of Settings > Language and region.
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
-    console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down; 4]);
-    console.presses(&[Action::Right, Action::Accept]);
+    console.open_section(4);
+    console.press(Action::Accept);
     check.home(&mut console, "ChoicePage", "settings, languages");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;
@@ -829,9 +866,8 @@ fn airplane_mode(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.networks(wifi(vec![]));
     console.bluetooth(vec![]);
-    console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down; 3]);
-    console.presses(&[Action::Right, Action::Accept]);
+    console.open_section(3);
+    console.press(Action::Accept);
     check.home(&mut console, "SettingsView", "settings, in airplane mode");
     console.press(Action::Down);
     check.home(
@@ -922,10 +958,10 @@ fn library(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::with_platforms(ROW_SLOTS + 3, scale)?;
     console.presses(&[Action::Right; ROW_SLOTS]);
     console.press(Action::Accept);
-    console.press(Action::Option);
-    check.home(&mut console, "GameOptions", "options of a favourite");
-    console.press(Action::Down);
-    check.home(&mut console, "GameOptions", "leaving the favourites");
+    console.open_options(0);
+    check.options(&mut console, "options of a favourite");
+    console.next_option();
+    check.options(&mut console, "leaving the favourites");
     console.press(Action::Option);
     for tab in ["all games", "favourites", "games added last", "two screens"] {
         check.home(&mut console, "LibraryView", tab);
@@ -963,14 +999,13 @@ fn library(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
-fn options(check: &mut Check, scale: UiScale) -> Result<()> {
+/// The page of a game's buttons, on each layout and each button.
+fn buttons(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.suspend();
-    console.press(Action::Option);
-    check.home(&mut console, "GameOptions", "options of a game");
-    console.presses(&[Action::Down, Action::Accept]);
-    check.home(&mut console, "GameDetails", "game details");
-    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.open_options(1);
+    console.pass_details();
+    console.press(Action::Accept);
     for layout in ["the console's", "original", "matching"] {
         check.home(
             &mut console,
@@ -1004,10 +1039,21 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
     );
     console.press(Action::Accept);
     check.home(&mut console, "GameButtons", "buttons, a layout of its own");
+    Ok(())
+}
+
+fn options(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(3, scale)?;
+    console.suspend();
+    console.open_options(0);
+    check.options(&mut console, "options of a game");
+    console.next_option();
+    check.details(&mut console, "game details");
 
     let mut console = Console::new(3, scale)?;
     console.suspend();
-    console.presses(&[Action::Option, Action::Down, Action::Down, Action::Down]);
+    console.open_options(2);
+    console.pass_details();
     console.press(Action::Accept);
     check.home(
         &mut console,
@@ -1015,23 +1061,19 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
         "closing a game from its options",
     );
     let mut console = Console::new(3, scale)?;
-    console.presses(&[Action::Right, Action::Right, Action::Option]);
-    check.home(
-        &mut console,
-        "GameOptions",
-        "options of a game never played",
-    );
-    console.presses(&[Action::Down, Action::Accept]);
-    check.home(
-        &mut console,
-        "GameDetails",
-        "details of a game that can be removed",
-    );
+    console.presses(&[Action::Right; 2]);
+    console.open_options(0);
+    check.options(&mut console, "options of a game never played");
+    console.next_option();
+    check.details(&mut console, "details of a game that can be removed");
+    console.pass_details();
+    console.next_option();
     console.press(Action::Accept);
     check.home(&mut console, "RemoveGameDialog", "removing a game");
 
     let mut console = Console::with_profiles(3, 2, scale)?;
-    console.presses(&[Action::Option, Action::Down, Action::Down, Action::Down]);
+    console.open_options(2);
+    console.pass_details();
     console.press(Action::Accept);
     check.home(
         &mut console,
@@ -1049,10 +1091,11 @@ fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     console.press(Action::Accept);
     check.home(&mut console, "WhoPlaysDialog", "who opens an app");
     console.press(Action::Back);
-    console.press(Action::Option);
-    check.home(&mut console, "GameOptions", "options of an app");
-    console.presses(&[Action::Down, Action::Accept]);
-    check.home(&mut console, "GameDetails", "details of an app");
+    console.open_options(0);
+    check.options(&mut console, "options of an app");
+    console.next_option();
+    check.details(&mut console, "details of an app");
+    console.pass_details();
     console.press(Action::Accept);
     check.home(
         &mut console,
@@ -1061,13 +1104,12 @@ fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     );
 
     let mut console = Console::with_apps(3, 1, 1, scale)?;
-    console.presses(&[Action::Right, Action::Right, Action::Option]);
-    check.home(
-        &mut console,
-        "GameOptions",
-        "options of an app never opened",
-    );
-    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    console.presses(&[Action::Right; 2]);
+    console.open_options(0);
+    check.options(&mut console, "options of an app never opened");
+    console.next_option();
+    console.pass_details();
+    console.press(Action::Accept);
     check.home(&mut console, "RemoveGameDialog", "removing an app");
 
     let mut console = Console::with_apps(3, 1, 1, scale)?;
@@ -1079,12 +1121,11 @@ fn apps(check: &mut Check, scale: UiScale) -> Result<()> {
     console.play();
     check.companion(&mut console, "companion during an app");
     console.press(Action::Quick);
-    check.menu(&mut console, "RowList", "Quick access over an app");
+    check.quick_access(&mut console, "Quick access over an app");
     for error in [SaveError::NoSpace, SaveError::Failed] {
         console.input(Input::SaveError(Some(error)));
-        // Close app, above Sleep and Power.
-        console.presses(&[Action::Down; MENU_ENTRIES]);
-        console.presses(&[Action::Up, Action::Up, Action::Accept]);
+        console.focus_close();
+        console.press(Action::Accept);
         check.menu(
             &mut console,
             "ConfirmDialog",
@@ -1167,25 +1208,25 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     console.play();
     console.press(Action::Quick);
     for entry in 0..MENU_ENTRIES {
-        check.menu(
-            &mut console,
-            "RowList",
-            &format!("Quick access, entry {entry}"),
-        );
+        check.quick_access(&mut console, &format!("Quick access, entry {entry}"));
         console.press(Action::Right);
-        check.menu(
+        check.quick_access(
             &mut console,
-            "RowList",
             &format!("Quick access, entry {entry} changed"),
         );
         console.press(Action::Down);
     }
     console.press(Action::Accept);
     check.menu(&mut console, "PowerMenu", "power menu");
+    for error in [SaveError::NoSpace, SaveError::Failed] {
+        console.input(Input::SaveError(Some(error)));
+        let scene = format!("power menu, {error:?}");
+        check.menu(&mut console, "PowerMenu", &scene);
+    }
     console.press(Action::Back);
     console.input(Input::SaveError(Some(SaveError::NoSpace)));
-    // Close game, above Sleep and Power.
-    console.presses(&[Action::Up, Action::Up, Action::Accept]);
+    console.focus_close();
+    console.press(Action::Accept);
     check.menu(
         &mut console,
         "ConfirmDialog",
@@ -1202,7 +1243,7 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     console.press(Action::Quick);
     // Change disc, after Volume.
     console.press(Action::Down);
-    check.menu(&mut console, "RowList", "Quick access on Change disc");
+    check.quick_access(&mut console, "Quick access on Change disc");
     console.press(Action::Accept);
     check.menu(&mut console, "DiscMenu", "discs of a game");
 
@@ -1848,16 +1889,15 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
             // The one connected by Bluetooth.
             console.input(Input::Controller(ControllerEvent::Active { id: 1 }));
         }
-        console.presses(&[Action::Down, Action::Right, Action::Accept]);
-        console.presses(&[Action::Down; 3]);
-        console.presses(&[Action::Right, Action::Accept]);
+        console.open_section(3);
+        console.press(Action::Accept);
         Ok(console)
     };
     let mut console = in_airplane_mode(true)?;
     console.presses(&[Action::Down, Action::Accept]);
     notice(&mut console, "notice of a controller that needs Bluetooth");
     let mut console = in_airplane_mode(false)?;
-    console.presses(&[Action::Back, Action::Up, Action::Right]);
+    console.previous_section();
     console.presses(&[Action::Down; 6]);
     console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");

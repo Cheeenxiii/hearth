@@ -13,6 +13,8 @@ Shared rules:
 
 ## Game options
 
+On a [small screen](templates.md#small-screens), the page of the game takes the place of this panel and of [Game details](#game-details).
+
 T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is hidden and the panel's hints show inside the panel, bottom left.
 
 Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first: "Played <duration>" and "Last played: <date>" ("Played 31 h 05 min", "Last played: 28 November"), or the single line "Never played". No platform.

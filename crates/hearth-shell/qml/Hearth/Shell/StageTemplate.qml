@@ -27,16 +27,19 @@ Item {
     property bool actionFocused: false
     // The step of a sequence of three, from 1; 0 outside one.
     property int step: 0
-    default property alias control: control.data
+    default property alias control: controlArea.data
 
-    readonly property real controlX: width / 2 + metrics.stageControlOffset
-    // Room is left for the scroll indicator beside a list.
-    readonly property real controlWidth: Math.min(metrics.stageControlWidth, width - metrics.marginX - metrics.space4 - metrics.scrollIndicatorWidth - controlX)
+    // One column where two do not fit: the text over the control.
+    readonly property bool stacked: metrics.narrow
+    readonly property real controlX: stacked ? metrics.marginX - metrics.rowPadding : width / 2 + metrics.stageControlOffset
+    // Beside two columns, room is left for the scroll indicator of a list; it is in the margin of one.
+    readonly property real controlWidth: stacked ? width - 2 * controlX : Math.min(metrics.stageControlWidth, width - metrics.marginX - metrics.scrollIndicatorGap - metrics.scrollIndicatorWidth - controlX)
 
     Item {
         id: band
 
-        y: root.metrics.contentTop
+        // The status bar is empty on a stage.
+        y: root.stacked ? root.metrics.marginTop : root.metrics.contentTop
         width: parent.width
         height: root.metrics.contentBottom - y
         transform: Nudge {
@@ -46,10 +49,12 @@ Item {
         }
 
         Column {
+            id: words
+
             x: root.metrics.marginX
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(root.metrics.stageTextWidth, root.width / 2 - x)
-            spacing: root.metrics.space3
+            y: root.stacked && root.action === "" ? 0 : (parent.height - height) / 2
+            width: root.stacked ? root.width - 2 * x : Math.min(root.metrics.stageTextWidth, root.width / 2 - x)
+            spacing: root.stacked ? root.metrics.space2 : root.metrics.space3
 
             Icon {
                 visible: root.icon !== ""
@@ -63,7 +68,7 @@ Item {
 
                 width: parent.width
                 metrics: root.metrics
-                textStyle: UiText.Display
+                textStyle: root.stacked ? UiText.Title : UiText.Display
                 wrapMode: Text.Wrap
                 elide: Text.ElideRight
                 text: root.title
@@ -73,6 +78,7 @@ Item {
                 visible: text !== ""
                 width: parent.width
                 metrics: root.metrics
+                textStyle: root.stacked ? UiText.Label : UiText.Body
                 color: Tokens.textSecondary
                 wrapMode: Text.Wrap
                 text: root.body
@@ -93,9 +99,10 @@ Item {
 
                 UiText {
                     // Its first line is level with the icon.
-                    topPadding: (warningIcon.height - root.metrics.bodyLine) / 2
+                    topPadding: (warningIcon.height - (root.stacked ? root.metrics.labelLine : root.metrics.bodyLine)) / 2
                     width: parent.width - warningIcon.width - parent.spacing
                     metrics: root.metrics
+                    textStyle: root.stacked ? UiText.Label : UiText.Body
                     color: Tokens.warning
                     wrapMode: Text.Wrap
                     text: root.warning
@@ -128,11 +135,12 @@ Item {
         }
 
         Item {
-            id: control
+            id: controlArea
 
             x: root.controlX
+            y: root.stacked ? words.height + root.metrics.space1 : 0
             width: root.controlWidth
-            height: parent.height
+            height: parent.height - y
         }
     }
 

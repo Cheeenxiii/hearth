@@ -11,6 +11,8 @@ Rectangle {
     id: root
 
     required property ShellController shell
+    // Of the panel it is on, in millimetres; 0 on an external screen.
+    property real panelHeight: Panels.height(Screen.name, shell.builtInPanels)
     // Whether the output is the primary one.
     required property bool primary
     // Set by the host once the library is open, outside the change that tells
@@ -36,7 +38,9 @@ Rectangle {
     Metrics {
         id: metrics
 
+        viewWidth: root.width
         viewHeight: root.height
+        panelHeight: root.panelHeight
         uiScale: root.shell.uiScale
     }
 

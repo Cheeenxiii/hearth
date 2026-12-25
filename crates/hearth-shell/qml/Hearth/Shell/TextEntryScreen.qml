@@ -34,8 +34,11 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round((root.metrics.contentTop + keyboard.y - height) / 2)
         // The Cancel button fits beside the field, which stays in place
-        // when the button comes and goes.
-        width: Math.round(Math.min(root.metrics.textFieldWidth, keyboard.width - 2 * (cancel.width + root.metrics.space4)))
+        // when the button comes and goes; a narrow screen gives the field that
+        // room until a finger needs the button.
+        readonly property real sideRoom: root.metrics.narrow && !root.entry.touch ? 0 : cancel.width + root.metrics.space4
+
+        width: Math.round(Math.min(root.metrics.textFieldWidth, keyboard.width - 2 * sideRoom))
         metrics: root.metrics
         entry: root.entry
         onCaretRequested: position => root.shell.placeTextCaret(position)
