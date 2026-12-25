@@ -13,6 +13,7 @@ Three isolated first-party processes, with systemd as the process manager, and a
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. | transient unit per game |
 | `hearth-disc` | Tells which console the disc of a compressed image is for, and can only crash itself on a damaged one. One process per image, short-lived, with limits of memory and time. ([0018](docs/adr/0018-game-library.md)) | started by the shell |
 | `hearth-machine` | Asks the drivers what the machine can run and writes the answer in `$XDG_RUNTIME_DIR/hearth/machine.toml`, which the shell follows: it sizes each start of a game with it, and refuses the games of an engine that needs more. A driver can only crash this program. Short-lived. (Games that fit the machine; [0048](docs/adr/0048-what-a-machine-can-run.md)) | `hearth-machine.service`, user, at each start of the compositor |
+| `hearth-album` | Takes the pictures of the game in front and writes them in the album, for the shell, which asks over [`org.hearth.Album1`](protocols/dbus/org.hearth.Album1.xml). A driver can only crash this program. Started by the session bus at the first request, it leaves after 10 s without one. (Album; [0086](docs/adr/0086-pictures-and-clips-of-games.md)) | `hearth-album.service`, user, `Type=dbus` |
 | `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations, `hearth-games` and `hearth-system` with it, and no state. ([0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
 | `hearth-report` | On the self-test drive only: writes what the kernel says of the machine, the journal and the core dumps on that drive, whatever becomes of the session. ([0061](docs/adr/0061-a-drive-that-tests-a-machine.md)) | `hearth-report.service`, system, as the player's account |
 
@@ -94,12 +95,16 @@ The `hearth-library` crate keeps the games on the console under `/var/lib/hearth
 
 Native games and apps come as [recipes](protocols/recipe.md) (Developer mode and polish; [0041](docs/adr/0041-recipes.md)), which say where a program is published, how to start it and what the player supplies. The `hearth-recipe` crate reads the format and that of the [indexes](protocols/recipe-index.md) that list them, `hearth-library` the file that holds one and the signed list of Hearth's own apps, and `hearth-recipe-tool` is the command with which authors check, pack and list them, outside the image.
 
+## Album
+
+The files under `/var/lib/hearth/album/` are the album (Album; [0086](docs/adr/0086-pictures-and-clips-of-games.md)): a PNG for each picture and an MP4 for each clip, named by its time in UTC and the id of its game, with the title of the game inside, and a small picture of each in `thumbnails/`. The `hearth-album` crate reads, adds, deletes and copies them, for the program of that name, the only one that adds any, and for the shell. The program is in a crate of its own, `hearth-album-service`, so that the shell links nothing that captures or encodes. Removing a game or a profile leaves the album as it is.
+
 ## Privileges and IPC
 
 Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (Library and import); logind powers off and reboots; systemd-sysupdate applies updates; a template system unit runs systemd-repart to install to disk ([0028](docs/adr/0028-updates-and-installation-by-systemd.md)); another exports logs (Developer mode and polish); polkit authorizes. BlueZ and NetworkManager run the radios (Network and wireless; [0036](docs/adr/0036-networkmanager-for-an-optional-network.md)).
 
 - Compositor and shell: the private Wayland protocol [`hearth-shell-v1`](protocols/wayland/hearth-shell-v1.xml) (foreground, controller actions and system keys); shell windows are `xdg_toplevel`s given a role (home, overlay, notice) through that protocol. Games connect through a `wp_security_context_v1` created by the shell and never see this global; they get [`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml) (screen assignment). All interfaces are listed in [`protocols/`](protocols/README.md).
-- Shell, game host and system services: D-Bus, through zbus. The game host serves [`org.hearth.Game1`](protocols/dbus/org.hearth.Game1.xml) over peer-to-peer D-Bus on a socket in its unit's runtime directory, since game units reach no bus; engines are described by [manifests](protocols/engine-manifest.md), which also define the game sandbox.
+- Shell, game host, album and system services: D-Bus, through zbus. The game host serves [`org.hearth.Game1`](protocols/dbus/org.hearth.Game1.xml) over peer-to-peer D-Bus on a socket in its unit's runtime directory, since game units reach no bus; engines are described by [manifests](protocols/engine-manifest.md), which also define the game sandbox. `hearth-album` serves [`org.hearth.Album1`](protocols/dbus/org.hearth.Album1.xml) on the session bus (Album).
 
 ## Input and hardware knowledge
 

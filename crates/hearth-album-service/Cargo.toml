@@ -1,0 +1,30 @@
+[package]
+name = "hearth-album-service"
+description = "The program hearth-album, which takes pictures of the game in front and keeps them in the album"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hearth-album"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-io = "2"
+blocking = "1"
+clap.workspace = true
+hearth-album = { path = "../hearth-album" }
+hearth-games = { path = "../hearth-games" }
+hearth-system = { path = "../hearth-system" }
+tracing.workspace = true
+zbus = "6"
+
+[dev-dependencies]
+hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
+tempfile.workspace = true
+
+[lints]
+workspace = true
