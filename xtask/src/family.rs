@@ -7,7 +7,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 
-use crate::{recreate_dir, repo_root, run_command, spawn_error};
+use crate::{recreate_dir, repo_root, run_command, self_test, spawn_error};
 
 #[derive(clap::Args)]
 pub struct CardArgs {
@@ -18,6 +18,10 @@ pub struct CardArgs {
     /// Disk image to start [default: out/image/<family>/prod/hearth.raw]
     #[arg(long, value_name = "PATH")]
     image: Option<PathBuf>,
+    /// Make the card that tests the machine and holds its report (ADR 0061), rather than a
+    /// console's.
+    #[arg(long)]
+    self_test: bool,
 }
 
 /// `cargo xtask card`: makes the image to write to a card for one machine.
@@ -42,9 +46,14 @@ pub fn card(args: &CardArgs) -> Result<()> {
     });
     let dir = root.join("out/card");
     fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
-    let card = dir.join(format!("hearth-{}.raw", args.machine));
-    fs::copy(&image, &card)
-        .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
+    let kind = if args.self_test { "self-test-" } else { "" };
+    let card = dir.join(format!("hearth-{kind}{}.raw", args.machine));
+    if args.self_test {
+        self_test::make(&image, &card)?;
+    } else {
+        fs::copy(&image, &card)
+            .with_context(|| format!("failed to copy {} to {}", image.display(), card.display()))?;
+    }
     run_command(
         Command::new(family.sources.join("loaders/write.sh"))
             .arg(&loader)
