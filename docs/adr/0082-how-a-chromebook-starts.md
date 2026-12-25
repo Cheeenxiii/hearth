@@ -35,7 +35,7 @@ U-Boot was missing the drivers when the issue was written. Since August 2026 its
 - **The machine has to be in developer mode**, with starting from USB allowed (`crossystem dev_boot_usb=1`). That is done once in ChromeOS, with the keyboard, before Hearth exists on the machine, and erases it. At each start the firmware shows its own warning, for 30 seconds unless a key is pressed. Both are outside what a controller can do, and Hearth cannot change them.
 - **Nothing is on the screen between the firmware and Hearth**: U-Boot has no driver for the display. If it finds nothing to start, the machine restarts.
 - **In developer mode the firmware accepts a kernel signed by anyone.** dm-verity finds damage, not someone who holds the machine, as 0050 says.
-- **Headphones take the sound** through a patch of the sound profile (`image/arm64/chromebook/alsa-ucm-conf.patch`), to be sent to `alsa-ucm-conf`. Tried with the controls of these machines on a simulated card only.
+- **Headphones take the sound** through a patch of the sound profile (`image/arm64/sound-profiles/sc7180.patch`), to be sent to `alsa-ucm-conf`. Tried with the controls of these machines on a simulated card only.
 - **Wi-Fi is expected not to work** until [#239](https://github.com/hearth-console/hearth/issues/239).
 - **U-Boot is a release candidate** until v2027.01, the first release with these drivers.
 

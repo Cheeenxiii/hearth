@@ -1,0 +1,38 @@
+From 242d55ddddd10a3da62c8d5a6e42b1b98701caa3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:44:25 +0000
+Subject: [PATCH] Input: adc-joystick - invert each axis within its own range
+
+The range was that of the axis whose code is the index of the channel. With
+the sticks of a handheld, the third channel is ABS_RX, whose code is 3: it
+took the empty range of ABS_Z and stayed at one end.
+---
+ drivers/input/joystick/adc-joystick.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/input/joystick/adc-joystick.c b/drivers/input/joystick/adc-joystick.c
+index 71aa1f07b..34340b026 100644
+--- a/drivers/input/joystick/adc-joystick.c
++++ b/drivers/input/joystick/adc-joystick.c
+@@ -45,7 +45,7 @@ static void adc_joystick_poll(struct input_dev *input)
+ 		if (ret < 0)
+ 			return;
+ 		if (joy->axes[i].inverted)
+-			val = adc_joystick_invert(input, i, val);
++			val = adc_joystick_invert(input, joy->axes[i].code, val);
+ 		input_report_abs(input, joy->axes[i].code, val);
+ 	}
+ 	input_sync(input);
+@@ -95,7 +95,8 @@ static int adc_joystick_handle(const void *data, void *private)
+ 		else
+ 			val &= GENMASK(msb, 0);
+ 		if (joy->axes[i].inverted)
+-			val = adc_joystick_invert(joy->input, i, val);
++			val = adc_joystick_invert(joy->input,
++						  joy->axes[i].code, val);
+ 		input_report_abs(joy->input, joy->axes[i].code, val);
+ 	}
+ 
+-- 
+2.43.0
+

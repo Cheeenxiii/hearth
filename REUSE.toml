@@ -104,7 +104,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 
 # Changes to Linux, from the authors that each one names, by way of ROCKNIX
 # (https://github.com/ROCKNIX/distribution, 39580f6) but for 1001 to 1005,
-# 1007 and 1008. 1000 holds its device trees, changed. 0161 is adapted to Linux 7.4, and 0126 leaves out the part that
+# and 1007 to 1011. 1000 holds its device trees, changed. 0161 is adapted to Linux 7.4, and 0126 leaves out the part that
 # Linux 7.4 has.
 [[annotations]]
 path = "image/arm64/h700/packages/linux/patches/*"
@@ -120,9 +120,9 @@ precedence = "override"
 SPDX-FileCopyrightText = ["The authors named in each patch", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-or-later"
 
-# A change to alsa-ucm-conf, whose licence it takes.
+# Changes to alsa-ucm-conf, whose licence they take.
 [[annotations]]
-path = "image/arm64/chromebook/alsa-ucm-conf.patch"
+path = "image/arm64/sound-profiles/*.patch"
 precedence = "override"
 SPDX-FileCopyrightText = ["2019 Advanced Linux Sound Architecture (ALSA) project", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "BSD-3-Clause"

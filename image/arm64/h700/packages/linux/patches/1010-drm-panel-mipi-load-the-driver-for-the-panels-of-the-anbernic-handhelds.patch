@@ -1,0 +1,68 @@
+From e375f5c8f15c98d6ce8d907eed927e34cd2a467a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:44:25 +0000
+Subject: [PATCH] drm/panel: mipi: load the driver for the panels of the
+ Anbernic handhelds
+
+An SPI device asks for its module by the name of its first compatible, which
+is that of the panel. The driver did not list them, so as a module it was
+never loaded and the display waited for its panel for ever.
+
+And offer the panel once it can be written to: the display may take it at
+once.
+---
+ drivers/gpu/drm/panel/panel-mipi.c | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-mipi.c b/drivers/gpu/drm/panel/panel-mipi.c
+index 98603c700..211b36868 100644
+--- a/drivers/gpu/drm/panel/panel-mipi.c
++++ b/drivers/gpu/drm/panel/panel-mipi.c
+@@ -1024,8 +1024,6 @@ static int panel_mipi_probe(struct device *dev, int connector_type)
+ 	if (err)
+ 		return dev_err_probe(dev, err, "Failed to set backlight\n");
+ 
+-	drm_panel_add(&mipi->panel);
+-
+ 	dev_set_drvdata(dev, mipi);
+ 
+ 	panel_mipi_debugfs_init(dev, mipi);
+@@ -1072,6 +1070,8 @@ static int panel_mipi_dsi_probe(struct mipi_dsi_device *dsi)
+ 		break;
+ 	}
+ 
++	drm_panel_add(&mipi->panel);
++
+ 	err = mipi_dsi_attach(dsi);
+ 	if (err)
+ 		return dev_err_probe(&dsi->dev, err,
+@@ -1103,6 +1103,8 @@ static int panel_mipi_spi_probe(struct spi_device *spi)
+ 	if (err)
+ 		return dev_err_probe(&spi->dev, err, "Failed to init SPI\n");
+ 
++	drm_panel_add(&mipi->panel);
++
+ 	return 0;
+ }
+ 
+@@ -1125,6 +1127,17 @@ MODULE_DEVICE_TABLE(of, panel_mipi_spi_of_match);
+ 
+ static const struct spi_device_id panel_mipi_spi_ids[] = {
+ 	{ "panel-mipi-dpi-spi" },
++	/* The SPI core names the module after the first compatible alone. */
++	{ "rg28xx-panel" },
++	{ "rg34xx-panel" },
++	{ "rg34xx-sp-panel" },
++	{ "rg34xx-sp-v2-panel" },
++	{ "rg35xx-plus-panel" },
++	{ "rg35xx-plus-rev6-panel" },
++	{ "rg35xx-sp-v2-panel" },
++	{ "rg40xx-panel" },
++	{ "rg40xx-v2-panel" },
++	{ "rgcubexx-panel" },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(spi, panel_mipi_spi_ids);
+-- 
+2.43.0
+

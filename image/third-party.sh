@@ -43,6 +43,6 @@ case $ARCHITECTURE in
     x86-64) image/proton/install.sh ;;
     arm64)
         image/arm64/chromebook/build.sh
-        image/arm64/chromebook/sound-profile.sh
+        image/arm64/sound-profiles/install.sh
         ;;
 esac

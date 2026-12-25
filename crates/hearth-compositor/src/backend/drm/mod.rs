@@ -26,6 +26,7 @@ use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::egl::EGLDevice;
 use smithay::backend::input::{
     AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, TouchSlot,
 };
@@ -409,10 +410,12 @@ impl Drm {
         let renderer = gles::renderer(&gbm)?;
         let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
 
-        let render_node = match self.node.node_with_type(NodeType::Render) {
-            Some(Ok(node)) => node,
-            _ => self.node,
-        };
+        let render_node = render_node(&renderer).unwrap_or_else(|| {
+            match self.node.node_with_type(NodeType::Render) {
+                Some(Ok(node)) => node,
+                _ => self.node,
+            }
+        });
         let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats())
             .build()
             .context("cannot describe the dmabuf formats")?;
@@ -591,6 +594,16 @@ impl DisplayDriver for Drm {
             }
         }
     }
+}
+
+/// The node of the GPU that `renderer` draws with. It is not always that of the card that drives
+/// the displays: on many ARM chips they are two devices, and only the first can render.
+fn render_node(renderer: &GlesRenderer) -> Option<DrmNode> {
+    EGLDevice::device_for_display(renderer.egl_context().display())
+        .and_then(|device| device.try_get_render_node())
+        .inspect_err(|error| tracing::debug!(%error, "EGL names no render node"))
+        .ok()
+        .flatten()
 }
 
 impl Gpu {

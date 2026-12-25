@@ -1,0 +1,43 @@
+From 1f4e82e27545f705811556f03ad2c93830bbf58c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:44:25 +0000
+Subject: [PATCH] drm/sun4i: set the blending of the planes of the H616
+
+The mixer sets it for the planes that its configuration counts, and those of
+the DE33 are counted by their own driver. linux-next does the same here. A
+display without planes is an error, not a pointer to follow.
+---
+ drivers/gpu/drm/sun4i/sun8i_mixer.c | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+index 91ed6f900..459711413 100644
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+@@ -374,8 +374,22 @@ static struct drm_plane **sun50i_layers_init(struct drm_device *drm,
+ 					     struct sunxi_engine *engine)
+ {
+ 	struct sun8i_mixer *mixer = engine_to_sun8i_mixer(engine);
++	u32 base = sun8i_blender_base(mixer);
++	struct drm_plane **planes;
++	unsigned int i;
++
++	planes = sun50i_planes_setup(mixer->planes_dev, drm, engine->id);
++	if (!planes)
++		return ERR_PTR(-ENODEV);
++	if (IS_ERR(planes))
++		return planes;
+ 
+-	return sun50i_planes_setup(mixer->planes_dev, drm, engine->id);
++	/* sun8i_mixer_bind() counts no planes for this engine. */
++	for (i = 0; planes[i]; i++)
++		regmap_write(engine->regs, SUN8I_MIXER_BLEND_MODE(base, i),
++			     SUN8I_MIXER_BLEND_MODE_DEF);
++
++	return planes;
+ }
+ 
+ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
+-- 
+2.43.0
+
