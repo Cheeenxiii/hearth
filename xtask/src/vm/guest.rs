@@ -357,9 +357,10 @@ ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
 /// dummy host controller and replays a recording through it or drives the console with it.
 /// The gamepad stays plugged in once that is done: like the saves' unit, this one starts
-/// before the player's user manager and stops after it, so the compositor never sees the
-/// gamepad go while the console stops. An update is applied in every boot until the new
-/// version starts, but once in rollback.
+/// before the player's user manager and stops after it. Unplugged while the console stops,
+/// it would make the compositor set an intercept mode that InputPlumber refuses without
+/// polkit. An update is applied in every boot until the new version starts, but once in
+/// rollback.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     let options = if machine.controllers > 0 {
         "--handheld "
