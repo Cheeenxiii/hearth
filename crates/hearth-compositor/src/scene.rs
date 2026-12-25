@@ -19,9 +19,10 @@ use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
-use smithay::utils::{Logical, Size};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Physical, Point, Size};
 
-use crate::layout::Layer;
+use crate::layout::{Cursor, Layer};
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
 use crate::windows::ClientKind;
@@ -122,21 +123,10 @@ where
                 let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
                 for (tree, at) in toplevel.trees() {
-                    elements.extend(
-                        render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
-                            renderer,
-                            &tree,
-                            origin + (at - geometry.loc).to_physical(1),
-                            1.0,
-                            *alpha,
-                            Kind::Unspecified,
-                        )
-                        .into_iter()
-                        .map(|element| {
-                            RescaleRenderElement::from_element(element, origin, fit.scale)
-                        })
-                        .map(OutputRenderElements::Window),
-                    );
+                    let at = origin + (at - geometry.loc).to_physical(1);
+                    elements.extend(tree_elements(
+                        renderer, &tree, at, origin, fit.scale, *alpha,
+                    ));
                 }
                 if matches!(toplevel.kind, ClientKind::Game { .. })
                     && hearth.dialog_of(*window).is_none()
@@ -161,10 +151,47 @@ where
                     .map(OutputRenderElements::Retained),
             ),
             Layer::Dim { alpha } => elements.push(OutputRenderElements::Solid(image.dim(*alpha))),
+            Layer::Cursor(Cursor {
+                surface,
+                origin,
+                scale,
+            }) => {
+                let origin = origin.to_physical(1);
+                elements.extend(tree_elements(
+                    renderer, surface, origin, origin, *scale, 1.0,
+                ));
+            }
         }
     }
     elements.push(OutputRenderElements::Solid(image.fill()));
     Ok(elements)
+}
+
+/// The surfaces of the tree of `root`, topmost first, with its corner at `at`,
+/// then scaled from `origin`.
+fn tree_elements<R>(
+    renderer: &mut R,
+    root: &WlSurface,
+    at: Point<i32, Physical>,
+    origin: Point<i32, Physical>,
+    scale: f64,
+    alpha: f32,
+) -> impl Iterator<Item = OutputRenderElements<R>> + use<R>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
+    render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+        renderer,
+        root,
+        at,
+        1.0,
+        alpha,
+        Kind::Unspecified,
+    )
+    .into_iter()
+    .map(move |element| RescaleRenderElement::from_element(element, origin, scale))
+    .map(OutputRenderElements::Window)
 }
 
 #[cfg(test)]

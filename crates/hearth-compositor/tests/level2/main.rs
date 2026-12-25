@@ -14,6 +14,7 @@ mod game_windows;
 mod harness;
 mod offered_displays;
 mod output_levels;
+mod pointer;
 mod primary;
 mod program_keyboard;
 mod protocol_errors;

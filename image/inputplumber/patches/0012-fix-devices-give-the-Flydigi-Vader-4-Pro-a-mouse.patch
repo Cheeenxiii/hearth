@@ -1,0 +1,16 @@
+fix(devices): give the Flydigi Vader 4 Pro a mouse
+
+A profile can turn a stick into a mouse only on a device that has a mouse target.
+Every other gamepad definition has one.
+
+diff --git a/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml b/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
+--- a/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
++++ b/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
+@@ -44,6 +44,7 @@ source_devices:
+ # The target input device(s) to emulate by default
+ target_devices:
+   - deck-uhid
++  - mouse
+   - touchpad
+ 
+ capability_map_id: flydigi-vader-4-pro

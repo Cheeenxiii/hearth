@@ -20,8 +20,8 @@ use wayland_client::backend::protocol::ProtocolError;
 use wayland_client::backend::{ReadEventsGuard, WaylandError};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface, wl_touch,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry,
+    wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface, wl_touch,
 };
 use wayland_client::{
     Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
@@ -216,6 +216,27 @@ pub enum TouchEvent {
     Cancel,
 }
 
+/// An event of `wl_pointer`, with positions relative to the surface under it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PointerEvent {
+    Enter {
+        surface: ObjectId,
+        x: f64,
+        y: f64,
+    },
+    Leave(ObjectId),
+    Motion {
+        x: f64,
+        y: f64,
+    },
+    /// A button, by its evdev code.
+    Button {
+        code: u32,
+        pressed: bool,
+    },
+    Frame,
+}
+
 /// A global that appeared, by interface, or was withdrawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalEvent {
@@ -261,6 +282,10 @@ pub struct ClientState {
     pub keyboard_events: Vec<KeyboardEvent>,
     /// `wl_touch` events, in arrival order.
     pub touch_events: Vec<TouchEvent>,
+    /// `wl_pointer` events, in arrival order.
+    pointer_events: Vec<PointerEvent>,
+    /// The serial of the last `wl_pointer.enter`.
+    pointer_enter: u32,
     /// Events of the text input and the input method, in arrival order.
     pub text_events: Vec<TextEvent>,
     /// Whether the player is idle, for the notification last asked for.
@@ -416,6 +441,7 @@ pub struct Client {
     outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     touch: Option<wl_touch::WlTouch>,
+    pointer: Option<wl_pointer::WlPointer>,
     input: Option<hearth_controller_input_v1::HearthControllerInputV1>,
     syncs: u64,
 }
@@ -450,6 +476,7 @@ impl Client {
             outputs: Vec::new(),
             keyboard: None,
             touch: None,
+            pointer: None,
             input: None,
             syncs: 0,
         })
@@ -550,6 +577,56 @@ impl Client {
         let qh = self.queue.handle();
         let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
         self.touch = Some(seat.get_touch(&qh, ()));
+        self.roundtrip()
+    }
+
+    /// Binds the seat and its pointer, which must have the capability.
+    pub fn bind_pointer(&mut self) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
+        self.pointer = Some(seat.get_pointer(&qh, ()));
+        self.roundtrip()
+    }
+
+    /// The `wl_pointer` events received since the last call, once the
+    /// compositor has processed everything sent so far.
+    pub fn take_pointer_events(&mut self) -> anyhow::Result<Vec<PointerEvent>> {
+        self.roundtrip()?;
+        Ok(std::mem::take(&mut self.state.pointer_events))
+    }
+
+    /// Has the pointer, which is on a window of the client, look like a
+    /// `width` by `height` rectangle whose `hotspot` is where it points.
+    pub fn show_cursor(
+        &mut self,
+        (width, height): (i32, i32),
+        hotspot: (i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<wl_surface::WlSurface> {
+        let surface = self.create_surface();
+        self.pointer
+            .as_ref()
+            .context("no pointer is bound")?
+            .set_cursor(
+                self.state.pointer_enter,
+                Some(&surface),
+                hotspot.0,
+                hotspot.1,
+            );
+        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
+        surface.commit();
+        self.roundtrip()?;
+        Ok(surface)
+    }
+
+    /// Hides the pointer while it is on a window of the client.
+    pub fn hide_cursor(&mut self) -> anyhow::Result<()> {
+        self.pointer
+            .as_ref()
+            .context("no pointer is bound")?
+            .set_cursor(self.state.pointer_enter, None, 0, 0);
         self.roundtrip()
     }
 
@@ -1674,6 +1751,43 @@ impl Dispatch<wl_touch::WlTouch, ()> for ClientState {
             wl_touch::Event::Cancel => TouchEvent::Cancel,
             _ => return,
         });
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let event = match event {
+            wl_pointer::Event::Enter {
+                serial,
+                surface,
+                surface_x: x,
+                surface_y: y,
+            } => {
+                state.pointer_enter = serial;
+                let surface = surface.id();
+                PointerEvent::Enter { surface, x, y }
+            }
+            wl_pointer::Event::Leave { surface, .. } => PointerEvent::Leave(surface.id()),
+            wl_pointer::Event::Motion {
+                surface_x: x,
+                surface_y: y,
+                ..
+            } => PointerEvent::Motion { x, y },
+            wl_pointer::Event::Button { button, state, .. } => PointerEvent::Button {
+                code: button,
+                pressed: state == WEnum::Value(wl_pointer::ButtonState::Pressed),
+            },
+            wl_pointer::Event::Frame => PointerEvent::Frame,
+            _ => return,
+        };
+        state.pointer_events.push(event);
     }
 }
 

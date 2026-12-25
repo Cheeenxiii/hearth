@@ -4,9 +4,10 @@
 //! The seat is taken through libseat (logind), so the compositor runs
 //! unprivileged in the user's session. Every display enabled at startup is
 //! configured, panel orientation included, before `Drm::new` returns,
-//! which is before the Wayland socket exists. Keyboards and touch screens are
-//! read through libinput; pointers are ignored, since Hearth never shows a
-//! cursor. System keys (volume, mute, brightness, power) and Super
+//! which is before the Wayland socket exists. Keyboards, touch screens
+//! and mice are read through libinput; a mouse does nothing but in a program
+//! with a pointer (ADR 0056), where InputPlumber's virtual one is a stick of
+//! a controller. System keys (volume, mute, brightness, power) and Super
 //! are taken from the keyboard stream and sent to the shell.
 
 mod connector;
@@ -27,7 +28,8 @@ use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
 use smithay::backend::input::{
-    AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, TouchSlot,
+    AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, PointerButtonEvent,
+    PointerMotionEvent, TouchSlot,
 };
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
@@ -47,7 +49,7 @@ use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags};
 use smithay::reexports::drm::control::{connector as kms, crtc};
 use smithay::reexports::input::event::touch::TouchEventSlot;
-use smithay::reexports::input::{DeviceCapability, Libinput};
+use smithay::reexports::input::{AccelProfile, DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -804,7 +806,13 @@ fn send_feedback(
 
 fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
     match event {
-        InputEvent::DeviceAdded { device } => {
+        InputEvent::DeviceAdded { mut device } => {
+            if device.has_capability(DeviceCapability::Pointer)
+                && device.config_accel_is_available()
+                && let Err(error) = device.config_accel_set_profile(AccelProfile::Flat)
+            {
+                tracing::warn!(?error, device = device.sysname(), "a mouse accelerates");
+            }
             if device.has_capability(DeviceCapability::Touch) {
                 state.touch_screen_added(device.sysname(), device.output_name());
             }
@@ -820,6 +828,13 @@ fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
         }
         InputEvent::Keyboard { event } => {
             state.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
+        }
+        InputEvent::PointerMotion { event } => {
+            state.pointer_motion(event.delta(), Event::time_msec(&event));
+        }
+        InputEvent::PointerButton { event } => {
+            let time_ms = Event::time_msec(&event);
+            state.pointer_button(event.button_code(), event.state(), time_ms);
         }
         InputEvent::TouchDown { event } => {
             let device = Event::device(&event);

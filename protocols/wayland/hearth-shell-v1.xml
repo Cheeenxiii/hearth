@@ -490,15 +490,17 @@
 
     <event name="game_mapped">
       <description summary="a game mapped its first toplevel">
-        Sent once per instance id, when the first toplevel of a client with
-        that instance id is mapped, and on bind for every mapped game.
+        Sent when the first toplevel of a client with that instance id is
+        mapped, once until its game_gone, and on bind for every mapped game.
       </description>
       <arg name="instance_id" type="string"/>
     </event>
 
     <event name="game_gone">
       <description summary="a game disconnected">
-        Sent when the last connection with this instance id closes. If the
+        Sent when the last connection with this instance id closes. That of a
+        program with a pointer is also sent once it has had no mapped
+        toplevel for a second: game_mapped follows if it maps another. If the
         game was the foreground, home becomes the foreground.
       </description>
       <arg name="instance_id" type="string"/>

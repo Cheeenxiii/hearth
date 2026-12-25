@@ -11,6 +11,7 @@
 
 use std::time::Instant;
 
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::retained::ToplevelId;
@@ -93,6 +94,18 @@ pub enum Layer {
     },
     /// Black over the whole output with `alpha` as opacity.
     Dim { alpha: f32 },
+    /// The picture of the pointer of the program in front, which
+    /// [`arrange`] leaves out.
+    Cursor(Cursor),
+}
+
+/// The picture of the pointer: `surface` at `scale`, with its corner at
+/// `origin` of the output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cursor {
+    pub surface: WlSurface,
+    pub origin: Point<i32, Logical>,
+    pub scale: f64,
 }
 
 /// The rectangle of a toplevel, relative to the output it is placed on.
@@ -307,7 +320,7 @@ pub fn touch_target(
         .rev()
         .find_map(|layer| match layer {
             Layer::Window { window, rect, .. } => covers(window, rect).then_some(window),
-            Layer::Retained { .. } | Layer::Dim { .. } => None,
+            Layer::Retained { .. } | Layer::Dim { .. } | Layer::Cursor(_) => None,
         })
 }
 
@@ -359,7 +372,7 @@ fn foreground_layers(
                         .get(*window)
                         .and_then(|e| place(&e.role, outputs, dual))
                         .is_some_and(|p| p.output == output),
-                    Layer::Retained { .. } | Layer::Dim { .. } => false,
+                    Layer::Retained { .. } | Layer::Dim { .. } | Layer::Cursor(_) => false,
                 })
                 .collect();
             if output == 0 || !on_output.is_empty() {
@@ -435,6 +448,7 @@ impl Layer {
             Layer::Dim { alpha } => Layer::Dim {
                 alpha: alpha * factor,
             },
+            Layer::Cursor(cursor) => Layer::Cursor(cursor),
         }
     }
 }

@@ -37,9 +37,9 @@ What is known, from the pinned Proton (11.0-20261204) on the prototype's composi
 - **When it ends, by itself or closed, the pointer goes with it.** Closed or cancelled, the game is not installed, and its entry offers it again while the drive is there.
 
 ### The pointer
-- **The seat has a pointer exactly while a program that the shell opened for it is in front**, never over the interface, and not while quick access or the keyboard covers it. The shell says so with the program, in `hearth_shell_v1`; the compositor decides nothing by itself.
+- **The seat has a pointer exactly while a program that the shell opened for it is in front**, never over the interface, and not while quick access or the keyboard covers it. The shell says so with the program, by the sandbox engine `org.hearth.pointer` of its security context, as it does for an app ([0041](0041-recipes.md#dimming-and-sleep)): so the compositor knows before the program sees any global, and still does after the shell restarts.
 - **The compositor still draws no cursor of its own.** It shows the surface the program gives it, at the scale of its window, and does not offer `cursor-shape-v1`. It parses no image.
-- **The shell chooses, the compositor applies**: it adds InputPlumber's `mouse` target and the profile when the program takes the focus, and takes both out whenever the pointer goes, the keyboard and quick access included: the intercept mode of InputPlumber holds back only the events of a controller, so a stick that is a mouse would never reach the interface.
+- **The shell chooses, the compositor applies**: it loads a profile that moves InputPlumber's virtual mouse when the program takes the focus, and takes it back whenever the pointer goes, the keyboard and quick access included: the intercept mode of InputPlumber holds back only the events of a controller, so a stick that is a mouse would never reach the interface. InputPlumber gives a `mouse` target to every controller of a PC that it knows but one, to which a patch in the image adds it.
 
 ### Games played with a mouse
 Proposed, for after the beta. The same pointer can serve a game that is played with a mouse, which 0032 leaves out.
