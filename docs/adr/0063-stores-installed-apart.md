@@ -57,7 +57,7 @@ Read in its source, and unverified until an account is used:
 | Fetches and sends one save | Decides which way, and keeps what is replaced |
 
 - **One contract, `protocols/store.md`.** Each request starts the program once: a JSON object on its standard input, then JSON objects on its output, one per line, the last a result or an error from a closed list. Nothing of the program stays in memory between requests, and its text for people goes to the journal only.
-- **Two requests at once** are a download, which may be frozen, and one short request. Requests about the session take turns: only a short one renews it, and a download takes what it needs at its start and holds no lock on it. A frozen download so never holds up a game.
+- **Two requests at once** are a download, which may be frozen, and one short request. Only a short one renews the session: a download that finds it ended says so, Hearth has it renewed by a short request, and starts the download again, which goes on where it was. A frozen download so never holds up a game.
 - **Lost network.** A request that meets it ends with "no network" after a few tries. Hearth freezes a download as soon as it knows, and starts the request again if it ended.
 - **Limits.** A download is stopped when it writes more than it announced, or reaches the room Hearth keeps free. A line and an answer have a largest size, and titles and covers pass the checks of [0018](0018-game-library.md) and [0021](0021-game-visuals.md).
 - **Its unit** has the sandbox of a recipe, the network under the address filter of 0020, a directory of its own for the session, and the one directory of the request. It sees no game, no other save, no drive, and listens to nothing.
@@ -68,9 +68,10 @@ Read in its source, and unverified until an account is used:
 - **Removing the store** signs out and stops its transfers. Its games stay and start offline, since Hearth keeps their offline arguments with them. The name of the player is a placeholder there, filled at each start by the rules of `{player}` in 0041.
 
 ### The program for Epic
-- **`hearth-epic`**, written by the project, uses Legendary as a library, unmodified and pinned by version and SHA-256, never its command line, and contacts nothing of Legendary's own server. A game is installed whole, without the optional parts that server describes.
+- **`hearth-epic`**, written by the project, uses Legendary as a library for the account, the lists, the descriptions of games and the saves, unmodified and pinned by version and SHA-256. It never uses its command line, and contacts nothing of Legendary's own server. A game is installed whole, without the optional parts that server describes.
 - **It brings its Python**, which the image does not promise to recipes.
-- **What Legendary lacks, it does**: it checks every file against the digests Epic gives before it says that a game is whole, and has the wrong ones fetched again once. It ends when the server stays out of reach, where Legendary would try without end.
+- **One transfer for every store takes the place of their own downloaders**, whose faults are in the table above and in 0065. New and changed files are written apart, with what the old version already holds, and checked against the digests of the store. They take their place together once all are right, so an old version is never written in, even hard-linked. A journal names the pieces that are on the disk: a transfer goes on inside a file, however it was stopped. A wrong piece or file is fetched again a few times, then refused, and a server that stays away ends the request.
+- **A record beside the game says what its directory holds.** An update trusts it for the files that do not change, and checks their size alone. Without the record every file is read and checked, which is how a game is repaired.
 - **Only what the player owns is listed.** No shop, no price, no purchase, no free game claimed for them.
 - **Nothing is circumvented.** A game that refuses to start without its store's client, or on this system, does not run.
 
@@ -86,7 +87,7 @@ Read in its source, and unverified until an account is used:
 - **An installed game is a game**: a tile, its cover, its details, its saves in each profile, as if it had come from a drive. The name of the store shows in its details and on its page of "Add", nowhere else.
 - **Its id** is the SHA-256 of `hearth store 1\n`, the `id` of the recipe, a line feed and the store's name for the game. It stays the same through updates and on every console. The same game brought from a drive is another one, since nothing says that its files are the same.
 - **Files.** The store writes in `incoming/`, seen at a fixed path in its unit, and a game enters the library whole, by the moves of [0031](0031-games-of-several-files.md). It is run by [`hearth-pc`](0037-the-engine-for-windows-games.md).
-- **Transfers** are those of 0051. Pausing freezes the download where it is. After a restart of the console, finished files are kept and one that was not starts over.
+- **Transfers** are those of 0051. Pausing freezes the download where it is. After a restart of the console, it goes on from the last pieces noted in the journal.
 - **Add-ons the player owns** are listed in the game's details and installed into it.
 - **A title that needs another store's client** is listed greyed, with "Needs another store".
 
@@ -126,9 +127,8 @@ Read in its source, and unverified until an account is used:
 - **On the page "Add"**, the row "Stores" of 0051 is always there. Its page has the stores of Hearth's list, to install, and Steam, to turn on, in place of a page of Settings. A store that is installed or turned on has a row of its own.
 - The milestone gives in this order: the contract, with a store made for the tests; the list and the installation; starts and updates; saves; the web view, which can be built beside them.
 - **Its scenario** needs neither Epic nor an account: a store of the tests, installed from the signed list of the tests, whose server is in the harness. With a controller alone: an account signed in, a game installed, the download cut by a restart and resumed, a damaged piece refused, the game played with the network cut, updated, brought back, and its save found on a second console. One changed on both asks. The store then leaves the list and stays installed, is removed, and the game still starts.
-- **The program for Epic has its own tests**, in its repository, against a server that answers for Epic.
+- **The program for Epic has its own tests**, in its repository, against a server that answers for Epic. Those of the transfer cut it at each of its steps.
 - **An account is needed once, before a release of that program**, to try the real sign-in, one game that runs offline and one with saves at Epic. A free game is enough.
-- A file of tens of gigabytes that a power cut or a restart interrupts is downloaded again whole. If real games show it matters, the change belongs in Legendary, for everyone.
 - To prove: a download frozen for hours, whose addresses at Epic may have expired; Epic's page in the web view, with its checks against robots; games with an anti-cheat, whose Linux parts Proton does not hold.
 
 ## What would change it
