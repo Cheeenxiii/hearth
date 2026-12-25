@@ -150,14 +150,17 @@ const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
 const GAME_GEAR_ROM: &str = "several-consoles/Game Gear.gg";
 const MASTER_SYSTEM_ROM: &str = "several-consoles/Master System.sms";
+const HEAVY_GAME: &str = "machine-fit/heavy.cso";
+const REFUSED_GAME: &str = "machine-fit/refused.3ds";
 
 /// Folders of the payload that hold the games to import, and those of the import, two
-/// screens, two discs, several consoles and Windows game scenarios.
+/// screens, two discs, several consoles, machine fit and Windows game scenarios.
 const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_IMPORT: &str = "import";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
 const PAYLOAD_SEVERAL_CONSOLES: &str = "several-consoles";
+const PAYLOAD_MACHINE_FIT: &str = "machine-fit";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
@@ -225,6 +228,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
         Scenario::SeveralConsoles => &[GAMEPAD_BINARY, GAME_GEAR_ROM, MASTER_SYSTEM_ROM],
+        Scenario::MachineFit => &[GAMEPAD_BINARY, HEAVY_GAME, REFUSED_GAME],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -246,6 +250,7 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
         Scenario::SeveralConsoles => PAYLOAD_SEVERAL_CONSOLES,
+        Scenario::MachineFit => PAYLOAD_MACHINE_FIT,
         Scenario::WindowsGame => PAYLOAD_WINDOWS_INSTALLER,
         Scenario::Import => PAYLOAD_IMPORT,
         _ => PAYLOAD_GAMES,
@@ -391,6 +396,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
             let names = CONSOLES.map(|console| console.first_picture);
             format!("several-consoles {}", names.join(" "))
         }
+        Scenario::MachineFit => "machine-fit".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         Scenario::OnlineUpdate => "update --online --pictured".to_owned(),
@@ -1034,14 +1040,16 @@ pub fn credentials(
                 session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
             ),
         ]),
-        Scenario::Controller | Scenario::TwoDiscs | Scenario::SeveralConsoles => credentials
-            .extend([
-                Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
-                Credential::new(
-                    format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                    gamepad_unit(scenario, machine),
-                ),
-            ]),
+        Scenario::Controller
+        | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles
+        | Scenario::MachineFit => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+        ]),
         Scenario::Play
         | Scenario::TwoScreens
         | Scenario::RoundTrips
@@ -1196,7 +1204,8 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         Scenario::Controller
         | Scenario::Install
         | Scenario::TwoDiscs
-        | Scenario::SeveralConsoles => {
+        | Scenario::SeveralConsoles
+        | Scenario::MachineFit => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Wireless => {
@@ -1487,6 +1496,8 @@ mod tests {
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
             (Scenario::SeveralConsoles, GAME_GEAR_ROM),
             (Scenario::SeveralConsoles, MASTER_SYSTEM_ROM),
+            (Scenario::MachineFit, HEAVY_GAME),
+            (Scenario::MachineFit, REFUSED_GAME),
             (Scenario::WindowsGame, WINDOWS_INSTALLER),
         ] {
             assert!(payload_files(scenario).contains(&game));

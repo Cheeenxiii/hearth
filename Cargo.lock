@@ -1348,6 +1348,7 @@ dependencies = [
  "hearth-games",
  "hearth-test-pipewire",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
  "hearth-test-sega-8-bit",
  "inotify",
@@ -1741,6 +1742,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
 ]
+
+[[package]]
+name = "hearth-test-psp"
+version = "0.0.0"
 
 [[package]]
 name = "hearth-test-radios"
@@ -4008,6 +4013,7 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-networkmanager",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
  "hearth-test-sega-8-bit",
  "hearth-test-sysupdate",

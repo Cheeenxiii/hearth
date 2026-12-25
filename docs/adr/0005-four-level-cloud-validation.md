@@ -41,7 +41,7 @@ GitHub's merge queue would run the second stage on the exact result of the merge
 
 - **On every push:** levels 1 and 2 without the shell captures.
 - **Before the merge,** once a PR is no longer a draft, on its last commit: the shell captures, two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, InputPlumber killed during play, fifty trips between the game and home, installation, update.
-- **After the merge, on main:** ten minutes of play on one display and on two, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
+- **After the merge, on main:** ten minutes of play on one display and on two, a game played until its size fits the machine, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
 - **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
 
 A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario. Which PRs wait for the image, and what comes of a tested one, is decided in [0033](0033-main-is-the-unstable-line.md).

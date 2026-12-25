@@ -1,6 +1,6 @@
 //! `cargo xtask test-rom`: builds the test ROMs of `tests/roms/` with the `arm-none-eabi`
-//! toolchain, and writes the games whose programs are in Rust, and what the import finds
-//! beside a ROM: its cover, a package, and a damaged one.
+//! toolchain, and writes the games whose programs are in Rust, a game that the console refuses,
+//! and what the import finds beside a ROM: its cover, a package, and a damaged one.
 
 use std::fs;
 use std::io::{Cursor, Write};
@@ -49,6 +49,7 @@ pub fn run() -> Result<()> {
     build_two_screens(&sources.join("two-screens"), &build_dir)?;
     write_discs(&build_dir)?;
     write_sega_8_bit_games(&build_dir)?;
+    write_games_for_a_machine(&build_dir)?;
     let cover = build_dir.join("hearth-test.png");
     cover::write(&cover)?;
     println!("test cover: {}", cover.display());
@@ -107,6 +108,22 @@ fn write_sega_8_bit_games(build_dir: &Path) -> Result<()> {
         fs::write(&path, hearth_test_sega_8_bit::game(system))
             .with_context(|| format!("failed to write {}", path.display()))?;
         println!("test ROM: {}", path.display());
+    }
+    Ok(())
+}
+
+/// Writes the PSP game that costs the GPU far more while a button is held, and a file that is a
+/// Nintendo 3DS game to the import, which reads no further than its header.
+fn write_games_for_a_machine(build_dir: &Path) -> Result<()> {
+    const MEDIA_UNIT: usize = 0x200;
+    let mut other = vec![0; 2 * MEDIA_UNIT];
+    other[0x100..0x104].copy_from_slice(b"NCCH");
+    other[0x18f] = 1 << 2; // not encrypted
+    let heavy = hearth_test_psp::game(Some(&hearth_test_psp::HEAVY));
+    for (name, game) in [("heavy.cso", heavy), ("refused.3ds", other)] {
+        let path = build_dir.join(name);
+        fs::write(&path, game).with_context(|| format!("failed to write {}", path.display()))?;
+        println!("test game: {}", path.display());
     }
     Ok(())
 }

@@ -545,7 +545,10 @@ impl<R: Fn(Input)> Supervisor<R> {
         let slow = speed == Speed::Slow;
         let library = Arc::clone(&self.library);
         match blocking::unblock(move || library.set_slow(&game, slow)).await {
-            Ok(()) => (self.report)(Input::Slow { game, slow }),
+            Ok(()) => {
+                info!(%game, slow, "whether the console keeps up is recorded");
+                (self.report)(Input::Slow { game, slow });
+            }
             Err(error) => error!(%error, "cannot record whether the console keeps up"),
         }
     }
