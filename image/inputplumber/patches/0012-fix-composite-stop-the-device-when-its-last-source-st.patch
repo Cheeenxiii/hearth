@@ -1,0 +1,25 @@
+fix(composite): stop the device when its last source stops by itself
+
+When a controller is unplugged, its source task fails to read and udev
+reports the removal, in either order. If the failed read comes first,
+the composite device forgets the source and has the manager do the same,
+which then ignores the removal. Only a removal made the composite device
+check whether any source remains, so it stayed forever, with its virtual
+gamepad and no source.
+
+Check it after a source stopped too.
+
+diff --git a/src/input/composite_device/mod.rs b/src/input/composite_device/mod.rs
+index 39b4643..f80dbc4 100644
+--- a/src/input/composite_device/mod.rs
++++ b/src/input/composite_device/mod.rs
+@@ -416,6 +416,9 @@ impl CompositeDevice {
+                     }
+                     CompositeCommand::SourceDeviceStopped(device) => {
+                         log::debug!("Detected source device stopped: {}", device.path());
++                        // The manager forgets a stopped source, so the udev removal that
++                        // follows never gets here.
++                        devices_removed = true;
+                         if let Err(e) = self.on_source_device_removed(device).await {
+                             log::error!("Failed to remove source device: {:?}", e);
+                         }

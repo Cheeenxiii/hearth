@@ -28,6 +28,10 @@ use crate::recording::Recording;
 /// Made by systemd in the boot that carried out a factory reset.
 const RESET_COMPLETE: &str = "/run/systemd/factory-reset-complete";
 
+/// Times the gamepad is unplugged: InputPlumber hears of it from the device and from udev, in
+/// either order.
+const UNPLUGS: u32 = 10;
+
 #[derive(Parser)]
 struct Args {
     /// The machine has a controller of its own.
@@ -103,7 +107,7 @@ enum Mode {
     /// plays the first game, then the second, then the first again.
     Profiles { recording: PathBuf },
     /// Starts the first game, kills InputPlumber during play, plays on once it is
-    /// back, and goes to home and back.
+    /// back, unplugs the gamepad and plugs it in several times, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
 }
 
@@ -251,6 +255,9 @@ fn main() -> Result<()> {
             driver.replay(&recording)?;
             driver.kill_input_plumber()?;
             driver.replay(&recording)?;
+            for _ in 0..UNPLUGS {
+                driver.unplug_during_play()?;
+            }
             driver.round_trip()?;
         }
     }

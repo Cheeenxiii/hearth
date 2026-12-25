@@ -313,7 +313,8 @@ pub enum Scenario {
     /// must have its own save, play time and last play date of the game.
     Profiles,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
-    /// comes back with the gamepad, and the player plays on and goes to home and back.
+    /// comes back with the gamepad, and the player plays on. The game then waits each time the
+    /// gamepad is unplugged, and goes on once it is back; last, a trip to home and back.
     InputPlumberKilled,
 }
 

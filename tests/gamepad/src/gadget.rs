@@ -12,12 +12,13 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     os::unix::fs::symlink,
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use rustix::io::Errno;
 use rustix::mount::{MountFlags, mount};
 
 use crate::xpad::REPORT_LEN;
@@ -98,13 +99,12 @@ fn string_table() -> Vec<u8> {
 
 pub struct Gadget {
     /// Kept open: closing it removes the function, and the controller with it.
-    _control: File,
+    control: File,
     input: File,
 }
 
 impl Gadget {
-    /// Creates the gadget, binds it to the dummy device controller and waits until
-    /// the host has configured it.
+    /// Creates the gadget and plugs it in.
     pub fn connect() -> Result<Self> {
         let gadget = Path::new(GADGETS).join(NAME);
         create_dir(&gadget)?;
@@ -138,21 +138,32 @@ impl Gadget {
             .write_all(&string_table())
             .context("writing the strings")?;
 
-        write(&gadget.join("UDC"), &device_controller()?)?;
-        wait_enabled(&mut control)?;
-
         let input = open(&functionfs.join("ep1"), OpenOptions::new().write(true))?;
-        let mut output = open(&functionfs.join("ep2"), OpenOptions::new().read(true))?;
-        // The driver writes LED and rumble commands; reading them keeps its
-        // output queue moving.
+        let mut gadget = Self { control, input };
+        gadget.plug_in()?;
+        Ok(gadget)
+    }
+
+    /// Binds the gadget to the dummy device controller and waits until the host has
+    /// configured it.
+    pub fn plug_in(&mut self) -> Result<()> {
+        write(&bound_controller(), &device_controller()?)?;
+        wait_enabled(&mut self.control)?;
+        let mut output = open(
+            &Path::new(FUNCTIONFS).join("ep2"),
+            OpenOptions::new().read(true),
+        )?;
+        // The driver writes LED and rumble commands; reading them keeps its output queue
+        // moving. The read fails when the gadget is unplugged.
         thread::spawn(move || {
             let mut command = [0; 64];
             while output.read(&mut command).is_ok() {}
         });
-        Ok(Self {
-            _control: control,
-            input,
-        })
+        Ok(())
+    }
+
+    pub fn unplug(&mut self) -> Result<()> {
+        write(&bound_controller(), "\n")
     }
 
     /// Waits until the guest's driver has made an evdev node for the controller.
@@ -186,6 +197,11 @@ impl Gadget {
     }
 }
 
+/// The attribute that names the device controller the gadget is bound to.
+fn bound_controller() -> PathBuf {
+    Path::new(GADGETS).join(NAME).join("UDC")
+}
+
 /// The dummy device controller, the only one in the guest.
 fn device_controller() -> Result<String> {
     let mut names = fs::read_dir(DEVICE_CONTROLLERS)
@@ -202,9 +218,11 @@ fn device_controller() -> Result<String> {
 fn wait_enabled(control: &mut File) -> Result<()> {
     let mut events = [0; EVENT_LEN * 4];
     loop {
-        let len = control
-            .read(&mut events)
-            .context("reading FunctionFS events")?;
+        let len = match control.read(&mut events) {
+            // Unplugging it cancelled a request of the driver, which the first read tells.
+            Err(err) if Errno::from_io_error(&err) == Some(Errno::IDRM) => continue,
+            len => len.context("reading FunctionFS events")?,
+        };
         if len == 0 {
             bail!("FunctionFS closed before the host configured the gadget");
         }
