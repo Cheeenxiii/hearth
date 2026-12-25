@@ -81,6 +81,25 @@ the touch screen, so a touch never reaches the other screen.
   game's while it is away. Its speed grows with the square of the push, up to
   1.2 heights of the screen per second. The speed and the 3 s are chosen, not
   measured (unverified with players).
+- **Whose the stick is** (to build where marked). The game comes first: what moves
+  the stylus is the game's own control only while the stylus is out.
+  - *A console without a right stick*, such as the Nintendo DS: the stick is the
+    stylus's, always.
+  - *A console with one*, the C-stick of the New Nintendo 3DS: the stick is the
+    game's in every game, as nothing Hearth reads says which games use it. The
+    stylus borrows it. To build: a click of the right stick takes the stylus out
+    or puts it away, at once. Without that, a stick pushed right after a touch
+    keeps the stylus out, and the game waits for it. To build too: the player can
+    give the stick to the stylus for one game, on the page of its buttons
+    ([ADR 0034](../docs/adr/0034-button-layouts-of-games.md)).
+  - *A machine without sticks* (to build): the stylus's button takes it out, the
+    D-pad moves it while it is out, and L2 puts it away.
+  - *A trackpad* (to build, unverified that its events reach the game host): where
+    the controller has one, a finger on it moves the stylus and its click touches,
+    and the stick stays the game's.
+  - *A gyroscope* does not move the stylus: games of these consoles read one
+    themselves.
+  - A finger on a touch screen always comes before the stylus.
 - **Mark**: a white ring with a dark edge, filled while it touches, drawn over
   the picture of the touch screen by the engine.
 
