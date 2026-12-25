@@ -64,7 +64,7 @@ A two-screen game alone on one output is shown side by side, as [`hearth-game-v1
 
 ## Swap screens
 
-To build, with "Companion screen" ([ADR 0047](../adr/0047-a-phone-as-second-screen.md#swapping-the-two-screens)). The quick access row "Swap screens" shows while a two-screen game is open. A makes its two screens trade places at once, on two outputs as on one, and the menu stays open. The game is not paused. The choice is remembered for each game, once for two outputs and once, with the layout, for one.
+To build, with "Companion screen" ([ADR 0047](../adr/0047-a-phone-as-second-screen.md#swapping-the-two-screens)). The quick access row "Swap screens" shows while a two-screen game is in front. A makes its two screens trade places at once, on two outputs as on one, and the menu stays open. The game is not paused. The choice is remembered for each game, once for two outputs and once, with the layout, for one.
 
 ## Arrangement
 
