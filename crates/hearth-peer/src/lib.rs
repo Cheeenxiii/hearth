@@ -4,13 +4,27 @@
 
 mod address;
 mod devices;
+mod dial;
+mod discovery;
+mod games;
+mod hub;
 mod key;
+mod meeting;
 mod message;
 mod node;
 mod pairing;
+mod serve;
+mod session;
 mod shared;
 mod store;
+mod transfer;
 mod transport;
+mod wire;
+
+#[cfg(test)]
+extern crate self as hearth_peer;
+#[cfg(test)]
+mod tests;
 
 pub use devices::{
     Changes, Device, DeviceKind, DeviceList, ListError, MAX_DEVICE_NAME, MAX_ENTRIES, Statement,

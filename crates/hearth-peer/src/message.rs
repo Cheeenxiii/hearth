@@ -7,6 +7,7 @@
 //! unknown request is answered by [`Answer::Unsupported`].
 
 use hearth_save::Digest;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::devices::Statements;
@@ -24,6 +25,9 @@ pub const ANSWER_LIMIT: usize = 32 << 20;
 
 /// Bytes of what [`Request::Ask`] carries at most, each way.
 pub const ASK_LIMIT: usize = 64 << 10;
+
+/// Bytes of the name of a service at most.
+pub(crate) const SERVICE_LIMIT: usize = 128;
 
 /// Bytes of a cover at most.
 pub const COVER_LIMIT: u64 = 16 << 20;
@@ -62,8 +66,17 @@ pub enum Request {
         service: String,
         body: String,
     },
-    #[serde(other)]
-    Unknown,
+}
+
+impl Request {
+    /// Reads a request; `None` for one that this version does not know, or whose content a
+    /// newer one changed.
+    pub(crate) fn read(text: &[u8]) -> serde_json::Result<Option<Self>> {
+        // `serde(other)` only stands for names without a content.
+        serde_json::from_slice(text)
+            .map(Some)
+            .or_else(|_| serde_json::from_slice(text).map(|IgnoredAny| None))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -94,4 +107,25 @@ pub enum Answer {
     Unsupported,
     /// It failed here, whatever was asked.
     Failed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_of_a_newer_version_is_told_from_noise() -> serde_json::Result<()> {
+        assert_eq!(Request::read(b"\"overview\"")?, Some(Request::Overview));
+        for newer in [
+            &b"\"later\""[..],
+            b"{\"later\":{\"a\":[1,2]}}",
+            b"{\"offer\":{\"later\":1}}",
+        ] {
+            assert_eq!(Request::read(newer)?, None);
+        }
+        for noise in [&b""[..], b"{", b"\"overview", b"\xff"] {
+            assert!(Request::read(noise).is_err());
+        }
+        Ok(())
+    }
 }

@@ -55,7 +55,7 @@ impl Introduction {
 
 /// The random value of one end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Random(Digest);
+pub struct Random(pub(crate) Digest);
 
 impl Random {
     pub fn generate() -> Result<Self, KeyError> {

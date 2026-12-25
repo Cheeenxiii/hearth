@@ -157,6 +157,22 @@ impl Connection {
         self.connection.close_reason().is_some()
     }
 
+    /// Waits until what was sent has arrived. An end that is said while the network is full of
+    /// other data is not sent, and the other device would wait for it until its patience ends.
+    pub(crate) async fn drain(&self) {
+        if let Ok((mut last, _)) = self.connection.open_bi().await
+            && last.finish().is_ok()
+        {
+            let _is_received = last.stopped().await;
+        }
+    }
+
+    /// Whether the other end closed it because it pairs with no device now.
+    pub(crate) fn is_refused(&self) -> bool {
+        let reason = self.connection.close_reason();
+        reason.is_some_and(|reason| matches!(reason.into(), TransportError::Refused))
+    }
+
     pub(crate) fn streams(&self) -> &quinn::Connection {
         &self.connection
     }
@@ -254,11 +270,15 @@ impl Transport {
         self.admitted(arrival.0.await?)
     }
 
-    /// Ends every connection and stops listening.
+    /// Ends every connection and stops listening, and waits until the others were told.
     pub async fn close(&self) {
+        self.hang_up();
+        self.endpoint.wait_idle().await;
+    }
+
+    pub(crate) fn hang_up(&self) {
         self.endpoint
             .close(VarInt::from_u32(Closing::Done as u32), b"");
-        self.endpoint.wait_idle().await;
     }
 
     fn admitted(&self, connection: quinn::Connection) -> Result<Connection, TransportError> {

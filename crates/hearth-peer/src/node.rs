@@ -9,12 +9,15 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::devices::DeviceKind;
+use crate::discovery::Discovery;
+use crate::hub::{Hub, Role};
 use crate::key::{PublicKey, SecretKey};
-use crate::message::{Answer, Request};
+use crate::message::{ASK_LIMIT, Answer, Request, SERVICE_LIMIT};
 use crate::pairing::{Digits, Introduction};
 use crate::shared::GameKey;
 use crate::store::Store;
 use crate::transport::{Guests, Transport, TransportError};
+use crate::{dial, session, wire};
 
 pub struct NodeSettings {
     /// The key by which this device proves itself on the network.
@@ -44,7 +47,7 @@ pub trait Services: Send + Sync + 'static {
 
 /// Names a [`Candidate`], as long as the player adds a device.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
-pub struct CandidateId(PublicKey);
+pub struct CandidateId(pub(crate) PublicKey);
 
 /// A device that is also adding one.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -71,7 +74,7 @@ pub enum PairingFailure {
 }
 
 /// A part of what a device keeps of its home.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Part {
     Devices,
@@ -168,79 +171,193 @@ pub enum RequestError {
     Lost,
     #[error("the device answered nothing that this one understands")]
     Misunderstood,
+    /// Files come with the save or the game that they belong to.
+    #[error("not a request to send alone")]
+    NotAlone,
     #[error("what the device gave cannot be kept: {0}")]
     NotKept(String),
 }
 
-/// A device of the home on the network. Cheap to clone; everything runs on tokio.
+/// A device of the home on the network. Cheap to clone; everything runs on tokio, and ends when
+/// the last clone is dropped.
 #[derive(Clone)]
-pub struct Node {
-    transport: Transport,
+pub struct Node(Arc<Running>);
+
+struct Running {
+    hub: Arc<Hub>,
     port: u16,
 }
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.hub.routes.stop_discovery();
+        self.hub.end();
+        self.hub.transport.hang_up();
+    }
+}
+
 impl Node {
+    /// Opens the network, and speaks to the devices that `store` says are of the home.
     pub async fn start(
         settings: NodeSettings,
-        _store: Arc<dyn Store>,
-        _services: Arc<dyn Services>,
+        store: Arc<dyn Store>,
+        services: Arc<dyn Services>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), TransportError> {
         let guests = Arc::new(Guests::default());
-        let transport = Transport::open_at(&settings.transport, guests, settings.address)?;
+        let own_transport = settings.transport.public();
+        let transport = Transport::open_at(&settings.transport, guests.clone(), settings.address)?;
         let port = transport.port()?;
-        let (_, events) = mpsc::unbounded_channel();
-        Ok((Self { transport, port }, events))
+        let (sender, events) = mpsc::unbounded_channel();
+        let hub = Arc::new(Hub::new(
+            settings.introduction,
+            (transport, own_transport, guests),
+            store,
+            services,
+            sender,
+        ));
+        let node = Self(Arc::new(Running {
+            hub: hub.clone(),
+            port,
+        }));
+        hub.refresh().await;
+        if settings.is_announced {
+            match Discovery::start(port, &own_transport) {
+                Ok((discovery, sightings)) => {
+                    hub.routes.set_discovery(discovery);
+                    hub.spawn(dial::watch(hub.clone(), sightings));
+                }
+                // The addresses that are known still lead to the others.
+                Err(error) => tracing::warn!(%error, "cannot look for devices on the network"),
+            }
+        }
+        hub.spawn(dial::welcome(hub.clone()));
+        hub.spawn(dial::dial(hub.clone()));
+        Ok((node, events))
     }
 
     /// The port on which it listens.
     pub fn port(&self) -> u16 {
-        self.port
+        self.0.port
     }
 
     /// The list of devices of the store changed on this device: who may connect follows at
     /// once.
-    pub fn devices_changed(&self) {}
-
-    /// Replaces the friends' consoles that may connect.
-    pub fn set_friends(&self, _friends: Vec<Friend>) {}
-
-    /// Something else changed in the store: those connected are told.
-    pub fn changed(&self) {}
-
-    /// The player adds a device: this one looks for those that do too, and shows itself.
-    pub fn open_pairing(&self) {}
-
-    pub fn close_pairing(&self) {}
-
-    /// The player chose a device of [`Event::Candidates`].
-    pub fn pair(&self, _with: CandidateId) {}
-
-    /// The player typed an address.
-    pub fn pair_at(&self, _address: SocketAddr) {}
-
-    /// The player compared the digits of [`Event::Compare`].
-    pub fn answer_pairing(&self, _digits_are_the_same: bool) {}
-
-    /// Brings a game from whichever device has this version, now or when one appears.
-    pub fn fetch(&self, _game: GameKey) {}
-
-    /// Stops bringing it. What was received stays, unless `forget`.
-    pub fn stop_fetching(&self, _game: &GameKey, _forget: bool) {}
-
-    /// While true, games wait and saves go on: a game that uses the network is in front.
-    pub fn hold_games(&self, _held: bool) {}
-
-    /// One request to a device that is connected.
-    pub async fn request(
-        &self,
-        _device: &PublicKey,
-        _request: Request,
-    ) -> Result<Answer, RequestError> {
-        Err(RequestError::Offline)
+    pub fn devices_changed(&self) {
+        let hub = self.0.hub.clone();
+        self.0.hub.spawn(async move {
+            hub.refresh().await;
+            for session in hub.sessions() {
+                session.look_again();
+                session.tell_changed(Some(Part::Devices));
+            }
+        });
     }
 
-    /// Leaves the network, and returns once nothing reads or writes the store any more.
+    /// Replaces the friends' consoles that may connect.
+    pub fn set_friends(&self, friends: Vec<Friend>) {
+        self.0.hub.set_friends(friends);
+    }
+
+    /// Something else changed in the store: those connected are told.
+    pub fn changed(&self) {
+        for session in self.0.hub.sessions() {
+            // A player who was added here makes saves of the others wanted.
+            session.look_again();
+            session.tell_changed(None);
+        }
+    }
+
+    /// The player adds a device: this one looks for those that do too, and shows itself.
+    pub fn open_pairing(&self) {
+        self.0.hub.meeting.open(&self.0.hub);
+    }
+
+    /// Ends the pairing under way too. No event follows here.
+    pub fn close_pairing(&self) {
+        self.0.hub.meeting.close(&self.0.hub);
+    }
+
+    /// The player chose a device of [`Event::Candidates`]. It is ignored while another is being
+    /// paired.
+    pub fn pair(&self, with: CandidateId) {
+        self.0.hub.meeting.pair(&self.0.hub, with);
+    }
+
+    /// The player typed the address of a device, for a network where none finds the others:
+    /// one to pair with while pairing is open, and otherwise one of the home.
+    pub fn pair_at(&self, address: SocketAddr) {
+        let hub = &self.0.hub;
+        if hub.meeting.is_open() {
+            hub.meeting.pair_at(hub, address);
+        } else {
+            hub.routes.try_at(address);
+        }
+    }
+
+    /// The player compared the digits of [`Event::Compare`].
+    pub fn answer_pairing(&self, digits_are_the_same: bool) {
+        self.0.hub.meeting.answer(digits_are_the_same);
+    }
+
+    /// Brings a game from whichever device has this version, now or when one appears. The node
+    /// forgets it when it stops: its user asks again at the next start.
+    pub fn fetch(&self, game: GameKey) {
+        self.0.hub.jobs.fetch(&self.0.hub, game, None);
+    }
+
+    /// Stops bringing it. What was received stays, unless `forget`.
+    pub fn stop_fetching(&self, game: &GameKey, forget: bool) {
+        self.0.hub.jobs.stop(&self.0.hub, game, forget);
+    }
+
+    /// While true, games wait and saves go on: a game that uses the network is in front. Those
+    /// that others fetch from here wait too.
+    pub fn hold_games(&self, held: bool) {
+        let hub = &self.0.hub;
+        hub.jobs.hold(held);
+        if !held {
+            // They try again once they are told of something.
+            for session in hub.sessions() {
+                session.tell_changed(None);
+            }
+        }
+    }
+
+    /// One request to a device that is connected. A cover goes to the store, and the answer
+    /// only says its size. A friend may get the files of a game once it is sent to it.
+    pub async fn request(
+        &self,
+        device: &PublicKey,
+        request: Request,
+    ) -> Result<Answer, RequestError> {
+        let hub = &self.0.hub;
+        let session = hub.session_with(device).ok_or(RequestError::Offline)?;
+        match request {
+            Request::File { .. } => Err(RequestError::NotAlone),
+            Request::Cover { game, size } => session::fetch_cover(hub, &session, game, size).await,
+            request => {
+                match &request {
+                    Request::Ask { service, body }
+                        if service.len() > SERVICE_LIMIT || body.len() > ASK_LIMIT =>
+                    {
+                        return Err(RequestError::TooLarge);
+                    }
+                    Request::TakeGame(game) if session.peer.role == Role::Friend => {
+                        hub.offer_to_friend(*device, game.clone());
+                    }
+                    _ => {}
+                }
+                Ok(wire::ask(&session.connection, &request).await?.0)
+            }
+        }
+    }
+
+    /// Leaves the network, and returns once nothing reads or writes the store any more. The port
+    /// is free a moment after the last clone is dropped.
     pub async fn stop(&self) {
-        self.transport.close().await;
+        let hub = &self.0.hub;
+        hub.routes.stop_discovery();
+        hub.end();
+        hub.leave().await;
     }
 }
