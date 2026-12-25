@@ -1280,6 +1280,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-achievements"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "hearth-compositor"
 version = "0.0.0"
 dependencies = [
