@@ -45,7 +45,10 @@ struct Pipeline {
 
 impl GpuEncoder {
     pub fn new(settings: &Settings, gpu: &Gpu) -> Result<Self> {
-        let encoding = gpu.encodes(settings.codec).ok_or(Error::NotOnGpu)?;
+        let encoding = gpu.encodes(settings.codec);
+        let encoding = encoding
+            .filter(|_| settings.rate > 0)
+            .ok_or(Error::NotOnGpu)?;
         let (width, height) = settings.size;
         if width > encoding.largest.0 || height > encoding.largest.1 {
             return Err(Error::Size(width, height));
