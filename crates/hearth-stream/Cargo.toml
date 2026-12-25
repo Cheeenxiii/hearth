@@ -1,0 +1,17 @@
+[package]
+name = "hearth-stream"
+description = "The session between a console and a screen that shows its game: picture, sound and controllers over WebRTC."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
+rustix = { version = "1", features = ["event", "net"] }
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true
