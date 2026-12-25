@@ -39,5 +39,7 @@ DialogTemplate {
         metrics: root.metrics
         labels: [Strings.cancel, root.confirmation]
         focusIndex: root.active ? root.focusIndex : -1
+        takesTouch: root.takesTouch && root.active
+        onTapped: (index, finger) => root.shell.touchTapped(finger, Shell.DialogButtons, index)
     }
 }

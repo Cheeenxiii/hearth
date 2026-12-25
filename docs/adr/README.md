@@ -37,7 +37,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041, 0051, 0054 and 0055 |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted, amended by 0048 and 0056 |
 | [0033](0033-main-is-the-unstable-line.md) | Main is the unstable line, and only tested snapshots of it are published | accepted, amended, also by 0060 |
-| [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted, amended by 0041, 0044 and 0070 |
+| [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted, amended by 0041, 0044, 0070 and 0071 |
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041, 0042 and 0056, extended by 0058 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted, amended, also by 0049 and 0052 |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 and 0054, amended by 0055 |
@@ -70,3 +70,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0065](0065-gog-and-itch-io.md) | GOG and itch.io, two more stores of the same kind | proposed |
 | [0066](0066-games-of-a-computer.md) | The games of a computer are played by an engine of Hearth | accepted, partly built |
 | [0070](0070-one-home-of-paired-devices.md) | One home of paired devices, and one keeper for each thing they share | accepted, not built |
+| [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |

@@ -6,7 +6,7 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_seat::Capability;
 use wayland_client::protocol::wl_surface::WlSurface;
 
-use crate::client::{Client, Role, TouchEvent, WindowSpec};
+use crate::client::{Client, Role, ShellEvent, TouchEvent, WindowSpec};
 use crate::expected::{Orientation, Rect};
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -86,6 +86,42 @@ fn the_seat_has_touch_while_there_is_a_touch_screen() -> anyhow::Result<()> {
             "the seat has {capabilities:?} after `{command}`"
         );
     }
+    Ok(())
+}
+
+/// What the shell was told of the touch screen of the primary output, since
+/// it bound.
+fn primary_touch(shell: &mut Client) -> anyhow::Result<Vec<bool>> {
+    shell.roundtrip()?;
+    let events = shell.state.shell_events.iter();
+    Ok(events
+        .filter_map(|event| match event {
+            ShellEvent::PrimaryTouch { present } => Some(*present),
+            _ => None,
+        })
+        .collect())
+}
+
+#[test]
+fn the_shell_is_told_whether_the_primary_output_has_a_touch_screen() -> anyhow::Result<()> {
+    let compositor = Compositor::start(&[&format!("{PANEL}:800x1280:left-side-up")])?;
+    compositor.wait_first_frame(PANEL)?;
+    let mut shell = start_shell(&compositor)?;
+    ensure!(primary_touch(&mut shell)? == [false]);
+    compositor.control_ok(&format!("touchscreen {PANEL}"))?;
+    ensure!(primary_touch(&mut shell)? == [false, true]);
+
+    // The external display becomes the primary one.
+    compositor.control_ok(&format!("connect {OUTPUT}:1920x1080"))?;
+    ensure!(primary_touch(&mut shell)? == [false, true, false]);
+    compositor.control_ok(&format!("disconnect {OUTPUT}"))?;
+    ensure!(primary_touch(&mut shell)? == [false, true, false, true]);
+    drop(shell);
+
+    let mut shell = start_shell(&compositor)?;
+    ensure!(primary_touch(&mut shell)? == [true], "on bind");
+    compositor.control_ok(&format!("no-touchscreen {PANEL}"))?;
+    ensure!(primary_touch(&mut shell)? == [true, false]);
     Ok(())
 }
 

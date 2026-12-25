@@ -60,6 +60,8 @@ QtObject {
     readonly property real avatarIcon: 0.75
     readonly property real profileAvatar: 360 * unit
     readonly property real rowHeight: 80 * unit
+    readonly property real touchTarget: 80 * unit
+    readonly property int touchSlop: Math.round(24 * unit)
     readonly property real rowPadding: 28 * unit
     readonly property real iconSize: 48 * unit
     readonly property real glyphSize: 48 * unit
