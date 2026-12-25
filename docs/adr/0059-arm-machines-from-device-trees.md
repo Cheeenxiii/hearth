@@ -17,7 +17,7 @@ It writes two files, kept in the repository:
 
 **A machine of the list is "expected to start", never "supported"**, until someone tries it. A driver that exists may not work.
 
-**What stays by hand is how the machine starts.** One with UEFI, or with a U-Boot in its own memory, needs nothing from Hearth but, for the first, its device tree. The others need a boot loader, as in [0057](0057-how-a-chromebook-starts.md).
+**What stays by hand is how the machine starts.** One with UEFI, or with a U-Boot in its own memory, needs nothing from Hearth but, for the first, its device tree. The others need a boot loader, as in [0082](0082-how-a-chromebook-starts.md).
 
 **The firmware of every GPU is in the image**: 7 MB for Qualcomm's, out of 593, and the package that holds that of Mali's, 49 MB, all before compression. The initrd holds only what the modules declare. `msm` declares nothing, and loads its firmware when a program first opens the GPU, by when `/usr` is there.
 
