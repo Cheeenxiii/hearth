@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
-    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
+    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library, Place,
 };
 use tracing::{error, info, warn};
 
@@ -48,7 +48,11 @@ pub enum Command {
         drive: DriveId,
         found: Arc<Found>,
         games: Vec<usize>,
+        /// Where they go.
+        place: Place,
     },
+    /// The drive that the import copies to went.
+    PlaceGone,
     /// Stops the import.
     Stop,
     /// Removes a game that has no unit from the console.
@@ -71,8 +75,8 @@ pub enum Report {
         scan: ScanId,
         found: Option<Arc<Found>>,
     },
-    /// Bytes free on the console's storage.
-    FreeSpace(u64),
+    /// Bytes free in each place for games that is connected.
+    FreeSpace(Vec<(Place, u64)>),
     /// The import copies its `index`th game (from 0).
     Copying {
         index: usize,
@@ -212,7 +216,13 @@ where
                 drive,
                 found,
                 games,
-            } => self.import(drive, found, games),
+                place,
+            } => self.import(drive, found, games, place),
+            Command::PlaceGone => {
+                if let Some((_, import)) = &self.import {
+                    import.drive_removed();
+                }
+            }
             Command::Stop => {
                 if let Some((_, import)) = &self.import {
                     import.stop();
@@ -301,7 +311,7 @@ where
         }
     }
 
-    fn import(&mut self, drive: DriveId, found: Arc<Found>, games: Vec<usize>) {
+    fn import(&mut self, drive: DriveId, found: Arc<Found>, games: Vec<usize>, place: Place) {
         let interrupt = Arc::new(Interrupt::new());
         // The drive may have gone since the state asked.
         if !self.scans.contains_key(&drive) {
@@ -322,7 +332,7 @@ where
                 .filter_map(|game| found.contents.games.get(game).cloned())
                 .collect();
             let mut throttle = Throttle::default();
-            let finished = library.import(&candidates, &interrupt, |event| {
+            let finished = library.import(&candidates, place, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
                     ImportEvent::Progress {
@@ -359,10 +369,22 @@ where
 }
 
 fn report_free_space(library: &Library, report: &impl Fn(Input)) {
-    match library.free_space() {
-        Ok(bytes) => report(Input::Import(Report::FreeSpace(bytes))),
-        Err(error) => error!(%error, "cannot read the free space of the console's storage"),
-    }
+    let drives = library.drives().unwrap_or_else(|error| {
+        error!(%error, "cannot list the drives for games");
+        Vec::new()
+    });
+    let places = drives.into_iter().map(|drive| Place::Drive(drive.id));
+    let free = std::iter::once(Place::Console)
+        .chain(places)
+        .filter_map(|place| match library.free_space(place) {
+            Ok(free) => Some((place, free?)),
+            Err(error) => {
+                error!(?place, %error, "cannot read the free space for games");
+                None
+            }
+        })
+        .collect();
+    report(Input::Import(Report::FreeSpace(free)));
 }
 
 #[cfg(test)]
@@ -421,7 +443,7 @@ pub(crate) mod tests {
                 fs::write(path, game.title)?;
             }
             if on_console {
-                library.import(&scan()?.games, &Interrupt::new(), |_| {});
+                library.import(&scan()?.games, Place::Console, &Interrupt::new(), |_| {});
             }
         }
         Ok(Arc::new(Found {
@@ -534,6 +556,7 @@ pub(crate) mod tests {
                         }),
                     },
                     games: vec![1],
+                    place: Place::Console,
                 }),
             ],
         )?;
@@ -569,7 +592,9 @@ pub(crate) mod tests {
         fs::write(drive[0].join("Game.gba"), "game")?;
         let scanned = library.scan(&drive, &[SystemId::Gba], &Interrupt::new(), |_| {})?;
         let games = scanned.ok_or("the scan was interrupted")?.games;
-        let imported = library.import(&games, &Interrupt::new(), |_| {}).imported;
+        let imported = library
+            .import(&games, Place::Console, &Interrupt::new(), |_| {})
+            .imported;
         let [game] = imported[..] else {
             return Err(format!("{imported:?}").into());
         };
@@ -598,6 +623,7 @@ pub(crate) mod tests {
             drive: DriveId(1),
             found,
             games: vec![0],
+            place: Place::Console,
         }) as Box<dyn FnOnce(&[Report]) -> Command>;
         let reports = run(&Arc::new(library), &Finds::default(), [import])?;
         let Some(Report::Finished(finished)) = reports.last() else {

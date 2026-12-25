@@ -24,6 +24,9 @@ pub(crate) const SIDE_LIMIT: u32 = 4096;
 /// scan, which can take a few bytes of the file; progressive encoders write about ten.
 const SCAN_LIMIT: usize = 100;
 
+/// The extension of a cover that is being copied, in place of that of its format.
+pub(crate) const PARTIAL_COVER: &str = "partial";
+
 /// Image formats of covers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArtFormat {
@@ -38,6 +41,11 @@ impl ArtFormat {
             "jpg" | "jpeg" => Some(Self::Jpeg),
             _ => None,
         }
+    }
+
+    /// The format of the cover at `path`, by its name.
+    pub(crate) fn of_path(path: &Path) -> Option<Self> {
+        Self::of_name(path.file_name()?.to_str()?)
     }
 
     /// The format stored under `extension` by [`ArtFormat::extension`].

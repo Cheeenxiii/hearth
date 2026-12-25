@@ -146,6 +146,9 @@ jobs:
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
       - name: Run the checks
         run: |
+          # Closing a native game waits for all that is pending on the storage (issue 378), and
+          # the checks time the engine, not what the steps before left for the disk of the runner.
+          sync
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           # Stands for /var/lib/hearth, which game units see empty but for their own files.

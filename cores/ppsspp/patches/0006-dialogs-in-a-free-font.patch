@@ -6,7 +6,7 @@ that replaced the files it names, which the tool learns to read. The tool also
 gave a random size to the letters that the font does not have.
 
 diff --git a/ext/native/tools/atlastool.cpp b/ext/native/tools/atlastool.cpp
-index bbc0396..e039f52 100644
+index 3c3403ac..68ea31b0 100644
 --- a/ext/native/tools/atlastool.cpp
 +++ b/ext/native/tools/atlastool.cpp
 @@ -18,6 +18,7 @@
@@ -17,19 +17,19 @@ index bbc0396..e039f52 100644
  #include <cstdio>
  #include <assert.h>
  #include <cstring>
-@@ -43,6 +44,11 @@
- #include "Common/Data/Format/ZIMSave.h"
+@@ -44,6 +45,11 @@
  #include "kanjifilter.h"
+ #include "Common/System/System.h"
  
 +#define NANOSVG_IMPLEMENTATION
 +#define NANOSVGRAST_IMPLEMENTATION
 +#include "ext/nanosvg/src/nanosvg.h"
 +#include "ext/nanosvg/src/nanosvgrast.h"
 +
+ bool System_GetPropertyBool(SystemProperty prop) { return false; }
  
  constexpr int supersample = 16;
- constexpr int distmult = 64 * 3;  // this is "one pixel in the final version equals 64 difference". reduce this number to increase the "blur" radius, increase it to make things "sharper"
-@@ -64,6 +70,7 @@ using namespace std;
+@@ -66,6 +72,7 @@ using namespace std;
  struct ImageDesc {
  	std::string name;
  	std::string fileName;
@@ -37,7 +37,7 @@ index bbc0396..e039f52 100644
  	int result_index;
  };
  
-@@ -228,7 +235,7 @@ void RasterizeFonts(const FontReferenceList &fontRefs, vector<CharRange> &ranges
+@@ -230,7 +237,7 @@ void RasterizeFonts(const FontReferenceList &fontRefs, vector<CharRange> &ranges
  			if (!foundMatch || filtered || 0 != FT_Load_Char(font, kar, FT_LOAD_RENDER | FT_LOAD_MONOCHROME)) {
  				Image img;
  				img.resize(1, 1);
@@ -46,7 +46,7 @@ index bbc0396..e039f52 100644
  
  				dat.id = global_id++;
  
-@@ -467,7 +474,9 @@ void GetLocales(const char *locales, std::vector<CharRange> &ranges)
+@@ -469,7 +476,9 @@ void GetLocales(const char *locales, std::vector<CharRange> &ranges)
  			ranges.push_back(range(0x0370, 0x03FF));
  			break;
  		case 'R':  // Cyrillic (Russian, Bulgarian, etc.)
@@ -57,7 +57,7 @@ index bbc0396..e039f52 100644
  			break;
  		case 'H':  // Hebrew
  			ranges.push_back(range(0x0590, 0x05FF));
-@@ -556,6 +565,39 @@ static bool WriteCompressed(const void *src, size_t sz, size_t num, FILE *fp) {
+@@ -558,6 +567,39 @@ static bool WriteCompressed(const void *src, size_t sz, size_t num, FILE *fp) {
  	return true;
  }
  
@@ -97,7 +97,7 @@ index bbc0396..e039f52 100644
  //argv[1], argv[2], argv[3]
  int GenerateFromScript(const char *script_file, const char *atlas_name, bool highcolor) {
  	map<string, FontReferenceList> fontRefs;
-@@ -606,12 +648,13 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
+@@ -608,12 +650,13 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
  		} else if (!strcmp(word, "image")) {
  			char imagename[256];
  			char imagefile[256];
@@ -113,7 +113,7 @@ index bbc0396..e039f52 100644
  			desc.result_index = 0;
  			images.push_back(desc);
  		} else {
-@@ -627,10 +670,10 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
+@@ -629,10 +672,10 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
  		image.result_index = (int)bucket.data.size();
  
  		Image img;
@@ -127,7 +127,7 @@ index bbc0396..e039f52 100644
  		bucket.AddImage(std::move(img), global_id);
  		global_id++;
 diff --git a/ppge_atlasscript.txt b/ppge_atlasscript.txt
-index 8075637..ab0eb6d 100644
+index 80756372..ab0eb6d0 100644
 --- a/ppge_atlasscript.txt
 +++ b/ppge_atlasscript.txt
 @@ -1,7 +1,6 @@
