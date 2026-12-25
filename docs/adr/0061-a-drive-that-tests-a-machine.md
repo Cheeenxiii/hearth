@@ -16,7 +16,7 @@ Level 4 of the tests is "a self-test USB drive", for the day a real machine exis
 
 | File | Content |
 |---|---|
-| `report.toml` | The machine (firmware or device tree), the displays with their EDID, the input devices with what they can send, every device with its driver, those without one first; when each program of the session was up, and what `hearth-machine` learnt from the drivers ([0048](0048-what-a-machine-can-run.md)) |
+| `report.toml` | The machine (firmware or device tree), the displays with their EDID, the input devices with what they can send, every device with its driver, those without one first; when each program of the session was up, and what `hearth-machine` learnt from the drivers ([0048](0048-what-a-machine-can-run.md)), and the verdicts of the tests |
 | `journal.export` | The whole journal, kernel included, in the [Journal Export Format](https://systemd.io/JOURNAL_EXPORT_FORMATS/) |
 | `crashes/` | The core dumps of the session, but one that would not leave room for the journal |
 
@@ -26,10 +26,16 @@ Level 4 of the tests is "a self-test USB drive", for the day a real machine exis
 
 **The text of the start is on the screen**, unlike everywhere else ([0014](0014-no-splash-before-the-compositor.md)). A machine that stops before its USB drive answers cannot write a report, and a photograph of the last lines is then all there is. It does not restart either, as a console does, so the lines stay (unverified).
 
-**The tests that need the player are a program of their own**, in the shell's place, as `hearth-recovery` is ([0015](0015-text-is-a-client-surface.md)): the picture, the sound of each speaker, the buttons, vibration, touch, the radios, sleep. They need a controller alone, and no network.
+**The tests that need the player are a program of their own**, `hearth-self-test`, in the shell's place before the shell starts, as `hearth-recovery` is after it fails ([0015](0015-text-is-a-client-surface.md)); both use the crate `hearth-shell-client` for their windows and their input. It tests the picture, the sound of each speaker, the buttons, vibration, touch, the radios, sleep. They need a controller alone, and no network.
 
-- A question that gets no answer in time counts as "blocked", never as passed, and the next one follows. A machine whose controller does not work still goes through all of them.
-- Each verdict goes in the report at once: the test of sleep may be the last thing the machine does.
+- Every test is in the report from the start, as "blocked", until it has an answer. A question that gets none in time stays so, never passed, and the next one follows; so do the tests that a crash cuts off.
+- A sound plays on one side, then on the other, and the player tells where it is heard, which finds a dead speaker, two that are swapped, and one that plays both sides. It goes to the output in use, louder than the interface.
+- The controller in the player's hand vibrates again and again, and the player tells whether they feel it, both motors together. The program asks the compositor for each vibration, which ends it, so that a program that crashes leaves no motor on. A controller whose motors no driver offers is not asked about: its vibration is "not-applicable", and the report lists what each input device can do.
+- Buttons, triggers and sticks are read raw ([0023](0023-controllers-in-the-shell-protocol.md)), one asked for at a time, on the controller used last, which the report names. Which one can change: by pressing a button on another before the first answer, or after the one tested has gone, which is waited for.
+- When another button answers, the same one is asked for again, and fails unless it then answers. A player who tries every button until one passes hides a button that acts as another, so the report keeps the wrong answers of a test that passed. Two buttons that answer to one press are a wrong answer too.
+- A stick is pushed up, then turned clockwise, which tells swapped and reversed axes. One that does not go around, or a trigger that stops short, fails, with how far it went.
+- The verdicts go in a file that outlives the session, which `hearth-report` copies at its next round. A session that starts again after a failure does not ask again. The test of sleep, which may be the last thing the machine does, has to wait for that round.
+- The shell's unit is ordered after that of the tests, and does not require it. The tests end after nine minutes in any case, and in under four when nobody answers. A program that hangs ends itself after a minute, with a core dump for the report.
 - At the end, Hearth itself starts from the drive, to be tried.
 
 ## Alternatives rejected
@@ -42,11 +48,11 @@ Level 4 of the tests is "a self-test USB drive", for the day a real machine exis
 ## Consequences
 - Every installed system holds `hearth-report` and the profile. Both are idle there: only the drive's command line names the unit.
 - The drive must come before the disk in the firmware's order, and on a Chromebook or a board its boot loader must find it ([0050](0050-an-image-for-64-bit-arm.md)).
-- The level 3 scenario `self-test` starts the drive beside a disk that holds Hearth. It reads the report back, compares the disk with what it was, byte for byte, and looks for the token of the boot loader in the firmware. It starts a session and powers off as usual: that a report outlives a session that never starts, or the plug, is unverified.
+- The level 3 scenario `self-test` starts the drive beside a disk that holds Hearth. It reads the report back, compares the disk with what it was, byte for byte, and looks for the token of the boot loader in the firmware. Nobody answers there, so the tests have to come to their end with every one blocked, and the shell to start all the same. It starts a session and powers off as usual: that a report outlives a session that never starts, or the plug, is unverified.
 - A program that writes logs to a drive exists. Exporting those of an installed console from developer mode can use it, once a player can choose the drive.
 
 ## Built
-The drive, its report and the scenario. Until the tests with the player are, Hearth starts right after the report has begun. Its Settings still offer a factory reset and updates, which cannot succeed there.
+The drive, its report, the scenario, and the tests of the picture, of the left and right speakers, of vibration and of the controller's buttons, triggers and sticks, which `cargo xtask shell-screens` goes through with a stand-in for InputPlumber. The report does not name the output that the sounds went to. Not yet: the other speakers of a surround system, each motor by itself, touch, the radios and sleep. The drive speaks English, the language of a system that nobody has set up. Settings still offers a factory reset and updates, which cannot succeed there.
 
 ## What would change it
 A first real machine: what its report lacked.

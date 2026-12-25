@@ -10,11 +10,19 @@ use async_io::block_on;
 use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
 use hearth_recovery::bridge::controller::RecoveryController;
-use hearth_recovery::bridge::host::Host;
-use hearth_recovery::language::Language;
 use hearth_recovery::system;
+use hearth_shell_client::{Host, Translations, View};
 use hearth_system::{journal, service};
 use tracing::{error, warn};
+
+// `TRANSLATIONS`, every translation of the screen by its locale without the
+// encoding, and `SOURCE`, the place there of the source text's.
+include!(concat!(env!("OUT_DIR"), "/translations.rs"));
+
+const VIEW: View = View {
+    module: "Hearth.Recovery",
+    window: "RecoveryWindow",
+};
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -40,15 +48,19 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let language = block_on(Language::of_system()).unwrap_or_else(|error| {
+    let translations = Translations {
+        all: TRANSLATIONS,
+        source: SOURCE,
+    };
+    let language = block_on(translations.system_language()).unwrap_or_else(|error| {
         error!(%error, "cannot read the system locale");
-        Language::default()
+        translations.source_language()
     });
 
     hearth_recovery::bridge::init();
     let mut app = QGuiApplication::new();
     let (commands, received) = async_channel::unbounded();
-    let mut host = Host::start(RecoveryController::create(commands), language)?;
+    let mut host = Host::start(RecoveryController::create(commands), VIEW, language)?;
     let qt_thread = host
         .qt_thread()
         .ok_or_else(|| anyhow!("the controller is gone"))?;

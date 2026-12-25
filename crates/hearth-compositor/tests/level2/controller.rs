@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use tempfile::TempDir;
 
-use crate::client::{Action, ButtonLabels, Client, ConfirmChoice, ShellEvent, WindowSpec};
+use crate::client::{
+    Action, ButtonLabels, Client, ConfirmChoice, ControllerEvent, ShellEvent, WindowSpec,
+};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -692,6 +694,47 @@ fn the_shell_turns_off_the_motors_a_frozen_game_left_on() -> anyhow::Result<()> 
     rig.plumber.wait_vibration(rig.controller, true)?;
     rig.plumber.turn_motors_on(rig.controller);
     shell.stop_vibration()?;
+    rig.plumber.wait_motors_off(rig.controller)
+}
+
+#[test]
+fn the_shell_makes_a_controller_vibrate_for_a_moment() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    rig.plumber.add_motors(rig.controller)?;
+    let told = ShellEvent::Controller {
+        id: 0,
+        event: ControllerEvent::Vibration(true),
+    };
+    shell.wait_shell_event("the motors", |event| *event == told)?;
+    shell.set_vibration(false)?;
+    rig.plumber.wait_vibration(rig.controller, false)?;
+    shell.vibrate(0)?;
+    shell.set_vibration(true)?;
+    rig.plumber.wait_vibration(rig.controller, true)?;
+
+    shell.vibrate(0)?;
+    rig.plumber.wait_rumbles(rig.controller, 1)?;
+    rig.plumber.wait_motors_off(rig.controller)?;
+
+    let _game = connect_game(&mut shell, "game-a")?;
+    shell.vibrate(0)?;
+    // Commands reach InputPlumber in order.
+    shell.stop_vibration()?;
+    shell.set_vibration(false)?;
+    rig.plumber.wait_vibration(rig.controller, false)?;
+    let rumbles = rig.plumber.rumbles(rig.controller);
+    ensure!(rumbles == 1, "the motors turned {rumbles} times");
+    Ok(())
+}
+
+#[test]
+fn motors_that_an_earlier_compositor_left_on_are_turned_off() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    rig.plumber.add_motors(rig.controller)?;
+    rig.plumber.restart()?;
     rig.plumber.wait_motors_off(rig.controller)
 }
 

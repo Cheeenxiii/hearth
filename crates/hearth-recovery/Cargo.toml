@@ -18,8 +18,8 @@ cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
+hearth-shell-client = { path = "../hearth-shell-client" }
 hearth-system = { path = "../hearth-system" }
-thiserror.workspace = true
 tracing.workspace = true
 zbus = "6"
 

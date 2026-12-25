@@ -35,6 +35,8 @@ pub struct ControllerInfo {
     /// The sysfs path of the device its kernel driver is bound to; empty
     /// when unknown.
     pub syspath: String,
+    /// Whether it can vibrate, which can change.
+    pub vibrates: bool,
 }
 
 /// A change to tell the shell, or a write to ask of InputPlumber. The
@@ -47,6 +49,8 @@ pub enum Delta {
         id: ControllerId,
         number: u32,
     },
+    /// Whether this controller can vibrate changed.
+    Vibration(ControllerId),
     /// The controller whose input reached the shell last.
     Active(ControllerId),
     Done,
@@ -163,6 +167,19 @@ impl Registry {
             }
         }
         deltas
+    }
+
+    /// The motors of the controller at `path` came or went.
+    pub fn set_vibrates(&mut self, path: &str, vibrates: bool) -> Vec<Delta> {
+        let changed = self
+            .controllers
+            .iter_mut()
+            .find(|(_, info)| info.path == path && info.vibrates != vibrates);
+        let Some((&id, info)) = changed else {
+            return Vec::new();
+        };
+        info.vibrates = vibrates;
+        vec![Delta::Vibration(id), Delta::Done]
     }
 
     /// Gives the listed controllers the numbers from 1 in that order, the
@@ -402,6 +419,7 @@ mod tests {
             connection: ConnectionType::Usb,
             labels: ButtonLabels::Position,
             syspath: String::new(),
+            vibrates: false,
         }
     }
 
@@ -932,6 +950,19 @@ mod tests {
         assert_eq!(registry.expected_labels(), None);
         disconnect(&mut registry, &["a"]);
         assert_eq!(registry.expected_labels(), Some(ButtonLabels::Xbox));
+    }
+
+    #[test]
+    fn motors_that_come_and_go_are_told_once() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a", "b"]);
+        assert_eq!(registry.set_vibrates("b", false), []);
+        for vibrates in [true, false] {
+            let told = [Delta::Vibration(1), Delta::Done];
+            assert_eq!(registry.set_vibrates("b", vibrates), told);
+            assert_eq!(registry.set_vibrates("b", vibrates), []);
+        }
+        assert_eq!(registry.set_vibrates("c", true), []);
     }
 
     #[test]

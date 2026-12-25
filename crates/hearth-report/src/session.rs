@@ -18,6 +18,8 @@ pub struct Session {
     active_after: BTreeMap<String, u64>,
     /// What `hearth-machine` learnt from the drivers, as it wrote it.
     drivers: Option<toml::Table>,
+    /// What became of the tests with the player, as `hearth-self-test` wrote it.
+    tests: Option<toml::Table>,
 }
 
 impl Session {
@@ -29,7 +31,8 @@ impl Session {
                 self.active_after.entry(unit).or_insert(now);
             }
         }
-        self.drivers = drivers().or(self.drivers.take());
+        self.drivers = written("XDG_RUNTIME_DIR", "hearth/machine.toml").or(self.drivers.take());
+        self.tests = written("HOME", ".local/state/hearth/self-test.toml").or(self.tests.take());
     }
 }
 
@@ -38,10 +41,11 @@ async fn units() -> zbus::Result<Vec<(String, String)>> {
     system_units::started(&within(CALL_TIMEOUT, bus).await?, "hearth-*").await
 }
 
-fn drivers() -> Option<toml::Table> {
-    let runtime_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    let report = fs::read_to_string(runtime_dir.join("hearth/machine.toml")).ok()?;
-    toml::from_str(&report).ok()
+/// What a program of the session wrote for others to read, at this path in the directory that
+/// the variable names.
+fn written(directory: &str, path: &str) -> Option<toml::Table> {
+    let text = fs::read_to_string(PathBuf::from(std::env::var_os(directory)?).join(path)).ok()?;
+    toml::from_str(&text).ok()
 }
 
 fn uptime() -> Option<u64> {

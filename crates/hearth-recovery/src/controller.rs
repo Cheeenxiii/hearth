@@ -6,11 +6,10 @@ use async_channel::Sender;
 use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use hearth_design::bridge::{ButtonLabels, Direction};
+use hearth_shell_client::Button;
 use tracing::{error, info};
 
-use crate::bridge::controller::{
-    Button, RecoveryController, RecoverySetup, new_recovery_controller,
-};
+use crate::bridge::controller::{RecoveryController, RecoverySetup, new_recovery_controller};
 use crate::state::{self, Answer, Effect, Input, Recovery, Row, Scene};
 use crate::system::Command;
 
@@ -65,7 +64,7 @@ impl RecoveryController {
         })
     }
 
-    pub(crate) fn press(self: Pin<&mut Self>, button: Button) {
+    pub(crate) fn press(self: Pin<&mut Self>, button: Button, _controller: i64) {
         self.handle(Input::Pressed(match button {
             Button::Accept => state::Button::Accept,
             Button::Back => state::Button::Back,
@@ -73,7 +72,7 @@ impl RecoveryController {
             Button::Down => state::Button::Down,
             Button::Left => state::Button::Left,
             Button::Right => state::Button::Right,
-            Button::Home => state::Button::Home,
+            Button::Home | Button::Quick => state::Button::Home,
             _ => return,
         }));
     }
@@ -82,7 +81,12 @@ impl RecoveryController {
         self.handle(Input::Foreground { game });
     }
 
-    pub(crate) fn drawn(&self) {
+    pub(crate) fn hints(mut self: Pin<&mut Self>, labels: ButtonLabels, confirms_right: bool) {
+        self.as_mut().set_button_labels(labels);
+        self.set_confirms_right(confirms_right);
+    }
+
+    pub(crate) fn drawn(self: Pin<&mut Self>) {
         if self.rust().recovery.scene == Scene::Failure {
             info!("failure screen shown");
         }
@@ -136,6 +140,9 @@ impl RecoveryController {
         }
         self.as_mut().set_confirming(recovery.dialog.is_some());
         self.as_mut().set_pending(recovery.pending);
+        if shown && !self.rust().shown {
+            self.as_mut().show_requested();
+        }
         self.set_shown(shown);
     }
 

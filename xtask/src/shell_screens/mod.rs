@@ -20,7 +20,8 @@
 //! library opens, home, a shell that goes and the next one, between which
 //! home stays, and the boot scene again at a shutdown, which waits for it. Then
 //! comes that of a console whose shell went for good, where the recovery client
-//! shows the failure screen.
+//! shows the failure screen, and that of a machine started from the self-test
+//! drive, whose player goes through its tests.
 //! Before it, a console with networks in range joins one.
 //!
 //! The libraries with games have three profiles, and the other one lets the
@@ -46,6 +47,7 @@ mod lost_controllers;
 mod network;
 mod no_controller;
 mod recovery;
+mod self_test;
 mod sink;
 
 use std::ffi::OsString;
@@ -205,6 +207,8 @@ pub fn run(args: &Args) -> Result<()> {
         "-p",
         "hearth-recovery",
         "-p",
+        "hearth-self-test",
+        "-p",
         "hearth-emu",
     ]))?;
     let bin = build_dir(&root);
@@ -311,6 +315,9 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("recovery", recovery::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         recovery::capture_all(session, &plumber, data, catalog, engine.manifests())
+    })?;
+    at_each_size("self-test", 0, &|session, _, _| {
+        self_test::capture_all(session, &plumber)
     })?;
     at_each_size("installer", 0, &|session, data, catalog| {
         installer::capture_all(
@@ -1513,6 +1520,16 @@ impl Session<'_> {
         recovery.arg("--data-dir").arg(data);
         Ok(Guard(
             recovery.spawn().context("cannot start hearth-recovery")?,
+        ))
+    }
+
+    /// Starts the tests of the self-test drive on the compositor, logging to
+    /// `log`.
+    fn start_self_test(&self, state: &Path, log: &Path) -> Result<Guard> {
+        let mut tests = self.client("hearth-self-test", log)?;
+        tests.env("STATE_DIRECTORY", state);
+        Ok(Guard(
+            tests.spawn().context("cannot start hearth-self-test")?,
         ))
     }
 

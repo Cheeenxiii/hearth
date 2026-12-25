@@ -220,6 +220,14 @@ EVENTS = [
                        "the picture moves: notice Now showing on <display name>"),
 ]
 
+
+def self_test(name, *actions, fresh="none"):
+    return Node("Self-test: " + name, "step", "self-test", "../adr/0061-a-drive-that-tests-a-machine.md", fresh,
+                "opener", back="none", home="none", menu="none", phase="self-test", flow="Self-test",
+                back_reason="A test is answered or waited out, never gone back to.",
+                home_reason="The shell has not started.", actions=list(actions))
+
+
 BOOT = [
     screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", menu="none", phase="boot",
            event="power on or restart",
@@ -230,7 +238,29 @@ BOOT = [
                           effect="no record: Language; after a USB install, whose installer wrote step 1's record "
                                  "with its language: Controller"),
                     event("removable-boot", "Installer: Language"), event("shell-start-limit", "Failure"),
-                    event("no-session", "No session")]),
+                    event("self-test-drive", "Self-test: Welcome"), event("no-session", "No session")]),
+    self_test("Welcome", accept("button:Start", "Start", "Self-test: Picture"),
+              event("time-up", "Self-test: Picture")),
+    self_test("Picture", accept("button:Yes", "Yes", "Self-test: Sound"),
+              accept("button:No", "No", "Self-test: Sound"),
+              event("time-up", "Self-test: Sound"), fresh="safe-choice"),
+    self_test("Sound", *[accept("button:" + place, place, "Self-test: Vibration",
+                                effect="after the right side; else the other side")
+                         for place in ("Left", "Both", "Right", "Neither")],
+              event("time-up", "Self-test: Vibration", effect="as an answer; the side counts as blocked"),
+              fresh="safe-choice"),
+    self_test("Vibration", accept("button:Yes", "Yes", "Self-test: Control"),
+              accept("button:No", "No", "Self-test: Control"),
+              event("cannot-vibrate", "Self-test: Control",
+                    effect="at once, when no controller is there or the one in hand has no motors; counts as blocked"),
+              event("time-up", "Self-test: Control"), fresh="safe-choice"),
+    self_test("Control",
+              event("control-tested", "Self-test: End", effect="after the last control; else the next one"),
+              event("controller-lost", effect="the screen asks for a controller, then for the same control"),
+              event("no-controller-left", "Self-test: End", effect="after 30 s; the controls left count as blocked"),
+              event("time-up", "Self-test: End", effect="as control-tested; the control counts as blocked")),
+    self_test("End", accept("button:Start Hearth", "Start Hearth", effect="as time-up"),
+              event("time-up", START)),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
            menu="none", phase="failure", event="no session can run",
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),

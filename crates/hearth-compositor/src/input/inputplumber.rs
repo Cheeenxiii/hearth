@@ -94,6 +94,9 @@ const BUS_RETRY_DELAY: Duration = Duration::from_secs(5);
 /// read and replaced.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How long the motors turn when the shell asks for it.
+const VIBRATION: Duration = Duration::from_millis(500);
+
 /// Delay before a listing of the devices, a read of the gamepad order or a
 /// change of a device's setup that failed is made again.
 const RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -141,6 +144,8 @@ enum Command {
     SetVibration(bool),
     /// Turn the motors of every controller off.
     StopVibration,
+    /// Have this composite device vibrate for a moment.
+    Vibrate(String),
     /// Choose the button that confirms.
     SetConfirm(ConfirmChoice),
     /// Have InputPlumber create the virtual gamepads of these composite
@@ -165,6 +170,9 @@ pub enum Event {
         removed: Vec<String>,
         added: Vec<ControllerInfo>,
     },
+    /// The motors of a composite device, which may not be a controller, came
+    /// or went.
+    Vibration { device: String, available: bool },
     /// An input of a controller or of a system key.
     Input(ControllerEvent),
     /// A change in the raw input of the controller under test.
@@ -235,6 +243,11 @@ impl InputPlumber {
     /// Turns the motors of every controller off, until a game uses them again.
     pub fn stop_vibration(&mut self) {
         self.send(Command::StopVibration);
+    }
+
+    /// Has the composite device at `path` vibrate for a moment, if it can.
+    pub fn vibrate(&mut self, path: String) {
+        self.send(Command::Vibrate(path));
     }
 
     /// Chooses the button that confirms, from the next press on.
@@ -449,6 +462,11 @@ enum Completion {
         path: OwnedObjectPath,
         result: zbus::Result<()>,
     },
+    /// A device was asked to vibrate, then to stop.
+    Vibrated {
+        path: OwnedObjectPath,
+        result: zbus::Result<()>,
+    },
     OrderWritten {
         result: zbus::Result<()>,
     },
@@ -574,6 +592,26 @@ impl Calls {
         self.spawn(async move {
             let result = stop_motors(&connection, &path).await;
             Completion::VibrationStopped { path, result }
+        });
+    }
+
+    /// Turns the motors of the device at `path` on for [`VIBRATION`].
+    fn vibrate(&self, path: &OwnedObjectPath) {
+        let connection = self.connection.clone();
+        let path = path.clone();
+        self.spawn(async move {
+            let started = call(
+                &connection,
+                path.as_str(),
+                FORCE_FEEDBACK,
+                "Rumble",
+                &(1.0_f64,),
+            )
+            .await;
+            async_io::Timer::after(VIBRATION).await;
+            let stopped = stop_motors(&connection, &path).await;
+            let result = started.and(stopped);
+            Completion::Vibrated { path, result }
         });
     }
 
@@ -1177,7 +1215,12 @@ impl Bridge {
                 Some(Some(Command::StartInput { stream, .. })) => {
                     self.send(Event::InputFailed { stream });
                 }
-                Some(Some(Command::SetOrder(_) | Command::StopInput | Command::StopVibration)) => {}
+                Some(Some(
+                    Command::SetOrder(_)
+                    | Command::StopInput
+                    | Command::StopVibration
+                    | Command::Vibrate(_),
+                )) => {}
                 Some(None) => return false,
                 None => return true,
             }
@@ -1206,6 +1249,14 @@ impl Bridge {
                     if self.vibrating.contains(path) {
                         calls.stop_vibration(path);
                     }
+                }
+            }
+            Command::Vibrate(device) => {
+                let device = self.vibrating.iter().find(|path| path.as_str() == device);
+                if let Some(path) = device
+                    && self.vibration
+                {
+                    calls.vibrate(path);
                 }
             }
             Command::SetConfirm(choice) => self.confirm = choice,
@@ -1366,6 +1417,10 @@ impl Bridge {
         }
         self.listed_at = objects.listed_at;
         self.vibrating = objects.vibrating.into_iter().collect();
+        // A compositor that went during a vibration left it on.
+        for path in &self.vibrating {
+            calls.stop_vibration(path);
+        }
         self.gamepad_order = None;
         objects
             .devices
@@ -1413,6 +1468,11 @@ impl Bridge {
             Completion::VibrationStopped { path, result } => {
                 if let Err(error) = result {
                     tracing::warn!(device = path.as_str(), %error, "cannot stop the vibration");
+                }
+            }
+            Completion::Vibrated { path, result } => {
+                if let Err(error) = result {
+                    tracing::warn!(device = path.as_str(), %error, "cannot make it vibrate");
                 }
             }
             Completion::OrderWritten { result } => {
@@ -1731,6 +1791,10 @@ impl Bridge {
         };
         if interfaces.contains_key(FORCE_FEEDBACK) {
             self.vibrating.insert(path.clone());
+            self.send(Event::Vibration {
+                device: path.to_string(),
+                available: true,
+            });
             self.apply_setup(calls, &path);
         }
         let listed = message.recv_position() < self.listed_at && self.devices.contains_key(&path);
@@ -1756,6 +1820,10 @@ impl Bridge {
         }
         if has(FORCE_FEEDBACK) {
             self.vibrating.remove(&path);
+            self.send(Event::Vibration {
+                device: path.to_string(),
+                available: false,
+            });
         }
         if has(COMPOSITE_DEVICE) {
             if message.recv_position() > self.listed_at
@@ -2170,7 +2238,10 @@ impl Bridge {
         added.sort_by_key(|(_, device)| device.id);
         let added: Vec<(OwnedObjectPath, ControllerInfo)> = added
             .into_iter()
-            .map(|(path, device)| (path.clone(), controller_info(path, device)))
+            .map(|(path, device)| {
+                let vibrates = self.vibrating.contains(path);
+                (path.clone(), controller_info(path, device, vibrates))
+            })
             .collect();
         if removed.is_empty() && added.is_empty() {
             return;
@@ -2243,7 +2314,7 @@ fn creation_order(a: &OwnedObjectPath, b: &OwnedObjectPath) -> std::cmp::Orderin
 }
 
 /// What the main loop is told of a new controller.
-fn controller_info(path: &OwnedObjectPath, device: &Device) -> ControllerInfo {
+fn controller_info(path: &OwnedObjectPath, device: &Device, vibrates: bool) -> ControllerInfo {
     ControllerInfo {
         path: path.to_string(),
         name: device
@@ -2255,6 +2326,7 @@ fn controller_info(path: &OwnedObjectPath, device: &Device) -> ControllerInfo {
         connection: device.facts.connection,
         labels: device.facts.labels,
         syspath: device.facts.syspath.clone(),
+        vibrates,
     }
 }
 

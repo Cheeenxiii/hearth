@@ -20,6 +20,12 @@ const COMPOSITOR_STARTING: &[u8] = b"MESSAGE=Starting Hearth compositor";
 const FIRST_MESSAGE: &[u8] = b"MESSAGE=Linux version ";
 const LAST_MESSAGE: &[u8] = b"MESSAGE=Stopping Hearth session";
 
+/// The tests with the player: the picture, each speaker, the vibration and the
+/// controls.
+const TESTS: usize = 23;
+/// Seconds that they wait at least when nobody answers.
+const UNANSWERED: i64 = 100;
+
 /// Checks the reports of a drive that was started once, copied into `reports`, on a machine
 /// with this identity.
 pub fn check(reports: &Path, dmi: Option<&Dmi>) -> Result<()> {
@@ -136,6 +142,36 @@ fn check_summary(report: &toml::Table, dmi: Option<&Dmi>) -> Result<()> {
         session.contains_key("drivers"),
         "the report lacks what the drivers say"
     );
+    let tests = session
+        .get("tests")
+        .context("the report has no tests with the player")?;
+    ensure!(
+        is(tests, "finished"),
+        "the tests with the player did not end"
+    );
+    let outcomes = tests
+        .get("outcomes")
+        .and_then(toml::Value::as_array)
+        .context("the report has no outcome of the tests with the player")?;
+    ensure!(
+        outcomes.len() == TESTS,
+        "the report lists {} tests with the player",
+        outcomes.len()
+    );
+    let since = |unit: &str| active_after?.get(unit)?.as_integer();
+    ensure!(
+        since(SHELL_UNIT) >= since(COMPOSITOR_UNIT).map(|started| started + UNANSWERED),
+        "the shell did not wait for the tests"
+    );
+    // The guest has no player, and the controller of a handheld twin has no motors.
+    for outcome in outcomes {
+        let text = |key: &str| outcome.get(key).and_then(toml::Value::as_str);
+        ensure!(
+            text("verdict") == Some("blocked")
+                || (text("test"), text("verdict")) == (Some("vibration"), Some("not-applicable")),
+            "a test that nobody answered is told as {outcome}"
+        );
+    }
     Ok(())
 }
 
@@ -158,9 +194,17 @@ mod tests {
         [session]
         [session.active_after]
         "hearth-compositor.service" = 16
-        "hearth-shell.service" = 21
+        "hearth-shell.service" = 176
         [session.drivers]
+        [session.tests]
+        finished = true
     "#;
+
+    /// `SUMMARY` with every test, none answered.
+    fn summary() -> String {
+        let blocked = "[[session.tests.outcomes]]\n        verdict = \"blocked\"\n        ";
+        format!("{SUMMARY}{}", blocked.repeat(TESTS))
+    }
 
     fn jupiter() -> Dmi {
         Dmi {
@@ -186,13 +230,30 @@ mod tests {
         assert!(check(reports.path(), None).is_err());
         let journal = "MESSAGE=Linux version 7\n\nMESSAGE=writing the report\n\n\
                        MESSAGE=Starting Hearth compositor...\n\nMESSAGE=Stopping Hearth session on tty1...\n";
-        write(reports.path(), SUMMARY, journal)?;
+        write(reports.path(), &summary(), journal)?;
         check(reports.path(), Some(&jupiter()))?;
-        write(reports.path(), SUMMARY, "MESSAGE=Linux version 7\n")?;
+        write(reports.path(), &summary(), "MESSAGE=Linux version 7\n")?;
         assert!(check(reports.path(), None).is_err());
-        write(reports.path(), SUMMARY, journal)?;
+        write(reports.path(), &summary(), journal)?;
         fs::create_dir(reports.path().join("002-jupiter"))?;
         assert!(check(reports.path(), None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_shell_that_did_not_wait_for_the_tests_fails() -> Result<()> {
+        let report = toml::from_str(&summary().replace("= 176", "= 21"))?;
+        assert!(check_summary(&report, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_vibration_can_be_not_applicable() -> Result<()> {
+        for (test, passes) in [("vibration", true), ("sound", false)] {
+            let told = format!("test = \"{test}\"\n        verdict = \"not-applicable\"");
+            let report = toml::from_str(&summary().replacen("verdict = \"blocked\"", &told, 1))?;
+            assert_eq!(check_summary(&report, None).is_ok(), passes, "{test}");
+        }
         Ok(())
     }
 
@@ -205,11 +266,15 @@ mod tests {
             "modes = [\"800x1280\"]",
             "[[inputs]]\n        id = \"0003:045e:028e:0110\"",
             "driver = \"virtio-pci\"",
-            "\"hearth-shell.service\" = 21",
+            "\"hearth-shell.service\" = 176",
             "[session.drivers]",
+            "finished = true",
+            "[[session.tests.outcomes]]\n        verdict = \"blocked\"\n",
+            "verdict = \"blocked\"",
         ] {
-            assert!(SUMMARY.contains(gap), "{gap}");
-            let report = toml::from_str(&SUMMARY.replace(gap, ""))?;
+            let whole = summary();
+            assert!(whole.contains(gap), "{gap}");
+            let report = toml::from_str(&whole.replacen(gap, "", 1))?;
             assert!(check_summary(&report, Some(&jupiter())).is_err(), "{gap}");
         }
         Ok(())

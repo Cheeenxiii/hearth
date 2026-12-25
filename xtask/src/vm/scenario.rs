@@ -248,8 +248,8 @@ pub enum Scenario {
     /// boot past its choice of the language.
     Install,
     /// The compositor boots as in `boot` from the self-test drive, on a machine whose internal
-    /// disk holds the same version. The drive then holds a report on the machine and its
-    /// start, and the disk is as it was.
+    /// disk holds the same version, once its tests have waited in vain for a player. The drive
+    /// then holds a report on the machine and its start, and the disk is as it was.
     SelfTest,
     /// With a gamepad, the player has the console erase everything from Settings while an
     /// update is being written; the same version then boots as in `boot`, without the
