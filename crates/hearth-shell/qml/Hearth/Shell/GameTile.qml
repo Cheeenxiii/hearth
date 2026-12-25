@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Shapes
 import Hearth.Design
 
-// A game's tile: its cover, cropped square to fill it, or without one a
-// plain tile with its title. A launch that takes long shows a spinner over a
-// scrim.
+// A game's tile: its cover, whole on a blurred ground of its own colours unless
+// it is nearly square, or without one a plain tile with its title. A launch that
+// takes long shows a spinner over a scrim.
 Rectangle {
     id: root
 
@@ -13,15 +13,13 @@ Rectangle {
     // Empty for a game without a cover.
     property url cover
     // The longest side a larger cover is read at. The same for every tile of
-    // a window by default, so that they share one reading of a cover: at twice
-    // the side of home's tiles, a cover up to twice as long as wide is still
-    // sharp once cropped.
+    // a window by default, so that they share one reading of a cover.
     property real coverSize: 2 * metrics.homeTile
     property bool focused: false
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
-    property int titleStyle: UiText.Heading
+    property int titleStyle: UiText.Title
     // Whether the cover is on its way.
     readonly property bool loading: art.status === Image.Loading
 
@@ -55,19 +53,28 @@ Rectangle {
         mipmap: true
     }
 
-    // The cover fills the tile's rounded rectangle. A fill item is drawn at its
-    // own size; the transform scales it to cover the tile, and centres it.
+    // The middle of the cover on a few pixels, which blur once enlarged: no
+    // second reading, and no effect to draw at each frame.
+    ShaderEffectSource {
+        id: blurred
+
+        readonly property real side: Math.min(art.width, art.height)
+
+        visible: false
+        sourceItem: art.drawn && !whole.fills ? art : null
+        sourceRect: Qt.rect((art.width - side) / 2, (art.height - side) / 2, side, side)
+        textureSize: Qt.size(8, 8)
+    }
+
     Shape {
         anchors.fill: parent
-        visible: art.drawn
+        visible: blurred.sourceItem !== null
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            readonly property real fill: Math.max(root.width / Math.max(1, art.implicitWidth), root.height / Math.max(1, art.implicitHeight))
-
             strokeWidth: -1
-            fillItem: art
-            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - art.implicitWidth * fill) / 2, (root.height - art.implicitHeight * fill) / 2)
+            fillItem: blurred
+            fillTransform: PlanarTransform.fromScale(root.width / blurred.textureSize.width, root.height / blurred.textureSize.height)
 
             PathRectangle {
                 width: root.width
@@ -77,21 +84,81 @@ Rectangle {
         }
     }
 
-    UiText {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: root.metrics.space4
-        visible: root.showsTitle && root.cover.toString() === ""
-        metrics: root.metrics
-        textStyle: root.titleStyle
-        text: root.name
-        wrapMode: Text.Wrap
-        maximumLineCount: 3
-        elide: Text.ElideRight
+    Rectangle {
+        anchors.fill: parent
+        visible: blurred.sourceItem !== null
+        radius: root.radius
+        color: Tokens.scrimLight
+    }
+
+    // A fill item is drawn at its own size; the transform scales it to the
+    // tile, and centres it.
+    Shape {
+        anchors.fill: parent
+        visible: art.drawn
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            id: whole
+
+            readonly property real across: root.width / Math.max(1, art.width)
+            readonly property real down: root.height / Math.max(1, art.height)
+            readonly property bool fills: Math.min(across, down) >= Tokens.coverFillShare * Math.max(across, down)
+            readonly property real fill: fills ? Math.max(across, down) : Math.min(across, down)
+            readonly property real left: (root.width - art.width * fill) / 2
+            readonly property real top: (root.height - art.height * fill) / 2
+
+            strokeWidth: -1
+            fillItem: art
+            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, left, top)
+
+            PathRectangle {
+                x: Math.max(0, whole.left)
+                y: Math.max(0, whole.top)
+                width: root.width - 2 * x
+                height: root.height - 2 * y
+                radius: Math.max(0, root.radius - x - y)
+            }
+        }
+    }
+
+    // The title in the largest style that holds it whole, or in the smallest.
+    Item {
+        anchors.fill: parent
+        anchors.margins: root.metrics.narrow ? root.metrics.space2 : root.metrics.space4
+        anchors.topMargin: root.paused ? pausedBadge.y + pausedBadge.height : anchors.margins
+
+        Repeater {
+            id: titles
+
+            model: root.showsTitle && root.cover.toString() === "" ? UiText.Caption - root.titleStyle + 1 : 0
+
+            UiText {
+                id: title
+
+                required property int index
+                readonly property bool smallest: textStyle === UiText.Caption
+                readonly property bool fits: smallest || !truncated && contentWidth <= width
+                // Whether a larger one is taken.
+                readonly property bool passed: index > 0 && (titles.itemAt(index - 1).passed || titles.itemAt(index - 1).fits)
+
+                anchors.fill: parent
+                visible: fits && !passed
+                metrics: root.metrics
+                textStyle: root.titleStyle + index
+                text: root.name
+                horizontalAlignment: Text.AlignHCenter
+                // Only the smallest breaks a word.
+                wrapMode: smallest ? Text.Wrap : Text.WordWrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+            }
+        }
     }
 
     Rectangle {
+        id: pausedBadge
+
         x: root.metrics.space3
         y: root.metrics.space3
         visible: root.paused

@@ -56,7 +56,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 
 The page of a game, and of nothing else: one that is on the console ([content.md](content.md#game-page)), or one that a store or a recipe offers. The cover is what the player knows it by, and takes the left of the screen.
 
-- **Picture.** The cover at `marginX` from `contentTop`, a square of `itemCover`, cropped as on its tile, with its badge and its spinner. Nothing is behind the page.
+- **Picture.** The cover at `marginX` from `contentTop`, a square of `itemCover`, drawn as on its tile, with its badge and its spinner. Nothing is behind the page.
 - **Words**, `space7` beside the cover: the name in display type on at most two lines, cut with an ellipsis after them; the facts in label type, `textSecondary`, on two lines, and one more only for what the player has to know. No line stands empty or fills in for what is not known.
 - **Actions**, `space6` under the words. Words and actions are centred together on the height of the cover. The cover gives way to the actions, down to 440 units. On a screen that leaves it less, such as a 4:3 one with a large interface size, the page is laid out as on a [small screen](#small-screens). There is never a second line of actions.
 - **What it holds**, when it has some, is under the actions. The words then start level with the top of the cover, the right column scrolls under a `hintFade`, and the cover stays still.

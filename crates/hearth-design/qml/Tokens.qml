@@ -56,6 +56,9 @@ QtObject {
     readonly property real nudgeSpring: 14.4
     readonly property real nudgeDamping: 0.48
 
+    // The least part of a cover that shows when it fills a square tile
+    readonly property real coverFillShare: 0.9
+
     // Size of an element that answers the player, over its size at rest
     readonly property real tileFocusScale: 1.04
     readonly property real buttonFocusScale: 1.08

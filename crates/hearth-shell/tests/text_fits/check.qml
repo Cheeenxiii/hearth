@@ -181,7 +181,7 @@ Item {
             text.around = text.frames.filter(frame => frame !== view && meet(box(frame, 0, 0, frame.width, frame.height), text.at));
             if (text.item.truncated && !cutsName(text.item.text))
                 report(text, "is cut short");
-            if (text.item.elide === Text.ElideNone && text.item.contentWidth > text.item.width + 0.5)
+            if (text.item.contentWidth > text.item.width + 0.5)
                 report(text, "is wider than its place");
             const clipped = text.clip.sideways ? {
                 left: text.at.left,

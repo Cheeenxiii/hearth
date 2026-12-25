@@ -635,16 +635,25 @@ impl Home {
         failures
     }
 
-    /// The cover of the tile `tile`, in two halves of one colour each, fills
-    /// the tile to its edges, cropped, and is sharp where they meet.
+    /// The cover of the tile `tile`, twice as wide as high and in two halves of
+    /// one colour each, is whole across the tile and sharp where they meet, and
+    /// its ground fills the tile above and below.
     pub fn check_cover(&self, frame: &Frame, tile: usize, halves: [[u8; 3]; 2]) -> Vec<String> {
         let left = self.tile_left(tile, 0) + INSET;
         let right = left + self.px(HOME_TILE) - 2.0 * INSET;
         let y = self.row_middle();
+        let ground = self.px(HOME_TILE * 3.0 / 8.0);
         let mut failures = Vec::new();
         for (x, half) in [left, right].into_iter().zip(halves) {
             if frame.is(x, y, half) != Some(true) {
                 failures.push(format!("the cover of tile {tile} is not at x = {x:.0}"));
+            }
+            for y in [y - ground, y + ground] {
+                if frame.is(x, y, half) != Some(false) || frame.is_background(x, y) != Some(false) {
+                    failures.push(format!(
+                        "the cover of tile {tile} has no ground at x = {x:.0}, y = {y:.0}"
+                    ));
+                }
             }
         }
         let blurred = (left as u32..right as u32)
@@ -931,7 +940,7 @@ impl Home {
     }
 
     /// Whether the cover of the game being imported, in two halves of one
-    /// colour each, fills its tile at the start of the control column.
+    /// colour each, is as wide as its tile at the start of the control column.
     pub fn shows_imported_cover(&self, frame: &Frame, halves: [[u8; 3]; 2]) -> bool {
         let left = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET) + INSET;
         let right = left + self.px(PANEL_ART) - 2.0 * INSET;

@@ -43,7 +43,7 @@ Column {
                 metrics: root.metrics
                 name: modelData.name
                 cover: modelData.cover
-                titleStyle: root.tile < root.metrics.homeTile ? UiText.Label : UiText.Heading
+                titleStyle: root.tile < root.metrics.homeTile ? UiText.Heading : UiText.Title
                 paused: modelData.paused === true
                 focused: index === root.focusIndex
                 z: focused ? 1 : 0
