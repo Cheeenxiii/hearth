@@ -2532,8 +2532,9 @@ impl Shell {
     }
 
     /// Announces the controllers that came and went, but for those that come
-    /// back after the start or the wake. One that goes during a game has a
-    /// dialog instead, unless another takes its place.
+    /// back by themselves. One that goes during a game has a dialog instead,
+    /// unless another takes its place. A player turned on one that comes, which
+    /// lights the screen.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
@@ -2558,6 +2559,9 @@ impl Shell {
             for number in changes.disconnected {
                 self.controller_notice(NoticeKind::ControllerDisconnected, number);
             }
+        }
+        if !changes.connected.is_empty() {
+            self.idle.activity(self.now_ms);
         }
         for number in changes.connected {
             self.controller_notice(NoticeKind::ControllerConnected, number);
@@ -2917,7 +2921,9 @@ impl Shell {
                 Vec::new()
             }
             Input::Keyboard(event) => {
-                self.no_controller.keyboard(event);
+                if self.no_controller.keyboard(event) && self.misses_controllers() {
+                    self.idle.activity(self.now_ms);
+                }
                 Vec::new()
             }
             Input::Bluetooth(event) => self.bluetooth_event(event),
