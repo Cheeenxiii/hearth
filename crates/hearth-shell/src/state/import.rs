@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use hearth_games::GameId;
 use hearth_library::{
-    Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE,
+    Candidate, ImportEnd, ImportReport, Interruption, NotImported, Place as GamesPlace,
 };
 
 use super::{
@@ -78,6 +78,8 @@ pub struct Copying {
     found: Arc<Found>,
     /// Positions among the games found.
     games: Vec<usize>,
+    /// Where they go.
+    place: GamesPlace,
     index: usize,
     copied: u64,
     /// Bytes of `copied` that were there when the import started.
@@ -86,6 +88,8 @@ pub struct Copying {
     started_ms: u64,
     /// The player stopped it: it is about to end.
     stopping: bool,
+    /// The drive that the games go to went.
+    place_gone: bool,
     /// The drive connected last when the one it reads went.
     last_before_removal: Option<DriveId>,
 }
@@ -113,6 +117,11 @@ impl Copying {
     /// The label of the drive.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
+    }
+
+    /// Where the games go.
+    pub fn place(&self) -> GamesPlace {
+        self.place
     }
 
     /// What the scan that the games were chosen from found.
@@ -144,6 +153,8 @@ enum End {
     /// Every game was handled, or the player stopped.
     Done,
     DriveRemoved,
+    /// The drive that the games went to was removed.
+    PlaceRemoved,
     StorageFull,
 }
 
@@ -151,6 +162,8 @@ enum End {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     drive: DriveId,
+    /// Where the games went.
+    place: GamesPlace,
     end: End,
     imported: usize,
     already_on_console: usize,
@@ -169,6 +182,9 @@ impl Outcome {
     fn new(copying: &Copying, report: ImportReport, last_drive: DriveId) -> Self {
         let end = match report.end {
             ImportEnd::Completed | ImportEnd::Interrupted(Interruption::Stopped) => End::Done,
+            ImportEnd::Interrupted(Interruption::DriveRemoved) if copying.place_gone => {
+                End::PlaceRemoved
+            }
             ImportEnd::Interrupted(Interruption::DriveRemoved) => End::DriveRemoved,
             ImportEnd::StorageFull => End::StorageFull,
         };
@@ -176,6 +192,7 @@ impl Outcome {
         not_imported.extend(copying.found.contents.refused.iter().cloned());
         Self {
             drive: copying.drive,
+            place: copying.place,
             end,
             imported: report.imported.len(),
             already_on_console: report.already_on_console,
@@ -190,6 +207,11 @@ impl Outcome {
     #[cfg(test)]
     pub(super) fn drive(&self) -> DriveId {
         self.drive
+    }
+
+    /// Whether the drive that the games went to was removed.
+    pub fn lost_its_place(&self) -> bool {
+        self.end == End::PlaceRemoved
     }
 
     pub fn imported(&self) -> usize {
@@ -262,8 +284,6 @@ pub(super) enum ImportAccept {
 pub struct Import {
     /// In the order they were connected.
     drives: Vec<Source>,
-    /// Bytes free on the console's storage, once known.
-    free: Option<u64>,
     copying: Option<Copying>,
     /// While the screen is open.
     step: Option<Step>,
@@ -376,7 +396,7 @@ impl Import {
             },
             Step::Copy => ImportStep::Copy,
             Step::Ended(outcome) => match outcome.end {
-                End::Done => ImportStep::Done,
+                End::Done | End::PlaceRemoved => ImportStep::Done,
                 End::DriveRemoved => ImportStep::DriveRemoved,
                 End::StorageFull => ImportStep::StorageFull,
             },
@@ -469,14 +489,16 @@ impl Import {
         })
     }
 
-    /// Bytes games may still take on the console's storage, once known.
-    pub fn free(&self) -> Option<u64> {
-        self.free.map(|free| free.saturating_sub(STORAGE_RESERVE))
+    /// The drive that the import copies to went.
+    pub(super) fn place_goes(&mut self) {
+        if let Some(copying) = &mut self.copying {
+            copying.place_gone = true;
+        }
     }
 
-    /// Whether the games chosen fit; the import itself has the last word.
-    pub fn selection_fits(&self) -> bool {
-        self.free().is_none_or(|free| self.selection().1 <= free)
+    /// Whether an import copies to `place`.
+    pub(super) fn copies_to(&self, place: GamesPlace) -> bool {
+        self.copying().is_some_and(|copying| copying.place == place)
     }
 
     /// The import that copies, whether its screen is open or not.
@@ -488,17 +510,6 @@ impl Import {
         match &self.step {
             Some(Step::Ended(outcome)) => Some(outcome),
             _ => None,
-        }
-    }
-
-    /// Why the games chosen cannot be imported.
-    fn refusal(&self) -> Option<NoticeKind> {
-        if self.selection().0 == 0 {
-            Some(NoticeKind::NothingSelected)
-        } else if !self.selection_fits() {
-            Some(NoticeKind::NotEnoughSpace)
-        } else {
-            None
         }
     }
 
@@ -599,6 +610,23 @@ impl Shell {
         )
     }
 
+    /// Whether the games chosen fit where they go; the import itself has the last word.
+    pub fn selection_fits(&self) -> bool {
+        let (_, bytes) = self.import.selection();
+        self.free_for_games().is_none_or(|free| bytes <= free)
+    }
+
+    /// Why the games chosen cannot be imported.
+    fn import_refusal(&self) -> Option<NoticeKind> {
+        if self.import.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
+        }
+    }
+
     /// The seconds the copy still takes; none until its rate is steady.
     pub fn import_remaining(&self) -> Option<u64> {
         self.import.copying()?.remaining_seconds(self.now_ms)
@@ -673,7 +701,7 @@ impl Shell {
 
     fn start_import(&mut self) -> Vec<Effect> {
         let (_, total) = self.import.selection();
-        if let Some(kind) = self.import.refusal() {
+        if let Some(kind) = self.import_refusal() {
             self.notify(kind, Subject::Import);
             return Vec::new();
         }
@@ -687,12 +715,14 @@ impl Shell {
             label: self.import.drive().and_then(|drive| drive.label.clone()),
             found: Arc::clone(found),
             games: choice.included.iter().copied().collect(),
+            place: self.new_games_place(),
             index: 0,
             copied: 0,
             kept: 0,
             total,
             started_ms: self.now_ms,
             stopping: false,
+            place_gone: false,
             last_before_removal: None,
         });
         self.import.step = Some(Step::Copy);
@@ -824,6 +854,20 @@ impl Shell {
         self.announce_scan(id);
     }
 
+    /// Whether the games of the import that shows go to a drive, or went to one.
+    pub fn imports_to_drive(&self) -> bool {
+        let place = match &self.import.step {
+            Some(Step::Ended(outcome)) => outcome.place,
+            Some(Step::Copy) => self
+                .import
+                .copying
+                .as_ref()
+                .map_or(GamesPlace::Console, Copying::place),
+            _ => self.new_games_place(),
+        };
+        place != GamesPlace::Console
+    }
+
     /// Tells what the scan of a drive that was plugged in found, unless the
     /// screen does. A drive without games may be one that holds an update.
     pub(super) fn announce_scan(&mut self, id: DriveId) {
@@ -872,7 +916,7 @@ impl Shell {
                     self.scanned(drive);
                 }
             }
-            Report::FreeSpace(bytes) => self.import.free = Some(bytes),
+            Report::FreeSpace(free) => self.drives.set_free(free),
             Report::Copying { index } => {
                 if let Some(copying) = &mut self.import.copying {
                     copying.index = index;
@@ -891,8 +935,13 @@ impl Shell {
             }
             // Its removal has yet to come: it goes again.
             Report::Imported(game) if self.import.removing.contains(&game.id) => {}
-            Report::Imported(game) => {
+            Report::Imported(mut game) => {
                 let id = game.id;
+                if let GamesPlace::Drive(drive) = game.place
+                    && !self.drive_connected(drive)
+                {
+                    game.files = None;
+                }
                 let mut effects = self.add_game(game);
                 effects.extend(self.storage_game_added(id));
                 return effects;
@@ -918,7 +967,7 @@ impl Shell {
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
         }
-        if outcome.end == End::DriveRemoved {
+        if outcome.end == End::DriveRemoved && self.import.source(copying.drive).is_none() {
             self.forget_update_drive(copying.drive);
         }
         if self.import_open() {
@@ -931,7 +980,7 @@ impl Shell {
                     imported: outcome.imported,
                     games: outcome.games,
                 },
-                End::StorageFull => NoticeKind::ImportFinished {
+                End::StorageFull | End::PlaceRemoved => NoticeKind::ImportFinished {
                     imported: outcome.imported,
                     not_imported: refused
                         + outcome
@@ -1017,7 +1066,7 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
-            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
+            .filter(|&accept| accept != ImportAccept::Start || self.import_refusal().is_none())
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }

@@ -18,6 +18,9 @@ const GAME_LAUNCHED: Event = shell("game launched");
 const GAME_ENDED: Event = shell("game ended");
 const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
+/// The disks that may be erased, when the shell starts and each time one comes or goes.
+const DISKS_LISTED: Event = shell("disks");
+const GAMES_DRIVE_CONNECTED: Event = shell("drive for games connected");
 const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
 const DAMAGED_GAME_REFUSED: Event = Event {
@@ -28,10 +31,15 @@ const TWO_OF_THREE_IMPORTED: Event = Event {
     fields: &[("IMPORTED", "2"), ("FAILED", "1")],
     ..IMPORT_FINISHED
 };
+const GAME_REMOVED: Event = shell("game removed");
+/// The other game is already there, and the package is as damaged as before.
+const REMOVED_GAME_IMPORTED: Event = Event {
+    fields: &[("IMPORTED", "1"), ("FAILED", "1")],
+    ..IMPORT_FINISHED
+};
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_ONLINE: Event = shell("an update is online");
 const UPDATE_READY: Event = shell("the update is ready");
-const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
 const ENVIRONMENT_PREPARED: Event = Engine::Windows.event("preparing the environment");
 const DISC_CHANGED: Event = Engine::GameHost.event("disc changed");
@@ -311,7 +319,7 @@ impl Driver {
     /// As `start`, on the installation medium, up to its choice of the language, once the
     /// shell has found the disk of the console.
     pub fn start_installer(handheld: bool) -> Result<Self> {
-        Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
+        Self::plug_in_after(&[HOME_SHOWN, DISKS_LISTED], handheld)
     }
 
     /// As `start`, on a console whose shell cannot start, up to the failure screen.
@@ -417,13 +425,42 @@ impl Driver {
     /// one of them, with a picture of each screen on the way, and goes to home, where the
     /// first of them has the focus.
     pub fn import_games(&mut self) -> Result<()> {
-        self.import(&[IMPORT_FINISHED])
+        self.import(&[IMPORT_FINISHED])?;
+        self.capture("home-imported")
     }
 
     /// As `import_games`, with two games on the drive and a package that proves damaged once it is
     /// copied, which the console refuses.
     pub fn import_beside_a_damaged_game(&mut self) -> Result<()> {
-        self.import(&[DAMAGED_GAME_REFUSED, TWO_OF_THREE_IMPORTED])
+        self.import(&[DAMAGED_GAME_REFUSED, TWO_OF_THREE_IMPORTED])?;
+        self.capture("home-imported")
+    }
+
+    /// As `import_games`, from the page "Add", which Import goes back to.
+    pub fn import_games_from_add(&mut self) -> Result<()> {
+        self.import(&[IMPORT_FINISHED])?;
+        self.controller.press(Press::Home)?;
+        self.capture("home-imported")
+    }
+
+    /// From home, removes the game in focus, then imports it again from the USB drive, which
+    /// stayed plugged in and is read again.
+    pub fn remove_and_import_again(&mut self) -> Result<()> {
+        // Remove game is the last of the options, and the dialog has the focus on Cancel.
+        self.controller.press(Press::Menu)?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("game-to-remove")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[GAME_REMOVED, DRIVE_READ])?;
+        // Add is under the recent row, and its page has the focus on the USB drive.
+        self.press_all(&[Press::Down, Press::A, Press::A])?;
+        self.capture("import-again")?;
+        self.controller.press(Press::A)?;
+        println!("waiting for: {}", REMOVED_GAME_IMPORTED.message);
+        self.journal
+            .wait(&[REMOVED_GAME_IMPORTED], IMPORT_TIMEOUT)?;
+        self.press_all(&[Press::A, Press::Home])
     }
 
     fn import(&mut self, finished: &[Event]) -> Result<()> {
@@ -435,8 +472,47 @@ impl Driver {
         self.journal.wait(finished, IMPORT_TIMEOUT)?;
         self.capture("import-done")?;
         // OK.
+        self.controller.press(Press::A)
+    }
+
+    /// From Import, which the first boot opens, has the harness plug a second drive in, has the
+    /// console prepare it for games from Settings, and opens Import from the page "Add".
+    pub fn prepare_games_drive(&mut self) -> Result<()> {
+        println!("plug the drive for games in");
+        self.wait(&[DISKS_LISTED])?;
+        self.controller.press(Press::Home)?;
+        self.open_settings()?;
+        // Storage is over Region and System; the disks are its last rows, the new one the last.
+        self.press_all(&[Press::Up, Press::Up, Press::Right])?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        // The dialog has the focus on Cancel.
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("drive-to-erase")?;
         self.controller.press(Press::A)?;
-        self.capture("home-imported")
+        self.wait(&[GAMES_DRIVE_CONNECTED])?;
+        self.capture("drive-ready")?;
+        // Add is left of Settings, which has the focus again under the recent row, and its page
+        // has the focus on the USB drive.
+        self.press_all(&[Press::Home, Press::Down, Press::Left, Press::A, Press::A])
+    }
+
+    /// Has the harness unplug the drive of the game being played, and waits for home.
+    pub fn unplug_games_drive(&mut self) -> Result<()> {
+        println!("unplug the drive for games");
+        self.wait(&[GAME_ENDED, HOME_SHOWN, INPUT_TO_SHELL])?;
+        self.capture("home-without-drive")
+    }
+
+    /// A on the first game of home's row, whose drive is away: the console asks for it.
+    pub fn choose_game_without_its_drive(&mut self) -> Result<()> {
+        self.controller.press(Press::A)?;
+        self.capture("drive-asked-for")
+    }
+
+    /// Has the harness plug the drive for games in, and waits until its games can be played.
+    pub fn plug_games_drive_in(&mut self) -> Result<()> {
+        println!("plug the drive for games in");
+        self.wait(&[GAMES_DRIVE_CONNECTED])
     }
 
     /// Replays `recording` over and over for `length`, then to its end.
@@ -655,11 +731,16 @@ impl Driver {
         self.controller.press(Press::A)
     }
 
-    /// From home: Settings, its last section, the first row of it.
-    fn open_system_settings(&mut self) -> Result<()> {
+    /// From home: Settings, on its last section.
+    fn open_settings(&mut self) -> Result<()> {
         // Settings is under the recent row, right of Add.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
-        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::Down; LIST_END])
+    }
+
+    /// From home: Settings, its last section, the first row of it.
+    fn open_system_settings(&mut self) -> Result<()> {
+        self.open_settings()?;
         self.controller.press(Press::Right)
     }
 

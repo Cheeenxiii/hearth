@@ -10,8 +10,8 @@ use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_IN
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
-    Game, ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
-    Usage,
+    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
+    NotImported, Place as GamesPlace, STORAGE_RESERVE, Save, Usage,
 };
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
@@ -23,7 +23,7 @@ use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
 use super::update::RETRY_MS;
 use super::*;
-use crate::drives::{Drive, DriveId};
+use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
@@ -31,7 +31,7 @@ use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
-use crate::storage;
+use crate::storage::{self, DriveReport};
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -275,6 +275,7 @@ impl Console {
                 | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
+                | Subject::GamesDrives
                 | Subject::Battery => None,
             })
             .collect()
@@ -4825,8 +4826,11 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     console.drives(&[1]);
     console.scanned(1, Some(&games));
     let first = games.contents.games[0].size();
-    console.import(Report::FreeSpace(STORAGE_RESERVE + first));
-    assert!(!console.shell.import().selection_fits());
+    console.import(Report::FreeSpace(vec![(
+        GamesPlace::Console,
+        STORAGE_RESERVE + first,
+    )]));
+    assert!(!console.shell.selection_fits());
     console.settle();
     console.input(Input::Pressed(Action::Accept));
     assert!(!console.shell.element_pressed());
@@ -4834,7 +4838,7 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
-    assert!(console.shell.import().selection_fits());
+    assert!(console.shell.selection_fits());
     console.press(Action::Up);
     console.press(Action::Accept);
     console.press(Action::Up);
@@ -4994,7 +4998,7 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
     console.import(Report::Imported(new));
     assert_eq!(console.recent()[0], 3, "in front");
     let completed = hearth_library::Game {
-        content: "/library/games/0003/content/game.m3u".into(),
+        size: 2,
         ..console.shell.library().get(3).ok_or("not listed")?.clone()
     };
     assert_eq!(
@@ -11634,6 +11638,7 @@ fn internal_disk(name: &str) -> Disk {
         name: name.into(),
         model: None,
         size: 512_000_000_000,
+        drive: String::new(),
     }
 }
 
@@ -14569,5 +14574,486 @@ fn a_finger_down_as_another_layer_comes_does_nothing_in_it() -> TestResult {
     console.input(battery(5, Charge::Discharging, Warning::Critical));
     assert!(console.shell.critical_dialog_in_front());
     assert!(!console.shell.touch_acts());
+    Ok(())
+}
+
+const DRIVE: GamesDriveId = GamesDriveId::from_bytes([1; 16]);
+/// The game on it, in [`with_a_drive`].
+const ON_DRIVE: usize = 19;
+const OTHER_DRIVE: GamesDriveId = GamesDriveId::from_bytes([2; 16]);
+
+fn known_drive(id: GamesDriveId, connected: bool) -> GamesDrive {
+    GamesDrive {
+        id,
+        model: "Backup".into(),
+        size: 2_000_000_000_000,
+        connected,
+    }
+}
+
+fn games_disk(name: &str) -> Disk {
+    Disk {
+        name: name.into(),
+        model: Some("Backup".into()),
+        size: 2_000_000_000_000,
+        drive: format!("Backup_{name}"),
+    }
+}
+
+/// A partition for games on `sda`.
+fn partition(id: GamesDriveId, is_removable: bool) -> GamesPartition {
+    GamesPartition {
+        id,
+        at: Some("/run/media/games".into()),
+        is_damaged: false,
+        disk: "sda".into(),
+        is_removable,
+    }
+}
+
+/// Game `index`, on a drive, whose files are within reach or not.
+fn on_drive(index: usize, id: GamesDriveId, in_reach: bool) -> Result<Game, InvalidGameId> {
+    let game = game(index)?;
+    Ok(Game {
+        place: GamesPlace::Drive(id),
+        files: game.files.filter(|_| in_reach),
+        ..game
+    })
+}
+
+impl Console {
+    fn drive(&mut self, report: DriveReport) -> Vec<Effect> {
+        self.input(Input::Storage(storage::Report::Drive(report)))
+    }
+
+    /// What udisks2 finds of the drives for games.
+    fn find_drives(&mut self, partitions: Vec<GamesPartition>, disks: &[&str]) -> Vec<Effect> {
+        self.input(Input::GamesDrives(GamesDrives {
+            partitions,
+            disks: disks.iter().copied().map(games_disk).collect(),
+        }))
+    }
+
+    /// [`DRIVE`] is connected, with its game.
+    fn connect_drive(&mut self, is_removable: bool) -> TestResult {
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+        self.find_drives(vec![partition(DRIVE, is_removable)], &["sda"]);
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, true)]));
+        self.drive(DriveReport::Connected {
+            id: DRIVE,
+            games: vec![on_drive(ON_DRIVE, DRIVE, true)?],
+        });
+        Ok(())
+    }
+
+    /// The drives for games are taken away.
+    fn disconnect_drive(&mut self) -> Vec<Effect> {
+        let effects = self.find_drives(vec![], &[]);
+        self.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+        effects
+    }
+
+    /// Focuses a row of the Storage section, from its sections.
+    fn focus_storage_row(&mut self, row: SettingsRow) {
+        self.press(Action::Right);
+        while self.shell.settings_row() != Some(row) {
+            assert_eq!(self.press(Action::Down), [], "{row:?}");
+        }
+        assert_eq!(self.shell.settings_row(), Some(row));
+    }
+
+    fn settings_confirm(&self) -> Option<Confirm> {
+        self.shell.settings_dialog()
+    }
+}
+
+/// A game on [`DRIVE`], which is not connected, after others on the console.
+fn with_a_drive() -> Result<Console, InvalidGameId> {
+    let mut library = library(ON_DRIVE + 1)?;
+    library.update(&on_drive(ON_DRIVE, DRIVE, false)?);
+    Ok(Console::with(ready(
+        Shell::new(attended()),
+        library,
+        players(1),
+    )))
+}
+
+#[test]
+fn a_disk_is_erased_after_a_question_then_takes_the_new_games() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![], &["sda"]);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    assert_eq!(console.settings_confirm(), Some(Confirm::PrepareDrive));
+    assert_eq!(console.shell.asked_disk(), Some(&games_disk("sda")));
+    assert_eq!(console.press(Action::Accept), [], "Cancel has the focus");
+    assert_eq!(console.settings_confirm(), None);
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Prepare(games_disk(
+            "sda"
+        )))]
+    );
+    assert!(console.shell.writing());
+    assert_eq!(
+        console.find_drives(vec![partition(DRIVE, true)], &["sda"]),
+        [],
+        "its file system may not be finished"
+    );
+    assert_eq!(
+        console.drive(DriveReport::Prepared),
+        [Effect::Storage(storage::Command::Add {
+            id: DRIVE,
+            at: "/run/media/games".into(),
+            model: "Backup".into(),
+            size: 2_000_000_000_000,
+        })]
+    );
+    assert_eq!(
+        console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)])),
+        [Effect::Storage(storage::Command::Connect {
+            id: DRIVE,
+            at: "/run/media/games".into(),
+        })]
+    );
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, true)]));
+    assert_eq!(
+        console.drive(DriveReport::Connected {
+            id: DRIVE,
+            games: vec![],
+        }),
+        [
+            Effect::StoreSettings,
+            Effect::ReadFreeSpace,
+            Effect::MapNotices,
+        ]
+    );
+    assert_eq!(console.kinds(), [NoticeKind::DriveReady]);
+    assert!(!console.shell.writing());
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::GamesDrive(0)),
+        "the focus stays on the disk, now a drive"
+    );
+    assert_eq!(console.shell.preparable_disks(), Vec::<&Disk>::new());
+    Ok(())
+}
+
+#[test]
+fn a_disk_whose_file_system_never_comes_is_not_prepared() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![partition(OTHER_DRIVE, true)], &["sda"]);
+    assert!(console.shell.holds_foreign_games(&games_disk("sda")));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.drive(DriveReport::Prepared),
+        [],
+        "the library was asked about what it held before"
+    );
+    console.wait(30_000);
+    assert_eq!(console.kinds(), [NoticeKind::DriveNotPrepared]);
+    assert!(!console.shell.writing());
+    Ok(())
+}
+
+#[test]
+fn a_disk_that_goes_is_not_erased() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.find_drives(vec![], &["sda", "sdb"]);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::Disk(0));
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.find_drives(vec![], &["sdb"]);
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.settings_confirm(), None, "A was for the first one");
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_drive_is_away_asks_for_it() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    assert_eq!(
+        console.shell.missing_drive(ON_DRIVE),
+        Some(&known_drive(DRIVE, false))
+    );
+    assert!(!console.shell.is_removable(ON_DRIVE));
+    console.focus_in_library(ON_DRIVE);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
+    );
+
+    console.connect_drive(true)?;
+    assert_eq!(console.shell.missing_drive(ON_DRIVE), None);
+    console.settle();
+    console.press(Action::Accept);
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+    Ok(())
+}
+
+#[test]
+fn a_drive_taken_away_ends_the_game_that_runs_from_it() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.play(ON_DRIVE, UNIT);
+    let effects = console.disconnect_drive();
+    assert!(effects.contains(&Effect::Storage(storage::Command::Disconnect(DRIVE))));
+    assert!(effects.contains(&Effect::ShowHome));
+    assert!(effects.contains(&Effect::StopGame));
+    console.end(Exit::Crashed(Termination::Signal(9)));
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::DriveRemovedInGame, ON_DRIVE)]
+    );
+    assert_eq!(
+        console.shell.missing_drive(ON_DRIVE),
+        Some(&known_drive(DRIVE, false)),
+        "its tile stays"
+    );
+    Ok(())
+}
+
+#[test]
+fn another_game_goes_on_when_a_drive_goes() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.play(0, UNIT);
+    assert_eq!(
+        console.disconnect_drive(),
+        [Effect::Storage(storage::Command::Disconnect(DRIVE))]
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_drive_is_ejected_then_forgotten_with_its_games() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    let page = |focus| Place::GamesDrive { id: DRIVE, focus };
+    assert_eq!(console.place().1, page(DriveFocus::Action));
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Eject));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Eject {
+            id: DRIVE,
+            disk: games_disk("sda"),
+        })]
+    );
+    assert_eq!(
+        console.find_drives(vec![partition(DRIVE, true)], &["sda"]),
+        [],
+        "it does not connect again while it is unmounted"
+    );
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let unmounted = GamesPartition {
+        at: None,
+        ..partition(DRIVE, true)
+    };
+    console.find_drives(vec![unmounted], &["sda"]);
+    console.drive(DriveReport::Ejected);
+    assert_eq!(console.kinds(), [NoticeKind::DriveEjected]);
+
+    console.settle();
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Forget));
+    console.press(Action::Accept);
+    assert_eq!(
+        console.settings_confirm(),
+        Some(Confirm::ForgetDrive { id: DRIVE })
+    );
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Forget(DRIVE))]
+    );
+    assert_eq!(
+        console.shell.library().len(),
+        ON_DRIVE + 1,
+        "until it is done"
+    );
+    console.drive(DriveReport::Known(vec![]));
+    assert_eq!(console.shell.library().len(), ON_DRIVE);
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn a_drive_connected_again_is_not_forgotten() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.connect_drive(true)?;
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    Ok(())
+}
+
+#[test]
+fn a_drive_whose_game_is_open_is_not_ejected() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.suspend(ON_DRIVE, UNIT);
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.notices(), [(NoticeKind::CloseFirst, ON_DRIVE)]);
+    assert!(console.shell.drive_connected(DRIVE));
+    Ok(())
+}
+
+#[test]
+fn a_drive_inside_the_console_is_not_ejected() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(false)?;
+    assert_eq!(console.shell.drive_action(DRIVE), None);
+    assert_eq!(
+        console.shell.drive_page(DRIVE),
+        [DriveFocus::Game(ON_DRIVE)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_question_about_a_game_closes_with_its_drive() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.settings_confirm(),
+        Some(Confirm::RemoveGame { game: ON_DRIVE })
+    );
+    console.press(Action::Right);
+    console.disconnect_drive();
+    assert_eq!(console.settings_confirm(), None);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.shell.library().len(), ON_DRIVE + 1);
+    Ok(())
+}
+
+#[test]
+fn the_games_of_a_drive_take_nothing_of_the_console() -> TestResult {
+    let mut library = sized(&[5, 30, 20])?;
+    library.update(&Game {
+        size: 30,
+        ..on_drive(1, DRIVE, true)?
+    });
+    let shell = ready(Shell::new(attended()), library, players(1));
+    let mut console = Console::with(shell);
+    console.open_storage(&[]);
+    let taken = 100_000_000_000 - STORAGE_RESERVE;
+    assert_eq!(console.shell.storage_other(), taken - 25);
+    Ok(())
+}
+
+#[test]
+fn new_games_go_to_the_console_while_their_drive_is_away() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::NewGamesPlace);
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    console.disconnect_drive();
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Console);
+    console.connect_drive(true)?;
+    assert_eq!(console.shell.new_games_place(), GamesPlace::Drive(DRIVE));
+    Ok(())
+}
+
+#[test]
+fn a_drive_prepared_by_a_shell_that_ended_is_recorded_by_the_next() -> TestResult {
+    let mut console = Console::new(1)?;
+    let add = Effect::Storage(storage::Command::Add {
+        id: DRIVE,
+        at: "/run/media/games".into(),
+        model: "Backup".into(),
+        size: 2_000_000_000_000,
+    });
+    let partitions = vec![partition(DRIVE, true)];
+    assert_eq!(console.find_drives(partitions.clone(), &["sda"]), [add]);
+    assert_eq!(console.find_drives(partitions, &["sda", "sdb"]), []);
+    Ok(())
+}
+
+#[test]
+fn a_drive_that_cannot_be_read_says_so_and_can_be_forgotten() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let damaged = GamesPartition {
+        at: None,
+        is_damaged: true,
+        ..partition(DRIVE, true)
+    };
+    console.find_drives(vec![damaged], &["sda"]);
+    assert_eq!(console.kinds(), [NoticeKind::GamesDriveUnreadable]);
+    assert!(console.shell.drive_damaged(DRIVE));
+    assert_eq!(console.shell.drive_action(DRIVE), Some(DriveAction::Forget));
+    console.disconnect_drive();
+    assert!(!console.shell.drive_damaged(DRIVE));
+    console.drive(DriveReport::Unreadable(DRIVE));
+    assert!(
+        !console.shell.drive_damaged(DRIVE),
+        "it went during its check"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_open_game_stays_when_the_drive_of_the_next_one_goes() -> TestResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.suspend(0, UNIT);
+    console.focus_in_library(ON_DRIVE);
+    console.settle();
+    console.press(Action::Accept);
+    let switch = Confirm::Switch { to: ON_DRIVE };
+    let asked = Screen::Home {
+        options: None,
+        dialog: Some(Dialog::new(switch)),
+    };
+    assert_eq!(*console.screen(), asked);
+    console.disconnect_drive();
+    assert_eq!(*console.screen(), home());
+
+    console.connect_drive(true)?;
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    console.disconnect_drive();
+    let effects = console.end(Exit::Normal);
+    assert!(!effects.contains(&Effect::StartGame { game: ON_DRIVE }));
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.notices(),
+        [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
+    );
     Ok(())
 }

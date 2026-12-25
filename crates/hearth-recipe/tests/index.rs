@@ -70,6 +70,40 @@ fn the_list_of_hearths_apps_has_a_number() -> TestResult {
 }
 
 #[test]
+fn a_recipe_of_an_unknown_type_is_left_out() -> TestResult {
+    for (index, id, kind) in [
+        (CATALOGUE, "example-quest", "game"),
+        (OWN, "hearth-films", "app"),
+    ] {
+        let recipe = index.split_once("[[recipe]]").map(|(_, recipe)| recipe);
+        let unknown = changed(
+            recipe.ok_or("a recipe")?,
+            &format!("\"{kind}\""),
+            "\"store\"",
+        );
+        let unknown = changed(&unknown, &format!("\"{id}\""), &format!("\"{id}-store\""));
+        let read = Index::parse(&format!("{index}\n[[recipe]]{unknown}"))?;
+        let ids: Vec<_> = read.recipes.iter().map(|recipe| &recipe.id).collect();
+        assert_eq!(ids, [id]);
+
+        let twice = unknown.replace(&format!("{id}-store"), id);
+        let twice = Index::parse(&format!("{index}\n[[recipe]]{twice}"));
+        assert!(matches!(twice, Err(RecipeError::Invalid(_))));
+    }
+    for (index, kind, from, to) in [
+        (CATALOGUE, "game", "\"example-quest\"", "\"hearth-quest\""),
+        (OWN, "app", "\"hearth-films\"", "\"example-films\""),
+        (CATALOGUE, "game", "games/", "../"),
+        (CATALOGUE, "game", "0011223344", "0011"),
+    ] {
+        let unknown = changed(index, &format!("\"{kind}\""), "\"store\"");
+        let refused = Index::parse(&unknown.replacen(from, to, 1));
+        assert!(matches!(refused, Err(RecipeError::Invalid(_))), "{to:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn only_hearths_list_bears_its_name() {
     for (index, from, to) in [
         (OWN, "number = 7\n", ""),
@@ -100,7 +134,7 @@ fn an_index_that_breaks_the_format_is_refused() {
         ("revision = 3", "revision = 0"),
         ("size = 40000", "size = 0"),
         ("size = 40000", "bytes = 40000"),
-        ("\"game\"", "\"theme\""),
+        ("\"game\"", "3"),
         ("games/", "../"),
         ("0011223344", "0011"),
     ] {

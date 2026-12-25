@@ -62,7 +62,7 @@ mod input {
     #[path = "../../src/input/pad.rs"]
     pub mod pad;
 
-    pub use layout::Position;
+    pub use layout::{Button, Position};
     pub use pad::{Pad, Stick};
 }
 #[path = "../support/mod.rs"]
