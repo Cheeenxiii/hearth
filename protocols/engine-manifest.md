@@ -36,6 +36,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
+| `update` | array of strings | Optional. Command line of the program that runs an installer over a game; see [Updating a game](#updating-a-game). |
 | `requires` | table | Optional. What the engine cannot do without; see [Requirements](#requirements). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
@@ -404,7 +405,7 @@ install = [
 |---|---|
 | `{installer}` | Absolute path of the installer, in a directory that holds the files it needs and nothing else. |
 | `{installer_kind}` | The tool that made it: `nsis`, `inno` or `msi`. |
-| `{staging_dir}` | Absolute path of a directory in which the program creates `setup/`, with everything the installer writes. |
+| `{staging_dir}` | Absolute path of a directory in which the program creates `setup/`, with everything the installer writes, and `programs.toml`. |
 
 It runs in a unit of its own, `hearth-install-<uuid>.service`, of
 `Type=exec`, with the [sandbox](#sandbox) of a game but for the display, the
@@ -430,6 +431,51 @@ directory is read-write.
 
 The library then keeps `setup/` in the directory of the game, whose
 `{content_dir}` it is.
+
+`programs.toml` says which programs installers registered for Windows' list of
+programs. `folder` is below `setup/`, or below the environment when no
+installer of the game wrote there; `version` and `folder` are missing when they
+are not known.
+
+```toml
+[[programs]]
+name = "Quest"
+version = "1.2"
+folder = "drive_c/Program Files (x86)/Quest"
+```
+
+### Updating a game
+
+An engine whose manifest has `update` runs the installers that change a game
+which others installed
+([ADR 0055](../docs/adr/0055-updates-and-add-ons-of-imported-games.md)):
+
+```toml
+update = [
+    "/usr/bin/hearth-pc", "install",
+    "--proton", "/usr/lib/hearth/proton",
+    "--kind", "{installer_kind}",
+    "--staging-dir", "{staging_dir}",
+    "--content-dir", "{content_dir}",
+    "{installer}",
+]
+```
+
+It has the placeholders of `install`, and `{content_dir}`, the `setup/` of the
+game. All the rest is as for `install`, but for what the unit sees and what it
+leaves:
+
+- The unit sees `{content_dir}`, read-only, and the installer finds the game
+  where the game runs.
+- `setup/` in the staging directory is a layer of overlayfs over
+  `{content_dir}`, with the marks of its `userxattr` option: what the installer
+  wrote, and what hides the files that it deleted. The library puts the two
+  together.
+- It holds `registry.toml`, the changes that every installer of the game but the
+  first made to the registry. The engine reads it when the game starts, and
+  brings the registry of a player who has one already to that of the game. In
+  `{save_dir}`, it keeps a `registry.toml` of its own, the list that the
+  player's registry was last settled with.
 
 What a recipe downloads is unpacked in such a unit too, without an engine: it
 sees the archive and an empty directory, and may create no socket but

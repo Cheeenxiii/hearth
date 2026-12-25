@@ -12,7 +12,7 @@ use hearth_games::{
 };
 
 use super::{ENGINE_ID, Outcome, Run, fail, within};
-use crate::installer::{DISPLAY_REACHED, FILES_SEEN, LOCALE_SEEN, PROGRESS};
+use crate::installer::{DISPLAY_REACHED, FILES_SEEN, GAME_FILE, GAME_SEEN, LOCALE_SEEN, PROGRESS};
 
 /// More than an installation of the probe takes, start and end included.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -38,6 +38,7 @@ fn installation<'a>(
         installer: &files[0],
         files: &files[..2],
         staging_dir,
+        content_dir: None,
     }
 }
 
@@ -45,6 +46,8 @@ impl Run {
     pub(super) async fn installations(&mut self) {
         let outcome = self.installed().await;
         self.record("installation", outcome);
+        let outcome = self.updated().await;
+        self.record("installation-update", outcome);
         let outcome = self.refused().await;
         self.record("installation-refused", outcome);
         let outcome = self.cancelled().await;
@@ -148,7 +151,11 @@ impl Run {
             "{staging_dir}",
             "{installer}",
         ]);
-        let manifest = format!("systems = [\"pc\"]\nexec = [{exe:?}]\ninstall = {install:?}\n");
+        let mut update = install.clone();
+        update.extend(["--content-dir", "{content_dir}"]);
+        let manifest = format!(
+            "systems = [\"pc\"]\nexec = [{exe:?}]\ninstall = {install:?}\nupdate = {update:?}\n"
+        );
         Engine::parse(ENGINE_ID, &manifest).map_err(|error| std::io::Error::other(error).into())
     }
 
@@ -167,6 +174,25 @@ impl Run {
         }
         if staging_dir.join(DISPLAY_REACHED).exists() {
             return Err("an unattended installer reaches the display".to_owned());
+        }
+        self.no_unit_left()
+    }
+
+    /// Runs the probe as an installer over a game, which it reads and cannot write.
+    async fn updated(&self) -> Outcome {
+        let content_dir = self.root.join("games/quest/setup");
+        fs::create_dir_all(&content_dir).map_err(fail)?;
+        fs::write(content_dir.join(GAME_FILE), "quest").map_err(fail)?;
+        let (engine, files, staging_dir) = self.installer(&["--exit", "0"]).map_err(fail)?;
+        let installation = Installation {
+            content_dir: Some(&content_dir),
+            ..installation(&engine, &files, &staging_dir)
+        };
+        let update = self.games.install(installation, |_| (), future::pending());
+        within(PATIENCE, update).await?.map_err(fail)?;
+        let seen = fs::read_to_string(staging_dir.join(GAME_SEEN)).map_err(fail)?;
+        if seen != "quest" {
+            return Err(format!("the installer saw {seen:?} of the game"));
         }
         self.no_unit_left()
     }
