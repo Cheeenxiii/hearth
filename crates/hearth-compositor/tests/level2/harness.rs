@@ -68,8 +68,11 @@ impl Compositor {
             None => format!("unix:path={}", dir.path().join("absent").display()),
         };
         let log = File::create(dir.path().join("compositor.log"))?;
-        let mut command = Command::new(env!("CARGO_BIN_EXE_hearth-compositor"));
+        // systemd starts a unit with this limit on open files.
+        let mut command = Command::new("sh");
         command
+            .args(["-c", "ulimit -Sn 1024 && exec \"$0\" \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_hearth-compositor"))
             .arg("--headless")
             .arg("--control")
             .arg(dir.path().join("control"))

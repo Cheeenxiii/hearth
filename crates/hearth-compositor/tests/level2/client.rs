@@ -1000,6 +1000,15 @@ impl Client {
         Ok(())
     }
 
+    /// Has the compositor hold `count` buffers, each of a pool of its own.
+    pub fn hold_buffers(&mut self, count: usize) -> anyhow::Result<()> {
+        for _ in 0..count {
+            self.buffer(1, 1, Fill::Transparent)?;
+            self.roundtrip()?;
+        }
+        Ok(())
+    }
+
     /// Creates a surface without a role.
     pub fn create_surface(&self) -> wl_surface::WlSurface {
         self.globals

@@ -151,6 +151,21 @@ fn an_overlay_dims_the_foreground_game() -> anyhow::Result<()> {
 }
 
 #[test]
+fn an_overlay_opens_over_a_game_that_holds_many_buffers() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    game.client.hold_buffers(1100)?;
+    let overlay = show_overlay(&mut shell)?;
+    shell.wait_toplevel(&overlay, "the overlay to be activated", |t| {
+        t.is_activated()
+    })
+}
+
+#[test]
 fn the_topmost_overlay_sets_the_dimming_and_may_change_it() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;
