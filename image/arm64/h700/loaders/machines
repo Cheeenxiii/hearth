@@ -1,5 +1,6 @@
 # The machines of the family: what a card is written for, and the first `compatible`
 # of the device tree that the kernel image has for it.
+rg-sp anbernic,rg-sp
 rg28xx anbernic,rg28xx
 rg34xx anbernic,rg34xx
 rg34xx-sp anbernic,rg34xx-sp
