@@ -166,7 +166,8 @@ test = "The workflow `arm64-packages`"
 
 [[part]]
 name = "Arch Linux container"
-version = { files = [".github/workflows/image.yml", ".github/workflows/release.yml"], text = "image: archlinux:base-{}" }
+version = { files = [".github/workflows/image.yml", ".github/workflows/release.yml"], text = "image: archlinux:base-{}@" }
+digests = { ".github/workflows/image.yml" = ["archlinux:base-20261213.0.638843@sha256:{}"], ".github/workflows/release.yml" = ["archlinux:base-20261213.0.638843@sha256:{}"] }
 follow = { nothing = "it only starts pacman, and every tool comes from the snapshot of the packages" }
 test = "The workflow `image`"
 

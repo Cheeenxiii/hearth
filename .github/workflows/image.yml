@@ -186,7 +186,7 @@ jobs:
       vm-inputs: ${{ steps.vm-inputs.outputs.artifact-id }}
     container: &arch
       # Bootstraps pacman only; every tool then comes from the image's snapshot.
-      image: archlinux:base-20261213.0.638843
+      image: archlinux:base-20261213.0.638843@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
       # mkosi needs to create namespaces and mounts, QEMU needs /dev/kvm and
       # /dev/vhost-vsock. The job runs in a disposable runner VM.
       options: --privileged
