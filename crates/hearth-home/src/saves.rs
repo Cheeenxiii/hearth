@@ -6,13 +6,12 @@
 //! <data>/incoming/saves/<sha256>     a file being received, from its first byte on
 //! ```
 //!
-//! A console [offers](Saves::offer) a save, [writes](Arrival::write) the files that are
-//! missing, and [commits](Arrival::commit). What a power cut leaves after each step:
+//! A console [offers](Saves::offer) a save, sends the files that are missing, each to the end
+//! of its [sink](Arrival::sink), and [commits](Arrival::commit). What a power cut leaves after each step:
 //!
 //! 1. **The bytes of a file are added in `incoming/`.** No save names it: the next offer goes
-//!    on from the bytes there, and all of them are read for the digest once the last one is
-//!    here, those from before the cut included.
-//! 2. **The whole file is checked, then synced.** The same.
+//!    on from the bytes there.
+//! 2. **The whole file is [read for its digest](Arrival::received), then synced.** The same.
 //! 3. **All the files of the save are moved to `files/`, then the directories synced.** The
 //!    database knows nothing of them yet, so the next start deletes them, and they are sent
 //!    again.
@@ -37,13 +36,12 @@ mod incoming;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
-use std::io;
-use std::os::unix::fs::FileExt as _;
+use std::io::{self, Seek as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use hearth_id::{GameId, ProfileId};
+use hearth_id::{GameId, ProfileId, TITLE_LIMIT, is_bidi_format};
 use hearth_save::{Contents, Digest, ReadError, Record};
 use rusqlite::Connection;
 use tracing::{error, info, warn};
@@ -75,6 +73,8 @@ pub enum Error {
     NotAwaited(Digest),
     #[error("the file {digest} goes on from byte {received}")]
     Gap { digest: Digest, received: u64 },
+    #[error("the file {0} is not whole")]
+    NotWhole(Digest),
     #[error("the file {0} is longer than was said")]
     TooLong(Digest),
     /// Nothing of it was kept: it starts again.
@@ -151,6 +151,8 @@ pub struct Kept {
     pub record: Record,
     /// The record as it goes to other devices, with all that this version does not know.
     pub bytes: Vec<u8>,
+    /// The size of what it holds, in bytes.
+    pub size: u64,
     /// Whether one of its files was found damaged. A console that offers the save again
     /// repairs it.
     pub is_damaged: bool,
@@ -164,32 +166,13 @@ pub struct KeptGame {
     pub saves: Vec<Kept>,
 }
 
-/// A file of a save, whose digest was checked when it was opened. It can be read to its end
-/// even if no save has it any more.
-#[derive(Debug)]
-pub struct KeptFile {
-    file: File,
-    size: u64,
-}
-
-impl KeptFile {
-    pub fn size(&self) -> u64 {
-        self.size
-    }
-
-    /// Fills the beginning of `buffer` from `offset` on, and gives the count of bytes read:
-    /// zero at the end only.
-    pub fn read_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-        self.file.read_at(buffer, offset)
-    }
-}
-
 /// A save on its way from a console. Dropped before it is committed, it leaves what was
 /// received of its files for the next offer.
 pub struct Arrival {
     store: Arc<Store>,
     profiles: BTreeSet<ProfileId>,
     game: GameId,
+    title: String,
     record: Record,
     bytes: Vec<u8>,
     contents: Option<Contents>,
@@ -255,25 +238,34 @@ impl Saves {
         if profiles.is_empty() {
             return Ok(());
         }
-        let dropped = {
-            let mut state = self.0.lock();
-            let State { db, claims } = &mut state;
-            let transaction = db.transaction()?;
-            database::unite(&transaction, profiles)?;
-            let dropped = self.0.tidy(&transaction, claims)?;
-            transaction.commit()?;
-            dropped
-        };
-        self.0.delete(&dropped);
+        self.change(|db| database::unite(db, profiles))?;
         Ok(())
     }
 
+    /// Makes `change` in one transaction, which may leave saves without a place and files
+    /// without a save.
+    pub(crate) fn change<T>(&self, change: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let (changed, dropped) = {
+            let mut state = self.0.lock();
+            let State { db, claims } = &mut state;
+            let transaction = db.transaction()?;
+            let changed = change(&transaction)?;
+            let dropped = self.0.tidy(&transaction, claims)?;
+            transaction.commit()?;
+            (changed, dropped)
+        };
+        self.0.delete(&dropped);
+        Ok(changed)
+    }
+
     /// Asks whether a save of the player who answers to `profiles` is wanted. `record` is
-    /// the record as the console sent it, and `contents` is `None` for a deletion.
+    /// the record as the console sent it, and `contents` is `None` for a deletion. `title` is
+    /// that of the game.
     pub fn offer(
         &self,
         profiles: &BTreeSet<ProfileId>,
         game: GameId,
+        title: &str,
         record: &[u8],
         contents: Option<Contents>,
     ) -> Result<Answer> {
@@ -281,9 +273,11 @@ impl Saves {
             Ok(checked) => checked,
             Err(refusal) => return Ok(refused(&game, refusal)),
         };
+        let title = plain(title);
         let offered = Offered {
             profiles,
             game: &game,
+            title: &title,
             record: &parsed,
             bytes: record,
         };
@@ -304,6 +298,7 @@ impl Saves {
             store: self.0.clone(),
             profiles: profiles.clone(),
             game,
+            title,
             record: parsed,
             bytes: record.to_vec(),
             contents,
@@ -334,20 +329,29 @@ impl Saves {
         database::all_current(&self.0.database.lock())
     }
 
+    /// The title that the last save taken gave to a player's game.
+    pub fn title(&self, profile: &ProfileId, game: &GameId) -> Result<Option<String>> {
+        database::title(&self.0.database.lock(), profile, game)
+    }
+
     /// What a save holds; `None` once it is no longer kept.
     pub fn contents(&self, save: SaveId) -> Result<Option<Contents>> {
         database::contents(&self.0.database.lock(), save)
     }
 
-    /// Opens a file of a save, after reading all of it for its digest. A damaged one is
-    /// logged, and awaited in the next offer of a save that has it.
-    pub fn open_file(&self, digest: &Digest) -> Result<KeptFile> {
+    /// Opens a file of a save, after reading all of it for its digest. It can be read to its
+    /// end even if no save has it any more. A damaged one is logged, and awaited in the next
+    /// offer of a save that has it.
+    pub fn open_file(&self, digest: &Digest) -> Result<File> {
         if database::file(&self.0.database.lock(), digest)?.is_none() {
             return Err(Error::NotKept(*digest));
         }
         let fault = match File::open(self.0.path(digest)) {
-            Ok(file) => match Digest::of_reader(&file) {
-                Ok((found, size)) if found == *digest => return Ok(KeptFile { file, size }),
+            Ok(mut file) => match Digest::of_reader(&file) {
+                Ok((found, _)) if found == *digest => {
+                    file.rewind()?;
+                    return Ok(file);
+                }
                 Ok(_) => "it has another digest".to_owned(),
                 Err(error) => error.to_string(),
             },
@@ -376,14 +380,45 @@ impl Arrival {
             .collect()
     }
 
-    /// Adds `bytes`, which start at `offset` in the file `digest`, and gives the count of
-    /// those here from the first one on. It can be less than before when another console sent
-    /// the same file, badly.
-    pub fn write(&self, digest: &Digest, offset: u64, bytes: &[u8]) -> Result<u64> {
+    /// A missing file, to write its bytes from `offset` on, no further than those received.
+    /// Its size is not enforced here: one that is too long does not pass
+    /// [`Arrival::received`].
+    pub fn sink(&self, digest: &Digest, offset: u64) -> Result<File> {
+        self.incoming(digest)?.sink(offset)
+    }
+
+    /// Reads a file that came whole, and syncs it. One with other bytes than announced is
+    /// deleted: it is missing again.
+    pub fn received(&self, digest: &Digest) -> Result<()> {
+        if self.incoming(digest)?.finish()? {
+            Ok(())
+        } else {
+            Err(Error::NotWhole(*digest))
+        }
+    }
+
+    fn incoming(&self, digest: &Digest) -> Result<&Incoming> {
+        let incoming = self.awaited.get(digest);
+        Ok(incoming.ok_or(Error::NotAwaited(*digest))?)
+    }
+
+    /// When a missing file was last written; `None` when nothing came of them.
+    pub fn written(&self) -> Option<SystemTime> {
         self.awaited
-            .get(digest)
-            .ok_or(Error::NotAwaited(*digest))?
-            .write(offset, bytes)
+            .values()
+            .filter_map(|file| file.written())
+            .max()
+    }
+
+    /// Deletes what came of the files that no other arrival awaits.
+    pub fn abandon(&self) -> Result<()> {
+        let claims = lock(&self.store.claims);
+        for (digest, incoming) in &self.awaited {
+            if claims.get(digest).is_some_and(|claim| claim.count == 1) {
+                incoming.abandon()?;
+            }
+        }
+        Ok(())
     }
 
     /// Keeps the save, once all of its files are here. It is on the disk when this answers.
@@ -421,6 +456,7 @@ impl Arrival {
         Offered {
             profiles: &self.profiles,
             game: &self.game,
+            title: &self.title,
             record: &self.record,
             bytes: &self.bytes,
         }
@@ -443,6 +479,7 @@ impl Drop for Arrival {
 struct Offered<'a> {
     profiles: &'a BTreeSet<ProfileId>,
     game: &'a GameId,
+    title: &'a str,
     record: &'a Record,
     bytes: &'a [u8],
 }
@@ -476,6 +513,7 @@ impl Store {
             Verdict::Same(index) if !history.saves[index].is_damaged => {
                 history.join(index, offered.record, offered.bytes)?;
                 database::write_history(&transaction, &history)?;
+                database::set_title(&transaction, player, offered.game, offered.title)?;
                 Some(Outcome::AlreadyHere)
             }
             Verdict::Same(_) | Verdict::New => None,
@@ -520,7 +558,7 @@ impl Store {
                     *size,
                     self.incoming.join(digest.to_string()),
                     self.path(digest),
-                )?),
+                )),
             };
             awaited.insert(*digest, incoming);
         }
@@ -595,6 +633,9 @@ impl Store {
             }
         };
         database::write_history(&transaction, &history)?;
+        if matches!(outcome, Outcome::Kept | Outcome::AlreadyHere) {
+            database::set_title(&transaction, player, offered.game, offered.title)?;
+        }
         let dropped = self.tidy(&transaction, claims)?;
         transaction.commit()?;
         if let Err(error) = self.clear_abandoned(claims, ABANDONED) {
@@ -739,6 +780,15 @@ fn checked(
         }
     }
     Ok((record, files))
+}
+
+/// A title as any device can show it.
+fn plain(title: &str) -> String {
+    title
+        .chars()
+        .filter(|&c| !c.is_control() && !is_bidi_format(c))
+        .take(TITLE_LIMIT)
+        .collect()
 }
 
 fn refused(game: &GameId, refusal: Refusal) -> Answer {

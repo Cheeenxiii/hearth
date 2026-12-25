@@ -42,9 +42,16 @@ CREATE TABLE saves (
     is_current INTEGER NOT NULL,
     held INTEGER,
     record BLOB NOT NULL,
-    contents TEXT
+    contents TEXT,
+    size INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX saves_of_game ON saves (player, game);
+CREATE TABLE titles (
+    player INTEGER NOT NULL REFERENCES players (id),
+    game BLOB NOT NULL,
+    title TEXT NOT NULL,
+    PRIMARY KEY (player, game)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE files (
     id INTEGER PRIMARY KEY,
     digest BLOB NOT NULL UNIQUE,

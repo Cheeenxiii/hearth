@@ -44,6 +44,7 @@ pub(super) fn unite(db: &Connection, profiles: &BTreeSet<ProfileId>) -> Result<i
     for other in players {
         games.extend(games_of(db, other)?);
         for sql in [
+            "INSERT OR IGNORE INTO titles SELECT ?1, game, title FROM titles WHERE player = ?2",
             "UPDATE profiles SET player = ?1 WHERE player = ?2",
             "UPDATE saves SET player = ?1 WHERE player = ?2",
             "INSERT OR IGNORE INTO sessions SELECT ?1, game, session FROM sessions
@@ -51,6 +52,7 @@ pub(super) fn unite(db: &Connection, profiles: &BTreeSet<ProfileId>) -> Result<i
         ] {
             db.execute(sql, [united, other])?;
         }
+        db.execute("DELETE FROM titles WHERE player = ?1", [other])?;
         db.execute("DELETE FROM sessions WHERE player = ?1", [other])?;
         db.execute("DELETE FROM players WHERE id = ?1", [other])?;
     }
@@ -140,8 +142,12 @@ pub(super) fn add_save(
 pub(super) fn set_contents(db: &Connection, save: i64, contents: Option<&Contents>) -> Result<()> {
     let text = contents.map(serde_json::to_string).transpose();
     db.execute(
-        "UPDATE saves SET contents = ?2 WHERE id = ?1",
-        params![save, text.map_err(std::io::Error::from)?],
+        "UPDATE saves SET contents = ?2, size = ?3 WHERE id = ?1",
+        params![
+            save,
+            text.map_err(std::io::Error::from)?,
+            signed(contents.map_or(0, Contents::size))
+        ],
     )?;
     db.execute("DELETE FROM save_files WHERE save = ?1", [save])?;
     let mut name = db.prepare_cached(
@@ -167,7 +173,7 @@ pub(super) fn saves(
     is_current: bool,
 ) -> Result<Vec<Kept>> {
     let mut statement = db.prepare_cached(&format!(
-        "SELECT id, record, {IS_DAMAGED} FROM saves
+        "SELECT id, record, {IS_DAMAGED}, size FROM saves
          WHERE player = ?1 AND game = ?2 AND is_current = ?3 ORDER BY id"
     ))?;
     let mut rows = statement.query(params![player, game.as_bytes(), is_current])?;
@@ -195,13 +201,14 @@ pub(super) fn all_current(db: &Connection) -> Result<Vec<KeptGame>> {
     }
     let mut games: BTreeMap<(i64, GameId), Vec<Kept>> = BTreeMap::new();
     let mut statement = db.prepare(&format!(
-        "SELECT id, record, {IS_DAMAGED}, player, game FROM saves WHERE is_current ORDER BY id"
+        "SELECT id, record, {IS_DAMAGED}, size, player, game FROM saves
+         WHERE is_current ORDER BY id"
     ))?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
-        let game = GameId::from_digest(row.get(4)?);
+        let game = GameId::from_digest(row.get(5)?);
         match kept(row) {
-            Ok(save) => games.entry((row.get(3)?, game)).or_default().push(save),
+            Ok(save) => games.entry((row.get(4)?, game)).or_default().push(save),
             Err(error) => error!(%game, %error, "a save whose record cannot be read"),
         }
     }
@@ -216,13 +223,38 @@ pub(super) fn all_current(db: &Connection) -> Result<Vec<KeptGame>> {
 }
 
 fn kept(row: &Row<'_>) -> Result<Kept> {
+    let size = bytes(row, 3)?;
     let bytes: Vec<u8> = row.get(1)?;
     Ok(Kept {
         id: SaveId(row.get(0)?),
         record: Record::from_bytes(&bytes)?,
         bytes,
         is_damaged: row.get(2)?,
+        size,
     })
+}
+
+/// Notes what a console calls the game of a player. An empty title says nothing.
+pub(super) fn set_title(db: &Connection, player: i64, game: &GameId, title: &str) -> Result<()> {
+    if !title.is_empty() {
+        db.execute(
+            "INSERT INTO titles (player, game, title) VALUES (?1, ?2, ?3)
+             ON CONFLICT DO UPDATE SET title = excluded.title WHERE title <> excluded.title",
+            params![player, game.as_bytes(), title],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn title(db: &Connection, profile: &ProfileId, game: &GameId) -> Result<Option<String>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT title FROM titles JOIN profiles USING (player) WHERE id = ?1 AND game = ?2",
+        )?
+        .query_row(params![profile.to_string(), game.as_bytes()], |row| {
+            row.get(0)
+        })
+        .optional()?)
 }
 
 /// What the save holds: `None` once it left, and nothing in a deletion.
@@ -265,10 +297,7 @@ pub(super) fn add_file(db: &Connection, digest: &Digest, size: u64) -> Result<()
         "INSERT INTO files (digest, size) VALUES (?1, ?2)
          ON CONFLICT (digest) DO UPDATE SET is_damaged = 0",
     )?
-    .execute(params![
-        digest.as_bytes(),
-        i64::try_from(size).unwrap_or(i64::MAX)
-    ])?;
+    .execute(params![digest.as_bytes(), signed(size)])?;
     Ok(())
 }
 
@@ -349,6 +378,11 @@ pub(super) fn forget_unnamed(
             .execute([digest.as_bytes()])?;
     }
     Ok(forgotten)
+}
+
+/// `count` as SQLite keeps it.
+fn signed(count: u64) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
 }
 
 /// A count of bytes, which SQLite keeps signed.

@@ -1,3 +1,4 @@
+use std::io::{Read as _, Write as _};
 use std::thread;
 use std::time::SystemTime;
 
@@ -140,7 +141,7 @@ impl Home {
         };
         Ok(self
             .saves
-            .offer(&self.player, self.game, &bytes, contents)?)
+            .offer(&self.player, self.game, "Quest", &bytes, contents)?)
     }
 
     fn arrival(&self, save: &Sent) -> TestResult<Arrival> {
@@ -203,6 +204,10 @@ fn name(answer: &Answer) -> &'static str {
     }
 }
 
+fn write(arrival: &Arrival, digest: &Digest, offset: u64, bytes: &[u8]) -> Result<()> {
+    Ok(arrival.sink(digest, offset)?.write_all(bytes)?)
+}
+
 fn send_missing(arrival: &Arrival, save: &Sent) -> TestResult {
     for missing in arrival.missing() {
         let bytes = save
@@ -211,17 +216,16 @@ fn send_missing(arrival: &Arrival, save: &Sent) -> TestResult {
             .find(|bytes| Digest::of(bytes) == missing.digest)
             .ok_or("a file of another save")?;
         let from = usize::try_from(missing.received)?;
-        arrival.write(&missing.digest, missing.received, &bytes[from..])?;
+        write(arrival, &missing.digest, missing.received, &bytes[from..])?;
+        arrival.received(&missing.digest)?;
     }
     Ok(())
 }
 
 fn read(saves: &Saves, digest: &Digest) -> TestResult<Vec<u8>> {
-    let file = saves.open_file(digest)?;
-    let mut bytes = vec![0; usize::try_from(file.size())?];
-    let read = file.read_at(&mut bytes, 0)?;
-    assert_eq!(read, bytes.len());
-    assert_eq!(file.read_at(&mut [0], file.size())?, 0);
+    let mut file = saves.open_file(digest)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -313,9 +317,13 @@ fn a_save_is_kept_whole_with_what_is_not_known() -> TestResult {
     value["made"]["later"] = "kept too".into();
     let bytes = serde_json::to_vec_pretty(&value)?;
 
-    let answer = home
-        .saves
-        .offer(&home.player, home.game, &bytes, Some(save.contents()?))?;
+    let answer = home.saves.offer(
+        &home.player,
+        home.game,
+        "Quest",
+        &bytes,
+        Some(save.contents()?),
+    )?;
     let Answer::Wanted(arrival) = answer else {
         return Err("not wanted".into());
     };
@@ -475,9 +483,13 @@ fn what_makes_no_sense_is_refused() -> TestResult {
     own.record.revision.ancestors.insert(id);
     assert_eq!(refused(&own)?, Refusal::OwnAncestor);
 
-    let nobody = home.saves.offer(&BTreeSet::new(), home.game, b"", None)?;
+    let nobody = home
+        .saves
+        .offer(&BTreeSet::new(), home.game, "Quest", b"", None)?;
     assert!(matches!(nobody, Answer::Refused(Refusal::NoPlayer)));
-    let record = home.saves.offer(&home.player, home.game, b"{}", None)?;
+    let record = home
+        .saves
+        .offer(&home.player, home.game, "Quest", b"{}", None)?;
     assert!(matches!(record, Answer::Refused(Refusal::Record(_))));
 
     let lying = |size| -> TestResult<Contents> {
@@ -493,9 +505,13 @@ fn what_makes_no_sense_is_refused() -> TestResult {
     };
     let longer = lying(4)?;
     let record = Record::first(longer.digest(), None, made("a", 0)?)?;
-    let answer = home
-        .saves
-        .offer(&home.player, home.game, &record.to_bytes()?, Some(longer))?;
+    let answer = home.saves.offer(
+        &home.player,
+        home.game,
+        "Quest",
+        &record.to_bytes()?,
+        Some(longer),
+    )?;
     assert!(matches!(answer, Answer::Refused(Refusal::TwoSizes(_))));
     assert_eq!(home.current_texts()?, set(&["two"]));
     Ok(())
@@ -690,7 +706,8 @@ fn a_file_goes_on_where_a_cut_stopped_it() -> TestResult {
     let save = first("a", "a long file")?;
     let digest = Digest::of(b"a long file");
     let arrival = home.arrival(&save)?;
-    assert_eq!(arrival.write(&digest, 0, b"a lo")?, 4);
+    write(&arrival, &digest, 0, b"a lo")?;
+    assert!(matches!(arrival.received(&digest), Err(Error::NotWhole(_))));
     let missing = |received| {
         vec![Missing {
             digest,
@@ -705,22 +722,24 @@ fn a_file_goes_on_where_a_cut_stopped_it() -> TestResult {
     let arrival = home.arrival(&save)?;
     assert_eq!(arrival.missing(), missing(4));
     assert!(matches!(
-        arrival.write(&digest, 5, b"g"),
+        arrival.sink(&digest, 5),
         Err(Error::Gap { received: 4, .. })
     ));
     assert!(matches!(
-        arrival.write(&digest, 4, b"ng file and more"),
-        Err(Error::TooLong(_))
-    ));
-    assert!(matches!(
-        arrival.write(&Digest::of(b""), 0, b""),
+        arrival.sink(&Digest::of(b""), 0),
         Err(Error::NotAwaited(_))
     ));
     // Another console that sends the same from the start.
     let other = home.arrival(&save)?;
-    assert_eq!(other.write(&digest, 0, b"a lon")?, 5);
-    assert_eq!(other.write(&digest, 0, b"a")?, 5);
-    assert_eq!(arrival.write(&digest, 4, b"ng file")?, 11);
+    let mut slow = other.sink(&digest, 0)?;
+    slow.write_all(b"a lon")?;
+    write(&arrival, &digest, 4, b"ng file")?;
+    slow.write_all(b"g file")?;
+    arrival.received(&digest)?;
+    other.received(&digest)?;
+    // What it sends once the file is whole changes nothing.
+    write(&other, &digest, 0, b"b")?;
+    other.received(&digest)?;
     assert_eq!(other.commit()?, Outcome::Kept);
     assert_eq!(arrival.commit()?, Outcome::AlreadyHere);
     assert_eq!(home.current_texts()?, set(&["a long file"]));
@@ -733,10 +752,14 @@ fn bytes_with_another_digest_are_sent_again() -> TestResult {
     let save = first("a", "right")?;
     let digest = Digest::of(b"right");
     let arrival = home.arrival(&save)?;
+    write(&arrival, &digest, 0, b"wrong")?;
     assert!(matches!(
-        arrival.write(&digest, 0, b"wrong"),
+        arrival.received(&digest),
         Err(Error::NotItsDigest(_))
     ));
+    write(&arrival, &digest, 0, b"right and more")?;
+    assert!(matches!(arrival.received(&digest), Err(Error::TooLong(_))));
+    assert_eq!(arrival.missing()[0].received, 0);
     assert_eq!(arrival.commit()?, Outcome::Incomplete);
     drop(arrival);
 
@@ -757,6 +780,56 @@ fn bytes_with_another_digest_are_sent_again() -> TestResult {
     fs::write(&partial, b"much longer")?;
     assert_eq!(home.send(&save)?, Outcome::Kept);
     assert!(home.current_texts()?.contains("short"));
+    Ok(())
+}
+
+#[test]
+fn an_arrival_abandoned_leaves_only_what_another_awaits() -> TestResult {
+    let home = Home::new()?;
+    let save = first("a", "given up")?;
+    let digest = Digest::of(b"given up");
+    let (arrival, other) = (home.arrival(&save)?, home.arrival(&save)?);
+    write(&arrival, &digest, 0, b"giv")?;
+    arrival.abandon()?;
+    drop(arrival);
+    assert_eq!(other.missing()[0].received, 3);
+    other.abandon()?;
+    assert_eq!(other.missing()[0].received, 0);
+    assert_eq!(fs::read_dir(&home.saves.0.incoming)?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_title_of_the_last_save_stays_with_the_game_of_the_player() -> TestResult {
+    let mut home = Home::new()?;
+    let offer = |home: &Home, save: &Sent, title: &str| -> TestResult {
+        let bytes = save.record.to_bytes()?;
+        let contents = Some(save.contents()?);
+        let answer = home
+            .saves
+            .offer(&home.player, home.game, title, &bytes, contents)?;
+        if let Answer::Wanted(arrival) = answer {
+            send_missing(&arrival, save)?;
+            arrival.commit()?;
+        }
+        Ok(())
+    };
+    let title = |home: &Home| -> TestResult<Option<String>> {
+        Ok(home.saves.title(home.profile()?, &home.game)?)
+    };
+    let one = first("a", "one")?;
+    offer(&home, &one, "Quest\n\u{202e}")?;
+    assert_eq!(title(&home)?, Some("Quest".to_owned()));
+    offer(&home, &one, "")?;
+    offer(&home, &next(&one, "a", 0, "two")?, "Quest Remade")?;
+    offer(&home, &one, "An older one")?;
+    assert_eq!(title(&home)?, Some("Quest Remade".to_owned()));
+
+    let (first_player, second) = (home.player.clone(), ProfileId::generate());
+    home.player = BTreeSet::from([second]);
+    offer(&home, &one, "Quest of the second")?;
+    home.saves.join(&(&first_player | &home.player))?;
+    assert_eq!(title(&home)?, Some("Quest Remade".to_owned()));
     Ok(())
 }
 
@@ -818,7 +891,7 @@ fn a_damaged_save_takes_the_files_of_its_like() -> TestResult {
         let contents = Some(contents.clone());
         match home
             .saves
-            .offer(&home.player, home.game, &bytes, contents)?
+            .offer(&home.player, home.game, "Quest", &bytes, contents)?
         {
             Answer::Wanted(arrival) => {
                 send_missing(&arrival, save)?;
@@ -918,9 +991,11 @@ fn a_cut_at_any_step_leaves_the_save_before_or_the_new_one() -> TestResult {
             .find(|bytes| Digest::of(bytes) == missing.digest)
             .ok_or("no such file")?;
         for (offset, byte) in (0..).zip(bytes) {
-            arrival.write(&missing.digest, offset, &[*byte])?;
+            write(&arrival, &missing.digest, offset, &[*byte])?;
             images.push(image(data)?);
         }
+        arrival.received(&missing.digest)?;
+        images.push(image(data)?);
     }
     let wholes: Vec<_> = arrival.awaited.values().collect();
     for whole in wholes {
@@ -995,7 +1070,7 @@ fn what_nobody_goes_on_sending_is_deleted() -> TestResult {
 
     // Without room, even a recent one leaves.
     let arrival = home.arrival(&first("a", "long")?)?;
-    arrival.write(&Digest::of(b"long"), 0, b"lo")?;
+    write(&arrival, &Digest::of(b"long"), 0, b"lo")?;
     let huge = Contents::try_from(BTreeMap::from([(
         "save".to_owned(),
         Entry::File {
@@ -1008,7 +1083,7 @@ fn what_nobody_goes_on_sending_is_deleted() -> TestResult {
     let record = Record::first(huge.digest(), None, made("a", 0)?)?.to_bytes()?;
     let answer = home
         .saves
-        .offer(&home.player, home.game, &record, Some(huge))?;
+        .offer(&home.player, home.game, "Quest", &record, Some(huge))?;
     assert!(matches!(answer, Answer::NoRoom));
     assert_eq!(fs::read_dir(&incoming)?.count(), 1);
     assert_eq!(arrival.missing()[0].received, 2);
@@ -1081,6 +1156,7 @@ fn consoles_that_send_at_once_lose_nothing() -> TestResult {
                     let answer = home.saves.offer(
                         &BTreeSet::from([player]),
                         home.game,
+                        "Quest",
                         &bytes,
                         Some(new.contents()?),
                     )?;
