@@ -122,7 +122,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 
 # Changes to alsa-ucm-conf, whose licence they take.
 [[annotations]]
-path = "image/arm64/sound-profiles/*.patch"
+path = ["image/arm64/alsa-ucm-conf/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2019 Advanced Linux Sound Architecture (ALSA) project", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "BSD-3-Clause"
