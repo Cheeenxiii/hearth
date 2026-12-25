@@ -1,7 +1,7 @@
 //! The page "Add": the places games come from, and the list of the transfers
 //! under way (`docs/design/content.md`, "Add").
 
-use hearth_library::{Hold, Transfer, TransferId};
+use hearth_library::{Hold, Need, Place, Transfer, TransferId};
 
 use super::transfers::{Entry, Event, Order, Phase, Rate, Run, RunId, Stopped, Transfers};
 use super::{
@@ -236,13 +236,24 @@ impl Shell {
     }
 
     pub(super) fn keep_transfers(&mut self, kept: Vec<Transfer>) -> Vec<Effect> {
-        self.change_transfers(|transfers| transfers.keep(kept))
+        let connected = self.drives.connected();
+        let found = self.import.found_on_drives();
+        self.change_transfers(|transfers| {
+            transfers.keep(kept, |transfer, need| match need {
+                Need::GamesDrive => {
+                    matches!(transfer.place, Place::Drive(id) if connected.contains(&id))
+                }
+                Need::Drive => found.iter().any(|found| found.has_origin_of(transfer)),
+                Need::OtherFiles => false,
+            })
+        })
     }
 
     pub(super) fn add_transfer(&mut self, transfer: Transfer) -> Vec<Effect> {
         let id = transfer.id;
         let mut effects = self.change_transfers(|transfers| transfers.add(transfer));
         effects.extend(self.program_asked(id));
+        effects.extend(self.read_free_space_again());
         effects
     }
 
@@ -289,13 +300,19 @@ impl Shell {
                 Event::Step(_) | Event::Stopped(Stopped::Carrier(_) | Stopped::OriginGone) => None,
             }
         });
-        let effects = self.change_transfers(|transfers| transfers.event(id, event));
+        let mut effects = self.change_transfers(|transfers| transfers.event(id, event));
+        let goes_on = event != Event::Done
+            && (self.transfers.get(id)).is_some_and(|entry| entry.transfer.hold.is_none());
         // None for an event that came too late, nor while the list tells it.
         if let Some(notice) = notice
             && !effects.is_empty()
+            && !goes_on
             && !(self.add_open() && self.transfers_open())
         {
             self.notify(notice, Subject::Transfer(id));
+        }
+        if event == Event::Done {
+            effects.extend(self.read_free_space_again());
         }
         effects
     }

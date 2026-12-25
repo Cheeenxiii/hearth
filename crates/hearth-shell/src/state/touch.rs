@@ -310,7 +310,7 @@ impl Shell {
                     let other = tabs.get(index).filter(|&&tab| tab != self.home.library_tab);
                     other.inspect(|&&tab| self.home.show_tab(tab)).is_some()
                 }
-                (List::Library, HomeView::Library) if index < self.titles().len() => {
+                (List::Library, HomeView::Library) if index < self.in_tab().len() => {
                     self.home.library_focus = index;
                     true
                 }

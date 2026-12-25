@@ -3315,7 +3315,10 @@ impl Shell {
             return Vec::new();
         };
         self.import_removes(id);
-        vec![Effect::RemoveGame(id)]
+        // Its update would install it again.
+        let mut effects = self.change_transfers(|transfers| transfers.remove_of(&id));
+        effects.push(Effect::RemoveGame(id));
+        effects
     }
 
     /// The game leaves the lists, and the layers about it close. The focus goes to

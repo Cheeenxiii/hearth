@@ -949,10 +949,10 @@ impl Library {
             ..of_recipe(id, recipe, cover, SystemTime::now())
         };
         staging.sync_all()?;
+        let _commit = lock(&self.commit_lock);
         if interrupt.is_stopped() {
             return Err(NotInstalled::Interrupted(Interruption::Stopped));
         }
-        let _commit = lock(&self.commit_lock);
         let known = self.game(&id)?;
         if known.is_some() {
             info!(game = %id, revision = recipe.revision, "a program takes the place of another version");

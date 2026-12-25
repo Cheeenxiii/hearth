@@ -138,10 +138,24 @@ pub struct Transfers {
 }
 
 impl Transfers {
-    /// The list as the library kept it, whose transfers go on by themselves.
-    pub fn keep(&mut self, kept: Vec<Transfer>) -> Vec<Order> {
+    /// The list as the library kept it, whose transfers go on by themselves. What some of them
+    /// needed may have come before the list: `is_there` tells.
+    pub fn keep(
+        &mut self,
+        kept: Vec<Transfer>,
+        is_there: impl Fn(&Transfer, Need) -> bool,
+    ) -> Vec<Order> {
+        let mut orders = Vec::new();
         self.entries = kept.into_iter().map(waiting).collect();
-        self.give_turns()
+        for Entry { transfer, .. } in &mut self.entries {
+            if let Some(Hold::Needs(need)) = transfer.hold
+                && is_there(transfer, need)
+            {
+                transfer.hold = None;
+                orders.push(Order::Record(transfer.id));
+            }
+        }
+        self.then_turns(orders)
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -194,9 +208,18 @@ impl Transfers {
 
     /// Removes those that go to `place`, which is no more.
     pub fn remove_to(&mut self, place: Place) -> Vec<Order> {
+        self.remove_those(|entry| entry.transfer.place == place)
+    }
+
+    /// Removes those of `program`, which leaves the console.
+    pub fn remove_of(&mut self, program: &GameId) -> Vec<Order> {
+        self.remove_those(|entry| entry.program.as_ref() == Some(program))
+    }
+
+    fn remove_those(&mut self, is_gone: impl Fn(&Entry) -> bool) -> Vec<Order> {
         let (gone, kept) = std::mem::take(&mut self.entries)
             .into_iter()
-            .partition::<Vec<_>, _>(|entry| entry.transfer.place == place);
+            .partition::<Vec<_>, _>(is_gone);
         self.entries = kept;
         let removed = gone.iter().map(|entry| Order::Remove(entry.transfer.id));
         self.then_turns(removed.collect())
@@ -449,7 +472,7 @@ pub(super) mod tests {
         let kept = asked(&carriers)?;
         let ids: Vec<_> = kept.iter().map(|transfer| transfer.id).collect();
         let mut transfers = Transfers::default();
-        let orders = transfers.keep(kept);
+        let orders = transfers.keep(kept, |_, _| false);
         let ids = ids.try_into().map_err(|_| "a transfer was refused")?;
         Ok((transfers, ids, orders))
     }
@@ -563,7 +586,7 @@ pub(super) mod tests {
         kept[0].resumable = false;
         let (id, whole) = (kept[0].id, kept[0].progress);
         let mut transfers = Transfers::default();
-        transfers.keep(kept);
+        transfers.keep(kept, |_, _| false);
         let most = TransferProgress {
             received: 9,
             to_write: 1,

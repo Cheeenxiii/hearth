@@ -24,6 +24,6 @@ QuestionDialog {
         metrics: root.metrics
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("What was downloaded is deleted.")
+        text: qsTr("What was already copied is deleted.")
     }
 }

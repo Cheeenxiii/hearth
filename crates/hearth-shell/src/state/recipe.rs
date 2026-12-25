@@ -600,12 +600,7 @@ impl Shell {
     pub(super) fn recipes_found(&mut self, found: &Found) -> Vec<Effect> {
         let entries = self.transfers.entries().iter();
         let back: Vec<_> = entries
-            .filter(|entry| {
-                Subject::of(&entry.transfer).is_some_and(|subject| {
-                    let mut recipes = found.contents.recipes.iter();
-                    recipes.any(|found| subject.is_in(found))
-                })
-            })
+            .filter(|entry| found.has_origin_of(&entry.transfer))
             .map(|entry| entry.transfer.id)
             .collect();
         let mut effects = Vec::new();

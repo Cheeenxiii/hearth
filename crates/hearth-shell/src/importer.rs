@@ -20,7 +20,7 @@ use futures_util::future::{self, Either};
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
     DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
-    Place,
+    Place, Transfer,
 };
 use tracing::{error, info, warn};
 
@@ -43,6 +43,13 @@ pub struct Found {
 impl Found {
     pub fn holds_something(&self) -> bool {
         !self.contents.games.is_empty() || !self.contents.recipes.is_empty()
+    }
+
+    /// Whether the drive has the recipe that a transfer installs.
+    pub fn has_origin_of(&self, transfer: &Transfer) -> bool {
+        let recipes = &self.contents.recipes;
+        Subject::of(transfer)
+            .is_some_and(|subject| recipes.iter().any(|found| subject.is_in(found)))
     }
 }
 

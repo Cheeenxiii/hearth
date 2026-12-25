@@ -5469,7 +5469,13 @@ fn a_program_is_installed_with_the_file_that_the_player_chooses() -> ImportResul
     let transfer = program_transfer(1, &find)?;
     let id = transfer.id;
     let effects = console.input(Input::TransferAdded(transfer));
-    assert_eq!(effects, [Effect::Transfer(transfers::Order::Start(id))]);
+    assert_eq!(
+        effects,
+        [
+            Effect::Transfer(transfers::Order::Start(id)),
+            Effect::ReadFreeSpace,
+        ]
+    );
     assert_eq!(console.step(), Some(ImportStep::Choose));
     Ok(())
 }
@@ -5650,6 +5656,24 @@ fn an_app_opens_unless_its_files_are_being_replaced() -> ImportResult {
         console.press(Action::Accept),
         [Effect::StartGame { game: 0 }]
     );
+    Ok(())
+}
+
+#[test]
+fn an_app_is_removed_with_its_update() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    let id = update.id;
+    console.input(Input::TransferAdded(update));
+    console.stop_transfer(id, transfers::Stopped::Needs(hearth_library::Need::Drive))?;
+    console.focus_in_library(0);
+    assert_eq!(
+        remove_focused(&mut console),
+        [
+            Effect::Transfer(transfers::Order::Remove(id)),
+            Effect::RemoveGame(GameId::of_recipe("example-films")),
+        ]
+    );
+    assert_eq!(console.shell.transfers().entries(), []);
     Ok(())
 }
 
@@ -15368,6 +15392,7 @@ fn a_tap_opens_a_tab_of_the_library() -> TestResult {
         "the open tab keeps its focus"
     );
     assert_eq!(console.tap(List::Library, 3), [], "past the last app");
+    assert_eq!(console.shell.home().library_focus, 1);
     assert_eq!(
         console.tap(List::Library, 1),
         [Effect::StartGame { game: 12 }]
@@ -16200,6 +16225,41 @@ fn a_transfer_waits_for_the_drive_where_it_goes() -> ImportResult {
         games: vec![on_drive(ON_DRIVE, DRIVE, true)?],
     });
     assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_kept_transfer_goes_on_with_the_drive_that_came_before_the_list() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    kept[0].hold = Some(hearth_library::Hold::Needs(
+        hearth_library::Need::GamesDrive,
+    ));
+    let start = Effect::Transfer(transfers::Order::Start(kept[0].id));
+    let effects = console.input(Input::Transfers(kept));
+    assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_transfer_that_starts_again_by_itself_asks_nothing_of_the_player() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    let id = kept[0].id;
+    console.input(Input::Transfers(kept));
+    console.disconnect_drive();
+    console.connect_drive(true)?;
+    let needs = transfers::Stopped::Needs(hearth_library::Need::GamesDrive);
+    let run = console.shell.transfer_run(id).ok_or("it does not run")?;
+    let effects = console.input(Input::Transfer(id, run, transfers::Event::Stopped(needs)));
+    let start = Effect::Transfer(transfers::Order::Start(id));
+    assert!(effects.contains(&start), "{effects:?}");
+    let asks = |kind: &NoticeKind| matches!(kind, NoticeKind::TransferNeedsPlayer(_));
+    assert!(!console.kinds().iter().any(asks));
     Ok(())
 }
 

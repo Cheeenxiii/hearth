@@ -387,6 +387,15 @@ impl Import {
             .filter(|source| matches!(source.scan, Scan::Running { id, .. } if id == scan))
     }
 
+    /// What the connected drives hold, as far as they are read.
+    pub(super) fn found_on_drives(&self) -> Vec<Arc<Found>> {
+        let found = self.drives.iter().filter_map(|source| match &source.scan {
+            Scan::Ended(found) => Some(Arc::clone(found)),
+            Scan::Running { .. } | Scan::Unreadable => None,
+        });
+        found.collect()
+    }
+
     fn source(&self, id: DriveId) -> Option<&Source> {
         self.drives.iter().find(|source| source.drive.id == id)
     }
@@ -842,6 +851,11 @@ impl Shell {
         {
             self.import.step = Some(self.import.reading(outcome.drive, &self.library));
         }
+    }
+
+    /// What the transfers have still to write changed: the room of the open page does too.
+    pub(super) fn read_free_space_again(&self) -> Option<Effect> {
+        self.import.step.is_some().then_some(Effect::ReadFreeSpace)
     }
 
     /// Why the games chosen cannot be imported.

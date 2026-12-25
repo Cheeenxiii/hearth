@@ -1878,8 +1878,8 @@ Leaves out a file that a program can do without.</extracomment>
         <translation>Arrêter l’ajout de %1&#xa0;?</translation>
     </message>
     <message>
-        <source>What was downloaded is deleted.</source>
-        <translation>Ce qui a été téléchargé sera supprimé.</translation>
+        <source>What was already copied is deleted.</source>
+        <translation>Ce qui a déjà été copié sera supprimé.</translation>
     </message>
 </context>
 <context>
