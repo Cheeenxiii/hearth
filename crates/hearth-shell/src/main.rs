@@ -226,7 +226,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let followed = if installs {
                     drives::Kind::Installable
                 } else {
-                    drives::Kind::Usb
+                    drives::Kind::Player
                 };
                 let install_report = report.clone();
                 let (recovered, recovery) = async_channel::bounded::<()>(1);
@@ -234,6 +234,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let network_report = report.clone();
                 let network_time_report = report.clone();
                 let storage_report = report.clone();
+                let (holds, held) = async_channel::unbounded();
+                let storage = storage::Storage {
+                    library: Arc::clone(&store),
+                    systems: library.systems().into(),
+                    holds,
+                    open_drive: drives::open_root,
+                };
                 let follow_system = future::join5(
                     future::join3(
                         logind::serve(power_commands, report.clone()),
@@ -267,7 +274,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                                 let _ = recovery.recv().await;
                                 importer.serve(imports).await;
                             },
-                            storage::serve(Arc::clone(&store), storage_commands, move |report| {
+                            storage::serve(storage, storage_commands, move |report| {
                                 storage_report(Input::Storage(report))
                             }),
                         ),
@@ -275,7 +282,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                             installation::serve(cli.installation, disks, move |report| {
                                 install_report(Input::Installation(report));
                             }),
-                            drives::follow(followed, report.clone()),
+                            drives::follow(followed, held, report.clone()),
                         ),
                         bluetooth::serve(bluetooth_commands, move |event| {
                             bluetooth_report(Input::Bluetooth(event));

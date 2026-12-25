@@ -94,8 +94,8 @@ enum StartError {
     NoEngine(SystemId),
     #[error("the console has no profile {0}")]
     NoProfile(ProfileId),
-    #[error("cannot create the save directory: {0}")]
-    SaveDir(#[from] hearth_library::Error),
+    #[error(transparent)]
+    Library(#[from] hearth_library::Error),
     #[error(transparent)]
     Games(#[from] hearth_games::Error),
 }
@@ -589,8 +589,10 @@ impl<R: Fn(Input)> Supervisor<R> {
         let library = Arc::clone(&self.library);
         let id = game.id();
         let numbers = blocking::unblock(move || {
-            let game = library.game(&id)?;
-            Ok::<_, hearth_library::Error>(game.map(|game| game.disc_numbers()).transpose()?)
+            let Some(game) = library.game(&id)? else {
+                return Ok(None);
+            };
+            Ok::<_, hearth_library::Error>(Some(game.reachable_files()?.disc_numbers()?))
         })
         .await;
         let places = 1..=drive.discs;
@@ -767,6 +769,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             .engines
             .for_system(title.system)
             .ok_or(StartError::NoEngine(title.system))?;
+        let files = title.reachable_files()?;
         let library = Arc::clone(&self.library);
         let game = title.id;
         let save_dir = blocking::unblock(move || library.create_save_dir(&profile, &game))
@@ -785,8 +788,8 @@ impl<R: Fn(Input)> Supervisor<R> {
                     system: title.system,
                     game: title.id,
                     profile,
-                    content: &title.content,
-                    content_dir: title.content_dir.as_deref(),
+                    content: &files.content,
+                    content_dir: files.content_dir.as_deref(),
                     installed: title.installed,
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,

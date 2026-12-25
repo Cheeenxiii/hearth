@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare /dev/%I for games
+# Erases the disk: never the one the system runs from (ADR 0057).
+AssertPathExists=/dev/hearth/install/%I
+
+[Service]
+Type=oneshot
+# The files are the player's: the uid is that of sysusers.d/hearth.conf. These
+# options take the place of those that systemd-repart gives after -E.
+Environment="SYSTEMD_REPART_MKFS_OPTIONS_EXT4=-E root_owner=1000:1000,nodiscard,lazy_itable_init=1"
+ExecStart=/usr/bin/systemd-repart --empty=force --dry-run=no --seed=random --definitions=/usr/lib/hearth/drive.repart.d /dev/%I

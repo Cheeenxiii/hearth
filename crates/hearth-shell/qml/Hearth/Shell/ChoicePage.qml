@@ -18,8 +18,10 @@ Item {
         id: title
 
         x: root.metrics.rowPadding
+        width: parent.width - 2 * x
         metrics: root.metrics
         textStyle: UiText.Heading
+        elide: Text.ElideRight
     }
 
     ChoiceList {

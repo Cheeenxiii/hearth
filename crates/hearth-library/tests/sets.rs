@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption, Library,
-    Reason,
+    Place, Reason,
 };
 use rusqlite::Connection;
 use sha1::Sha1;
@@ -106,9 +106,12 @@ impl Console {
     }
 
     fn import(&self) -> Result<ImportReport, Box<dyn std::error::Error>> {
-        Ok(self
-            .library
-            .import(&self.scan()?.games, &Interrupt::new(), |_| {}))
+        Ok(self.library.import(
+            &self.scan()?.games,
+            Place::Console,
+            &Interrupt::new(),
+            |_| {},
+        ))
     }
 
     fn game(&self, id: GameId) -> Result<Game, Box<dyn std::error::Error>> {
@@ -149,7 +152,11 @@ fn id(files: &[&[u8]]) -> GameId {
 
 /// The files of a game below its `content/`, in order.
 fn content(game: &Game) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let root = game.content_dir.as_deref().ok_or("a game of one file")?;
+    let root = game
+        .reachable_files()?
+        .content_dir
+        .as_deref()
+        .ok_or("a game of one file")?;
     let mut files = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
@@ -185,8 +192,15 @@ fn an_sbi_file_comes_with_its_disc_and_leaves_the_id() -> TestResult {
     );
     let disc = console.game(id(&[&TWO]))?;
     assert_eq!(content(&disc)?, ["Disc.CHD", "Disc.sbi"]);
-    assert!(disc.content.ends_with("content/Disc.CHD"));
-    assert_eq!(console.game(id(&[&THREE]))?.content_dir, None);
+    assert!(
+        disc.reachable_files()?
+            .content
+            .ends_with("content/Disc.CHD")
+    );
+    assert_eq!(
+        console.game(id(&[&THREE]))?.reachable_files()?.content_dir,
+        None
+    );
     Ok(())
 }
 
@@ -223,9 +237,13 @@ fn a_list_and_its_discs_are_one_game() -> TestResult {
             "two.chd"
         ]
     );
-    assert!(game.content.ends_with("content/Game.m3u"));
+    assert!(
+        game.reachable_files()?
+            .content
+            .ends_with("content/Game.m3u")
+    );
     assert_eq!(
-        fs::read_to_string(&game.content)?,
+        fs::read_to_string(&game.reachable_files()?.content)?,
         "CD1/One.cue\ntwo.chd\nThree.chd\n"
     );
     assert!(
@@ -293,9 +311,13 @@ fn numbered_discs_are_one_game_with_a_list_the_import_writes() -> TestResult {
     console.import()?;
     let game = console.game(id(&[&bin(1), &bin(2)]))?;
     assert_eq!(fs::read(game.cover.as_deref().ok_or("no cover")?)?, PNG);
-    assert!(game.content.ends_with("content/game.m3u"));
+    assert!(
+        game.reachable_files()?
+            .content
+            .ends_with("content/game.m3u")
+    );
     assert_eq!(
-        fs::read_to_string(&game.content)?,
+        fs::read_to_string(&game.reachable_files()?.content)?,
         "Quest (Europe) (Disc 1).cue\nQuest (Europe) (Disc 2).cue\n"
     );
     assert_eq!(content(&game)?.len(), 6);
@@ -325,7 +347,13 @@ fn numbered_discs_are_one_game_with_a_list_the_import_writes() -> TestResult {
     console.swap_drive(&[("quest.zip", &zip(&entries)?)])?;
     assert_eq!(console.scan()?.refused, []);
     assert_eq!(console.import()?.imported, [game.id]);
-    assert!(console.game(game.id)?.content.ends_with("Quest.m3u"));
+    assert!(
+        console
+            .game(game.id)?
+            .reachable_files()?
+            .content
+            .ends_with("Quest.m3u")
+    );
     Ok(())
 }
 
@@ -364,25 +392,31 @@ fn a_set_copied_in_part_goes_on() -> TestResult {
     let list = "G (Disc 1).chd\nG (Disc 2).chd\n".len();
     let first = (list + ONE.len()) as u64;
     let interrupt = Interrupt::new();
-    let report = console
-        .library
-        .import(&console.scan()?.games, &interrupt, |event| {
+    let report = console.library.import(
+        &console.scan()?.games,
+        Place::Console,
+        &interrupt,
+        |event| {
             if matches!(event, ImportEvent::Progress { copied, .. } if copied > first) {
                 interrupt.drive_removed();
             }
-        });
+        },
+    );
     assert_eq!(
         report.end,
         ImportEnd::Interrupted(Interruption::DriveRemoved)
     );
     let mut there = 0;
-    console
-        .library
-        .import(&console.scan()?.games, &Interrupt::new(), |event| {
+    console.library.import(
+        &console.scan()?.games,
+        Place::Console,
+        &Interrupt::new(),
+        |event| {
             if let ImportEvent::Progress { kept, .. } = event {
                 there = kept;
             }
-        });
+        },
+    );
     assert_eq!(there, first);
     assert_eq!(console.only_game()?.id, id(&[&ONE, &TWO]));
     Ok(())
@@ -404,7 +438,7 @@ fn a_set_completes_the_disc_on_the_console_and_keeps_its_saves() -> TestResult {
     assert_eq!(game.id, alone.id);
     assert_eq!(content(&game)?.len(), 3);
     assert_eq!(fs::read(game.cover.as_deref().ok_or("no cover")?)?, PNG);
-    assert!(!alone.content.exists());
+    assert!(!alone.reachable_files()?.content.exists());
     console.put(&[("G (Disc 3).chd", &THREE)])?;
     assert_eq!(console.import()?.imported, [alone.id]);
 

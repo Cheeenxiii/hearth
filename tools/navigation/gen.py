@@ -288,14 +288,18 @@ def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
 OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
+REMOVABLE = "not game-suspended, not game-closing, not game-drive-away"
 
 
 def play(on, hint, **kw):
     """Play on a game that is not the suspended one: with two profiles or more it asks who plays first, and that
     dialog leads on as Play does here with one. `kw` is what starting the launch adds."""
-    return [accept(on, hint, "Launching", when=NO_GAME_SUSPENDED + ", not several-profiles, game-runs", **kw),
-            accept(on, hint, "Confirm (switch)", when=OTHER_GAME_SUSPENDED + ", not several-profiles, game-runs"),
-            accept(on, hint, WHO, when="not game-suspended, several-profiles, game-runs")]
+    here = "game-runs, not game-drive-away, "
+    return [accept(on, hint, when="game-runs, not game-suspended, game-drive-away",
+                   effect="notice Connect the drive <name> to play this game"),
+            accept(on, hint, "Launching", when=here + NO_GAME_SUSPENDED + ", not several-profiles", **kw),
+            accept(on, hint, "Confirm (switch)", when=here + OTHER_GAME_SUSPENDED + ", not several-profiles"),
+            accept(on, hint, WHO, when=here + "not game-suspended, several-profiles")]
 
 
 GAME_ACTIONS = [
@@ -315,6 +319,8 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                             "the game, tile focused")
 
 OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layers it opened; stable focus under it")
+
+DRIVE_GONE = event("opener-gone", "pop", effect="the drive of the game was removed: the dialog closes without acting")
 
 
 HOME = [
@@ -345,7 +351,7 @@ HOME = [
                    accept("entry:Game details", "Choose", "Game details"),
                    accept("entry:Buttons", "Choose", "Game buttons", when="buttons-placed"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
-                   accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
+                   accept("entry:Remove game", "Choose", "Remove game", when=REMOVABLE),
                    press("option", "", "pop")]),
     layer("Sort and filter", "T5", "content.md#sort-and-filter",
           actions=[accept("row:choice", "Choose", effect="set the sort or the platform; applied at once"),
@@ -354,7 +360,7 @@ HOME = [
                           effect="restore the default sort and filter; the row hides and stable focus applies"),
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
-           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
+           actions=[accept("row:Remove game", "Choose", "Remove game", when=REMOVABLE)]),
     screen("Game buttons", "T9", "content.md#buttons-of-a-game", ret="opener",
            actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
                     press("Y", "Reset", when="values-changed", effect="follow the layout of Settings again"),
@@ -363,8 +369,9 @@ HOME = [
           actions=[accept("row:game-button", "Choose", "pop",
                           effect="the button does that in the game, and trades with the one that did")]),
     dialog("Remove game", "content.md#remove-a-game",
-           accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
-                  effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
+           accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games|Games drive",
+                  effect="delete the game; the layers and pages above the grid, row or list close; stable focus"),
+           DRIVE_GONE),
     layer(WHO, "T6", "experience.md#whos-playing", "current-value", back_hint="Cancel",
           actions=[accept("row:choice", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True,
                           effect="the chosen profile becomes the current one, then the game starts; the spinner shows "
@@ -373,12 +380,13 @@ HOME = [
                           effect="the choice waits for the answer: nothing has changed yet"),
                    event("stop-failed", "pop", when="game-closing",
                          effect="the game it asks about is suspended again: Resume never asks; "
-                                "notice")]),
+                                "notice"),
+                   DRIVE_GONE]),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
                   effect="stop the suspended game, make the profile chosen in Who's playing the current one once "
                          "it has ended, then start; the spinner shows on the tile under the layers"),
-           ends_with_game=True),
+           DRIVE_GONE, ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close game", "Close game", ROOT, when="game-in-front", clears_stack=True, effect="stop the game"),
            accept("button:Close game", "Close game", "pop-layers", when="not game-in-front", effect="stop the game"),
@@ -571,8 +579,11 @@ SETTINGS = [
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
                     *(accept("row:System update", "Choose", f"Update ({state})", when=when)
                       for state, when in UPDATE_STEPS.items()),
-                    accept("row:Games on the console", "Choose", "Storage games", when="not no-games"),
+                    accept("row:Games on the console", "Choose", "Storage games", when="not own-storage-empty"),
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
+                    accept("row:games-drive", "Choose", "Games drive", when="games-drive-known"),
+                    accept("row:disk", "Choose", "Erase drive", when="disk-to-prepare, not write-in-progress"),
+                    accept("row:disk", "Choose", when="disk-to-prepare, write-in-progress", effect=WAIT_NOTICE),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *SOUND_ROWS,
@@ -658,6 +669,25 @@ SETTINGS = [
          OPENER_GONE),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), OPENER_GONE),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
+    page("Games drive", "content.md#games-drives",
+         accept("row:Eject", "Choose", when="games-drive-connected",
+                effect="eject the drive, or notice Close <title> first while its game is open"),
+         accept("row:Forget this drive", "Choose", "Forget drive", when="not games-drive-connected"),
+         accept("row:game", "Choose", "Remove game", when="games-drive-used, " + REMOVABLE),
+         accept("row:game", "Choose", when="games-drive-used, not game-drive-away, not game-suspended, game-closing",
+                effect=CLOSING),
+         accept("row:game", "Choose", when="games-drive-used, not game-drive-away, game-suspended",
+                effect="greyed: notice Close <title> first"),
+         accept("row:game", "Choose", when="games-drive-used, game-drive-away",
+                effect="greyed: the page says to connect the drive"),
+         OPENER_GONE),
+    dialog("Forget drive", "content.md#games-drives",
+           accept("button:Forget", "Forget", "pop-to:Settings",
+                  effect="forget the drive and its games; the page of the drive closes"),
+           event("opener-gone", "pop", effect="the drive was connected again: the dialog closes without acting")),
+    dialog("Erase drive", "content.md#games-drives",
+           accept("button:Erase", "Erase", "pop", effect="erase the drive and keep games on it"),
+           event("opener-gone", "pop", effect="the drive was removed: the dialog closes without acting")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump()),
     page("Time zone: regions", "content.md#language-and-region",
@@ -731,7 +761,7 @@ IMPORT = [
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy",
                         when="selection-fits, not nothing-selected"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
-                        effect="greyed: notice Not enough space on the console"),
+                        effect="greyed: notice Not enough space for these games"),
                  accept("button:Import <k> games", "Import <k> games", when="selection-fits, nothing-selected",
                         effect="greyed: notice Include a game to import it"),
                  accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
