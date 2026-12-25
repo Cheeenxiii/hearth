@@ -37,6 +37,7 @@ A program that starts on a console without a network has its interface already, 
 - The image gains the package `passt`, for x86-64 as the engine.
 - Tried with the version of the image, outside it: a page on the internet, a question to the resolver, and no answer from the loopback addresses of the console. The network was ready in less than 20 ms.
 - The scenario `native-game` checks in a virtual machine that a program in its sandbox reaches the network, resolves a name and reaches no loopback address, and that only the resolver listens on the console. A console that gets its network after the program has started was tried outside the image.
+- On a network without a router, the program reaches the machines of that network by their addresses, but resolves no name: 169.254.1.1 is behind its default route, and it has none.
 - When the console changes network, the program's interface keeps the address of the first. New connections go through the new network.
 
 ## What would change it
