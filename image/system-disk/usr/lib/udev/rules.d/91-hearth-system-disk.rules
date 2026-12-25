@@ -13,4 +13,9 @@ ENV{DEVTYPE}=="disk", ENV{HEARTH_SYSTEM_DISK}=="1", OPTIONS+="db_persist"
 ENV{DEVTYPE}=="partition", ENV{ID_DISSECT_PART_DESIGNATOR}=="usr|usr-verity", \
   SYMLINK+="hearth/$env{ID_DISSECT_PART_DESIGNATOR}"
 
+# Where the self-test drive keeps its reports (ADR 0061), which udisks2 leaves alone.
+ENV{DEVTYPE}=="partition", ENV{ID_PART_ENTRY_NAME}=="hearth-reports", IMPORT{parent}="HEARTH_SYSTEM_DISK"
+ENV{DEVTYPE}=="partition", ENV{ID_PART_ENTRY_NAME}=="hearth-reports", ENV{HEARTH_SYSTEM_DISK}=="1", \
+  SYMLINK+="hearth/reports", ENV{UDISKS_IGNORE}="1"
+
 LABEL="hearth_system_disk_end"
