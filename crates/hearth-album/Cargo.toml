@@ -11,8 +11,10 @@ publish.workspace = true
 hearth-games = { path = "../hearth-games" }
 png = "0.18"
 rustix = { version = "1", features = ["fs"] }
+serde.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+toml.workspace = true
 tracing.workspace = true
 
 [lints]

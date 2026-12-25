@@ -12,13 +12,15 @@
 //! the shell shows, copies and deletes them.
 //!
 //! A clip is cut from a [`Recording`], the last seconds of the game in front, which the same
-//! program keeps in memory. The shell plays it with a [`ClipReader`].
+//! program keeps in memory at the size that a [`Cost`] allows. The shell plays it with a
+//! [`ClipReader`].
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
 mod civil;
 mod clip;
 mod copy;
+mod cost;
 mod entry;
 mod picture;
 mod recording;
@@ -38,6 +40,7 @@ use tracing::warn;
 pub use civil::CivilTime;
 pub use clip::{Clip, ClipPicture, ClipReader, PACKET_SAMPLES, SOUND_RATE, VideoFormat};
 pub use copy::{Copied, CopyError, DRIVE_FOLDER, Progress};
+pub use cost::{Cost, Encoder, Limit, VideoSize, processor};
 pub use entry::{Entry, InvalidEntryName, Kind};
 pub use picture::Picture;
 pub use recording::{NothingRecorded, Recording};

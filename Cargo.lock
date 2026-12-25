@@ -1286,8 +1286,10 @@ dependencies = [
  "hearth-games",
  "png",
  "rustix 1.1.6",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
  "tracing",
 ]
 
