@@ -10,8 +10,8 @@ pub(crate) const PNG_KEYWORD: &str = "Title";
 
 /// Most memory that reading what precedes the pixels of a picture may take, in bytes.
 const PNG_LIMIT: usize = 1 << 20;
-/// Longest title read from a clip, in bytes.
-const TITLE_LIMIT: u64 = 4096;
+/// Longest title of a clip, in bytes.
+pub(crate) const TITLE_LIMIT: u64 = 4096;
 /// Most boxes of a clip passed over in search of one.
 const BOX_LIMIT: usize = 1024;
 
@@ -59,7 +59,7 @@ pub(crate) fn of_mp4(mut file: impl Read + Seek) -> io::Result<Option<String>> {
 
 /// What the first box of a `kind` holds, among the boxes that follow one another `within` a
 /// range.
-fn find(
+pub(crate) fn find(
     file: &mut (impl Read + Seek),
     within: Range<u64>,
     kind: &[u8; 4],

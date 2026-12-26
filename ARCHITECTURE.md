@@ -97,7 +97,7 @@ Native games and apps come as [recipes](protocols/recipe.md) (Developer mode and
 
 ## Album
 
-The files under `/var/lib/hearth/album/` are the album (Album; [0086](docs/adr/0086-pictures-and-clips-of-games.md)): a PNG for each picture and an MP4 for each clip, named by its time in UTC and the id of its game, with the title of the game inside, and a small picture of each in `thumbnails/`. The `hearth-album` crate reads, adds, deletes and copies them, for the program of that name, the only one that adds any, and for the shell, whose page reads and deletes them on a thread of its own and has them copied to a USB drive. The program is in a crate of its own, `hearth-album-service`, so that the shell links nothing that captures or encodes. Removing a game or a profile leaves the album as it is.
+The files under `/var/lib/hearth/album/` are the album (Album; [0086](docs/adr/0086-pictures-and-clips-of-games.md)): a PNG for each picture and an MP4 for each clip, named by its time in UTC and the id of its game, with the title of the game inside, and a small picture of each in `thumbnails/`. The `hearth-album` crate reads, adds, deletes and copies them, for the program of that name, the only one that adds any, and for the shell, whose page reads and deletes them on a thread of its own and has them copied to a USB drive. The crate also writes and reads the files of clips, and holds the recording in memory that they are cut from; the encoders are not in it. The program is in a crate of its own, `hearth-album-service`, so that the shell links nothing that captures or encodes. Removing a game or a profile leaves the album as it is.
 
 ## Privileges and IPC
 

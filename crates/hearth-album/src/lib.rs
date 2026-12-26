@@ -11,12 +11,19 @@
 //! and is written beside, synced, then renamed. The program `hearth-album` alone adds files;
 //! the shell shows, copies and deletes them.
 //!
+//! A clip is cut from a [`Recording`], the last seconds of the game in front, which the same
+//! program keeps in memory at the size that a [`Cost`] allows. The shell plays it with a
+//! [`ClipReader`].
+//!
 //! The API is blocking: the shell calls it from worker threads.
 
 mod civil;
+mod clip;
 mod copy;
+mod cost;
 mod entry;
 mod picture;
+mod recording;
 mod title;
 
 use std::cmp::Reverse;
@@ -31,9 +38,12 @@ use tempfile::NamedTempFile;
 use tracing::warn;
 
 pub use civil::CivilTime;
+pub use clip::{Clip, ClipPicture, ClipReader, PACKET_SAMPLES, SOUND_RATE, VideoFormat};
 pub use copy::{Copied, CopyError, DRIVE_FOLDER, Progress};
+pub use cost::{Cost, Encoder, Limit, VideoSize, processor};
 pub use entry::{Entry, InvalidEntryName, Kind};
 pub use picture::Picture;
+pub use recording::{NothingRecorded, Recording};
 
 /// Where the console keeps it.
 pub const DIRECTORY: &str = "/var/lib/hearth/album";
@@ -199,6 +209,21 @@ impl Album {
         self.adopt(Kind::Picture, game, taken_at, file, picture)
     }
 
+    /// Saves the clip of a game taken at `taken_at`, with `picture`, one of the game then, for
+    /// the small one.
+    pub fn save_clip(
+        &self,
+        game: GameId,
+        title: &str,
+        taken_at: SystemTime,
+        clip: &Clip,
+        picture: &Picture,
+    ) -> Result<Entry, Error> {
+        let mut file = self.new_file(clip.size())?;
+        clip.write(title, taken_at, &mut file)?;
+        self.adopt(Kind::Clip, game, taken_at, file, picture)
+    }
+
     /// An unfinished file of about `size` bytes, to write then [`adopt`](Self::adopt). It is
     /// deleted if it is dropped. Refused when the storage has no room for it.
     pub fn new_file(&self, size: u64) -> Result<NamedTempFile, Error> {
@@ -351,6 +376,25 @@ mod tests {
             .map(|file| Ok(fs::metadata(file)?.len()))
             .sum::<io::Result<u64>>()?;
         assert_eq!(album.size()?, sizes);
+        Ok(())
+    }
+
+    #[test]
+    fn a_clip_is_saved_with_its_title_and_a_small_picture() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let album = Album::open(dir.path())?;
+        let mut recording = Recording::new(clip::tests::format()?);
+        recording.add_picture(Duration::from_secs(1), &clip::tests::stream(0, true));
+        let clip = recording.clip(Duration::from_secs(5))?;
+        let game = GameId::from_digest(GAME);
+        let entry = album.save_clip(game, "Zelda", at(50), &clip, &picture(960, 540)?)?;
+        assert_eq!(entry.kind, Kind::Clip);
+        assert_eq!(album.entries()?, [entry]);
+        assert_eq!(album.title(&entry).as_deref(), Some("Zelda"));
+        let reader = ClipReader::open(File::open(album.path(&entry))?)?;
+        assert_eq!(reader.duration(), Duration::from_secs(4));
+        let (info, _) = decoded(&album.thumbnail(&entry))?;
+        assert_eq!((info.width, info.height), (480, 270));
         Ok(())
     }
 
