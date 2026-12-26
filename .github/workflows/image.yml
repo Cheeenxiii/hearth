@@ -371,7 +371,7 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario hang --label hang
 
-      - name: The session sets the time zone and mounts a USB drive read-only
+      - name: The session sets the time zone, mounts a USB drive read-only, and headphones take the sound
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 

@@ -74,7 +74,7 @@ const SESSION_RESTARTS: u32 = 3;
 
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
-const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
+pub const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
 
 /// User unit of the scenarios that follow the player's data, which writes or checks it, the
 /// `SYSLOG_IDENTIFIER` it logs under, and what it logs.
@@ -310,7 +310,8 @@ pub enum Scenario {
     Controller,
     /// The compositor boots as in `boot`, and the player's session sets the time zone and
     /// the language, which the shell follows, and mounts a USB drive without a prompt,
-    /// read-only, after a writable mount is refused.
+    /// read-only, after a writable mount is refused. Headphones plugged into a sound card take
+    /// its sound from the speakers, and give it back once unplugged.
     Services,
     /// The compositor boots as in `boot` on a machine without a keyboard. The shell misses a
     /// controller, pairs a Bluetooth gamepad over a simulated radio and is driven by it at its
@@ -541,6 +542,8 @@ pub struct Machine<'a> {
     pub outputs: &'a [Output],
     /// Controllers built into the machine.
     pub controllers: u32,
+    /// Whether QEMU emulates the processor.
+    pub emulated: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -2083,6 +2086,7 @@ mod tests {
         Machine {
             outputs,
             controllers: 0,
+            emulated: false,
         }
     }
 
@@ -2399,6 +2403,7 @@ mod tests {
         let handheld = Machine {
             outputs: &outputs,
             controllers: 1,
+            emulated: false,
         };
         let boot = |extra| evaluate(Scenario::Boot, handheld, &observe(&after_boot(extra)));
         assert_eq!(boot(vec![]), Verdict::Pending);

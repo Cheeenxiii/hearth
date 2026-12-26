@@ -1,0 +1,32 @@
+state.Loopback {
+	control.101 {
+		iface CARD
+		name 'Headphone Jack'
+		value false
+		comment {
+			access 'read write user'
+			type BOOLEAN
+			count 1
+		}
+	}
+	control.102 {
+		iface MIXER
+		name 'Headphone Playback Switch'
+		value false
+		comment {
+			access 'read write user'
+			type BOOLEAN
+			count 1
+		}
+	}
+	control.103 {
+		iface MIXER
+		name 'Speaker Playback Switch'
+		value true
+		comment {
+			access 'read write user'
+			type BOOLEAN
+			count 1
+		}
+	}
+}

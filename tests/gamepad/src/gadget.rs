@@ -1,7 +1,8 @@
-//! A wired Xbox 360 controller as a USB gadget on the dummy host controller.
+//! A wired Xbox 360 controller as a USB gadget on a virtual host controller.
 //!
-//! `dummy_hcd` gives the guest a USB host controller and a device controller
-//! wired to each other. A configfs gadget with the controller's device
+//! `usbip-vudc` gives the guest a USB device controller and `vhci-hcd` a host
+//! controller, which a pair of sockets wires to each other. The kernels of both
+//! Arch Linux and Arch Linux ARM have them. A configfs gadget with the controller's device
 //! descriptor and a FunctionFS function with its interface (vendor class
 //! 0xff/0x5d/0x01, an interrupt IN and an interrupt OUT endpoint) appear on
 //! that host controller as the real controller would on a USB port: xpad binds
@@ -11,8 +12,11 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::symlink,
-    path::{Path, PathBuf},
+    os::{
+        fd::AsRawFd as _,
+        unix::{fs::symlink, net::UnixStream},
+    },
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
@@ -27,13 +31,28 @@ const GADGETS: &str = "/sys/kernel/config/usb_gadget";
 const NAME: &str = "hearth-test-gamepad";
 const FUNCTION: &str = "ffs.xpad";
 const FUNCTIONFS: &str = "/run/hearth-test-gamepad";
-const DEVICE_CONTROLLERS: &str = "/sys/class/udc";
+const DEVICE_CONTROLLER: &str = "usbip-vudc.0";
+/// Takes the device controller's end of the wire, or -1 to cut it.
+const DEVICE_SOCKET: &str = "/sys/devices/platform/usbip-vudc.0/usbip_sockfd";
+/// Tells whether the device controller is wired: [`DEVICE_FREE`] if not.
+const DEVICE_STATUS: &str = "/sys/devices/platform/usbip-vudc.0/usbip_status";
+/// Takes a port, the host controller's end of the wire, a number for the device and its speed.
+const HOST_ATTACH: &str = "/sys/devices/platform/vhci_hcd.0/attach";
+/// Has a line for each port of the host controller: a free one is [`PORT_FREE`].
+const HOST_STATUS: &str = "/sys/devices/platform/vhci_hcd.0/status";
+/// `SDEV_ST_AVAILABLE` and `VDEV_ST_NULL` of the kernel (`include/uapi/linux/usbip.h`).
+const DEVICE_FREE: &str = "1";
+const PORT_FREE: &str = "004";
+/// `USB_SPEED_HIGH` of the kernel (`include/uapi/linux/usb/ch9.h`).
+const HIGH_SPEED: u32 = 3;
 const INPUT_DEVICES: &str = "/sys/class/input";
-/// The USB host controller of `dummy_hcd`, in the paths of the devices on it.
-const HOST_CONTROLLER: &str = "/dummy_hcd.";
+/// The virtual host controller, in the paths of the devices on it.
+const HOST_CONTROLLER: &str = "/vhci_hcd.0/";
 
 /// Waits until the guest's driver has taken the controller.
-const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+/// Waits until both controllers have let go of the wire.
+const UNPLUG_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The device descriptor fields and strings of the wired controller.
@@ -138,16 +157,16 @@ impl Gadget {
             .write_all(&string_table())
             .context("writing the strings")?;
 
+        write(&gadget.join("UDC"), DEVICE_CONTROLLER)?;
         let input = open(&functionfs.join("ep1"), OpenOptions::new().write(true))?;
         let mut gadget = Self { control, input };
         gadget.plug_in()?;
         Ok(gadget)
     }
 
-    /// Binds the gadget to the dummy device controller and waits until the host has
-    /// configured it.
+    /// Plugs the gadget into the host controller and waits until the host has configured it.
     pub fn plug_in(&mut self) -> Result<()> {
-        write(&bound_controller(), &device_controller()?)?;
+        wire()?;
         wait_enabled(&mut self.control)?;
         let mut output = open(
             &Path::new(FUNCTIONFS).join("ep2"),
@@ -163,12 +182,18 @@ impl Gadget {
     }
 
     pub fn unplug(&mut self) -> Result<()> {
-        write(&bound_controller(), "\n")
+        write(Path::new(DEVICE_SOCKET), "-1")?;
+        let deadline = Instant::now() + UNPLUG_TIMEOUT;
+        while !is_unwired()? {
+            ensure!(Instant::now() < deadline, "the gamepad is still plugged in");
+            thread::sleep(POLL_INTERVAL);
+        }
+        Ok(())
     }
 
-    /// Waits until the guest's driver has made an evdev node for the controller.
-    pub fn wait_driver(&self) -> Result<()> {
-        let deadline = Instant::now() + DRIVER_TIMEOUT;
+    /// Waits up to `limit` until the guest's driver has made an evdev node for the controller.
+    pub fn wait_driver(&self, limit: Duration) -> Result<()> {
+        let deadline = Instant::now() + limit;
         while !self.nodes()?.iter().any(|node| node.contains("event")) {
             ensure!(Instant::now() < deadline, "no driver took the gamepad");
             thread::sleep(POLL_INTERVAL);
@@ -197,21 +222,27 @@ impl Gadget {
     }
 }
 
-/// The attribute that names the device controller the gadget is bound to.
-fn bound_controller() -> PathBuf {
-    Path::new(GADGETS).join(NAME).join("UDC")
+/// Wires the device controller to the first port of the host controller. The kernel keeps
+/// both sockets.
+fn wire() -> Result<()> {
+    let (device, host) = UnixStream::pair().context("making the wire")?;
+    write(Path::new(DEVICE_SOCKET), &device.as_raw_fd().to_string())?;
+    write(
+        Path::new(HOST_ATTACH),
+        &format!("0 {} 1 {HIGH_SPEED}", host.as_raw_fd()),
+    )
 }
 
-/// The dummy device controller, the only one in the guest.
-fn device_controller() -> Result<String> {
-    let mut names = fs::read_dir(DEVICE_CONTROLLERS)
-        .with_context(|| format!("listing {DEVICE_CONTROLLERS}"))?
-        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()));
-    match names.next().transpose()? {
-        Some(name) if name.starts_with("dummy_udc") => Ok(name),
-        Some(name) => bail!("{name} is not the dummy device controller"),
-        None => bail!("no USB device controller: is dummy_hcd loaded?"),
-    }
+/// Whether neither controller is wired to the other any more.
+fn is_unwired() -> Result<bool> {
+    let read = |path| fs::read_to_string(path).with_context(|| format!("reading {path}"));
+    // The first port has the first line under the header, and its state the third column.
+    let ports = read(HOST_STATUS)?;
+    let port = ports
+        .lines()
+        .nth(1)
+        .and_then(|line| line.split_whitespace().nth(2));
+    Ok(read(DEVICE_STATUS)?.trim() == DEVICE_FREE && port == Some(PORT_FREE))
 }
 
 /// Reads FunctionFS events until the host has configured the gadget.

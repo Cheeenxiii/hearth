@@ -44,6 +44,15 @@ impl Arch {
         }
     }
 
+    /// Numbers of the partitions of each slot on an installed disk: the hash tree, then the
+    /// system. On ARM, what a Chromebook starts comes before them.
+    pub fn slots(self) -> [[u8; 2]; 2] {
+        match self {
+            Self::X86_64 => [[2, 3], [4, 5]],
+            Self::Arm64 => [[3, 4], [5, 6]],
+        }
+    }
+
     /// The first serial port of its virtual machine, as the kernel names it.
     pub fn serial_port(self) -> &'static str {
         match self {

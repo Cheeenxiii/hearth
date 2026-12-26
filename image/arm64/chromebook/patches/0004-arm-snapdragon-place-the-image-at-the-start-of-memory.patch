@@ -1,0 +1,22 @@
+From: The Hearth Authors
+Subject: [PATCH] arm: snapdragon: place the image at the start of the memory
+
+The header of a Linux kernel tells how far from the start of the memory the
+image goes. It was the difference between CONFIG_TEXT_BASE and an address,
+so it was negative with the address of qcom_defconfig, which is 0. The
+firmware of a Chromebook adds it to the start of the memory and refuses the
+result. As for the other processors whose U-Boot runs at any address, the
+difference is now 0.
+---
+diff --git a/arch/arm/mach-snapdragon/Kconfig b/arch/arm/mach-snapdragon/Kconfig
+--- a/arch/arm/mach-snapdragon/Kconfig
++++ b/arch/arm/mach-snapdragon/Kconfig
+@@ -24,7 +24,7 @@ config SYS_MALLOC_LEN
+ 	default 0x800000
+ 
+ config LNX_KRNL_IMG_TEXT_OFFSET_BASE
+-	default 0x80000000
++	default TEXT_BASE
+ 
+ config SPL_SHARES_INIT_SP_ADDR
+ 	# override the default from common/spl/Kconfig

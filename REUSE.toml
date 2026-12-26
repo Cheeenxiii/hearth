@@ -96,6 +96,44 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2016 Sebastian Lackner", "2016 Aric Stewart for CodeWeavers", "2019 Zebediah Figura", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
+# Changes to U-Boot, which take the licence of the file they change.
+[[annotations]]
+path = "image/arm64/chromebook/patches/0001-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2025 Vitalii Skorkin", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "image/arm64/chromebook/patches/0002-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2018 The Linux Foundation", "2025 Qualcomm Innovation Center, Inc.", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-only"
+
+[[annotations]]
+path = "image/arm64/chromebook/patches/0003-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2019 Google LLC", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
+
+[[annotations]]
+path = "image/arm64/chromebook/patches/0004-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# A change to alsa-ucm-conf, whose licence it takes.
+[[annotations]]
+path = "image/arm64/alsa-ucm-conf/0001-sc7180-headphones.patch"
+precedence = "override"
+SPDX-FileCopyrightText = ["2019 Advanced Linux Sound Architecture (ALSA) project", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "tests/u-boot/patches/0001-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2016 Alexander Graf", "2023 Heinrich Schuchardt", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
 # Changes to SameBoy, whose licence they take.
 [[annotations]]
 path = ["cores/sameboy/patches/**"]

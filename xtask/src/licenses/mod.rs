@@ -1,8 +1,9 @@
 //! `cargo xtask licenses`: the notices of the crates linked into the image's
-//! programs ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
+//! programs, and of U-Boot ([ADR 0039](../../../docs/adr/0039-licence-notices-from-the-build.md)).
 
 mod crates;
 pub mod files;
+mod kbuild;
 pub mod notice;
 pub mod rule;
 
@@ -70,6 +71,18 @@ enum Command {
         #[arg(long, value_name = "DIR")]
         destdir: Option<PathBuf>,
     },
+    /// U-Boot, with the device trees that come with it.
+    UBoot {
+        /// U-Boot's source, where it was built.
+        #[arg(long, value_name = "DIR")]
+        source: PathBuf,
+        /// What the names of those device trees start with.
+        #[arg(long, value_name = "PREFIX")]
+        trees: String,
+        /// The image's tree.
+        #[arg(long, value_name = "DIR")]
+        destdir: PathBuf,
+    },
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -84,7 +97,24 @@ pub fn run(args: &Args) -> Result<()> {
             }
             Ok(())
         }
+        Command::UBoot {
+            source,
+            trees,
+            destdir,
+        } => u_boot(source, trees, &destdir.join(LICENSES_DIR).join("u-boot")),
     }
+}
+
+/// Installs in `licenses` the notices of what U-Boot is made from, and the texts of the
+/// licences they name.
+fn u_boot(source: &Path, trees: &str, licenses: &Path) -> Result<()> {
+    let texts = source.join("Licenses");
+    for file in files_under(&texts)? {
+        copy(&texts.join(&file), &licenses.join(&file), 0o644)?;
+    }
+    let notices = notice::collect(source, &kbuild::sources(source, trees)?)?;
+    let path = licenses.join("NOTICES");
+    fs::write(&path, notices).with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn hearth(destdir: Option<&Path>) -> Result<()> {
