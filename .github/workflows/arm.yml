@@ -19,6 +19,9 @@ concurrency:
 jobs:
   tests:
     name: ARM
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/tests.yml
     with:
       runner: ubuntu-24.04-arm

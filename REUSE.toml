@@ -277,6 +277,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2018 Fedor Uporov"
 SPDX-License-Identifier = "MIT"
 
+# Changes to FFmpeg, whose licence they take.
+[[annotations]]
+path = "libraries/libavcodec/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2000-2026 the FFmpeg developers", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
 # Changes to Azahar, whose newer files are under this licence.
 [[annotations]]
 path = ["cores/azahar/patches/**"]

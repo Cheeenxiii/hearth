@@ -1,6 +1,6 @@
 # 0038: HOME goes home, holding it opens quick access over a game that goes on
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md#dimming-and-sleep) (idle timers under quick access of an app). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME is released, and quick access no longer pauses the game.
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md#dimming-and-sleep) (idle timers under quick access of an app) and by [0066](0066-games-of-a-computer.md) (a computer's game goes on behind home). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME is released, and quick access no longer pauses the game.
 
 ## Context
 A press of HOME opened a menu everywhere, and home was one entry of that menu. On a Nintendo Switch a press goes to the home screen and a hold opens a small menu of quick settings, which is what the project owner wants. Two effects on one button need the real times of its press and of its release, during play too.

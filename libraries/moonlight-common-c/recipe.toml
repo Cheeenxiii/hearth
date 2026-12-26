@@ -1,0 +1,22 @@
+# The protocol of the computers whose games are played on the console (ADR 0066), from
+# upstream's branch `master`: it has no releases.
+#
+# The library is GPL-3.0-only by its licence text, which names no later version. ENet and
+# nanors, built in, are MIT.
+source = "https://github.com/moonlight-stream/moonlight-common-c"
+commit = "b9260364ceec3cdf41cd617aab11a7a0bdbdbc6c"
+submodules = true
+license = "GPL-3.0-only AND MIT"
+build = [
+    [
+        "cmake", "-S", ".", "-B", "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_C_FLAGS=-MMD",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined",
+    ],
+    ["cmake", "--build", "build", "--parallel", "{jobs}"],
+    ["strip", "--strip-unneeded", "build/libmoonlight-common-c.so"],
+]
+output = "build/libmoonlight-common-c.so"
+links = ["libcrypto.so.3", "libexpat.so.1", "libssl.so.3"]
+license_files = ["LICENSE.txt", "enet/LICENSE", "nanors/LICENSE"]

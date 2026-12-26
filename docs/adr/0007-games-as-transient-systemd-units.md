@@ -1,6 +1,6 @@
 # 0007: Games as transient systemd units, two-phase pause
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended by [0066](0066-games-of-a-computer.md) (a game that runs elsewhere is closed there first)
 
 ## Context
 The previous plan ran the game as a child of the UI and froze it with SIGSTOP. The game died with the UI, and SIGSTOP stops a process in the middle of a frame and an audio buffer (the earlier project recorded sound persisting after suspend). A console's HOME button pauses any game the same way, cooperative or not.
