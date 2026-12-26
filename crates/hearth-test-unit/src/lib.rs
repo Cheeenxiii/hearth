@@ -27,26 +27,61 @@ pub trait Game1 {
     fn state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn save_error(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn set_button_labels(&self, value: &str) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn set_confirm_button(&self, value: &str) -> zbus::Result<()>;
 }
 
-/// A running engine, killed when the value is dropped.
-pub struct Unit {
+/// A compositor that says nothing, and closes the engine's connection when it
+/// ends.
+pub struct Silent(UnixListener);
+
+impl Silent {
+    fn listen(socket: &Path) -> anyhow::Result<Silent> {
+        let listener = UnixListener::bind(socket)?;
+        listener.set_nonblocking(true)?;
+        Ok(Silent(listener))
+    }
+}
+
+impl Drop for Silent {
+    fn drop(&mut self) {
+        // Never accepted, the connection would be reset instead.
+        drop(self.0.accept());
+    }
+}
+
+/// A running engine, killed when the value is dropped. `C` stands in for the
+/// compositor, which is gone once it is dropped.
+pub struct Unit<C = Silent> {
     engine: Child,
     runtime: PathBuf,
-    compositor: Option<UnixListener>,
-    connections: Vec<UnixStream>,
+    compositor: Option<C>,
     notifications: UnixDatagram,
 }
 
 impl Unit {
+    /// The same as [`Unit::start_with`], with a compositor that says nothing.
+    pub fn start(engine: Command, directory: &Path) -> anyhow::Result<Unit> {
+        Unit::start_with(engine, directory, Silent::listen)
+    }
+}
+
+impl<C> Unit<C> {
     /// Starts `engine` with the variables of a unit, whose runtime directory
-    /// and the sockets beside it are in `directory`, which is created.
-    pub fn start(mut engine: Command, directory: &Path) -> anyhow::Result<Unit> {
+    /// and the sockets beside it are in `directory`, which is created. `listen`
+    /// starts the compositor on its socket.
+    pub fn start_with(
+        mut engine: Command,
+        directory: &Path,
+        listen: impl FnOnce(&Path) -> anyhow::Result<C>,
+    ) -> anyhow::Result<Unit<C>> {
         let runtime = directory.join("unit");
         fs::create_dir_all(&runtime)?;
         let wayland = directory.join("wayland");
         let notify = directory.join("notify");
-        let compositor = UnixListener::bind(&wayland)?;
+        let compositor = listen(&wayland)?;
         let notifications = UnixDatagram::bind(&notify)?;
         notifications.set_read_timeout(Some(Duration::from_millis(20)))?;
         let engine = engine
@@ -59,7 +94,6 @@ impl Unit {
             engine,
             runtime,
             compositor: Some(compositor),
-            connections: Vec::new(),
             notifications,
         })
     }
@@ -97,19 +131,25 @@ impl Unit {
         kill(signal, &self.engine.id().to_string())
     }
 
-    /// Signals the engine that the started program runs as the first process
-    /// of a PID namespace, its only child.
-    pub fn signal_first(&self, signal: &str) -> anyhow::Result<()> {
+    /// The engine that the started program runs as the first process of a PID
+    /// namespace, its only child.
+    pub fn first(&self) -> anyhow::Result<String> {
         let id = self.engine.id();
         let children = fs::read_to_string(format!("/proc/{id}/task/{id}/children"))?;
-        kill(signal, children.trim())
+        Ok(children.trim().to_owned())
     }
 
-    /// Ends the compositor, with the connections it accepted.
+    pub fn signal_first(&self, signal: &str) -> anyhow::Result<()> {
+        kill(signal, &self.first()?)
+    }
+
+    pub fn compositor(&self) -> anyhow::Result<&C> {
+        self.compositor.as_ref().context("no compositor")
+    }
+
+    /// Ends the compositor, with the engine's connection to it.
     pub fn lose_compositor(&mut self) -> anyhow::Result<()> {
-        let compositor = self.compositor.take().context("no compositor")?;
-        self.connections.push(compositor.accept()?.0);
-        self.connections.clear();
+        self.compositor.take().context("no compositor")?;
         Ok(())
     }
 
@@ -130,7 +170,7 @@ impl Unit {
     }
 }
 
-impl Drop for Unit {
+impl<C> Drop for Unit<C> {
     fn drop(&mut self) {
         let _ = self.engine.kill();
         let _ = self.engine.wait();

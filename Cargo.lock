@@ -105,6 +105,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1280,6 +1289,7 @@ dependencies = [
  "async-io",
  "calloop",
  "clap",
+ "evdev",
  "futures-lite",
  "hearth-test-inputplumber",
  "libdisplay-info",
@@ -1339,7 +1349,9 @@ dependencies = [
  "hearth-games",
  "hearth-test-pipewire",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "inotify",
  "khronos-egl",
  "libc",
@@ -1370,15 +1382,22 @@ dependencies = [
  "anyhow",
  "calloop",
  "clap",
+ "crc32fast",
  "futures-channel",
  "futures-util",
  "libc",
  "rustix 1.1.6",
  "sd-notify",
+ "serde",
  "tempfile",
+ "toml",
  "tracing",
  "tracing-journald",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-scanner",
  "zbus 6.8.0",
 ]
 
@@ -1392,6 +1411,8 @@ dependencies = [
  "blocking",
  "clap",
  "futures-util",
+ "hearth-engine",
+ "hearth-machine-report",
  "hearth-test-save",
  "rustix 1.1.6",
  "sd-notify",
@@ -1445,15 +1466,27 @@ name = "hearth-machine"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ash",
+ "glow",
+ "hearth-machine-report",
  "hearth-system",
+ "khronos-egl",
  "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
+name = "hearth-machine-report"
+version = "0.0.0"
+dependencies = [
  "serde",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
- "tracing",
- "wayland-client",
- "wayland-protocols",
 ]
 
 [[package]]
@@ -1487,6 +1520,11 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "tracing",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-scanner",
+ "wayland-server",
  "zbus 6.8.0",
 ]
 
@@ -1590,8 +1628,9 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
- "hearth-machine",
+ "hearth-machine-report",
  "hearth-qt-build",
+ "hearth-recipe",
  "hearth-system",
  "hearth-test-inputplumber",
  "hearth-test-localed",
@@ -1601,6 +1640,7 @@ dependencies = [
  "hearth-test-udisks",
  "hearth-wireless",
  "hound",
+ "inotify",
  "libc",
  "pipewire",
  "pkg-config",
@@ -1706,6 +1746,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-psp"
+version = "0.0.0"
+
+[[package]]
 name = "hearth-test-radios"
 version = "0.0.0"
 dependencies = [
@@ -1720,6 +1764,10 @@ dependencies = [
 
 [[package]]
 name = "hearth-test-save"
+version = "0.0.0"
+
+[[package]]
+name = "hearth-test-sega-8-bit"
 version = "0.0.0"
 
 [[package]]
@@ -3967,7 +4015,9 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-networkmanager",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",

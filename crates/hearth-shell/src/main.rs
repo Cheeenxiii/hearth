@@ -21,7 +21,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
-use hearth_shell::installers::Installers;
+use hearth_shell::installers::{Installers, Preparers, Unpackers};
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
@@ -31,7 +31,8 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{
-    audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
+    audio, backlight, clock, drives, first_boot, installation, logind, machine, sounds, storage,
+    updates, upower,
 };
 use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
@@ -112,10 +113,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
     let (language_choice, languages) = async_channel::unbounded();
+    let (charge_limit, charge_limits) = async_channel::unbounded();
     let (clock, clock_commands) = async_channel::unbounded();
     let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (network, network_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    let (storage, storage_commands) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
     let (installer, disks) = async_channel::unbounded();
     let under_way = installer.clone();
@@ -224,22 +227,32 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let followed = if installs {
                     drives::Kind::Installable
                 } else {
-                    drives::Kind::Usb
+                    drives::Kind::Player
                 };
                 let install_report = report.clone();
                 let (recovered, recovery) = async_channel::bounded::<()>(1);
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let network_time_report = report.clone();
+                let storage_report = report.clone();
+                let (holds, held) = async_channel::unbounded();
+                let storage = storage::Storage {
+                    library: Arc::clone(&store),
+                    systems: library.systems().into(),
+                    holds,
+                    open_drive: drives::open_root,
+                };
                 let follow_system = future::join5(
                     future::join3(
                         logind::serve(power_commands, report.clone()),
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
                     ),
-                    future::join(
+                    future::join4(
                         backlight::serve(brightnesses, report.clone()),
                         upower::watch(report.clone()),
+                        upower::limit_charge(charge_limits, report.clone()),
+                        machine::watch(engines.clone(), report.clone()),
                     ),
                     future::join(
                         language::serve(languages, language_games, move |language, taken| {
@@ -257,16 +270,21 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                     ),
                     future::join4(
-                        async {
-                            // An installation of a shell before this one may still write.
-                            let _ = recovery.recv().await;
-                            importer.serve(imports).await;
-                        },
+                        future::join(
+                            async {
+                                // An installation of a shell before this one may still write.
+                                let _ = recovery.recv().await;
+                                importer.serve(imports).await;
+                            },
+                            storage::serve(storage, storage_commands, move |report| {
+                                storage_report(Input::Storage(report))
+                            }),
+                        ),
                         future::join(
                             installation::serve(cli.installation, disks, move |report| {
                                 install_report(Input::Installation(report));
                             }),
-                            drives::follow(followed, report.clone()),
+                            drives::follow(followed, held, report.clone()),
                         ),
                         bluetooth::serve(bluetooth_commands, move |event| {
                             bluetooth_report(Input::Bluetooth(event));
@@ -303,8 +321,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         sounds: sounds::play().context("cannot start the interface sounds")?,
         brightness,
         language: language_choice,
+        charge_limit,
         clock,
         importer,
+        storage,
         updates,
         installer,
         bluetooth,
@@ -361,6 +381,11 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let games = Games::connect(&paths.data)
         .await
         .context("cannot reach systemd")?;
+    let store = store.with_unpacker(Unpackers(games.clone()));
+    let store = match Preparers::new(games.clone(), &engines) {
+        Some(preparers) => store.with_preparer(preparers),
+        None => store,
+    };
     let store = Arc::new(match Installers::new(games.clone(), &engines) {
         Some(installers) => store.with_installers(installers),
         None => store,

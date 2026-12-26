@@ -1,0 +1,11 @@
+[package]
+name = "hearth-test-psp"
+description = "Test support: a PSP game written for the tests, and its disc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

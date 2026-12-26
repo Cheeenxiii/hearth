@@ -1,0 +1,40 @@
+Leave the firmware on the disc
+
+Most discs carry an update of the console's own software. The core installed it
+beside the saves before a game started, or its fonts alone once a game asked for
+them. The option that turns off the first now turns off the second too, and is
+off: Hearth never decrypts a firmware.
+
+diff --git a/Core/HLE/sceFont.cpp b/Core/HLE/sceFont.cpp
+index f670599a..78346f97 100644
+--- a/Core/HLE/sceFont.cpp
++++ b/Core/HLE/sceFont.cpp
+@@ -20,6 +20,7 @@
+ #include "Core/FileSystems/MetaFileSystem.h"
+ #include "Core/MemMapHelpers.h"
+ #include "Core/Reporting.h"
++#include "Core/Config.h"
+ #include "Core/Core.h"
+ #include "Core/System.h"
+ #include "Core/ELF/ParamSFO.h"
+@@ -923,7 +924,7 @@ bool NandFontsComplete() {
+ // whatever game is running rather than making the user find an updater themselves. Our bundled
+ // substitutes are a good deal worse - some homebrew even trips over them.
+ static bool InstallFontsFromDiscUpdater() {
+-	if (!MountedDiscHasUpdater()) {
++	if (!g_Config.bAutoUpgradeFirmware || !MountedDiscHasUpdater()) {
+ 		return false;
+ 	}
+ 
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 3cd87b8a..d6d7c1dd 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1350,6 +1350,7 @@ void retro_init(void)
+    g_Config.internalDataDirectory = retro_base_dir;
+    g_Config.bEnableNetworkChat = false;
+    g_Config.bDiscordRichPresence = false;
++   g_Config.bAutoUpgradeFirmware = false;
+    g_Config.nandRootDirectory = GetSysDirectory(PSPDirectories::DIRECTORY_NAND);
+    if (const char *cache_dir = getenv("CACHE_DIRECTORY"))
+       g_Config.appCacheDirectory = Path(cache_dir) / "shaders";

@@ -53,6 +53,12 @@ SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
+path = "crates/hearth-shell/protocols/ext-idle-notify-v1.xml"
+precedence = "override"
+SPDX-FileCopyrightText = ["2015 Martin Gräßlin", "2022 Simon Ser"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = "crates/hearth-shell/assets/vector-gamepads/**"
 precedence = "override"
 SPDX-FileCopyrightText = "TheHoodieGuy02 (https://opengameart.org/users/thehoodieguy02)"
@@ -161,6 +167,13 @@ SPDX-License-Identifier = "Apache-2.0"
 path = "cores/blastem/patches/**"
 precedence = "override"
 SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to Gearsystem, whose licence they take.
+[[annotations]]
+path = "cores/gearsystem/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2013 Ignacio Sanchez", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Changes to melonDS DS and melonDS, whose licence they take.

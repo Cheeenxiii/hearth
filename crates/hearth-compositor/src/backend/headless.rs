@@ -115,6 +115,17 @@ struct VirtualOutput {
     /// Whether the framebuffer holds a frame, so its content survives as
     /// the base of the next one.
     has_frame: bool,
+    /// When it was made: its refreshes are counted from there, as those of a display do
+    /// not wait for a frame.
+    since: Instant,
+}
+
+/// The first refresh after `now` of a display that began to refresh at `since`.
+fn next_refresh(since: Instant, now: Instant) -> Instant {
+    let rate = u128::from(REFRESH_MHZ.unsigned_abs());
+    let refresh = now.duration_since(since).as_micros() * rate / 1_000_000_000 + 1;
+    let after = (refresh * 1_000_000_000).div_ceil(rate);
+    since + Duration::from_micros(u64::try_from(after).unwrap_or(u64::MAX))
 }
 
 impl Headless {
@@ -289,17 +300,15 @@ impl Headless {
             return Ok(RenderOutcome::NoDamage);
         }
         virtual_output.has_frame = true;
+        let refresh = next_refresh(virtual_output.since, Instant::now());
 
         let output = output.clone();
         hearth
             .loop_handle
-            .insert_source(
-                Timer::from_duration(Duration::from_micros(1_000_000_000 / REFRESH_MHZ as u64)),
-                move |_, _, state| {
-                    state.hearth.frame_done(&output, frame, true);
-                    TimeoutAction::Drop
-                },
-            )
+            .insert_source(Timer::from_deadline(refresh), move |_, _, state| {
+                state.hearth.frame_done(&output, frame, true);
+                TimeoutAction::Drop
+            })
             .map_err(|e| e.error)?;
         Ok(RenderOutcome::Submitted)
     }
@@ -405,6 +414,7 @@ impl DisplayDriver for Headless {
             output: output.clone(),
             framebuffer,
             has_frame: false,
+            since: Instant::now(),
         });
         Ok(output)
     }
@@ -428,6 +438,21 @@ mod tests {
         let spec: VirtualOutputSpec = "HDMI-A-1:1920x1080".parse()?;
         assert_eq!(spec.orientation, PanelOrientation::Normal);
         Ok(())
+    }
+
+    #[test]
+    fn a_display_refreshes_at_its_rate_whenever_a_frame_comes() {
+        let since = Instant::now();
+        let at = |micros| next_refresh(since, since + Duration::from_micros(micros)) - since;
+        assert_eq!(at(0), Duration::from_micros(16_667));
+        assert_eq!(at(16_666), Duration::from_micros(16_667));
+        assert_eq!(at(16_667), Duration::from_micros(33_334));
+        // An hour of frames, each asked for as the last is shown.
+        let mut now = since;
+        for _ in 0..60 * 3600 {
+            now = next_refresh(since, now);
+        }
+        assert_eq!(now - since, Duration::from_secs(3600));
     }
 
     #[test]

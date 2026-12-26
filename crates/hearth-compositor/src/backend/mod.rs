@@ -13,13 +13,14 @@ use std::time::Instant;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::output::Output;
+use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
 use crate::displays::{Description, DisplayDriver};
 use crate::layout::Layer;
 use crate::retained::ToplevelId;
-use crate::state::{FrameId, Hearth};
+use crate::state::{FrameId, Hearth, State};
 
 pub enum Backend {
     Drm(drm::Drm),
@@ -116,6 +117,14 @@ impl Backend {
         match self {
             Backend::Drm(drm) => drm.set_output_power(output, on),
             Backend::Headless(_) => Ok(()),
+        }
+    }
+
+    /// Has `Hearth::player_active` called when a gamepad is used, or no longer.
+    pub fn listen_to_gamepads(&mut self, loop_handle: &LoopHandle<'static, State>, listen: bool) {
+        match self {
+            Backend::Drm(drm) => drm.listen_to_gamepads(loop_handle, listen),
+            Backend::Headless(_) => {}
         }
     }
 

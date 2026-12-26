@@ -17,16 +17,16 @@ use rustix::mount::{
 
 /// A directory the engine reaches although it is hidden from the game.
 #[derive(Debug)]
-struct Directory(File);
+pub struct Directory(File);
 
 impl Directory {
-    fn open(path: &Path) -> anyhow::Result<Directory> {
+    pub fn open(path: &Path) -> anyhow::Result<Directory> {
         File::open(path)
             .map(Directory)
             .with_context(|| format!("cannot open {}", path.display()))
     }
 
-    fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
     }
 }
@@ -230,7 +230,9 @@ impl Mounts {
         Ok(())
     }
 
-    /// Takes the mounts apart.
+    /// Takes the mounts apart. The kernel then syncs the whole file system of
+    /// each upper directory, with what the rest of the console has pending on
+    /// it.
     pub fn unmount(&mut self) -> anyhow::Result<()> {
         while let Some(mount) = self.0.pop() {
             unmount(&mount, UnmountFlags::DETACH)

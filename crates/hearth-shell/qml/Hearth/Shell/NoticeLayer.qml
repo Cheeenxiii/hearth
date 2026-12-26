@@ -212,6 +212,7 @@ Item {
                 case Shell.SoundOnTv:
                 case Shell.SoundOnDevice:
                     return "speaker-high";
+                case Shell.GameBeyondConsole:
                 case Shell.ControllerDisconnected:
                     return "game-controller";
                 case Shell.NetworkNeedsAccount:
@@ -219,6 +220,17 @@ Item {
                 case Shell.WifiBlocked:
                     return "wifi-high";
                 case Shell.NotSavedStorageFull:
+                case Shell.StorageAlmostFull:
+                case Shell.StorageFilled:
+                case Shell.DriveRemovedInGame:
+                case Shell.ConnectDrive:
+                case Shell.DriveReady:
+                case Shell.DriveNotPrepared:
+                case Shell.DriveEjected:
+                case Shell.DriveNotEjected:
+                case Shell.DriveNotForgotten:
+                case Shell.GamesDriveUnreadable:
+                case Shell.WaitForDrive:
                     return "hard-drive";
                 case Shell.GamesToImport:
                 case Shell.NoGamesFound:

@@ -15,7 +15,7 @@ use crate::cover;
 
 use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
 use super::scenario::{
-    FIRST_DISC_PICTURE, GAME_PICTURE, HOME_IMPORTED_PICTURE, PANEL_ALONE_PICTURE,
+    CONSOLES, FIRST_DISC_PICTURE, GAME_PICTURE, HOME_IMPORTED_PICTURE, PANEL_ALONE_PICTURE,
     SECOND_DISC_PICTURE, Scenario,
 };
 
@@ -123,8 +123,12 @@ pub enum Content {
     },
     /// Both screens of the two-screen test game side by side, upright, with a button held.
     BothScreens,
-    /// The test game of two discs, with the disc of this colour in the drive.
-    Disc(Colour),
+    /// A test game that fills its picture with this colour: that of two discs, which takes it
+    /// from the one in the drive, or one of several consoles, which tells whether it found its
+    /// save.
+    Filled(Colour),
+    /// The PSP test game, once it has found its save.
+    PspGame,
 }
 
 impl Content {
@@ -153,19 +157,23 @@ impl Content {
         } else if !lit_by_shell(outputs, output) {
             Self::Off
         } else if scenario == Scenario::TwoDiscs && name == Some(FIRST_DISC_PICTURE) {
-            Self::Disc(two_discs::COLOURS[0])
+            Self::Filled(two_discs::COLOURS[0])
         } else if scenario == Scenario::TwoDiscs
             && name.is_none_or(|name| name == SECOND_DISC_PICTURE)
         {
-            Self::Disc(two_discs::COLOURS[1])
+            Self::Filled(two_discs::COLOURS[1])
+        } else if scenario == Scenario::SeveralConsoles
+            && let Some(colour) = console_colour(name)
+        {
+            Self::Filled(colour)
         } else if scenario.plays()
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
         {
-            if scenario == Scenario::WindowsGame {
-                Self::WindowsGame
-            } else {
-                Self::Game
+            match scenario {
+                Scenario::WindowsGame => Self::WindowsGame,
+                Scenario::MachineFit => Self::PspGame,
+                _ => Self::Game,
             }
         } else if scenario == Scenario::Import && name == Some(HOME_IMPORTED_PICTURE) {
             Self::Cover
@@ -173,6 +181,22 @@ impl Content {
             Self::Screen
         }
     }
+}
+
+/// What the game of several consoles shows in the picture `name`, or at the end of the scenario.
+fn console_colour(name: Option<&str>) -> Option<Colour> {
+    let [.., last] = &CONSOLES;
+    let name = name.unwrap_or(last.again_picture);
+    CONSOLES.iter().find_map(|console| {
+        let [first, again] = console.colours;
+        if name == console.first_picture {
+            Some(first)
+        } else if name == console.again_picture {
+            Some(again)
+        } else {
+            None
+        }
+    })
 }
 
 /// A picture of an output, as its panel is mounted.
@@ -335,9 +359,15 @@ impl Picture {
                 self.shows_both_screens(),
                 "it does not show both screens of the test game side by side, with a button held",
             ),
-            Content::Disc(colour) => (
+            Content::Filled(colour) => (
                 self.mostly(MIDDLE, [2, 98], |pixel| !differ(pixel, colour)),
-                "it does not show the test game with the right disc",
+                "it does not show the test game in the right colour",
+            ),
+            Content::PspGame => (
+                self.mostly(MIDDLE, [2, 48], |pixel| {
+                    !differ(pixel, hearth_test_psp::AGAIN)
+                }),
+                "it does not show the PSP test game with its save",
             ),
         };
         ensure!(shown, problem);
@@ -509,6 +539,8 @@ fn differ(a: Colour, b: Colour) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use hearth_test_sega_8_bit::System;
+
     use super::*;
     use crate::vm::output::parse;
 
@@ -763,8 +795,16 @@ mod tests {
         let [first, second] = two_discs::COLOURS;
         // The picture is 4:3, between black sides.
         let shown = upright(BLACK, &[([14, 0, 146, 100], first)]);
-        assert!(shown.check(Content::Disc(first)).is_ok());
-        assert!(shown.check(Content::Disc(second)).is_err());
+        assert!(shown.check(Content::Filled(first)).is_ok());
+        assert!(shown.check(Content::Filled(second)).is_err());
+    }
+
+    #[test]
+    fn the_psp_game_has_found_its_save() {
+        let shown = |upper| upright(BLACK, &[([0, 0, 160, 50], upper)]);
+        let check = |upper| shown(upper).check(Content::PspGame);
+        assert!(check(hearth_test_psp::AGAIN).is_ok());
+        assert!(check(hearth_test_psp::FIRST).is_err());
     }
 
     #[test]
@@ -840,7 +880,7 @@ mod tests {
             contents(Scenario::TwoScreens, &docked, Some(PANEL_ALONE_PICTURE)),
             [Content::BothScreens, Content::Off]
         );
-        let [first, second] = two_discs::COLOURS.map(Content::Disc);
+        let [first, second] = two_discs::COLOURS.map(Content::Filled);
         for (name, content) in [
             (Some(FIRST_DISC_PICTURE), first),
             (Some("disc-menu"), Content::Screen),
@@ -849,6 +889,22 @@ mod tests {
         ] {
             assert_eq!(contents(Scenario::TwoDiscs, &docked[1..], name), [content]);
         }
+        let [red, green] = System::MasterSystem.colours().map(Content::Filled);
+        for (name, content) in [
+            (Some("import"), Content::Screen),
+            (Some("master-system"), red),
+            (Some("master-system-again"), green),
+            (None, green),
+        ] {
+            assert_eq!(
+                contents(Scenario::SeveralConsoles, &docked[1..], name),
+                [content]
+            );
+        }
+        assert_eq!(
+            contents(Scenario::MachineFit, &docked[1..], None),
+            [Content::PspGame]
+        );
         let monitors = [parse("Virtual-1=1280x720"), parse("Virtual-2=1280x720")];
         assert_eq!(
             contents(Scenario::Play, &monitors, None),

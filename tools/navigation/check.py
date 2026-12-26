@@ -48,9 +48,9 @@ BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
 ON_KINDS = {"game", "tile", "slot", "button", "entry", "row", "key"}
 NAMELESS = {"game", "slot"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
-ROW_FAMILIES = {"controller", "controller-button", "drive", "game", "game-button", "save", "language", "region",
-                "city", "component", "size", "output", "network", "device-with-display", "keyboard", "gamepad",
-                "audio-device", "transfer"}
+ROW_FAMILIES = {"controller", "controller-button", "disk", "drive", "game", "game-button", "games-drive", "save",
+                "language", "region", "city", "component", "size", "output", "network", "device-with-display",
+                "keyboard", "gamepad", "audio-device", "transfer"}
 LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"

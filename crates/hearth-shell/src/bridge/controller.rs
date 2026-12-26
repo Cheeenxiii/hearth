@@ -133,6 +133,20 @@ pub mod ffi {
         ProfileButton,
     }
 
+    /// A list of elements that a finger can tap.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TouchedList {
+        CriticalButtons,
+        PowerRows,
+        DialogButtons,
+        WhoPlaysProfiles,
+        RecentRow,
+        /// The round buttons: the profile's, then those of the system row.
+        HomeButtons,
+        LibraryGrid,
+    }
+
     /// Where the focus is on the Profiles screen: on the row of profiles, on
     /// the page of one, or on the pictures, to change its own or to add a
     /// profile.
@@ -165,6 +179,9 @@ pub mod ffi {
         AtControllerTest,
         AtPlayerOrder,
         AtPairing,
+        AtStorageGames,
+        AtKeptSaves,
+        AtGamesDrive,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -179,6 +196,7 @@ pub mod ffi {
         SoundSection,
         ControllersSection,
         NetworkSection,
+        StorageSection,
         RegionSection,
         SystemSection,
     }
@@ -215,12 +233,24 @@ pub mod ffi {
         /// One for each of `networks`.
         NetworkRow,
         OtherNetworkRow,
+        StorageGamesRow,
+        SavesRow,
+        /// The saves of the games that are not on the console.
+        KeptSavesRow,
+        SystemDataRow,
+        FreeSpaceRow,
+        NewGamesPlaceRow,
+        /// One for each of `games_drives`.
+        GamesDriveRow,
+        /// One for each of `disks`.
+        DiskRow,
         LanguageRow,
         KeyboardLayoutRow,
         ZoneRow,
         DateAndTimeRow,
         HourCycleRow,
         ReducedMotionRow,
+        ChargeLimitRow,
         SystemUpdateRow,
         LookForUpdatesRow,
         AboutRow,
@@ -305,6 +335,24 @@ pub mod ffi {
         /// A switch of the device keeps Bluetooth off.
         BluetoothBlocked,
         CannotSearchDevices,
+    }
+
+    /// What the page of a drive for games offers.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DriveAction {
+        NoDriveAction,
+        EjectDrive,
+        ForgetDrive,
+    }
+
+    /// The room left on the console's storage.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum StorageRoom {
+        EnoughRoom,
+        AlmostFull,
+        FullStorage,
     }
 
     /// How a display shows its picture (`lightRequested`).
@@ -393,6 +441,8 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum GameButtonMark {
+        MarkOne,
+        MarkTwo,
         MarkA,
         MarkB,
         MarkC,
@@ -402,6 +452,7 @@ pub mod ffi {
         MarkL,
         MarkR,
         MarkMode,
+        MarkPause,
         MarkCross,
         MarkCircle,
         MarkSquare,
@@ -439,6 +490,8 @@ pub mod ffi {
         Nes,
         SuperNes,
         MegaDrive,
+        MasterSystem,
+        GameGear,
         FirstPlayStation,
         NintendoDs,
         Nintendo3ds,
@@ -477,6 +530,9 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         RemoveGameDialog,
+        DeleteSaveDialog,
+        ForgetDriveDialog,
+        PrepareDriveDialog,
         StopImportDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
@@ -550,6 +606,18 @@ pub mod ffi {
         Unresponsive,
         CloseFailed,
         NotRemoved,
+        SaveNotDeleted,
+        DriveRemovedInGame,
+        /// The game is on the drive named, which is not connected.
+        ConnectDrive,
+        DriveReady,
+        DriveNotPrepared,
+        DriveEjected,
+        DriveNotEjected,
+        DriveNotForgotten,
+        ChargeLimitUnchanged,
+        GamesDriveUnreadable,
+        WaitForDrive,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -580,12 +648,15 @@ pub mod ffi {
         ImportFinished,
         NotEnoughSpace,
         NothingSelected,
+        GameBeyondConsole,
         WaitForImport,
         ProfileNotAdded,
         ProfileNotChanged,
         ProfileNotRemoved,
         BatteryLow,
         BatteryAlmostEmpty,
+        StorageAlmostFull,
+        StorageFilled,
         Charging,
         Charged,
         WaitForUpdate,
@@ -611,6 +682,7 @@ pub mod ffi {
         WaitForDevice,
         DeviceNotForgotten,
         CloseToTest,
+        CloseFirst,
         GameClosing,
         TestFailed,
     }
@@ -831,6 +903,8 @@ pub mod ffi {
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
         #[qproperty(bool, battery_charging, READ = battery_charging, NOTIFY = battery_changed)]
+        #[qproperty(bool, charge_limited, READ = charge_limited, NOTIFY = battery_changed)]
+        #[qproperty(i32, charge_limit, READ = charge_limit, NOTIFY = battery_changed)]
         #[qproperty(Tone, battery_tone, READ = battery_tone, NOTIFY = battery_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
@@ -844,6 +918,9 @@ pub mod ffi {
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
+        #[qproperty(bool, touch_dismisses, READ = touch_dismisses, NOTIFY = touch_dismisses_changed)]
+        #[qproperty(bool, touch_acts, READ = touch_acts, NOTIFY = touch_acts_changed)]
+        #[qproperty(bool, focus_hidden, READ = focus_hidden, NOTIFY = focus_hidden_changed)]
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
@@ -878,6 +955,7 @@ pub mod ffi {
         #[qproperty(ClockField, edited_field, READ = edited_field, NOTIFY = edited_field_changed)]
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
+        #[qproperty(bool, makes_room, READ = makes_room, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
@@ -911,12 +989,16 @@ pub mod ffi {
         #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
+        #[qproperty(bool, import_manages_storage, READ = import_manages_storage, NOTIFY = import_changed)]
+        #[qproperty(bool, import_storage_focused, READ = import_storage_focused, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
         #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
         #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
         #[qproperty(i32, import_remaining_seconds, READ = import_remaining_seconds, NOTIFY = import_changed)]
+        #[qproperty(bool, imports_to_drive, READ = imports_to_drive, NOTIFY = import_changed)]
+        #[qproperty(bool, import_lost_drive, READ = import_lost_drive, NOTIFY = import_changed)]
         #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
@@ -964,6 +1046,22 @@ pub mod ffi {
         #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
         #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
+        #[qproperty(f64, storage_games_size, READ = storage_games_size, NOTIFY = storage_changed)]
+        #[qproperty(QList_i32, storage_games, READ = storage_games, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_saves, READ = storage_saves, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_other, READ = storage_other, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_free, READ = storage_free, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_total, READ = storage_total, NOTIFY = storage_changed)]
+        #[qproperty(StorageRoom, storage_room, READ = storage_room, NOTIFY = storage_changed)]
+        #[qproperty(QList_QVariant, kept_saves, READ = kept_saves, NOTIFY = storage_changed)]
+        #[qproperty(QMap_QString_QVariant, asked_save, READ = asked_save, NOTIFY = storage_changed)]
+        #[qproperty(QList_i32, away_games, READ = away_games, NOTIFY = drives_changed)]
+        #[qproperty(QList_QVariant, games_drives, READ = games_drives, NOTIFY = drives_changed)]
+        #[qproperty(i32, page_drive, READ = page_drive, NOTIFY = drives_changed)]
+        #[qproperty(i32, new_games_drive, READ = new_games_drive, NOTIFY = drives_changed)]
+        #[qproperty(QList_QVariant, disks, READ = disks, NOTIFY = drives_changed)]
+        #[qproperty(QMap_QString_QVariant, forgotten_drive, READ = forgotten_drive, NOTIFY = drives_changed)]
+        #[qproperty(QMap_QString_QVariant, asked_disk, READ = asked_disk, NOTIFY = drives_changed)]
         #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
@@ -977,8 +1075,8 @@ pub mod ffi {
         #[qproperty(QList_QVariant, unpaired_controllers, READ = unpaired_controllers, NOTIFY = connected_changed)]
         #[qproperty(QList_i32, controller_page_rows, READ = controller_page_rows, NOTIFY = connected_changed)]
         #[qproperty(QMap_QString_QVariant, focused_controller, READ = focused_controller, NOTIFY = connected_changed)]
-        #[qproperty(i32, test_blocker, READ = test_blocker, NOTIFY = connected_changed)]
-        #[qproperty(bool, test_blocker_closes, READ = test_blocker_closes, NOTIFY = connected_changed)]
+        #[qproperty(i32, blocker, READ = blocker, NOTIFY = connected_changed)]
+        #[qproperty(bool, blocker_closes, READ = blocker_closes, NOTIFY = connected_changed)]
         #[qproperty(i32, player_order_length, READ = player_order_length, NOTIFY = connected_changed)]
         #[qproperty(QStringList, player_order, READ = player_order, NOTIFY = connected_changed)]
         #[qproperty(QList_i32, test_held, READ = test_held, NOTIFY = test_changed)]
@@ -1114,6 +1212,10 @@ pub mod ffi {
         /// The charge of the console's battery; -1 on a console without one.
         fn battery_percent(self: &ShellController) -> i32;
         fn battery_charging(self: &ShellController) -> bool;
+        /// Whether the battery stops charging before it is full.
+        fn charge_limited(self: &ShellController) -> bool;
+        /// The charge that it stops at then, in percent; -1 when it is not known.
+        fn charge_limit(self: &ShellController) -> i32;
         /// Warns of a low battery, then of one almost empty.
         fn battery_tone(self: &ShellController) -> Tone;
         /// In percent; -1 while no panel with a backlight is on.
@@ -1146,6 +1248,14 @@ pub mod ffi {
         /// Whether the no-controller layer is open, in whose window the critical
         /// battery dialog then shows.
         fn no_controller_open(self: &ShellController) -> bool;
+        /// Whether a tap closes that layer.
+        fn touch_dismisses(self: &ShellController) -> bool;
+        /// Whether the last finger down may act, and scroll: not one that woke
+        /// the console, nor after a press.
+        fn touch_acts(self: &ShellController) -> bool;
+        /// Whether a finger scrolled the focus of home out of view, until a
+        /// press.
+        fn focus_hidden(self: &ShellController) -> bool;
         fn controller_prompt(self: &ShellController) -> ControllerPrompt;
         /// The name of the controller that the prompt is about; empty without
         /// one.
@@ -1229,6 +1339,8 @@ pub mod ffi {
         fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
         /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
+        /// Whether Settings only shows the games of a place, for an import that lacks room.
+        fn makes_room(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
         /// Whether the page "Add" or its list of transfers shows, under quick
         /// access or not.
@@ -1266,6 +1378,11 @@ pub mod ffi {
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;
         fn import_remaining_seconds(self: &ShellController) -> i32;
+        /// Whether the row that makes room for the games shows.
+        fn import_manages_storage(self: &ShellController) -> bool;
+        fn import_storage_focused(self: &ShellController) -> bool;
+        fn imports_to_drive(self: &ShellController) -> bool;
+        fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
@@ -1392,6 +1509,43 @@ pub mod ffi {
         fn looks_for_name(self: &ShellController) -> bool;
         /// Why the join failed.
         fn join_error(self: &ShellController) -> JoinError;
+        /// What the games on the console take, in bytes.
+        fn storage_games_size(self: &ShellController) -> f64;
+        /// The games on the console, the largest first.
+        fn storage_games(self: &ShellController) -> QList_i32;
+        /// What the saves take, what the rest does, what is free, and the size of
+        /// the storage, in bytes; -1 until it is measured.
+        fn storage_saves(self: &ShellController) -> f64;
+        fn storage_other(self: &ShellController) -> f64;
+        fn storage_free(self: &ShellController) -> f64;
+        fn storage_total(self: &ShellController) -> f64;
+        fn storage_room(self: &ShellController) -> StorageRoom;
+        /// The saves of the games that are not on the console, as maps: `title`,
+        /// empty when it is lost, `size` and `profile`, as in `profiles`.
+        fn kept_saves(self: &ShellController) -> QList_QVariant;
+        /// The one that `DeleteSaveDialog` is about; it stands while that fades
+        /// out.
+        fn asked_save(self: &ShellController) -> QMap_QString_QVariant;
+        /// The games whose drive is not connected.
+        fn away_games(self: &ShellController) -> QList_i32;
+        /// The drives that keep games, as maps: `name`, empty when it is not known,
+        /// `size`, `connected`, `damaged`, `free`, -1 until it is known, `action`, a
+        /// `DriveAction`, and `games`, the largest first.
+        fn games_drives(self: &ShellController) -> QList_QVariant;
+        /// The one whose page shows, which stands while that fades out; -1 for none.
+        fn page_drive(self: &ShellController) -> i32;
+        /// The one that new games go to; -1 for the console.
+        fn new_games_drive(self: &ShellController) -> i32;
+        /// The disks that can be erased to keep games, as maps: `name` and `size`,
+        /// as for the drives, `preparing`, and `foreign`, whether it holds games that the
+        /// console does not know.
+        fn disks(self: &ShellController) -> QList_QVariant;
+        /// The one that `PrepareDriveDialog` is about; it stands while that fades
+        /// out.
+        fn asked_disk(self: &ShellController) -> QMap_QString_QVariant;
+        /// `name` and `size` of the drive that `ForgetDriveDialog` is about, which
+        /// stands likewise.
+        fn forgotten_drive(self: &ShellController) -> QMap_QString_QVariant;
         fn airplane_mode(self: &ShellController) -> bool;
         /// Whether Bluetooth is to be on, which only airplane mode changes.
         fn bluetooth_on(self: &ShellController) -> bool;
@@ -1422,10 +1576,10 @@ pub mod ffi {
         /// The controller of the focused row, or that its device is, as one of
         /// them; empty for none.
         fn focused_controller(self: &ShellController) -> QMap_QString_QVariant;
-        /// The game to close before a controller can be tested, or -1, and
-        /// whether it is closing.
-        fn test_blocker(self: &ShellController) -> i32;
-        fn test_blocker_closes(self: &ShellController) -> bool;
+        /// The game to close before a controller can be tested or that game
+        /// removed, -1 without one, and whether it is closing.
+        fn blocker(self: &ShellController) -> i32;
+        fn blocker_closes(self: &ShellController) -> bool;
         /// How many numbers the order being chosen gives; 0 while none is.
         fn player_order_length(self: &ShellController) -> i32;
         /// The names of the controllers that took the first ones.
@@ -1569,6 +1723,12 @@ pub mod ffi {
         #[qsignal]
         fn no_controller_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn touch_dismisses_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn touch_acts_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn focus_hidden_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn controller_prompt_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn prompted_controller_changed(self: Pin<&mut ShellController>);
@@ -1640,6 +1800,11 @@ pub mod ffi {
         fn connected_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn test_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn storage_changed(self: Pin<&mut ShellController>);
+
+        #[qsignal]
+        fn drives_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1786,6 +1951,9 @@ pub mod ffi {
         /// Whether a game found on the drive is on the console already.
         #[qinvokable]
         fn found_on_console(self: &ShellController, found: i32) -> bool;
+        /// Whether the console runs a game found on the drive, as far as is known.
+        #[qinvokable]
+        fn found_runs(self: &ShellController, found: i32) -> bool;
         /// Whether the drive holds a cover for a game found on it.
         #[qinvokable]
         fn found_has_cover(self: &ShellController, found: i32) -> bool;
@@ -1823,6 +1991,30 @@ pub mod ffi {
         /// A finger on the Cancel button of text entry.
         #[qinvokable]
         fn cancel_text(self: Pin<&mut ShellController>);
+        /// The first finger down on home, or on a layer over it, landed;
+        /// `finger` is the id of its point.
+        #[qinvokable]
+        fn touch_landed(self: Pin<&mut ShellController>, finger: i32);
+        /// It moved further than a tap does.
+        #[qinvokable]
+        fn touch_moved(self: Pin<&mut ShellController>, finger: i32);
+        /// It tapped the element at `index` of `list`.
+        #[qinvokable]
+        fn touch_tapped(
+            self: Pin<&mut ShellController>,
+            finger: i32,
+            list: TouchedList,
+            index: i32,
+        );
+        /// It tapped the hint of B.
+        #[qinvokable]
+        fn touch_back(self: Pin<&mut ShellController>, finger: i32);
+        /// It tapped the no-controller layer.
+        #[qinvokable]
+        fn touch_dismissed(self: Pin<&mut ShellController>, finger: i32);
+        /// It scrolls the row or the grid of home, or that one stopped.
+        #[qinvokable]
+        fn touch_scrolled(self: Pin<&mut ShellController>, list: TouchedList, shows_focus: bool);
         /// The locale of the interface's language, such as "en_GB".
         fn locale(self: &ShellController) -> QString;
         /// The translation into it, which lives as long as the process.
@@ -1851,6 +2043,10 @@ pub mod ffi {
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
         /// `hearth_shell_v1.confirm_button`.
         fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
+        /// `ext_idle_notification_v1`, of input alone.
+        fn input_idle(self: Pin<&mut ShellController>, idle: bool);
+        /// `hearth_shell_v1.app_plays`.
+        fn app_plays(self: Pin<&mut ShellController>, plays: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.
@@ -1888,6 +2084,8 @@ pub mod ffi {
         fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
         /// `hearth_shell_v1.keyboard_removed`.
         fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.primary_touch`.
+        fn primary_touch(self: Pin<&mut ShellController>, present: bool);
         /// `hearth_shell_v1.display`, with the events of its object.
         fn display_connected(self: Pin<&mut ShellController>, display: &DisplayInfo);
         /// `hearth_display_v1.removed`.

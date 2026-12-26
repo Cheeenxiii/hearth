@@ -801,7 +801,7 @@ mod tests {
         fn new(sysupdate: hearth_test_sysupdate::Updates) -> io::Result<Self> {
             let dir = tempfile::tempdir()?;
             fs::create_dir(dir.path().join("drive"))?;
-            for file in [MANIFEST, "hearth_2.efi"] {
+            for file in [MANIFEST, "hearth_2.x86-64.efi"] {
                 fs::write(dir.path().join("drive").join(file), "")?;
             }
             Ok(Self { dir, sysupdate })
@@ -1033,7 +1033,7 @@ mod tests {
             untrusted: true,
             ..Default::default()
         })?;
-        fs::remove_file(console.drive().join("hearth_2.efi"))?;
+        fs::remove_file(console.drive().join("hearth_2.x86-64.efi"))?;
         assert_eq!(
             console.run(&[look(&console)])?,
             [Report::NotFound(DriveId(1))]

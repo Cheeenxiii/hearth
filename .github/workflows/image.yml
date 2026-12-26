@@ -3,6 +3,7 @@
 # changes how the image is built, started, installed, updated or tested, or how
 # real displays are driven. Main runs all of it twice a day, on everything merged
 # since its last run, and also after a merge that changes the keys of its caches.
+# The workflow `release` calls it to build a version and play the scenarios on it.
 name: image
 
 on:
@@ -15,6 +16,12 @@ on:
         description: Power cuts during updates, 100 for a milestone
         type: number
         default: 10
+  workflow_call:
+    inputs:
+      version:
+        description: The version to build, whose files the artifact release-x86-64 holds
+        type: string
+        required: true
   # Only the runs of main save the caches that the others use.
   schedule:
     - cron: "17 3,15 * * *"
@@ -40,7 +47,7 @@ on:
       - xtask/src/licenses/*.rs
 
 concurrency:
-  group: image-${{ github.ref }}
+  group: image-${{ inputs.version }}${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -66,7 +73,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|release|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes
@@ -80,6 +87,7 @@ jobs:
             ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
             ^crates/hearth-(machine|recovery|system)/src/
+            ^crates/hearth-test-(ps1|psp|sega-8-bit)/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -170,7 +178,7 @@ jobs:
     # One job, so that the scenarios do not wait for a runner again.
     name: Build the image and run what a player does
     needs: scope
-    if: ${{ needs.scope.outputs.image == 'true' && github.event_name != 'pull_request' }}
+    if: ${{ inputs.version || (needs.scope.outputs.image == 'true' && github.event_name != 'pull_request') }}
     runs-on: ubuntu-24.04
     # The image takes up to an hour of it when every core and InputPlumber is compiled.
     timeout-minutes: 120
@@ -245,8 +253,19 @@ jobs:
         # The container's overlay root cannot host mkosi's overlay mounts.
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
 
+      - name: Get the key of the release
+        if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-key
+          path: out/release-key
+
+      # A release is this update: the scenarios bring it to the image above.
       - name: Build an update
-        run: cargo --locked xtask update 999.0.0 --workspace-dir "$RUNNER_TEMP/mkosi"
+        env:
+          VERSION: ${{ inputs.version || '999.0.0' }}
+          KEYRING: ${{ inputs.version && 'out/release-key/update.pgp' }}
+        run: cargo --locked xtask update "$VERSION" ${KEYRING:+--update-keyring "$KEYRING"} --workspace-dir "$RUNNER_TEMP/mkosi"
 
       - name: Save the packages of the image
         if: ${{ github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true' }}
@@ -307,9 +326,12 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
           install -D --mode=0644 --target-directory=out/payload/import out/roms/hearth-test.gba out/roms/hearth-test.png out/roms/packaged.hearth out/roms/damaged.hearth
           install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
+          install -D --mode=0644 out/roms/game-gear.gg "out/payload/several-consoles/Game Gear.gg"
+          install -D --mode=0644 out/roms/master-system.sms "out/payload/several-consoles/Master System.sms"
           for disc in 1 2; do
             install -D --mode=0644 "out/roms/two-discs (Disc $disc).chd" "out/payload/two-discs/hearth-test (Disc $disc).chd"
           done
+          install -D --mode=0644 --target-directory=out/payload/machine-fit out/roms/heavy.cso out/roms/refused.3ds
 
       - name: Build the payload of the wireless scenario
         # The checks are built against the image's Arch snapshot, and the access point's tools
@@ -357,6 +379,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --memory 1024 --payload out/payload --timeout 900
 
+      - name: A second drive is prepared for games with a gamepad, played from, unplugged during play and found again after a restart
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario games-drive --label games-drive --payload out/payload --timeout 600
+
       - name: Two players are named with a gamepad and by touch, and each keep their save and history of a game
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario profiles --label profiles --payload out/payload --timeout 600
@@ -365,7 +391,7 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
-      - name: InputPlumber is killed during play and the gamepad comes back
+      - name: The gamepad comes back after InputPlumber is killed during play, and after it is unplugged
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario input-plumber-killed --label input-plumber-killed --payload out/payload --timeout 600
 
@@ -388,6 +414,25 @@ jobs:
       - name: Update downloaded from the latest release
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario online-update --label online-update --update out/update --payload out/payload --timeout 300
+
+      - name: Installation of the release
+        if: ${{ !cancelled() && inputs.version && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install-release --image out/image/update/hearth.raw --payload out/payload --timeout 600
+
+      - name: Pack the release
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: target/debug/xtask release pack "$VERSION"
+
+      - name: Upload the release
+        if: ${{ inputs.version }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-x86-64
+          path: out/release
+          compression-level: 0
+          retention-days: 1
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
@@ -484,6 +529,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario two-discs --label two-discs --payload out/payload --timeout 600
 
+      - name: Games of a Game Gear and a Master System are imported and played, and find their saves
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario several-consoles --label several-consoles --payload out/payload --timeout 600
+
       - name: A sentence tells that no session can run
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-docked --scenario no-session --label no-session --timeout 300
@@ -494,7 +543,7 @@ jobs:
 
       - name: A Windows game is installed from a USB drive with a gamepad, played, and finds its save after a restart
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario windows-game --label windows-game --payload out/payload --timeout 600
+        run: target/debug/xtask vm --twin tv-4k --scenario windows-game --label windows-game --payload out/payload --memory 3072 --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -540,11 +589,11 @@ jobs:
           retention-days: 14
 
   play:
-    name: "VM: ten minutes of play (${{ matrix.scenario }})"
+    name: "VM: long play (${{ matrix.scenario }})"
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -554,6 +603,13 @@ jobs:
           # On a television and the console's own panel at once.
           - scenario: two-screens
             twin: steam-deck-docked
+          # Its games go down and up in size over several starts of some minutes each. The
+          # processors draw them: two of them miss frames at 1080p, and no size goes up then. A
+          # smaller display and more processors leave a wide margin.
+          - scenario: machine-fit
+            twin: old-processor
+            cpus: 4
+            timeout: 2100
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -561,8 +617,8 @@ jobs:
       - id: setup
         uses: ./.github/actions/vm-setup
 
-      - name: Ten minutes of play with a gamepad, then power off
-        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout 900
+      - name: Play with a gamepad, then power off
+        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout ${{ matrix.timeout || 900 }} --cpus ${{ matrix.cpus || 2 }}
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -574,7 +630,7 @@ jobs:
 
   publish:
     name: Publish the tested image
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.version }}
     needs: [shell-screens, build, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -600,7 +656,7 @@ jobs:
 
   report:
     name: Report the state of main
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !inputs.version }}
     needs: [shell-screens, build, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

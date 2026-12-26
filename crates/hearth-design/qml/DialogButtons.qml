@@ -16,6 +16,9 @@ Row {
     property bool held: false
     // Whether the last one, which acts, has nothing to do for now.
     property bool lastHeld: false
+    property bool takesTouch: false
+
+    signal tapped(int index, int finger)
 
     spacing: metrics.space3
 
@@ -23,6 +26,8 @@ Row {
         model: root.labels
 
         delegate: PillButton {
+            id: button
+
             required property int index
             required property string modelData
 
@@ -31,6 +36,15 @@ Row {
             focused: index === root.focusIndex
             held: root.held || root.lastHeld && index === root.labels.length - 1
             text: modelData
+            touched: tap.pressed
+
+            Tap {
+                id: tap
+
+                metrics: root.metrics
+                enabled: root.takesTouch
+                onTapped: point => root.tapped(button.index, point.id)
+            }
         }
     }
 }

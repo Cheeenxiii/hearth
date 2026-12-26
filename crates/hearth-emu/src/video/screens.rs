@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use hearth_engine::PictureSettings;
 use wayland_client::protocol::wl_callback::WlCallback;
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{Dispatch, QueueHandle};
 
 use super::egl::Gpu;
 use super::layout::Rect;
@@ -36,11 +36,10 @@ impl Screens {
     /// Acknowledges the first configure of the toplevel of each screen, and
     /// sets up drawing at their sizes.
     pub fn new(
-        connection: &Connection,
+        gpu: &Rc<Gpu>,
         toplevels: Vec<Configured>,
         presentation: &Presentation,
     ) -> Result<Screens, WindowError> {
-        let gpu = Rc::new(Gpu::new(connection).map_err(WindowError::Gpu)?);
         let split = presentation.split;
         let windows = toplevels
             .into_iter()
@@ -48,7 +47,7 @@ impl Screens {
             .map(|(screen, toplevel)| {
                 let geometry = split.map_or(presentation.geometry, |split| split.geometry(screen));
                 let touch_screen = split.is_some() && screen == TOUCH_SCREEN;
-                Window::new(&gpu, toplevel, geometry, touch_screen, presentation)
+                Window::new(gpu, toplevel, geometry, touch_screen, presentation)
             })
             .collect::<Result<Vec<Window>, WindowError>>()?;
         Ok(Screens {

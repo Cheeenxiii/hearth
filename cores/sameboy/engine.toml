@@ -14,6 +14,9 @@ exec = [
     "{content}",
 ]
 
+[requires]
+opengl-es = "3.0"
+
 [saves.gb]
 media = ["battery-ram"]
 resume_points = false

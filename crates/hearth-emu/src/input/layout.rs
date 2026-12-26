@@ -55,6 +55,8 @@ const NONE: &str = "none";
 pub struct Position(u16);
 
 impl Position {
+    pub const R3: Position = Position(id::R3);
+
     /// The position as a mask of [`Pad::held`](super::pad::Pad::held).
     pub fn mask(self) -> u16 {
         1 << self.0

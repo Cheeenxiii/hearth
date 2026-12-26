@@ -8,6 +8,7 @@ use std::path::Path;
 
 use hearth_design::text_entry::Arrangement;
 use hearth_games::{ButtonLayout, ButtonPlaces, GameId, Picture, PictureSettings, Surround};
+use hearth_library::GamesDriveId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -95,6 +96,8 @@ pub struct Preferences {
     pub keyboard: Option<Arrangement>,
     /// None while airplane mode is off.
     pub airplane: Option<AirplaneMode>,
+    /// Where new games go while it is connected; none for the console.
+    pub new_games_drive: Option<GamesDriveId>,
 }
 
 /// What airplane mode, once on, leaves on.
@@ -125,6 +128,7 @@ impl Default for Preferences {
             hour_cycle: None,
             keyboard: None,
             airplane: None,
+            new_games_drive: None,
         }
     }
 }
@@ -152,6 +156,9 @@ struct Stored {
     keyboard: Option<Arrangement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     airplane_mode: Option<AirplaneMode>,
+    /// The UUID of its file system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_games_drive: Option<String>,
     displays: Vec<StoredDisplay>,
     /// By game id.
     game_buttons: BTreeMap<String, GameLayout>,
@@ -231,6 +238,15 @@ impl Settings {
             hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
             airplane: reader.take("airplane-mode", default.airplane),
+            new_games_drive: reader
+                .take::<Option<String>>("new-games-drive", None)
+                .and_then(|id| {
+                    id.parse()
+                        .inspect_err(|error| {
+                            warn!(file = %file.display(), %error, "the drive of new games is ignored");
+                        })
+                        .ok()
+                }),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -276,6 +292,7 @@ impl Settings {
             hour_cycle,
             keyboard,
             airplane,
+            new_games_drive,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
@@ -294,6 +311,7 @@ impl Settings {
             time_format: hour_cycle,
             keyboard,
             airplane_mode: airplane,
+            new_games_drive: new_games_drive.map(|id| id.to_string()),
             displays: self
                 .displays
                 .iter()
@@ -494,6 +512,7 @@ mod tests {
                 restores_wifi: true,
                 bluetooth: true,
             }),
+            new_games_drive: Some(GamesDriveId::from_bytes([7; 16])),
         };
         settings.displays = vec![
             (
@@ -610,6 +629,7 @@ layout = "original"
                     restores_wifi: true,
                     bluetooth: false,
                 }),
+                new_games_drive: None,
             }
         );
         assert_eq!(

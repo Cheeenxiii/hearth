@@ -12,7 +12,8 @@
 //!
 //! The last three are in the directory of what was installed, with
 //! `files/given/`, the player's other files, which the program finds in
-//! `/run/hearth/files`. The directories themselves are hidden from it.
+//! `/run/hearth/files`. The directories themselves are hidden from it. During a
+//! preparation `setup/` is the layer that is written, below no other.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,8 +26,8 @@ use hearth_recipe::{FILES, HOME, PROGRAM};
 /// The layers the program writes.
 pub const PLAYER_LAYERS: &[&str] = &["home", "program"];
 
-/// The layers over `content/`, from the top, that not every program has.
-const OPTIONAL: [&str; 2] = ["setup", "files"];
+/// What the preparation of the program wrote.
+pub const SETUP: &str = "setup";
 
 /// The player's files that have no place of their own.
 const GIVEN: &str = "files/given";
@@ -47,12 +48,14 @@ pub struct Installed {
 }
 
 impl Installed {
-    pub fn open(directory: &Path) -> anyhow::Result<Installed> {
+    /// `over` names the layers over `content/`, from the top, that not every
+    /// program has.
+    pub fn open(directory: &Path, over: &[&str]) -> anyhow::Result<Installed> {
         let given = directory.join(GIVEN);
         let given_directory = is_there(&given)?.then_some(given);
         Ok(Installed {
-            home: layers(directory, "home")?,
-            program: layers(directory, "program")?,
+            home: layers(directory, over, "home")?,
+            program: layers(directory, over, "program")?,
             given: match &given_directory {
                 Some(given) => given_files(given)
                     .with_context(|| format!("cannot read {}", given.display()))?,
@@ -87,9 +90,9 @@ impl Installed {
 }
 
 /// The directories `name` of the installed layers, from the top.
-fn layers(installed: &Path, name: &str) -> anyhow::Result<Vec<PathBuf>> {
+fn layers(installed: &Path, over: &[&str], name: &str) -> anyhow::Result<Vec<PathBuf>> {
     let mut layers = Vec::new();
-    for layer in OPTIONAL {
+    for layer in over {
         let directory = installed.join(layer).join(name);
         if is_there(&directory)? {
             layers.push(directory);

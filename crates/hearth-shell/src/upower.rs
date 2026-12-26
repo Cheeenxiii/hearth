@@ -1,9 +1,11 @@
 //! The console's battery, through UPower's display device
-//! (`docs/design/feedback.md`, "Battery"), and those of the controllers.
+//! (`docs/design/feedback.md`, "Battery"), the limit of its charge, and the
+//! batteries of the controllers.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use async_channel::Receiver;
 use async_io::Timer;
 use futures_util::{StreamExt, stream};
 use tracing::error;
@@ -12,7 +14,7 @@ use zbus::message::Type;
 use zbus::names::InterfaceName;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Proxy};
 
-use crate::state::{Battery, Charge, ControllerBattery, Input, Warning};
+use crate::state::{Battery, Charge, ChargeLimit, ControllerBattery, Input, Warning};
 use hearth_system::bus::{RECONNECT_AFTER, system};
 
 const DESTINATION: &str = "org.freedesktop.UPower";
@@ -51,6 +53,7 @@ async fn watch_on(connect: impl AsyncFn() -> zbus::Result<Connection>, report: i
             error!(error, "cannot follow the battery: none shows");
             report(Input::Battery(None));
             report(Input::ControllerBatteries(Vec::new()));
+            report(Input::ChargeLimit(None));
         }
         Timer::after(RECONNECT_AFTER).await;
     }
@@ -76,17 +79,26 @@ async fn follow(
     let mut events =
         stream::select(changed.map(|_| ()), owner.map(|_| ())).ready_chunks(SIGNALS_AT_ONCE);
     let mut last = battery(&device.get_all(DEVICE).await?, None)?;
-    let mut last_controllers = controller_batteries(bus).await?;
+    let found = devices(bus).await?;
+    let mut last_controllers = controller_batteries(&found)?;
+    let mut last_limit = charge_limit(&found)?;
     following();
     report(Input::Battery(last));
     report(Input::ControllerBatteries(last_controllers.clone()));
+    report(Input::ChargeLimit(last_limit));
     while events.next().await.is_some() {
         let battery = battery(&device.get_all(DEVICE).await?, last)?;
         if battery != last {
             last = battery;
             report(Input::Battery(last));
         }
-        let controllers = controller_batteries(bus).await?;
+        let found = devices(bus).await?;
+        let limit = charge_limit(&found)?;
+        if limit != last_limit {
+            last_limit = limit;
+            report(Input::ChargeLimit(limit));
+        }
+        let controllers = controller_batteries(&found)?;
         if controllers != last_controllers {
             last_controllers.clone_from(&controllers);
             report(Input::ControllerBatteries(controllers));
@@ -95,18 +107,97 @@ async fn follow(
     Ok(())
 }
 
-async fn controller_batteries(bus: &Connection) -> zbus::Result<Vec<ControllerBattery>> {
+/// Every device but the display device.
+async fn devices(bus: &Connection) -> zbus::Result<Vec<(OwnedObjectPath, Properties)>> {
     let manager = Proxy::new(bus, DESTINATION, MANAGER, DESTINATION).await?;
-    let devices: Vec<OwnedObjectPath> = manager.call("EnumerateDevices", &()).await?;
-    let mut batteries = Vec::new();
-    for path in devices {
-        let device = PropertiesProxy::new(bus, DESTINATION, path).await?;
+    let paths: Vec<OwnedObjectPath> = manager.call("EnumerateDevices", &()).await?;
+    let mut devices = Vec::new();
+    for path in paths {
+        let device = PropertiesProxy::new(bus, DESTINATION, path.clone()).await?;
         // One that goes meanwhile is told of by a signal.
         if let Ok(properties) = device.get_all(DEVICE).await {
-            batteries.extend(controller_battery(&properties)?);
+            devices.push((path, properties));
         }
     }
+    Ok(devices)
+}
+
+fn controller_batteries(
+    devices: &[(OwnedObjectPath, Properties)],
+) -> zbus::Result<Vec<ControllerBattery>> {
+    let mut batteries = Vec::new();
+    for (_, properties) in devices {
+        batteries.extend(controller_battery(properties)?);
+    }
     Ok(batteries)
+}
+
+/// Whether the charge of the battery `properties` describe can be limited.
+fn can_be_limited(properties: &Properties) -> zbus::Result<bool> {
+    // UPower has it on batteries alone.
+    match properties.get("ChargeThresholdSupported") {
+        Some(supported) => Ok(supported.try_into()?),
+        None => Ok(false),
+    }
+}
+
+/// The limit of the charge, on while a battery has it.
+fn charge_limit(devices: &[(OwnedObjectPath, Properties)]) -> zbus::Result<Option<ChargeLimit>> {
+    let mut limit: Option<ChargeLimit> = None;
+    for (_, properties) in devices {
+        if !can_be_limited(properties)? {
+            continue;
+        }
+        let property = |name| properties.get(name).ok_or(zbus::Error::InvalidReply);
+        let is_on: bool = property("ChargeThresholdEnabled")?.try_into()?;
+        let end: u32 = property("ChargeEndThreshold")?.try_into()?;
+        // Another value tells that the firmware chooses it.
+        let percent = u8::try_from(end).ok().filter(|end| (1..100).contains(end));
+        limit = Some(match limit {
+            None => ChargeLimit { is_on, percent },
+            Some(before) => ChargeLimit {
+                is_on: is_on || before.is_on,
+                percent: percent.filter(|_| percent == before.percent),
+            },
+        });
+    }
+    Ok(limit)
+}
+
+/// Turns the limit of the charge on or off, as each of `commands` says.
+pub async fn limit_charge(commands: Receiver<bool>, report: impl Fn(Input)) {
+    limit_charge_through(system, commands, report).await;
+}
+
+async fn limit_charge_through(
+    connect: impl AsyncFn() -> zbus::Result<Connection>,
+    commands: Receiver<bool>,
+    report: impl Fn(Input),
+) {
+    while let Ok(on) = commands.recv().await {
+        let result = match connect().await {
+            Ok(bus) => limit_charge_on(&bus, on).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            error!(%error, on, "cannot change the limit of the charge");
+            report(Input::ChargeLimitUnchanged);
+        }
+    }
+}
+
+/// Turns the limit on or off for each battery that has one, even once one
+/// refuses.
+async fn limit_charge_on(bus: &Connection, on: bool) -> zbus::Result<()> {
+    let mut result = Ok(());
+    for (path, properties) in devices(bus).await? {
+        if can_be_limited(&properties)? {
+            let device = Proxy::new(bus, DESTINATION, path, DEVICE).await?;
+            let limited: zbus::Result<()> = device.call("EnableChargeThreshold", &(on,)).await;
+            result = result.and(limited);
+        }
+    }
+    result
 }
 
 /// The battery of a controller; none for another device.
@@ -166,6 +257,7 @@ fn battery(properties: &Properties, last: Option<Battery>) -> zbus::Result<Optio
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
@@ -215,6 +307,7 @@ mod tests {
                 match reports.recv_timeout(TIMEOUT)? {
                     Input::Battery(battery) => return Ok::<_, mpsc::RecvTimeoutError>(battery),
                     Input::ControllerBatteries(controllers) => assert_eq!(controllers, []),
+                    Input::ChargeLimit(limit) => assert_eq!(limit, None),
                     other => panic!("{other:?}"),
                 }
             }
@@ -269,7 +362,7 @@ mod tests {
                     Input::ControllerBatteries(controllers) => {
                         return Ok::<_, mpsc::RecvTimeoutError>(controllers);
                     }
-                    Input::Battery(_) => {}
+                    Input::Battery(_) | Input::ChargeLimit(_) => {}
                     other => panic!("{other:?}"),
                 }
             }
@@ -284,6 +377,68 @@ mod tests {
         assert_eq!(next()?, [battery]);
         upower.disconnect_controller(ADDRESS)?;
         assert_eq!(next()?, []);
+        Ok(())
+    }
+
+    #[test]
+    fn the_charge_is_limited_where_the_battery_supports_it() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let upower = FakeUPower::start(&bus, DISCHARGING)?;
+        let reports = follow_on(&bus);
+        let next = || {
+            loop {
+                match reports.recv_timeout(TIMEOUT)? {
+                    Input::ChargeLimit(limit) => {
+                        return Ok::<_, mpsc::RecvTimeoutError>(limit);
+                    }
+                    Input::Battery(_) | Input::ControllerBatteries(_) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        };
+        let limit = |is_on, percent| Some(ChargeLimit { is_on, percent });
+        assert_eq!(next()?, None);
+        upower.connect_battery("BAT0", None)?;
+        upower.connect_battery("BAT1", Some(80))?;
+        assert_eq!(next()?, limit(false, Some(80)));
+
+        let switch = |on| -> Result<Vec<Input>, Box<dyn std::error::Error>> {
+            let (sender, commands) = async_channel::unbounded();
+            sender.try_send(on)?;
+            drop(sender);
+            let answers = RefCell::new(Vec::new());
+            block_on(limit_charge_through(
+                async || Builder::address(bus.address()).build().await,
+                commands,
+                |answer| answers.borrow_mut().push(answer),
+            ));
+            Ok(answers.into_inner())
+        };
+        assert_eq!(switch(true)?, []);
+        assert_eq!(next()?, limit(true, Some(80)));
+        assert_eq!(switch(false)?, []);
+        assert_eq!(next()?, limit(false, Some(80)));
+
+        // One battery refuses: the other one still changes, both ways.
+        upower.connect_battery("BAT2", Some(60))?;
+        assert_eq!(next()?, limit(false, None), "each has its own limit");
+        upower.refuse_charge_limit("BAT1")?;
+        assert_eq!(switch(true)?, [Input::ChargeLimitUnchanged]);
+        assert_eq!(next()?, limit(true, None));
+        assert_eq!(switch(false)?, [Input::ChargeLimitUnchanged]);
+        assert_eq!(next()?, limit(false, None));
+
+        upower.disconnect_battery("BAT2")?;
+        assert_eq!(next()?, limit(false, Some(80)));
+        upower.disconnect_battery("BAT1")?;
+        assert_eq!(next()?, None);
+        for end in [0, u32::MAX] {
+            upower.connect_battery("BAT1", Some(end))?;
+            assert_eq!(next()?, limit(false, None), "the firmware chooses");
+            upower.disconnect_battery("BAT1")?;
+            assert_eq!(next()?, None);
+        }
         Ok(())
     }
 

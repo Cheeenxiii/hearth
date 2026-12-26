@@ -31,4 +31,5 @@ A few records explain most of the project: [offline first](adr/0020-offline-firs
 | [Interfaces](../protocols/README.md) | The protocols between the components |
 | [Engine manifests](../protocols/engine-manifest.md) | How a program that runs games is described and isolated |
 | [Hardware twins](../tests/twins/README.md) | How the virtual machines stand in for real devices |
+| [Making a release](releasing.md) | How a version is prepared, signed and published |
 | [Real-hardware log](hardware-log.md) | Sessions on real machines: none so far |

@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use vsock::{VMADDR_CID_ANY, VsockListener};
 
+use super::guest::LATE_FRAMES_SERVICE;
 use super::journal::{Entry, ExportReader, Record};
 use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, RECOVERY_UNIT, SHELL_UNIT};
 
@@ -237,7 +238,8 @@ const EXCERPT_PRIORITY: u8 = 3;
 const HARNESS_UNIT_PREFIX: &str = "hearth-vm-";
 
 /// The latest journal entries worth showing when a scenario fails: those of Hearth's
-/// session units and of the harness's own, and those of priority `err` or more severe.
+/// session units and of the harness's own, and those of priority `err` or more severe. The report
+/// on a late frame is left to the journal: it alone would fill the excerpt.
 #[derive(Default)]
 pub struct Excerpt {
     lines: VecDeque<String>,
@@ -290,7 +292,7 @@ fn is_relevant(entry: &Entry) -> bool {
         },
     );
     let system = units(&["_SYSTEMD_UNIT", "UNIT"], |unit| {
-        unit.starts_with(HARNESS_UNIT_PREFIX)
+        unit.starts_with(HARNESS_UNIT_PREFIX) && unit != LATE_FRAMES_SERVICE
     });
     let severe = entry
         .text("PRIORITY")
@@ -361,6 +363,7 @@ mod tests {
             ],
             [("_SYSTEMD_UNIT", GAMEPAD_UNIT), ("PRIORITY", "6")],
             [("UNIT", VERSION_UNIT), ("PRIORITY", "6")],
+            [("_SYSTEMD_UNIT", LATE_FRAMES_SERVICE), ("PRIORITY", "6")],
             [("_SYSTEMD_USER_UNIT", DATA_UNIT), ("PRIORITY", "6")],
             [("USER_UNIT", SERVICES_UNIT), ("PRIORITY", "6")],
             [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "3")],

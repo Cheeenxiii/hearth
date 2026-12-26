@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use crate::input::{Pad, Position, Stick};
+use crate::input::{Button, Pad, Position, Stick};
 
 /// A point of the touch screen.
 pub type Point = (f64, f64);
@@ -89,10 +89,12 @@ impl TouchScreen {
     /// Moves the stylus by the state of `pad`, for a frame of the game that
     /// lasts `period`. A finger on the screen leaves the stylus aside.
     pub fn move_stylus(&mut self, pad: &Pad, period: Duration) {
-        if let Some(stylus) = &mut self.stylus
-            && self.finger.is_none()
-        {
-            stylus.advance(pad, period);
+        let Some(stylus) = &mut self.stylus else {
+            return;
+        };
+        let presses = stylus.presses(pad);
+        if self.finger.is_none() {
+            stylus.advance(pad, presses, period);
             if stylus.touches {
                 self.at = stylus.at;
             }
@@ -142,8 +144,9 @@ impl TouchScreen {
 /// It comes out when the stick moves it or its button is pressed, at the
 /// place it was last, and goes away when it is not used for a while. The press
 /// that brings it out does not touch: the player has not seen where. For a
-/// console with a stick of its own there, only the button brings it out, and
-/// the game has the stick while the stylus is away.
+/// console with a stick of its own there, pushing the stick does not bring it
+/// out: the button does, or a click of the stick, which also puts it away. The
+/// game has the stick while the stylus is away.
 #[derive(Debug)]
 pub struct Stylus {
     button: Position,
@@ -154,10 +157,32 @@ pub struct Stylus {
     /// How long it stays out without being used.
     stays: Duration,
     held: bool,
+    clicked: bool,
     touches: bool,
 }
 
+/// What the first player presses in a frame.
+#[derive(Clone, Copy, Debug)]
+struct Presses {
+    /// The button of the stylus.
+    button: bool,
+    /// The stick, where the console has one of its own there.
+    click: bool,
+}
+
 impl Stylus {
+    /// The button of the stick that moves the stylus.
+    const CLICK: Position = Position::R3;
+
+    /// The buttons that the stylus keeps for itself, of which the core hears
+    /// nothing.
+    pub fn buttons(button: Position, shares_stick: bool) -> impl Iterator<Item = Button> {
+        [button]
+            .into_iter()
+            .chain(shares_stick.then_some(Self::CLICK))
+            .map(Button::unused)
+    }
+
     pub fn new(button: Position, shares_stick: bool, aspect: f32) -> Stylus {
         Stylus {
             button,
@@ -166,6 +191,7 @@ impl Stylus {
             at: (0.5, 0.5),
             stays: Duration::ZERO,
             held: false,
+            clicked: false,
             touches: false,
         }
     }
@@ -179,17 +205,32 @@ impl Stylus {
         self.touches = false;
     }
 
-    fn advance(&mut self, pad: &Pad, period: Duration) {
+    /// What `pad` presses since the last frame.
+    fn presses(&mut self, pad: &Pad) -> Presses {
+        let was_held = std::mem::replace(&mut self.held, pad.holds(self.button));
+        let clicked = self.shares_stick && pad.holds(Self::CLICK);
+        let was_clicked = std::mem::replace(&mut self.clicked, clicked);
+        Presses {
+            button: self.held && !was_held,
+            click: clicked && !was_clicked,
+        }
+    }
+
+    fn advance(&mut self, pad: &Pad, presses: Presses, period: Duration) {
         let was_out = self.is_out();
-        let held = pad.holds(self.button);
-        let was_held = std::mem::replace(&mut self.held, held);
+        if presses.click && was_out {
+            self.put_away();
+            return;
+        }
         let velocity = velocity(pad.right).filter(|_| was_out || !self.shares_stick);
-        if held || velocity.is_some() {
+        // A button held since before the stylus went away does not bring it back.
+        let brought_out = presses.click || presses.button;
+        if brought_out || was_out && self.held || velocity.is_some() {
             self.stays = STAY;
         } else {
             self.stays = self.stays.saturating_sub(period);
         }
-        self.touches = held && (self.touches || was_out && !was_held);
+        self.touches = self.held && (self.touches || was_out && presses.button);
         if let Some((x, y)) = velocity {
             let step = SPEED * period.as_secs_f64();
             self.at = on_screen((self.at.0 + x * step / self.aspect, self.at.1 + y * step));
@@ -340,6 +381,46 @@ mod tests {
     }
 
     #[test]
+    fn a_click_of_a_shared_stick_takes_the_stylus_out_and_puts_it_away() {
+        let click = |right| Pad {
+            right,
+            held: Stylus::CLICK.mask(),
+            ..Pad::default()
+        };
+        let mut screen = screen(true);
+        for _ in 0..3 {
+            screen.move_stylus(&click(CENTRE), FRAME);
+            assert!(screen.takes_stick() && !screen.state().1);
+        }
+        screen.move_stylus(&pad(CENTRE, false), FRAME);
+        screen.move_stylus(&pad(CENTRE, true), FRAME);
+        assert!(screen.state().1);
+
+        let both = Pad {
+            held: button().mask() | Stylus::CLICK.mask(),
+            ..click(RIGHT)
+        };
+        screen.move_stylus(&both, FRAME);
+        assert!(!screen.takes_stick() && !screen.state().1);
+        screen.move_stylus(&pad(RIGHT, true), FRAME);
+        assert!(!screen.takes_stick(), "the held button brings nothing back");
+        screen.move_stylus(&pad(RIGHT, false), FRAME);
+        assert!(!screen.takes_stick(), "the push is the game's");
+    }
+
+    #[test]
+    fn a_click_means_nothing_to_a_stick_of_the_stylus_alone() {
+        let mut screen = screen(false);
+        screen.move_stylus(&pad(RIGHT, false), FRAME);
+        let click = Pad {
+            held: Stylus::CLICK.mask(),
+            ..Pad::default()
+        };
+        screen.move_stylus(&click, FRAME);
+        assert!(screen.mark().is_some());
+    }
+
+    #[test]
     fn a_finger_puts_the_stylus_away() {
         let mut screen = screen(false);
         screen.move_stylus(&pad(RIGHT, false), FRAME);
@@ -347,6 +428,23 @@ mod tests {
         screen.move_stylus(&pad(RIGHT, true), FRAME);
         assert_eq!(screen.mark(), None);
         assert_eq!(screen.state(), ((0.1, 0.1), true));
+    }
+
+    #[test]
+    fn a_button_pressed_under_a_finger_does_not_bring_the_stylus_out() {
+        let mut screen = screen(true);
+        screen.down(0, (0.1, 0.1));
+        let both = Pad {
+            held: button().mask() | Stylus::CLICK.mask(),
+            ..Pad::default()
+        };
+        screen.move_stylus(&both, FRAME);
+        screen.up(0);
+        screen.move_stylus(&both, FRAME);
+        assert_eq!(screen.mark(), None);
+        screen.move_stylus(&pad(CENTRE, false), FRAME);
+        screen.move_stylus(&pad(CENTRE, true), FRAME);
+        assert!(screen.mark().is_some());
     }
 
     #[test]

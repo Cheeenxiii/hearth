@@ -3,6 +3,7 @@
 //! geometric checks of home on the captures.
 //!
 //! A console that has no controller asks for one, until two are connected.
+//! One without a controller, but with a touch screen, is used by finger.
 //! One starts from the installation medium, and goes through the installer.
 //! Another starts for the first time, and goes through its first boot. Then,
 //! for each library (no game, 3 games, and more than the recent row holds)
@@ -47,6 +48,7 @@ mod network;
 mod no_controller;
 mod recovery;
 mod sink;
+mod touch;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -70,7 +72,7 @@ use crate::cover;
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, FILL_ROW, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SCREEN_OFF_ROW,
-    SETTINGS_SECTIONS, SUCCESS, WARNING,
+    SETTINGS_SECTIONS, STORAGE_SECTION, SUCCESS, WARNING,
 };
 use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
@@ -290,6 +292,9 @@ pub fn run(args: &Args) -> Result<()> {
             lost_controllers::capture_all(session, data, catalog, engine.manifests())
         },
     )?;
+    at_each_size("touch", touch::GAMES, &|session, data, catalog| {
+        touch::capture_all(session, data, catalog, engine.manifests())
+    })?;
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
@@ -687,7 +692,40 @@ impl Session<'_> {
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
         self.timedated.set_time_zone(TIME_ZONE)?;
-        for _ in 0..REGION_SECTION {
+        for _ in 0..STORAGE_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-storage",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, STORAGE_SECTION, true)
+                    .is_empty()
+            },
+            "the Storage section",
+        )?;
+        if games > 0 {
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-games",
+                STILL,
+                &|frame| layout.shows_settings_list(frame, 0),
+                "the games that fill the storage",
+            )?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "settings-storage-remove",
+                STILL,
+                &|frame| layout.check_dialog(frame, 0).is_empty(),
+                "the dialog that removes a game",
+            )?;
+            for _ in ["the games", "the row", "the section"] {
+                press(plumber, "ui_back")?;
+            }
+        }
+        for _ in STORAGE_SECTION..REGION_SECTION {
             press(plumber, "ui_down")?;
         }
         capture(
@@ -1378,6 +1416,7 @@ impl Session<'_> {
                 label: "GAMES",
                 size: 64_000_000_000,
                 mounts_at: Some(&drive),
+                for_games: None,
             })?;
             let layout = &layout;
             let step = |step| move |frame: &Frame| layout.shows_import_step(frame, step);
@@ -1423,6 +1462,7 @@ impl Session<'_> {
                 label: "HEARTH",
                 size: 32_000_000_000,
                 mounts_at: Some(&fixture::update_drive(data)?),
+                for_games: None,
             })?;
             let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
             capture("update-found", STILL, &choice, "the update of the drive")?;

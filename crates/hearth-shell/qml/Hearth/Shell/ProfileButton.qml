@@ -24,6 +24,14 @@ Item {
         metrics: root.metrics
     }
 
+    Tap {
+        id: tap
+
+        metrics: root.metrics
+        enabled: root.active
+        onTapped: point => root.shell.touchTapped(point.id, Shell.HomeButtons, 0)
+    }
+
     Avatar {
         id: disc
 
@@ -34,6 +42,7 @@ Item {
         transform: Lift {
             target: disc
             focused: disc.focused
+            touched: tap.pressed
             focusScale: Tokens.buttonFocusScale
         }
     }

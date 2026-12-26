@@ -1,28 +1,36 @@
 //! The engine's main thread: the processes of a program, from its start to
 //! their end, and its control.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::ExitStatus;
+use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use calloop::channel::Channel;
 use calloop::generic::Generic;
 use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
+use calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken};
 use hearth_engine::SaveError;
-use hearth_engine::control::Request;
+use hearth_engine::control::{Command, Request};
 use hearth_engine::unit::{cache_directory, notify_stopping, runtime_directory};
-use hearth_program::child::{signal_all, spawn};
+use hearth_program::child::signal_all;
 use hearth_program::layers::{Mounts, Saves};
-use hearth_program::{Compositor, Exit, Failure, Session, StatusContext as _, namespace};
-use hearth_recipe::Recipe;
+use hearth_program::{Exit, Failure, Session, StatusContext as _, namespace};
+use hearth_recipe::{Kind, Recipe};
 use rustix::io::Errno;
 use rustix::process::{self, WaitOptions, waitpid};
 
-use crate::layers::{Installed, PLAYER_LAYERS};
+use crate::compositor::Compositor;
+use crate::layers::{Installed, PLAYER_LAYERS, SETUP};
+use crate::link::{self, Link, Said};
 use crate::{Run, program};
+
+/// Time an app has to be ready for a pause, within the 2 s that the shell gives
+/// `Pause()`.
+const APP_PATIENCE: Duration = Duration::from_secs(1);
 
 struct App {
     /// The process the engine started, whose status is the program's, until it
@@ -31,6 +39,10 @@ struct App {
     /// How the engine ends, once it does.
     exit: Option<Exit>,
     session: Session,
+    /// The connection of an app.
+    link: Option<Link>,
+    /// A pause that waits for the app to be ready, and its time limit.
+    pausing: Option<(Request, RegistrationToken)>,
     saves: Saves,
     mounts: Mounts,
     signal: LoopSignal,
@@ -46,17 +58,24 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     let signals =
         Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
 
-    let recipe = read_recipe(&run.recipe).status(Exit::CONTENT)?;
+    let recipe = program::read_recipe(&run.recipe).status(Exit::CONTENT)?;
     tracing::info!(id = recipe.id, revision = recipe.revision, "starting");
     let compositor = Compositor::connect().status(Exit::WaylandLost.status())?;
     let saves = Saves::open(&run.save_dir, PLAYER_LAYERS).status(Exit::SaveFailed.status())?;
-    let installed = Installed::open(&run.content_dir).status(Exit::CONTENT)?;
+    let installed = Installed::open(&run.content_dir, &[SETUP, "files"]).status(Exit::CONTENT)?;
 
     let (requests, receiver) = calloop::channel::channel();
     let mut app = App {
         first: None,
         exit: None,
-        session: Session::new(requests, run.settings.picture(), run.settings.vibration),
+        session: Session::new(
+            requests,
+            run.settings.picture(),
+            run.settings.vibration,
+            run.settings.controller(),
+        ),
+        link: None,
+        pausing: None,
         saves,
         mounts: Mounts::default(),
         signal: event_loop.get_signal(),
@@ -80,11 +99,6 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     played.map(|()| app.session.end(app.exit.unwrap_or(Exit::Ended)))
 }
 
-fn read_recipe(path: &Path) -> anyhow::Result<Recipe> {
-    let read = || anyhow::Ok(Recipe::parse(&fs::read_to_string(path)?)?);
-    read().with_context(|| format!("cannot read {}", path.display()))
-}
-
 /// The engine's cache, and the part of it that is this program's for this
 /// player alone.
 fn cache() -> anyhow::Result<(PathBuf, PathBuf)> {
@@ -95,15 +109,6 @@ fn cache() -> anyhow::Result<(PathBuf, PathBuf)> {
         .join(variable("HEARTH_GAME")?)
         .join(variable("HEARTH_PROFILE")?);
     Ok((cache, own))
-}
-
-/// The exit status after a program that did not start: what is installed is
-/// wrong, unless the console lacks something.
-fn status_of_unstarted(error: &anyhow::Error) -> u8 {
-    match error.downcast_ref().and_then(Errno::from_io_error) {
-        Some(Errno::NOENT | Errno::ACCESS) => Exit::CONTENT,
-        _ => Exit::FAILURE,
-    }
 }
 
 impl App {
@@ -126,17 +131,64 @@ impl App {
                 },
                 error,
             })?;
+        if recipe.kind == Kind::App {
+            self.serve_app().status(Exit::FAILURE)?;
+        }
         let mut program =
             program::process(&recipe.start(installed.given(), &run.settings.values()))
                 .context("the recipe starts nothing")
                 .status(Exit::CONTENT)?;
-        let first = spawn(&mut program).map_err(|error| Failure {
-            status: status_of_unstarted(&error),
-            error,
-        })?;
+        if self.link.is_some() {
+            program.env("HEARTH_APP", link::SOCKET);
+        }
+        let first = program::spawn(&mut program)?;
         self.first = Some(first.id());
         self.session.started();
         Ok(())
+    }
+
+    /// Listens to the app.
+    fn serve_app(&mut self) -> anyhow::Result<()> {
+        let (link, listener) = Link::listen(self.session.controller())?;
+        self.link = Some(link);
+        self.handle
+            .insert_source(
+                Generic::new(listener, Interest::READ, Mode::Level),
+                |_, listener, app| {
+                    if let Some(stream) = app.link.as_mut().and_then(|link| link.accept(listener)) {
+                        app.follow_app(stream);
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|e| e.error)
+            .context("cannot wait for the app")?;
+        Ok(())
+    }
+
+    fn follow_app(&self, stream: Rc<UnixStream>) {
+        let followed = self.handle.insert_source(
+            Generic::new(stream, Interest::READ, Mode::Level),
+            |_, stream, app| {
+                let said = app
+                    .link
+                    .as_mut()
+                    .map_or(Said::Gone, |link| link.read(stream));
+                Ok(match said {
+                    // An app that is gone may have crashed, which the end of
+                    // its process tells before the pause has to be answered.
+                    Said::Gone => PostAction::Remove,
+                    Said::Nothing => PostAction::Continue,
+                    Said::Ready => {
+                        app.finish_pause();
+                        PostAction::Continue
+                    }
+                })
+            },
+        );
+        if let Err(error) = followed {
+            tracing::warn!(error = %error.error, "cannot listen to the app");
+        }
     }
 
     /// Has the event loop follow the program, the shell and the compositor.
@@ -258,8 +310,55 @@ impl App {
     /// Obeys a control request. Once the engine is exiting, none is answered:
     /// a pause must not report success while the program ends.
     fn control(&mut self, request: Request) {
-        if self.exit.is_none() {
-            self.session.answer(request, &self.saves);
+        if self.exit.is_some() {
+            return;
+        }
+        self.finish_pause();
+        let command = request.command();
+        if command == Command::Pause
+            && !self.session.is_paused()
+            && self.link.as_mut().is_some_and(Link::announce_pause)
+        {
+            match self.limit_pause() {
+                Ok(limit) => {
+                    self.pausing = Some((request, limit));
+                    // Leaves little to sync once the app is ready.
+                    self.session.sync(&self.saves);
+                    return;
+                }
+                Err(error) => tracing::warn!("the pause does not wait for the app: {error:#}"),
+            }
+        }
+        self.session.answer(request, &self.saves);
+        if let Some(link) = &mut self.link {
+            match command {
+                Command::Resume => link.resumed(),
+                Command::ButtonLabels(_) | Command::ConfirmButton(_) => {
+                    link.set_hints(self.session.controller());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Gives the app no more than [`APP_PATIENCE`] before the pause.
+    fn limit_pause(&self) -> anyhow::Result<RegistrationToken> {
+        self.handle
+            .insert_source(Timer::from_duration(APP_PATIENCE), |_, (), app| {
+                app.finish_pause();
+                TimeoutAction::Drop
+            })
+            .map_err(|e| e.error)
+            .context("cannot set a time limit")
+    }
+
+    /// Answers the pause that waits for the app, if there is one.
+    fn finish_pause(&mut self) {
+        if let Some((request, limit)) = self.pausing.take() {
+            self.handle.remove(limit);
+            if self.exit.is_none() {
+                self.session.answer(request, &self.saves);
+            }
         }
     }
 

@@ -60,12 +60,33 @@ pub enum NoticeKind {
     DisplayFailed,
     /// The game ended before showing its first frame.
     StartFailed,
+    /// The machine lacks what the engine of the game needs.
+    GameBeyondConsole,
     /// The game stopped answering pause or resume and was closed.
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
     /// The game could not be deleted from the console.
     NotRemoved,
+    /// A save could not be deleted.
+    SaveNotDeleted,
+    /// The game was closed because its drive was removed.
+    DriveRemovedInGame,
+    /// The game is on the drive of this model, which is not connected.
+    ConnectDrive(String),
+    /// The limit of the battery's charge stays as it was.
+    ChargeLimitUnchanged,
+    /// A drive can keep games: new ones go there.
+    DriveReady,
+    DriveNotPrepared,
+    /// A drive can be taken away.
+    DriveEjected,
+    DriveNotEjected,
+    DriveNotForgotten,
+    /// A drive for games cannot be read.
+    GamesDriveUnreadable,
+    /// The console cannot sleep or power off while a drive is prepared.
+    WaitForDrive,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -155,7 +176,9 @@ pub enum NoticeKind {
     WaitForDevice,
     /// The buttons of a controller are tested with no game open.
     CloseToTest,
-    /// Nor while one is closing.
+    /// The open game is removed, or its drive ejected, once closed.
+    CloseFirst,
+    /// Neither can happen while the game is closing.
     GameClosing,
     /// The console cannot read the buttons of a controller.
     TestFailed,
@@ -166,6 +189,9 @@ pub enum NoticeKind {
     BatteryAlmostEmpty(u8),
     Charging(u8),
     Charged,
+    /// So many bytes are left on the console's storage.
+    StorageAlmostFull(u64),
+    StorageFilled,
 }
 
 /// How a notice reads: the colour of its icon
@@ -213,19 +239,28 @@ impl NoticeKind {
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::GameBeyondConsole
             | Self::BluetoothOff
             | Self::BluetoothNeeded
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
+            | Self::ConnectDrive(_)
+            | Self::DriveReady
+            | Self::DriveEjected
+            | Self::WaitForDrive
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
+            | Self::GamesDriveUnreadable
             | Self::UpdateDamaged
             | Self::RolledBack(_)
             | Self::BatteryLow(_)
-            | Self::BatteryAlmostEmpty(_) => Class::Warning,
+            | Self::BatteryAlmostEmpty(_)
+            | Self::StorageAlmostFull(_)
+            | Self::StorageFilled => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -239,6 +274,12 @@ impl NoticeKind {
             | Self::Unresponsive
             | Self::CloseFailed
             | Self::NotRemoved
+            | Self::SaveNotDeleted
+            | Self::DriveRemovedInGame
+            | Self::DriveNotPrepared
+            | Self::DriveNotEjected
+            | Self::DriveNotForgotten
+            | Self::ChargeLimitUnchanged
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
@@ -276,6 +317,7 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
+            | Self::GameBeyondConsole
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
@@ -287,7 +329,9 @@ impl NoticeKind {
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
+            | Self::WaitForDrive
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
@@ -328,6 +372,8 @@ pub enum Subject {
     Sound,
     /// The import of games.
     Import,
+    /// The drives that keep games.
+    GamesDrives,
     /// The players.
     Profiles,
     /// The update of the system.
@@ -341,6 +387,8 @@ pub enum Subject {
     /// A USB drive.
     Drive(DriveId),
     Battery,
+    /// The console's storage.
+    Storage,
     /// A controller, by its player number.
     Controller(u32),
 }

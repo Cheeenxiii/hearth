@@ -1,5 +1,6 @@
 //! Ending a scan or an import from another thread.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ pub(crate) const REMOVAL_REPORTED_WITHIN: Duration = Duration::from_secs(2);
 #[derive(Debug, Default)]
 pub struct Interrupt {
     interruption: Mutex<Option<Interruption>>,
+    stopped: AtomicBool,
     set: Condvar,
 }
 
@@ -33,6 +35,7 @@ impl Interrupt {
 
     /// The player stopped the scan or the import.
     pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
         self.set(Interruption::Stopped);
     }
 
@@ -43,6 +46,11 @@ impl Interrupt {
 
     pub fn get(&self) -> Option<Interruption> {
         *lock(&self.interruption)
+    }
+
+    /// Whether the player stopped it, for work that needs the drive no longer.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
     }
 
     /// Waits at most `limit` for an interruption.
@@ -70,7 +78,9 @@ mod tests {
         let interrupt = Interrupt::new();
         assert_eq!(interrupt.get(), None);
         interrupt.drive_removed();
+        assert!(!interrupt.is_stopped());
         interrupt.stop();
+        assert!(interrupt.is_stopped());
         assert_eq!(interrupt.get(), Some(Interruption::DriveRemoved));
     }
 }

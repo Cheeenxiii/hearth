@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
-    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName, Save,
+    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Place, Play, Profile, ProfileName,
+    Save,
 };
 use tempfile::TempDir;
 
@@ -44,7 +45,9 @@ impl Console {
                 |_| {},
             )?
             .ok_or("scan interrupted")?;
-        let report = self.library.import(&contents.games, &interrupt, |_| {});
+        let report = self
+            .library
+            .import(&contents.games, Place::Console, &interrupt, |_| {});
         assert_eq!(report.imported.len(), games.len());
         Ok(())
     }
@@ -289,6 +292,29 @@ fn each_profile_has_its_own_history() -> TestResult {
 }
 
 #[test]
+fn a_game_that_the_console_does_not_keep_up_with_is_known_until_it_does() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let library = &console.library;
+    let slow = || -> Result<Vec<_>, hearth_library::Error> {
+        let games = library.games()?;
+        Ok(games
+            .into_iter()
+            .filter(|game| game.slow)
+            .map(|game| game.id)
+            .collect())
+    };
+    assert_eq!(slow()?, []);
+    for _ in 0..2 {
+        library.set_slow(&id_of("a"), true)?;
+        assert_eq!(slow()?, [id_of("a")]);
+    }
+    library.set_slow(&id_of("absent"), true)?;
+    library.set_slow(&id_of("a"), false)?;
+    assert_eq!(slow()?, []);
+    Ok(())
+}
+
+#[test]
 fn only_a_profile_and_a_game_of_the_console_get_a_history() -> TestResult {
     let console = Console::new(&["a"])?;
     let ada = console.profile("Ada")?;
@@ -386,6 +412,11 @@ fn deleting_a_save_leaves_the_others_and_the_history() -> TestResult {
     console.save(&alan, "a", b"333")?;
     console.library.set_favourite(&ada, &id_of("a"), true)?;
 
+    assert!(
+        !console.library.delete_save(&ada, &id_of("a"))?,
+        "its game is on the console"
+    );
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
     assert!(console.library.delete_save(&ada, &id_of("a"))?);
     assert!(!console.library.delete_save(&ada, &id_of("a"))?);
     assert!(
@@ -411,6 +442,7 @@ fn opening_completes_the_deletion_of_a_save() -> TestResult {
         .join(format!(".removed/{ada}-{}", id_of("a")));
     fs::rename(console.save_dir(&ada, "a"), &removed)?;
     assert!(console.saves()?.is_empty());
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
 
     // A new save of the game is not kept from being deleted by what is left of the first.
     console.save(&ada, "a", b"2")?;
@@ -567,6 +599,7 @@ fn a_save_that_cannot_be_moved_away_is_not_reported_deleted() -> TestResult {
         console.save(&profile, "a", b"save")?;
     }
     fs::remove_dir(console.saves_dir().join(".removed"))?;
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
 
     assert!(console.library.delete_save(&ada, &id_of("a")).is_err());
     assert_eq!(console.saves()?.len(), 2);
@@ -717,13 +750,13 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
     console.save(&grace, "a", b"save")?;
     console = console.reopen_after(|database| {
-        set_version(database, 4)?;
+        set_version(database, 5)?;
         flip_flag(database, &grace, 0, 1)
     })?;
     assert_eq!(console.names()?, [chosen("Ada")]);
     assert!(console.save_dir(&grace, "a").join("save.0").exists());
 
-    console = console.reopen_after(|database| Ok(set_version(database, 3)?))?;
+    console = console.reopen_after(|database| Ok(set_version(database, 4)?))?;
     assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")]);
     assert_eq!(console.current()?, Some(ada));
     assert_eq!(console.saves()?.len(), 1);
