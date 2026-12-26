@@ -196,7 +196,7 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: >-
-            rustup gcc arm-none-eabi-gcc mingw-w64-gcc msitools jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
+            rustup gcc pkgconf arm-none-eabi-gcc mingw-w64-gcc msitools jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils vulkan-swrast
 

@@ -28,6 +28,7 @@ use crate::unit::{
 };
 use crate::{
     ControllerHints, Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId,
+    Termination,
 };
 
 /// Time a cooperative engine has to answer the shell.
@@ -81,6 +82,10 @@ pub enum Error {
     PreparationRefused(String),
     #[error("the installation failed: {0:?}")]
     InstallationFailed(Exit),
+    #[error("the server cannot be reached, or stopped answering")]
+    Unreachable,
+    #[error("the server does not give the file, or gives a longer one")]
+    NotGiven,
     #[error("the game ended before it was ready: {0:?}")]
     StartFailed(Exit),
     /// Its engine may still write the save.
@@ -626,7 +631,7 @@ pub(crate) struct UnitHandle {
     unit: UnitProxy<'static>,
     service: ServiceProxy<'static>,
     security_context: Mutex<Option<SecurityContext>>,
-    exit: OnceCell<Exit>,
+    termination: OnceCell<Termination>,
     released: OnceCell<()>,
 }
 
@@ -660,7 +665,7 @@ impl UnitHandle {
             unit,
             service,
             security_context: Mutex::new(security_context),
-            exit: OnceCell::new(),
+            termination: OnceCell::new(),
             released: OnceCell::new(),
         })
     }
@@ -729,30 +734,38 @@ impl UnitHandle {
     }
 
     /// Waits until the unit has ended.
-    pub(crate) async fn ended(&self) -> Result<Exit> {
-        if self.exit.get().is_some() {
-            return self.exit().await;
+    async fn ended(&self) -> Result<Exit> {
+        self.terminated().await.map(Exit::from)
+    }
+
+    /// Waits until the unit has ended, whose program need not be an engine.
+    pub(crate) async fn terminated(&self) -> Result<Termination> {
+        if self.termination.get().is_none() {
+            self.wait_active_state(|state| matches!(state, "inactive" | "failed"))
+                .await?;
         }
-        self.wait_active_state(|state| matches!(state, "inactive" | "failed"))
-            .await?;
-        self.exit().await
+        self.termination().await
+    }
+
+    async fn exit(&self) -> Result<Exit> {
+        self.termination().await.map(Exit::from)
     }
 
     /// How the ended unit's main process terminated, read once, then the unit is released.
-    async fn exit(&self) -> Result<Exit> {
-        let exit = *self
-            .exit
+    async fn termination(&self) -> Result<Termination> {
+        let termination = *self
+            .termination
             .get_or_try_init(|| async {
-                let exit = Exit::of_main_process(
+                let termination = Termination::of_main_process(
                     self.service.exec_main_code().await?,
                     self.service.exec_main_status().await?,
                 );
-                tracing::info!(unit = %self.name, ?exit, "game ended");
-                Ok::<_, Error>(exit)
+                tracing::info!(unit = %self.name, ?termination, "game ended");
+                Ok::<_, Error>(termination)
             })
             .await?;
         self.release().await?;
-        Ok(exit)
+        Ok(termination)
     }
 
     /// Drops this client's reference on the ended unit, resets it if it failed, and removes

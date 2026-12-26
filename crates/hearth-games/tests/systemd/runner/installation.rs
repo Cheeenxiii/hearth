@@ -3,19 +3,29 @@
 use std::cell::Cell;
 use std::fs;
 use std::future::{self, Future};
-use std::path::PathBuf;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use hearth_games::{
-    Engine, Error, Exit, Installation, InstallerKind, Packed, Termination, Unpacking,
+    Engine, Error, Exit, Fetch, Installation, InstallerKind, Packed, Termination, Unpacking,
 };
 
 use super::{ENGINE_ID, Outcome, Run, fail, within};
 use crate::installer::{FILES_SEEN, LOCALE_SEEN, PROGRESS};
+use crate::server::{QUEST, Server};
 
 /// More than an installation of the probe takes, start and end included.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// What a server gave.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Given {
+    File,
+    Nothing,
+    NoAnswer,
+}
 
 fn run(command: &mut Command) -> Outcome {
     let status = command.status().map_err(fail)?;
@@ -38,6 +48,10 @@ impl Run {
         self.record("installation-left-behind", outcome);
         let outcome = self.unpacked().await;
         self.record("unpacking", outcome);
+        let outcome = self.unanswered().await;
+        self.record("fetching-without-an-answer", outcome);
+        let outcome = self.fetched().await;
+        self.record("fetching", outcome);
         self.clean_up();
     }
 
@@ -87,6 +101,111 @@ impl Run {
             Err(Error::InstallationFailed(_)) => self.no_unit_left(),
             other => Err(format!("a file that is no archive gave {other:?}")),
         }
+    }
+
+    /// Has a download reach a server on this machine, which hangs up or says nothing.
+    async fn unanswered(&self) -> Outcome {
+        let directory = self.root.join("unanswered");
+        fs::create_dir_all(&directory).map_err(fail)?;
+        let file = directory.join("quest");
+        for hangs_up in [true, false] {
+            let server = TcpListener::bind("127.0.0.1:0").map_err(fail)?;
+            let fetch = Fetch {
+                url: &format!("https://{}/quest", server.local_addr().map_err(fail)?),
+                file: &file,
+                limit: 9,
+            };
+            let reached = blocking::unblock(move || server.accept());
+            let mut client = None;
+            let cancelled = async {
+                client = reached.await.ok();
+                if hangs_up {
+                    client = None;
+                    future::pending().await
+                }
+            };
+            match within(PATIENCE, self.games.fetch(fetch, cancelled)).await? {
+                Err(Error::Unreachable) if hangs_up => {}
+                Err(Error::Cancelled) if !hangs_up => {}
+                other => return Err(format!("hangs up: {hangs_up}, gave {other:?}")),
+            }
+            self.no_unit_left()?;
+        }
+        Ok(())
+    }
+
+    /// Downloads files from a server that the units trust.
+    async fn fetched(&self) -> Outcome {
+        let server = Server::start().map_err(fail)?;
+        let directory = self.root.join("fetching");
+        fs::create_dir_all(&directory).map_err(fail)?;
+        let certificate = directory.join("certificate.pem");
+        fs::write(&certificate, &server.certificate).map_err(fail)?;
+        let trusted = format!("CURL_CA_BUNDLE={}", certificate.display());
+        run(Command::new("systemctl").args(["--user", "set-environment", &trusted]))?;
+        let outcome = self.fetched_from(&server, &directory).await;
+        run(Command::new("systemctl").args(["--user", "unset-environment", "CURL_CA_BUNDLE"]))?;
+        outcome
+    }
+
+    async fn fetched_from(&self, server: &Server, directory: &Path) -> Outcome {
+        const LIMIT: u64 = QUEST.len() as u64;
+        let file = &directory.join("quest");
+        let whole = Some(QUEST);
+        const RESUMED: Option<&str> = Some("THE quest");
+        const START: Option<&str> = Some("THE ");
+        // The address, what is there before, the limit, the outcome and what is there after.
+        for (path, before, limit, expected, after) in [
+            ("/quest", None, LIMIT, Given::File, whole),
+            ("/moved", None, LIMIT, Given::File, whole),
+            ("/quest", START, LIMIT, Given::File, RESUMED),
+            ("/whole", START, LIMIT, Given::File, whole),
+            ("/quest", Some("the lost quest"), LIMIT, Given::File, whole),
+            // It is whole, and shorter than it may be.
+            ("/quest", whole, LIMIT + 1, Given::File, whole),
+            ("/whole", whole, LIMIT + 1, Given::File, whole),
+            ("/quest", None, LIMIT - 1, Given::Nothing, None),
+            ("/quest", START, LIMIT - 1, Given::Nothing, None),
+            ("/endless", None, LIMIT, Given::Nothing, None),
+            ("/plain", None, LIMIT, Given::Nothing, None),
+            ("/missing", START, LIMIT, Given::Nothing, START),
+            ("/nowhere", START, LIMIT, Given::Nothing, START),
+            ("/nowhere", None, LIMIT, Given::Nothing, None),
+            ("/explained", START, LIMIT, Given::Nothing, START),
+            ("/explained", None, LIMIT, Given::Nothing, None),
+            ("/busy", START, LIMIT, Given::NoAnswer, START),
+            ("/cut", None, LIMIT, Given::NoAnswer, START),
+        ] {
+            let case = format!("{path} over {before:?}, of at most {limit} bytes");
+            match before {
+                Some(before) => fs::write(file, before).map_err(fail)?,
+                None if file.exists() => fs::remove_file(file).map_err(fail)?,
+                None => {}
+            }
+            let url = server.address(path);
+            let fetch = Fetch {
+                url: &url,
+                file,
+                limit,
+            };
+            let fetched = within(PATIENCE, self.games.fetch(fetch, future::pending())).await?;
+            let given = match &fetched {
+                Ok(()) => Given::File,
+                Err(Error::NotGiven) => Given::Nothing,
+                Err(Error::Unreachable) => Given::NoAnswer,
+                Err(error) => return Err(format!("{case}: {error}")),
+            };
+            let there = fs::read_to_string(file).ok();
+            if (given, there.as_deref()) != (expected, after) {
+                return Err(format!("{case}: {fetched:?}, with {there:?} there"));
+            }
+            let left = fs::read_dir(directory).map_err(fail)?.count();
+            if left != 1 + usize::from(after.is_some()) {
+                return Err(format!("{case}: {left} files are in the directory"));
+            }
+            self.no_unit_left()?;
+        }
+        Ok(())
     }
 
     /// Runs the probe with `options` as an installer of two files, in a directory that holds

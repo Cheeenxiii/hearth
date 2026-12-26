@@ -319,7 +319,8 @@ impl UnitPlan<'_> {
                 ),
             ),
         ];
-        properties.extend(confinement(address_families(self.system), self.paths));
+        let network = Network::Apart(address_families(self.system));
+        properties.extend(confinement(&network, self.paths));
         properties
     }
 }
@@ -361,10 +362,11 @@ fn exec(program: &str, command: &[String]) -> Variant<'static> {
 
 /// The part of the sandbox that every unit has: what it sees of the console is what other
 /// properties bind back.
-fn confinement(
-    address_families: &[&str],
-    paths: &RuntimePaths,
-) -> Vec<(&'static str, Variant<'static>)> {
+fn confinement(network: &Network, paths: &RuntimePaths) -> Vec<(&'static str, Variant<'static>)> {
+    let (is_apart, address_families) = match network {
+        Network::Apart(families) => (true, *families),
+        Network::Console => (false, &["AF_INET", "AF_INET6", "AF_NETLINK"][..]),
+    };
     vec![
         ("PrivateUsers", Variant::from(true)),
         ("PrivateIPC", Variant::from(true)),
@@ -373,7 +375,7 @@ fn confinement(
         ("ProtectSystem", Variant::from("strict")),
         ("ProtectHome", Variant::from("tmpfs")),
         ("PrivateDevices", Variant::from(true)),
-        ("PrivateNetwork", Variant::from(true)),
+        ("PrivateNetwork", Variant::from(is_apart)),
         ("ProtectControlGroups", Variant::from(true)),
         ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
         (
@@ -398,6 +400,17 @@ fn confinement(
     ]
 }
 
+/// The network of a unit.
+pub(crate) enum Network {
+    /// One of its own, which leads nowhere, with the sockets that the unit may create.
+    Apart(&'static [&'static str]),
+    /// That of the console, with the sockets that reach a server.
+    Console,
+}
+
+/// Where `/etc/resolv.conf` leads, while the network service runs.
+const RESOLVER: &str = "/run/systemd/resolve/stub-resolv.conf";
+
 /// Where an installation sees the files it reads, and nothing else.
 const INSTALLER_DIR: &str = "/run/hearth-installer";
 
@@ -416,8 +429,8 @@ const CPU_WEIGHT_IDLE: u64 = 0;
 /// The kernel takes an installation before a game when the memory is full.
 const INSTALLATION_OOM_SCORE: i32 = 1000;
 
-/// SIGKILL: what an installation has written is thrown away, and SIGTERM does nothing to
-/// PID 1 of a namespace that does not handle it.
+/// SIGKILL: nothing that an installation has written needs an orderly end, and SIGTERM does
+/// nothing to PID 1 of a namespace that does not handle it.
 const INSTALLATION_KILL_SIGNAL: i32 = 9;
 
 /// Everything an installation unit is started from.
@@ -434,8 +447,9 @@ pub(crate) struct InstallationPlan<'a> {
     pub content_dir: Option<&'a str>,
     /// The directory it writes in.
     pub staging_dir: &'a str,
-    /// The sockets it may create.
-    pub address_families: &'a [&'a str],
+    pub network: Network,
+    /// Most bytes of each file that it writes.
+    pub file_limit: Option<u64>,
     pub paths: &'a RuntimePaths,
 }
 
@@ -443,11 +457,13 @@ impl InstallationPlan<'_> {
     /// Properties for `StartTransientUnit`: the sandbox of a game, without the display, the
     /// sound, the controllers and the GPU.
     pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
+        let resolver = matches!(self.network, Network::Console).then(|| bind_optional(RESOLVER));
         let files: Vec<Bind> = self
             .files
             .iter()
             .map(|file| ((*file).to_owned(), installer_path(file), false, MS_REC))
             .chain(self.content_dir.map(bind))
+            .chain(resolver)
             .collect();
         let mut properties = vec![
             ("Description", Variant::from("Hearth installation")),
@@ -481,7 +497,10 @@ impl InstallationPlan<'_> {
             written.push(bind(&self.paths.engine_cache_dir(engine)));
         }
         properties.push(("BindPaths", Variant::from(written)));
-        properties.extend(confinement(self.address_families, self.paths));
+        if let Some(limit) = self.file_limit {
+            properties.push(("LimitFSIZE", Variant::from(limit)));
+        }
+        properties.extend(confinement(&self.network, self.paths));
         properties
     }
 }
@@ -503,9 +522,10 @@ pub enum Exit {
     Crashed(Termination),
 }
 
-/// How the main process of a crashed unit terminated.
+/// How the main process of a unit terminated.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Termination {
+    /// An exit with this status, 0 included.
     Status(i32),
     Signal(i32),
     /// No main process status was recorded.
@@ -517,18 +537,26 @@ const CLD_EXITED: i32 = 1;
 const CLD_KILLED: i32 = 2;
 const CLD_DUMPED: i32 = 3;
 
-impl Exit {
-    /// Classifies a failed unit from its `ExecMainCode` and `ExecMainStatus`.
+impl Termination {
+    /// Reads the `ExecMainCode` and the `ExecMainStatus` of a unit that ended.
     pub(crate) fn of_main_process(code: i32, status: i32) -> Self {
-        match (code, status) {
-            (CLD_EXITED, 0) => Self::Normal,
-            (CLD_EXITED, 2) => Self::ContentUnreadable,
-            (CLD_EXITED, 4) => Self::GpuFailed,
-            (CLD_EXITED, 6) => Self::DisplayLost,
-            (CLD_EXITED, 7) => Self::SaveFailed,
-            (CLD_EXITED, status) => Self::Crashed(Termination::Status(status)),
-            (CLD_KILLED | CLD_DUMPED, signal) => Self::Crashed(Termination::Signal(signal)),
-            _ => Self::Crashed(Termination::Unknown),
+        match code {
+            CLD_EXITED => Self::Status(status),
+            CLD_KILLED | CLD_DUMPED => Self::Signal(status),
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl From<Termination> for Exit {
+    fn from(termination: Termination) -> Self {
+        match termination {
+            Termination::Status(0) => Self::Normal,
+            Termination::Status(2) => Self::ContentUnreadable,
+            Termination::Status(4) => Self::GpuFailed,
+            Termination::Status(6) => Self::DisplayLost,
+            Termination::Status(7) => Self::SaveFailed,
+            other => Self::Crashed(other),
         }
     }
 }
@@ -573,23 +601,24 @@ mod tests {
         }
     }
 
+    fn of_main_process(code: i32, status: i32) -> Exit {
+        Termination::of_main_process(code, status).into()
+    }
+
     #[test]
     fn exit_statuses_are_classified() {
-        assert_eq!(Exit::of_main_process(CLD_EXITED, 0), Exit::Normal);
-        assert_eq!(
-            Exit::of_main_process(CLD_EXITED, 2),
-            Exit::ContentUnreadable
-        );
-        assert_eq!(Exit::of_main_process(CLD_EXITED, 4), Exit::GpuFailed);
-        assert_eq!(Exit::of_main_process(CLD_EXITED, 6), Exit::DisplayLost);
-        assert_eq!(Exit::of_main_process(CLD_EXITED, 7), Exit::SaveFailed);
+        assert_eq!(of_main_process(CLD_EXITED, 0), Exit::Normal);
+        assert_eq!(of_main_process(CLD_EXITED, 2), Exit::ContentUnreadable);
+        assert_eq!(of_main_process(CLD_EXITED, 4), Exit::GpuFailed);
+        assert_eq!(of_main_process(CLD_EXITED, 6), Exit::DisplayLost);
+        assert_eq!(of_main_process(CLD_EXITED, 7), Exit::SaveFailed);
     }
 
     #[test]
     fn other_statuses_are_crashes() {
         for status in [1, 3, 5, 8, 127, 255] {
             assert_eq!(
-                Exit::of_main_process(CLD_EXITED, status),
+                of_main_process(CLD_EXITED, status),
                 Exit::Crashed(Termination::Status(status))
             );
         }
@@ -600,7 +629,7 @@ mod tests {
         for code in [CLD_KILLED, CLD_DUMPED] {
             for signal in [2, 4, 6, 9, 11] {
                 assert_eq!(
-                    Exit::of_main_process(code, signal),
+                    of_main_process(code, signal),
                     Exit::Crashed(Termination::Signal(signal)),
                     "code {code}, signal {signal}"
                 );
@@ -612,7 +641,7 @@ mod tests {
     fn an_unknown_code_is_a_crash_without_cause() {
         for code in [0, 4, 5, 6, -1] {
             assert_eq!(
-                Exit::of_main_process(code, 0),
+                of_main_process(code, 0),
                 Exit::Crashed(Termination::Unknown),
                 "code {code}"
             );
@@ -968,6 +997,39 @@ mod tests {
         }
         assert!(!is_apart("/home/player", "/home/player/run"));
         assert!(!is_apart("/home/player/run/x", "/home/player/run"));
+    }
+
+    #[test]
+    fn the_network_of_the_console_comes_with_its_resolver() -> TestResult {
+        let paths = Fixture::new().paths;
+        for (network, is_console) in [
+            (Network::Apart(&["AF_UNIX"]), false),
+            (Network::Console, true),
+        ] {
+            let file_limit = is_console.then_some(4096);
+            let properties = InstallationPlan {
+                unit: &UnitName::generate_installation(),
+                program: "/usr/bin/curl",
+                command: Vec::new(),
+                engine: None,
+                files: &[],
+                content_dir: None,
+                staging_dir: "/var/lib/hearth/incoming",
+                network,
+                file_limit,
+                paths: &paths,
+            }
+            .properties();
+            let is_apart = Variant::from(!is_console);
+            assert_eq!(find(&properties, "PrivateNetwork")?, &is_apart);
+            let resolver = bind_optional(RESOLVER);
+            let read = elements(&properties, "BindReadOnlyPaths")?;
+            assert_eq!(read.contains(&resolver.into()), is_console);
+            let limit = properties.iter().find(|(name, _)| *name == "LimitFSIZE");
+            let limit = limit.map(|(_, limit)| limit);
+            assert_eq!(limit, file_limit.map(Variant::from).as_ref());
+        }
+        Ok(())
     }
 
     #[test]
