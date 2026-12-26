@@ -87,8 +87,8 @@ impl Library {
     }
 
     /// Moves `entry`, whole and durable, to the history of a game in one step. Then deletes
-    /// the older ones that hold the same save and were replaced alone, and those beyond its length. The caller holds
-    /// `saves_lock`.
+    /// the older ones that hold the same save and were replaced alone, and those beyond its
+    /// length. The caller holds `saves_lock`.
     pub(super) fn enter_history(
         &self,
         profile: &ProfileId,

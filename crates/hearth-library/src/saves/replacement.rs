@@ -26,7 +26,7 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use super::content::{self, SaveState};
-use super::history::{Replaced, SAVE};
+use super::history::{REPLACED, Replaced, SAVE};
 use super::{delete_dir, entries, measure};
 use crate::import::{is_storage_full, space};
 use crate::library::{Library, Result, lock, sync_dir};
@@ -104,10 +104,7 @@ impl Part {
         if !found.is_file() || found.len() != id.len() as u64 {
             return Ok(false);
         }
-        match fs::read(mark) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(false),
-            mark => Ok(mark? == id.as_bytes()),
-        }
+        Ok(fs::read(mark).is_ok_and(|mark| mark == id.as_bytes()))
     }
 
     fn swap(&self, save_dir: &Path) -> io::Result<()> {
@@ -170,7 +167,7 @@ impl Decided {
             Some(id) => (id, true),
             None => (name, false),
         };
-        if !is_id(id) {
+        if !is_id(id) || !is_there(&dir)? {
             return Ok(None);
         }
         let mut parts = Vec::new();
@@ -180,7 +177,8 @@ impl Decided {
                 let (profile, game) = name.rsplit_once('-')?;
                 Some((profile.parse().ok()?, game.parse().ok()?))
             });
-            let Some((profile, game)) = ids else {
+            let is_part = is_there(&entry.path())?;
+            let Some((profile, game)) = ids.filter(|_| is_part) else {
                 return Ok(None);
             };
             parts.push(Part::new(&dir, profile, game));
@@ -318,7 +316,13 @@ impl Library {
     fn decided(&self) -> io::Result<Vec<Decided>> {
         let mut decided = Vec::new();
         for entry in entries(&self.saves_dir().join(ARRIVING))? {
-            decided.extend(Decided::open(entry.path())?);
+            match Decided::open(entry.path()) {
+                Ok(opened) => decided.extend(opened),
+                // Whose saves they are is not known: no game waits for them.
+                Err(error) => {
+                    error!(name = ?entry.file_name(), %error, "cannot read arrived saves")
+                }
+            }
         }
         Ok(decided)
     }
@@ -413,14 +417,15 @@ impl Library {
             let Some(replaced) = Replaced::read(&part.dir) else {
                 continue;
             };
-            match content::read(&self.save_dir(&part.profile, &part.game)) {
+            let save_dir = self.save_dir(&part.profile, &part.game);
+            let is_seen = match content::read(&save_dir) {
+                Ok(present) => replaced.digest == digest(&present),
                 // It was read when it was seen.
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(true),
-                present => {
-                    if replaced.digest != digest(&present?) {
-                        return Ok(true);
-                    }
-                }
+                Err(_) if is_there(&save_dir)? => false,
+                Err(error) => return Err(error),
+            };
+            if !is_seen {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -448,7 +453,10 @@ impl Library {
             && replaced.digest != digest(&held)
         {
             replaced.digest = digest(&held);
-            replaced.write(&part.dir)?;
+            if let Err(error) = replaced.write(&part.dir) {
+                warn!(path = %part.dir.display(), %error, "a replaced save says not what it is");
+                fs::remove_file(part.dir.join(REPLACED))?;
+            }
         }
         self.enter_history(&part.profile, &part.game, &part.dir)
     }
@@ -863,9 +871,13 @@ mod tests {
         let arriving = bench.library.saves_dir().join(ARRIVING);
         fs::write(arriving.join("index"), "")?;
         fs::create_dir(arriving.join("carried"))?;
+        fs::write(arriving.join("0".repeat(32)), "")?;
+        let later = arriving.join("1".repeat(32));
+        fs::create_dir(&later)?;
+        fs::write(later.join(format!("{}-{}", bench.player, GAMES[0])), "")?;
         let bench = bench.reopen()?;
         assert_eq!(bench.replace(&*GAMES, "3")?, Replacement::Done);
-        assert_eq!(bench.arriving()?, 3);
+        assert_eq!(bench.arriving()?, 5);
         assert_eq!(entries(&decided.dir)?.len(), 3);
         Ok(())
     }

@@ -213,10 +213,10 @@ impl Library {
     /// ([ADR 0018](../../../docs/adr/0018-game-library.md)), and `disc_reader` the program
     /// that runs [`read_disc`](crate::read_disc). Reconciles the database with
     /// the game files, completes the removal of profiles and saves and the replacement of
-    /// saves, and recovers the profiles of saves without a record. What a crash left of an import or a removal
-    /// waits for [`Library::clear_leftovers`]. Needs no free space when the library exists.
-    /// Only one `Library` at a time can have a data directory open. Blocks on file I/O:
-    /// call it off the UI thread.
+    /// saves, and recovers the profiles of saves without a record. What a crash left of an
+    /// import or a removal waits for [`Library::clear_leftovers`]. Needs no free space when
+    /// the library exists. Only one `Library` at a time can have a data directory open.
+    /// Blocks on file I/O: call it off the UI thread.
     pub fn open(data: &Path, catalog: &Path, disc_reader: &Path) -> Result<Self> {
         let root = data.join("library");
         let saves = data.join("saves");

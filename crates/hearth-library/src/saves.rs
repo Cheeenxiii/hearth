@@ -92,8 +92,8 @@ impl Library {
     }
 
     /// The saves of every profile, in no particular order, those of which only earlier ones
-    /// are left included. A game that was started but
-    /// never wrote a file has no save, and one that cannot be read is logged and left out.
+    /// are left included. A game that was started but never wrote a file has no save, and one
+    /// that cannot be read is logged and left out.
     pub fn saves(&self) -> Result<Vec<Save>> {
         let _saves = lock(&self.saves_lock);
         let mut saves = Vec::new();
@@ -180,8 +180,8 @@ impl Library {
         let profile_dir = self.profile_saves_dir(profile);
         let name = format!("{profile}-{game}");
         let history = self.profile_history_dir(profile);
-        let earlier = self.set_aside(&history, &game.to_string(), &format!("{name}-history"))?;
         let removed = self.set_aside(&profile_dir, &game.to_string(), &name)?;
+        let earlier = self.set_aside(&history, &game.to_string(), &format!("{name}-history"))?;
         let is_removed = earlier.is_some() || removed.is_some();
         for removed in earlier.into_iter().chain(removed) {
             if let Err(error) = removed.delete() {
