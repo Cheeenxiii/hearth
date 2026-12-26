@@ -5203,6 +5203,8 @@ impl State {
             release_due,
             // None once `feed` returns: the scene shows at once.
             scene_due_ms: _,
+            // At rest once `handle` of a sleep or a wake returns.
+            sleep_flame: _,
             // The same all along a walk.
             sleep_available: _,
             volume: _,
@@ -6573,6 +6575,7 @@ impl State {
                 }
                 self.world.request = None;
                 self.handle(Input::GoingToSleep);
+                self.wait_for_the_flame();
                 return Some(Happening::Event(&["prepare-for-sleep"]));
             }
             Symbol::Refused => {
@@ -6853,6 +6856,7 @@ impl State {
                     return None;
                 }
                 self.handle(Input::Woke);
+                self.wait_for_the_flame();
                 self.asks_again();
                 // The press that woke the console is past.
                 self.now += WAKE_SWALLOW_MS;
@@ -6926,6 +6930,13 @@ impl State {
                 matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= now_ms)
             })
             .then_some(&["game-failed"])
+    }
+
+    fn wait_for_the_flame(&mut self) {
+        while let Some(due) = self.shell.sleep_flame.next_deadline_ms() {
+            self.now = due;
+            self.handle(Input::Tick);
+        }
     }
 
     /// A battery still critical opens its dialog again after what `Asleep` or

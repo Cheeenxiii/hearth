@@ -704,7 +704,7 @@ void ShellHost::open()
     }
     // The menu window leaves once its panel has slid out, the no-controller
     // window once its card has faded out, and the notice window once its last
-    // notice or the level indicator has.
+    // notice, the level indicator or the flame of a sleep has.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_noController.rootObject(), SIGNAL(dismissed()), this, SLOT(hideNoController()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));

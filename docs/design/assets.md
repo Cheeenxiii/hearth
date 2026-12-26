@@ -1,6 +1,6 @@
 # Third-party assets
 
-Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its file format and for the pictures of player profiles, which are adapted as [below](#adding-an-asset), and for the drawings of controllers, which take the colours of the interface and leave out details too small to read. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). They also show a machine that has [no free drawing](#drawings-of-controllers). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own, with [one exception](#the-logo). Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its file format and for the pictures of player profiles, which are adapted as [below](#adding-an-asset), and for the drawings of controllers, which take the colours of the interface and leave out details too small to read. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). They also show a machine that has [no free drawing](#drawings-of-controllers). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
@@ -11,6 +11,12 @@ Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and s
 | Kenney Input Prompts | Controller button glyphs, in one colour: the filled buttons, the outline style of the others, the shoulder buttons with their letters | 1.5A | [kenney.nl/assets/input-prompts](https://kenney.nl/assets/input-prompts) | CC0-1.0 |
 | 8th Gen Console Vector Gamepad Collection, by TheHoodieGuy02 | Drawings of the Xbox One, DualShock 4 and Joy-Con controllers on the [buttons of a game](content.md#buttons-of-a-game), without their background and the details too small to read there | `VectorGamepad.zip`, identified by its SHA-256 sum | [opengameart.org](https://opengameart.org/content/8th-gen-console-vector-gamepad-collection) | CC0-1.0 |
 | Material sound resources, by Google | Interface sounds | The set has no version; Ogg Vorbis files decoded to WAV, from the copy in [materia-sound-theme](https://github.com/nana-4/materia-sound-theme) at commit `10d30e9` | [m2.material.io](https://m2.material.io/design/sound/sound-resources.html) | CC-BY-4.0, which asks to credit Google |
+
+## The logo
+
+The project owner made one exception: Hearth's logo and the icons of its applications are drawn for them, since no existing work can stand for Hearth. It covers nothing else.
+
+The logo is in `crates/hearth-design/assets/logo/`, under GPL-3.0-or-later; the letters after the H are outlines of Manrope, under OFL-1.1. Its flame has a colour of its own, `#ff7a33`, which only the files hold: it is the one orange of Hearth, so the icons of the applications have none. The icons are with the applications, in [hearth-cinema](https://github.com/hearth-console/hearth-cinema).
 
 ## Avatars
 

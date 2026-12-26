@@ -40,6 +40,12 @@ Rectangle {
         uiScale: root.shell.uiScale
     }
 
+    Binding {
+        target: Motion
+        property: "reduced"
+        value: root.shell.reducedMotion
+    }
+
     Component {
         id: homeScreen
 
@@ -69,6 +75,7 @@ Rectangle {
 
         anchors.fill: parent
         metrics: metrics
+        leaving: root.shuttingDown
         opacity: root.shell.screen === Shell.Starting || root.shuttingDown || !root.prepared ? 1 : 0
         visible: opacity > 0
 

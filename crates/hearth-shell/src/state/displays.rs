@@ -372,6 +372,11 @@ impl Displays {
         effects
     }
 
+    /// Whether the closed lid hides the picture: no external display shows it.
+    pub(super) fn is_under_the_lid(&self) -> bool {
+        self.lid_closed == Some(true) && self.picture_on_panel()
+    }
+
     fn get(&self, id: u32) -> Option<&Display> {
         self.connected.iter().find(|d| d.id == id)
     }

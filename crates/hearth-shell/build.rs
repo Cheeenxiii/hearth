@@ -17,7 +17,7 @@ const PROTOCOLS: [&str; 2] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 100] = [
+const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -29,6 +29,7 @@ const QML_FILES: [&str; 100] = [
     "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
+    "qml/Hearth/Shell/SleepFlame.qml",
     "qml/Hearth/Shell/NoController.qml",
     "qml/Hearth/Shell/Companion.qml",
     "qml/Hearth/Shell/RecentView.qml",
