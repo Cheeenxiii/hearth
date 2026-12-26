@@ -1,0 +1,53 @@
+# What `cargo xtask sources` cannot read in a recipe (ADR 0074).
+
+# The parts of parts.toml whose sources are elsewhere, and where.
+[parts]
+"Game titles of libretro-database" = "the image has the files as their authors write them"
+"Manrope, the typeface" = "a copy in this repository"
+"Proton" = "a source of its recipe"
+"Wine of Proton" = "a submodule of Proton; the patches are in this repository"
+
+# Sources whose own address no longer answers, and the same content elsewhere.
+[moved."git+https://git.0pointer.net/clone/libasyncns.git#commit=68cd5aff1467638c086f1bedcc750e34917168e4"]
+address = "https://sources.archlinux.org/sources/packages/libasyncns-1:0.8+r3+g68cd5af-3.src.tar.gz"
+sha256 = "e2779db4be65a77e9c0c42d5fed0f09bdffa2c1263a1e761559c7d6996f2d9f9"
+
+[moved."git+https://git.gnu.org.ua/gdbm.git?signed#tag=v1.26"]
+address = "https://ftp.gnu.org/gnu/gdbm/gdbm-1.26.tar.gz"
+sha256 = "6a24504a14de4a744103dcb936be976df6fbe88ccff26065e54c1c47946f4a5e"
+
+[moved."https://pagure.io/newt/archive/r0-52-25/newt-r0-52-25.tar.gz"]
+address = "https://github.com/mlichvar/newt/archive/refs/tags/r0-52-25.tar.gz"
+sha256 = "6984c9bd754be2fbcf896a0a8bd5b659cd231935a3cce7b8554bfc25ceac91e7"
+
+[moved."https://releases.pagure.org/volume_key/volume_key-0.3.12.tar.xz"]
+address = "https://deb.debian.org/debian/pool/main/v/volume-key/volume-key_0.3.12.orig.tar.xz"
+sha256 = "6ca3748fc1dad22c450bbf6601d4e706cb11c5e662d11bb4aeb473a9cd77309b"
+
+# Its server now answers in this format whatever is asked; the tar in it is the same.
+[moved."https://gitlab.freedesktop.org/xdg/shared-mime-info/-/archive/2.5.1/shared-mime-info-2.5.1.tar.bz2"]
+address = "https://gitlab.freedesktop.org/xdg/shared-mime-info/-/archive/2.5.1/shared-mime-info-2.5.1.tar.gz"
+sha256 = "ea248ea157b7fa0165f4fe282c84919fa84c3f175553642f229c8f1ab7539128"
+
+[proton]
+# The submodules that nothing in the image is built from: the recipe does not build the
+# first, and image/proton/install.sh leaves out what comes from the others.
+unused = ["FEX", "nvidia-libs", "zluda-libs"]
+
+# What it takes already built and install.sh leaves out.
+left_out = [
+    "https://github.com/madewokherd/xalia/",
+    "https://github.com/vosen/ZLUDA/",
+]
+
+# Files that the recipe takes already built, and the sources that their authors publish
+# beside them.
+[[proton.built]]
+address = "https://dl.winehq.org/wine/wine-gecko/"
+files = ["-x86.tar.xz", "-x86_64.tar.xz"]
+sources = "-src.tar.xz"
+
+[[proton.built]]
+address = "https://github.com/madewokherd/wine-mono/"
+files = ["-x86.tar.xz"]
+sources = "-src.tar.xz"

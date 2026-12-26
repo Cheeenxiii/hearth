@@ -70,6 +70,7 @@ cargo xtask vm                    # level 3; CI only (no KVM in agent containers
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
 cargo xtask installer             # the installation medium, from the built image
 cargo xtask release pack|sign     # the files of a release (docs/releasing.md)
+cargo xtask sources list|publish  # the sources of what the images hold (docs/sources.md); CI only
 cargo xtask self-test             # the drive that tests a machine, from the built image
 ```
 

@@ -73,7 +73,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|release|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^(REUSE|sources)\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|release|sources|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes

@@ -50,7 +50,7 @@ A console takes those that match its processor (`%a` in the transfers). systemd-
 - No scenario has the files of both processors on one drive. systemd-sysupdate of the pinned snapshot, run by hand on a signed release made of small files (2026-12-24), took those of its own.
 - The scenario writes the boot loader's configuration on the medium again before it starts it, as for any image, so a fault of `release pack` there would not show.
 - The rehearsal starts the signed medium on x86-64 only. The virtual ARM machine has no Secure Boot, so nothing checks the signatures of the ARM files there (unverified).
-- The sources of the packages have to be published before the first release (record 0050). Nothing here does it.
+- The draft waits for the sources of everything in the images, which record 0074 publishes.
 
 ## What would change it
 Releases so frequent that signing by hand delays them, or a signing service that never shows its key: the command moves into a protected job.

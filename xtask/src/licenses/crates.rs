@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use super::files::{copy, files_under};
 use super::rule;
-use crate::spawn_error;
+use crate::output;
 
 /// The crates that programs are built from, each with its licence texts.
 pub struct Graph {
@@ -245,21 +245,6 @@ pub fn sysroot() -> Result<PathBuf> {
 
 fn cargo(workspace: &Path, args: &[&str]) -> Result<Vec<u8>> {
     output(Command::new("cargo").current_dir(workspace).args(args))
-}
-
-/// Runs a command and returns what it prints. Fails on a non-zero exit status.
-fn output(command: &mut Command) -> Result<Vec<u8>> {
-    let program = command.get_program().to_string_lossy().into_owned();
-    let output = command
-        .stderr(std::process::Stdio::inherit())
-        .output()
-        .map_err(|error| spawn_error(&program, error))?;
-    ensure!(
-        output.status.success(),
-        "`{program}` failed with {}",
-        output.status
-    );
-    Ok(output.stdout)
 }
 
 #[cfg(test)]
