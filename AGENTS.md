@@ -54,6 +54,7 @@ cargo xtask parts check   # every part fetched from elsewhere is in parts.toml, 
 cargo xtask licenses hearth   # every crate of Hearth's programs has an allowed licence and its text
 cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask libraries check   # recipes of `libraries/`; `build` installs them, with the options of `cores build`
+cargo xtask machines --packages <dir>   # at a new date of the ARM packages: the machines they start, from the kernel and firmware packages unpacked in <dir>, after `depmod`
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
 cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed

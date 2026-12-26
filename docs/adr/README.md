@@ -53,7 +53,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 and 0070 |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted, amended by 0081 |
 | [0049](0049-updates-over-the-network.md) | Updates over the network come from the latest release, by the path of the USB drive | accepted, extended by 0060 |
-| [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted |
+| [0050](0050-an-image-for-64-bit-arm.md) | One image for 64-bit ARM, built like the other | accepted, amended by 0059, completed by 0082 |
 | [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted, amended by 0056 and 0070 |
 | [0052](0052-hearths-own-apps.md) | Hearth offers its own apps, from a signed list | accepted, amended |
 | [0053](0053-catalogues-for-every-player.md) | Catalogues are open to every player, player engines stay in developer mode | accepted |
@@ -62,6 +62,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
 | [0057](0057-games-on-a-second-drive.md) | Games on a second drive, which Hearth prepares and udisks2 mounts; saves stay on the console | accepted |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
+| [0059](0059-arm-machines-from-device-trees.md) | The ARM machines are found in Linux's device trees | accepted, no machine tried |
 | [0060](0060-releases-signed-outside-ci.md) | A release is built and tested under its number, then signed outside CI | accepted |
 | [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |
@@ -73,3 +74,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |
 | [0072](0072-keeping-every-part-current.md) | Every part is listed, and what depends on Hearth is tried against it | accepted |
 | [0081](0081-a-machine-with-two-gpus.md) | On a machine with two GPUs, each game takes the one that suits it | accepted |
+| [0082](0082-how-a-chromebook-starts.md) | A Chromebook with a Snapdragon 7c starts through U-Boot | accepted, not tried on a machine |

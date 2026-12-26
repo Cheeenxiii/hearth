@@ -35,9 +35,9 @@ COPY image /tmp/image
 RUN pacman-key --init \
     && pacman-key --populate archlinuxarm \
     && pacman --noconfirm --sync \
-        cpio dosfstools e2fsprogs erofs-utils gcc git jq kmod mtools qemu-hw-display-virtio-gpu \
-        qemu-hw-display-virtio-gpu-pci qemu-img qemu-system-aarch64 rustup systemd-ukify \
-        virt-firmware zstd \
+        bc bison cpio dosfstools e2fsprogs erofs-utils flex gcc git jq kmod make mtools openssl \
+        qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci qemu-img qemu-system-aarch64 \
+        rustup systemd-ukify tinyxxd virt-firmware zstd \
     && pacman --noconfirm --upgrade /tmp/*.pkg.tar.zst \
     && /tmp/image/arm64/keep-packages.sh /tmp/image \
     && gpgconf --homedir /etc/pacman.d/gnupg --kill all \

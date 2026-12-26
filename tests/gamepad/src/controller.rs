@@ -102,9 +102,9 @@ impl Controller {
     }
 
     /// Fails if udev gives the player's session the gamepad itself, whose input games must get
-    /// from InputPlumber alone.
-    pub fn check_out_of_reach(&self) -> Result<()> {
-        self.gadget.wait_driver()?;
+    /// from InputPlumber alone. The guest's driver has up to `limit` to take the gamepad.
+    pub fn check_out_of_reach(&self, limit: Duration) -> Result<()> {
+        self.gadget.wait_driver(limit)?;
         udevadm(&["settle"])?;
         for node in self.gadget.nodes()? {
             let properties = udevadm(&["info", "--query=property", &node])?;

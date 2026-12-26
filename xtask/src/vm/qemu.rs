@@ -85,6 +85,9 @@ const ARM64_FIRMWARE: &[(&str, &str)] = &[(
     "/usr/share/AAVMF/AAVMF_VARS.fd",
 )];
 
+/// Size of each of the two flash memories of QEMU's ARM machine.
+pub const ARM64_FLASH_SIZE: u64 = 64 * 1024 * 1024;
+
 impl Firmware {
     /// Uses `HEARTH_OVMF_CODE` and `HEARTH_OVMF_VARS` if set, else the first installed pair.
     pub fn find(arch: Arch) -> Result<Self> {

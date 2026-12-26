@@ -1,0 +1,94 @@
+From: The Hearth Authors
+Subject: [PATCH] smbios: take tables of any size from QEMU
+
+QEMU puts the credentials of a virtual machine in its SMBIOS tables, which
+are then larger than the 4 KiB that were reserved for them, and copied past
+the end.
+---
+diff --git a/drivers/misc/qfw_smbios.c b/drivers/misc/qfw_smbios.c
+index 93c4a8028..f2df5fa30 100644
+--- a/drivers/misc/qfw_smbios.c
++++ b/drivers/misc/qfw_smbios.c
+@@ -158,18 +158,22 @@ ulong write_smbios_table(ulong addr)
+  */
+ static int qfw_evt_write_smbios_tables(void)
+ {
++	struct udevice *dev;
++	struct fw_file *file;
++	uint32_t size;
+ 	ulong addr, end;
+ 	void *ptr;
+ 
+-	/*
+-	 * TODO:
+-	 * This size is currently hard coded in lib/efi_loader/efi_smbios.c.
+-	 * We need a field in global data for the size.
+-	 */
+-	uint32_t size = SZ_4K;
++	if (qfw_get_dev(&dev) || qfw_read_firmware_list(dev))
++		return 0;
++	file = qfw_find_file(dev, "etc/smbios/smbios-tables");
++	if (!file)
++		return 0;
++	size = ALIGN(sizeof(struct smbios3_entry) + be32_to_cpu(file->cfg.size),
++		     SZ_4K);
+ 
+ 	log_debug("qfw_evt_write_smbios_tables bloblist\n");
+-	/* Reserve 4K for SMBIOS tables, aligned to a 4K boundary */
++	/* Reserve pages for SMBIOS tables, aligned to a 4K boundary */
+ 	ptr = bloblist_add(BLOBLISTT_SMBIOS_TABLES, size, 12);
+ 	if (!ptr)
+ 		return log_msg_ret("bloblist", -ENOBUFS);
+@@ -180,11 +184,9 @@ static int qfw_evt_write_smbios_tables(void)
+ 	end = write_smbios_table(addr);
+ 	if (IS_ERR_VALUE(end)) {
+ 		log_warning("SMBIOS: Failed to write (err=%dE)\n", (int)end);
+-	} else {
+-		if (end - addr > size)
+-			return -ENOMEM;
+-		log_debug("SMBIOS tables copied from QEMU\n");
++		return 0;
+ 	}
++	log_debug("SMBIOS tables copied from QEMU\n");
+ 
+ 	gd_set_smbios_start(addr);
+ 
+diff --git a/lib/efi_loader/efi_smbios.c b/lib/efi_loader/efi_smbios.c
+index 8d2ef6deb..6494c5c24 100644
+--- a/lib/efi_loader/efi_smbios.c
++++ b/lib/efi_loader/efi_smbios.c
+@@ -30,9 +30,9 @@ enum {
+  */
+ efi_status_t efi_smbios_register(void)
+ {
+-	ulong addr;
++	struct smbios3_entry *entry;
++	ulong addr, end;
+ 	efi_status_t ret;
+-	void *buf;
+ 
+ 	addr = gd_smbios_start();
+ 	if (!addr) {
+@@ -41,16 +41,18 @@ efi_status_t efi_smbios_register(void)
+ 	}
+ 
+ 	/* Mark space used for tables */
+-	ret = efi_add_memory_map(addr, TABLE_SIZE, EFI_RUNTIME_SERVICES_DATA);
++	entry = map_sysmem(addr, 0);
++	end = entry->struct_table_address + entry->table_maximum_size;
++	ret = efi_add_memory_map(addr, max(end - addr, (ulong)TABLE_SIZE),
++				 EFI_RUNTIME_SERVICES_DATA);
+ 	if (ret)
+ 		return ret;
+ 
+ 	log_debug("EFI using SMBIOS tables at %lx\n", addr);
+ 
+ 	/* Install SMBIOS information as configuration table */
+-	buf = map_sysmem(addr, 0);
+-	ret = efi_install_configuration_table(&smbios3_guid, buf);
+-	unmap_sysmem(buf);
++	ret = efi_install_configuration_table(&smbios3_guid, entry);
++	unmap_sysmem(entry);
+ 
+ 	return ret;
+ }

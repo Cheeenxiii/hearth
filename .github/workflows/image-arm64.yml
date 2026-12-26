@@ -10,6 +10,9 @@ on:
       - .github/workflows/image-arm64.yml
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
+      - tests/u-boot/**
+      - xtask/src/machines/**
+      - docs/arm-machines.md
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -42,7 +45,7 @@ jobs:
       packages: read
     container:
       # The packages of the date in image/mkosi.conf.d/arm64.
-      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:4022acc4596905a8981da95f3e5bd54af3954075ad9a00fba151699f9aef373c
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:939a172e5acdc18382a4f0313b3659777c9136b78fca863f16ee00a2b52fbfcb
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -53,6 +56,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      - name: The machines and their modules are those of the packages
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          for package in linux-aarch64 linux-firmware-other linux-firmware-qcom; do
+            # Each lies beside its signature.
+            tar --extract --file "$(find /srv/packages -name "$package-[0-9]*" ! -name '*.sig')" \
+              --directory "$RUNNER_TEMP/packages"
+          done
+          # The indexes of the modules, which pacman makes when it installs the kernel.
+          depmod --basedir "$RUNNER_TEMP/packages/usr" "$(ls "$RUNNER_TEMP/packages/usr/lib/modules")"
+          cargo --locked xtask machines --check --packages "$RUNNER_TEMP/packages"
       - name: Build image
         # The container's overlay root cannot host mkosi's overlay mounts.
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
@@ -64,16 +78,27 @@ jobs:
         with:
           name: release-key
           path: out/release-key
-      - name: Build the release
-        if: ${{ inputs.version }}
+      - name: Build an update
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '999.0.0' }}
+          KEYRING: ${{ inputs.version && 'out/release-key/update.pgp' }}
+        run: cargo --locked xtask update "$VERSION" ${KEYRING:+--update-keyring "$KEYRING"} --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: Build the virtual gamepad
         run: |
-          cargo --locked xtask update "$VERSION" --update-keyring out/release-key/update.pgp --workspace-dir "$RUNNER_TEMP/mkosi"
-          target/debug/xtask release pack "$VERSION"
+          cargo build --package hearth-test-gamepad --release --locked
+          install -D --mode=0755 target/release/hearth-test-gamepad out/payload/hearth-test-gamepad
+      - name: Build U-Boot for the virtual machine
+        run: tests/u-boot/build.sh
+      - name: The previous version is back after an update that does not start, through U-Boot
+        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --payload out/payload --u-boot out/u-boot/flash.bin --cpus 4 --timeout 3600
       - name: The release starts on a 1080p TV
         if: ${{ inputs.version }}
         run: target/debug/xtask vm --twin tv-1080p --label release --image out/image/update/hearth.raw --cpus 4
+      - name: Pack the release
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: target/debug/xtask release pack "$VERSION"
       - name: Upload the release
         if: ${{ inputs.version }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -99,7 +124,8 @@ jobs:
 
   report:
     name: Report a failed night
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    # A build that runs out of time ends as cancelled, not as failed.
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.build.result != 'success' }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5

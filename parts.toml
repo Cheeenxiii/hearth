@@ -140,9 +140,29 @@ test = "Every scenario"
 [[part]]
 name = "Packages of Arch Linux ARM"
 version = { files = ["image/mkosi.conf.d/arm64/mkosi.conf"], text = "LocalMirror=file:///srv/packages/{}" }
+patches = "image/arm64/alsa-ucm-conf"
 digests = { ".github/workflows/image-arm64.yml" = ["/arm64-packages@sha256:{}"] }
 follow = { days = 30 }
 test = "The scenarios of the ARM image"
+
+[[part]]
+name = "U-Boot"
+source = "https://github.com/u-boot/u-boot"
+version = { files = ["image/arm64/fetch-u-boot.sh"], text = "# v{}: the first release" }
+commit = { files = ["image/arm64/fetch-u-boot.sh"], text = "commit={}" }
+patches = "image/arm64/chromebook/patches"
+images = ["arm64"]
+follow = { nothing = "a release candidate, until v2027.01 is out; its releases are followed from then on" }
+test = "The scenario `rollback` of the ARM image, which starts through U-Boot; a Chromebook for its patches"
+
+[[part]]
+name = "vboot_reference, which signs the partition of a Chromebook"
+source = "https://chromium.googlesource.com/chromiumos/platform/vboot_reference"
+version = { files = ["image/arm64/chromebook/build.sh"], text = "vboot={}" }
+commit = { files = ["image/arm64/chromebook/build.sh"], text = "vboot={}" }
+images = ["arm64"]
+follow = { nothing = "it writes a format that the firmware of machines already sold reads, and checks what it wrote" }
+test = "The build of the ARM image"
 
 [[part]]
 name = "First packages of the ARM container"

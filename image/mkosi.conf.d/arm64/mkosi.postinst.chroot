@@ -1,8 +1,21 @@
 #!/bin/sh
 # Puts the kernel of Arch Linux ARM where Arch's is, and mkosi looks for it. The
-# device trees beside it come with the first machine that needs one (ADR 0050).
+# device trees beside it are not used: a machine's comes with its boot loader
+# (ADR 0082).
 set -eu
 
 modules=$(echo /usr/lib/modules/*)
 mv /boot/Image "$modules/vmlinuz"
 rm -r /boot/*
+
+# Of the 593 MB of firmware for Qualcomm's chips, that of the GPUs: the files at the
+# top, and the one that each maker signs. And that of a Snapdragon 7c's video decoder.
+cd /usr/lib/firmware/qcom
+for file in * */*_zap.mbn* */*/*/*_zap.mbn* */qcdxkms*.mbn* */*/*/qcdxkms*.mbn* venus-5.4/*; do
+    if [ -L "$file" ] || [ -f "$file" ]; then
+        mkdir -p "../qcom-kept/$(dirname "$file")"
+        mv "$file" "../qcom-kept/$file"
+    fi
+done
+rm -r ../qcom
+mv ../qcom-kept ../qcom
