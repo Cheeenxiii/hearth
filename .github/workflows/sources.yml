@@ -77,6 +77,10 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: rustup gcc git mercurial mkosi zstd
+      # Without Git in the container, the first one was an archive and not a repository.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: List the packages of the x86-64 image
