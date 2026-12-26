@@ -246,7 +246,6 @@ delegate_dispatch!(State: [WlSurface: SurfaceUserData] => CompositorState);
 delegate_dispatch!(State: [WlRegion: RegionUserData] => CompositorState);
 delegate_dispatch!(State: [WlCallback: ()] => CompositorState);
 delegate_global_dispatch!(State: [WlSubcompositor: ()] => CompositorState);
-delegate_dispatch!(State: [WlSubcompositor: ()] => CompositorState);
 delegate_global_dispatch!(State: [WlShm: ()] => ShmState);
 delegate_dispatch!(State: [WlShm: ()] => ShmState);
 delegate_dispatch!(State: [WlBuffer: ShmBufferUserData] => ShmState);

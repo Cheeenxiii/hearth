@@ -3,7 +3,7 @@
 
 use anyhow::ensure;
 use wayland_client::backend::protocol::ProtocolError;
-use wayland_client::protocol::{wl_shm, wl_subsurface};
+use wayland_client::protocol::{wl_shm, wl_subcompositor, wl_subsurface};
 
 use crate::client::{ButtonLabels, Client, Role, WindowSpec};
 use crate::harness::Compositor;
@@ -253,6 +253,28 @@ fn a_pool_of_shared_memory_is_never_resized_to_nothing() -> anyhow::Result<()> {
         game.client.resize_pool(size)?;
         let error = game.client.expect_protocol_error()?;
         ensure_error(&error, "wl_shm_pool", wl_shm::Error::InvalidFd as u32)?;
+        shell.roundtrip()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn subsurfaces_are_in_one_another_up_to_a_limit() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    for deepest_first in [false, true] {
+        let mut game = connect_game(&mut shell, "ds")?;
+        let window = game.client.create_window();
+        game.client.nest_subsurfaces(&window, 32, deepest_first);
+        game.client.roundtrip()?;
+        let other = game.client.create_window();
+        game.client.nest_subsurfaces(&other, 33, deepest_first);
+        let error = game.client.expect_protocol_error()?;
+        ensure_error(
+            &error,
+            "wl_subcompositor",
+            wl_subcompositor::Error::BadParent as u32,
+        )?;
         shell.roundtrip()?;
     }
     Ok(())

@@ -1197,6 +1197,23 @@ impl Client {
         })
     }
 
+    /// Asks for `depth` subsurfaces in one another under `parent`, from the
+    /// deepest up or from the top down.
+    pub fn nest_subsurfaces(&self, parent: &Window, depth: usize, deepest_first: bool) {
+        let mut surfaces = vec![parent.surface.clone()];
+        surfaces.extend((0..depth).map(|_| self.create_surface()));
+        let mut pairs: Vec<_> = surfaces.windows(2).collect();
+        if deepest_first {
+            pairs.reverse();
+        }
+        for pair in pairs {
+            let qh = self.queue.handle();
+            self.globals
+                .subcompositor
+                .get_subsurface(&pair[1], &pair[0], &qh, ());
+        }
+    }
+
     /// Makes a child of another toplevel a child of `parent`, whose old
     /// parent is not committed.
     pub fn move_subsurface(
