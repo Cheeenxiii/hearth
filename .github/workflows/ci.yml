@@ -115,7 +115,7 @@ jobs:
       save-cache: true
 
   games-systemd:
-    name: Game units under a systemd user manager
+    name: User units under a systemd user manager
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
     # PrivatePIDs= needs systemd 257 or later.
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the toolchain pinned in rust-toolchain.toml
         uses: ./.github/actions/toolchain
-      - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
+      - run: cargo clippy --package hearth-games --package hearth-sync --test systemd --locked -- -D warnings
       - name: Build the checks
         run: |
           executable=$(cargo test --package hearth-games --test systemd --locked --no-run --message-format=json \
@@ -154,11 +154,30 @@ jobs:
           # Stands for /var/lib/hearth, which game units see empty but for their own files.
           sudo install -d --owner="$USER" /var/lib/hearth-games-check
           /usr/local/libexec/hearth-games-systemd level2 /var/lib/hearth-games-check
-      - name: Show the journal of the game units
+      - name: Check the unit of hearth-sync
+        run: |
+          executable=$(cargo test --package hearth-sync --test systemd --locked --no-run --message-format=json \
+            | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
+          # The sandbox shows /usr/lib and one program.
+          sudo install -D --mode=0755 "$executable" /usr/lib/hearth/sync-check
+          cargo build --package hearth-sync --locked
+          sudo install -D --mode=0755 --target-directory=/usr/bin target/debug/hearth-sync
+          units=image/mkosi.extra/usr/lib/systemd/user
+          sudo install -D --mode=0644 --target-directory=/usr/lib/systemd/user "$units"/hearth-sync.*
+          # Here the loader of programs is a link to /lib, which the image does not need.
+          printf '[Service]\nBindReadOnlyPaths=/lib\n' \
+            | sudo install -D --mode=0644 /dev/stdin /etc/systemd/user/hearth-sync.service.d/loader.conf
+          echo library | sudo install -D --mode=0644 /dev/stdin /var/lib/hearth/library
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user daemon-reload
+          systemctl --user start hearth-sync.socket
+          /usr/lib/hearth/sync-check
+      - name: Show the journal of the units
         if: failure()
         run: |
           systemctl --version
-          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*' --unit='hearth-sync.*'
 
   dependencies:
     name: Dependency policy

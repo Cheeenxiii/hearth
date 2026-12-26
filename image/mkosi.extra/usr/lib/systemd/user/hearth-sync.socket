@@ -1,0 +1,9 @@
+[Unit]
+Description=Hearth: the link between the shell and the network of the home
+
+[Socket]
+ListenStream=%t/hearth-sync
+SocketMode=0600
+# A program that cannot start leaves the shell to try again, later each time,
+# instead of being started again at once for the connection that waits.
+FlushPending=yes

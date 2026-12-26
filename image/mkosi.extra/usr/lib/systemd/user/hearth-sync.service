@@ -1,0 +1,60 @@
+[Unit]
+Description=Hearth: the other devices of the home
+# The shell connects only while a device is paired or being paired (ADR 0070),
+# and the program ends with its connection. It goes with the shell even if it
+# does not end by itself.
+PartOf=hearth-shell.service
+# The shell connects again after a delay that grows: a limit here would only
+# close the socket for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/hearth-sync
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+TimeoutStopSec=5
+UMask=0077
+
+# Transfers give way to play. A game is in hearth-games.slice, which has more
+# than three times the processor of this slice, and the reads of the program
+# come after those of a game on a disk that has priorities. Its writes are
+# bounded by the network. While a game uses the network, the shell has the
+# program hold back the other games (hearth_sync::Client::hold_games).
+Slice=background.slice
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=96
+LimitNOFILE=1024
+# The key of the console would be in it.
+LimitCORE=0
+
+# What the network sends is parsed here. The program sees its own file and the
+# libraries, and nothing else of the console: what it shares comes over its
+# socket, as messages and as open files. Through /proc, a file that it was
+# given to read could be opened again to be written.
+TemporaryFileSystem=/:ro
+BindReadOnlyPaths=/usr/lib /lib64 /usr/bin/hearth-sync
+InaccessiblePaths=-/proc -/sys -/dev -/run
+PrivateUsers=yes
+PrivatePIDs=yes
+PrivateIPC=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# No new local socket: those of other programs, the bus among them, cannot be
+# reached even by an abstract name. Netlink lists the addresses of the console.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @keyring @aio @ipc @setuid chmod fchmod fchmodat fchmodat2 memfd_create
