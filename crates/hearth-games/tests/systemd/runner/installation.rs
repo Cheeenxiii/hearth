@@ -4,15 +4,27 @@ use std::cell::Cell;
 use std::fs;
 use std::future::{self, Future};
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
-use hearth_games::{Engine, Error, Exit, Installation, InstallerKind, Termination};
+use hearth_games::{
+    Engine, Error, Exit, Installation, InstallerKind, Packed, Termination, Unpacking,
+};
 
 use super::{ENGINE_ID, Outcome, Run, fail, within};
 use crate::installer::{FILES_SEEN, LOCALE_SEEN, PROGRESS};
 
 /// More than an installation of the probe takes, start and end included.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+fn run(command: &mut Command) -> Outcome {
+    let status = command.status().map_err(fail)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{command:?} failed: {status}"))
+    }
+}
 
 impl Run {
     pub(super) async fn installations(&mut self) {
@@ -24,7 +36,57 @@ impl Run {
         self.record("installation-cancelled", outcome);
         let outcome = self.left_behind().await;
         self.record("installation-left-behind", outcome);
+        let outcome = self.unpacked().await;
+        self.record("unpacking", outcome);
         self.clean_up();
+    }
+
+    /// Unpacks a tar archive and a file system, and refuses a file that is neither.
+    async fn unpacked(&self) -> Outcome {
+        const START: u64 = 4096;
+        let packed = self.root.join("packed");
+        let work = self.root.join("unpacking");
+        fs::create_dir_all(&packed).map_err(fail)?;
+        fs::create_dir_all(&work).map_err(fail)?;
+        fs::write(packed.join("quest.dat"), "quest").map_err(fail)?;
+        let (tar, squash_fs) = (work.join("quest.tar.xz"), work.join("quest.AppImage"));
+        run(Command::new("bsdtar")
+            .args(["--create", "--auto-compress", "--file"])
+            .arg(&tar)
+            .arg("--directory")
+            .arg(&packed)
+            .arg("."))?;
+        run(Command::new("mksquashfs")
+            .arg(&packed)
+            .arg(&squash_fs)
+            .args(["-quiet", "-no-progress", "-offset", &START.to_string()]))?;
+        for (archive, format) in [
+            (&tar, Packed::Archive),
+            (&squash_fs, Packed::SquashFs { offset: START }),
+        ] {
+            let directory = archive.with_extension("d");
+            fs::create_dir(&directory).map_err(fail)?;
+            let unpacking = Unpacking {
+                archive,
+                format,
+                directory: &directory,
+            };
+            let unpack = self.games.unpack(unpacking, future::pending());
+            within(PATIENCE, unpack).await?.map_err(fail)?;
+            if fs::read(directory.join("quest.dat")).map_err(fail)? != b"quest" {
+                return Err(format!("{format:?} was not unpacked"));
+            }
+        }
+        let unpacking = Unpacking {
+            archive: &packed.join("quest.dat"),
+            format: Packed::Archive,
+            directory: &work,
+        };
+        let unpack = self.games.unpack(unpacking, future::pending());
+        match within(PATIENCE, unpack).await? {
+            Err(Error::InstallationFailed(_)) => self.no_unit_left(),
+            other => Err(format!("a file that is no archive gave {other:?}")),
+        }
     }
 
     /// Runs the probe with `options` as an installer of two files, in a directory that holds

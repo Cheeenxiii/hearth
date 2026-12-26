@@ -1,4 +1,4 @@
-//! The picture options of the shell's settings, as engines take them.
+//! The shell's settings, as engines take them.
 
 use clap::ValueEnum;
 
@@ -59,6 +59,60 @@ pub struct PictureSettings {
     pub fill_screen: bool,
 }
 
+/// What the buttons of the controller last used are marked with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum ButtonLabels {
+    /// Not known: buttons are named by their position.
+    #[default]
+    Position,
+    Xbox,
+    Playstation,
+    Nintendo,
+}
+
+impl ButtonLabels {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ButtonLabels::Position => "position",
+            ButtonLabels::Xbox => "xbox",
+            ButtonLabels::Playstation => "playstation",
+            ButtonLabels::Nintendo => "nintendo",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<ButtonLabels> {
+        ButtonLabels::from_str(value, false).ok()
+    }
+}
+
+/// The button of that controller that the player presses to confirm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum ConfirmButton {
+    #[default]
+    Bottom,
+    Right,
+}
+
+impl ConfirmButton {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConfirmButton::Bottom => "bottom",
+            ConfirmButton::Right => "right",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<ConfirmButton> {
+        ConfirmButton::from_str(value, false).ok()
+    }
+}
+
+/// What an app says of the buttons in its hints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ControllerHints {
+    pub button_labels: ButtonLabels,
+    pub confirm_button: ConfirmButton,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +124,12 @@ mod tests {
         }
         for value in [Surround::Black, Surround::Blurred] {
             assert_eq!(Surround::parse(value.as_str()), Some(value));
+        }
+        for value in ButtonLabels::value_variants() {
+            assert_eq!(ButtonLabels::parse(value.as_str()), Some(*value));
+        }
+        for value in ConfirmButton::value_variants() {
+            assert_eq!(ConfirmButton::parse(value.as_str()), Some(*value));
         }
     }
 

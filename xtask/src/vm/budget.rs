@@ -41,7 +41,19 @@ impl Memory {
                 shell: 768,
                 game: 320,
             },
+            // Each unplug shows the dialog about the controller over the game: a second window,
+            // which the processor draws here and which stays ready for the next time.
+            Scenario::InputPlumberKilled => Self {
+                shell: 640,
+                ..one_screen
+            },
             Scenario::TwoDiscs => Self {
+                game: 320,
+                ..one_screen
+            },
+            // Its game draws in 3D without a GPU, on more processors, each with memory of its own.
+            Scenario::MachineFit => Self {
+                shell: 704,
                 game: 320,
                 ..one_screen
             },
@@ -51,9 +63,11 @@ impl Memory {
                 game: 1344,
                 ..one_screen
             },
+            // On an output of four times the pixels.
             Scenario::WindowsGame => Self {
+                compositor: 512,
+                shell: 1024,
                 game: 960,
-                ..one_screen
             },
             _ => one_screen,
         }

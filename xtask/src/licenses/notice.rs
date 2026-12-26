@@ -1,4 +1,4 @@
-//! The notices that C, C++ and GLSL sources carry in their comments: copyright
+//! The notices that C, C++, GLSL and NASM sources carry in their comments: copyright
 //! lines, licence texts and dedications to the public domain.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,12 @@ pub fn collect(root: &Path, files: &[PathBuf]) -> Result<String> {
         let source =
             fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?;
         let source = String::from_utf8_lossy(&source).replace("\r\n", "\n");
-        let notices: Vec<_> = comments(&source).into_iter().filter(is_notice).collect();
+        let comments = if file.extension().is_some_and(|extension| extension == "asm") {
+            nasm_comments(&source)
+        } else {
+            comments(&source)
+        };
+        let notices: Vec<_> = comments.into_iter().filter(is_notice).collect();
         if !notices.is_empty() {
             carriers
                 .entry(notices.join("\n\n"))
@@ -96,6 +101,25 @@ fn comments(source: &str) -> Vec<&str> {
     comments
 }
 
+/// The comments of a source for NASM that have lines of their own, those that follow each
+/// other as one.
+fn nasm_comments(source: &str) -> Vec<&str> {
+    let mut comments = Vec::new();
+    // Where the comment that is being read starts.
+    let mut start = None;
+    let mut at = 0;
+    for line in source.split_inclusive('\n') {
+        if line.trim_start().starts_with(';') {
+            start.get_or_insert(at);
+        } else if let Some(start) = start.take() {
+            comments.push(source[start..at].trim());
+        }
+        at += line.len();
+    }
+    comments.extend(start.map(|start| source[start..].trim()));
+    comments
+}
+
 /// Whether the character at `at` separates digits, as in `1'000`, rather than
 /// starts a character literal, as in `u8'0'`.
 fn is_digit_separator(source: &str, at: usize) -> bool {
@@ -142,6 +166,12 @@ mod tests {
             comments(source),
             ["/* a */", "// b\n// c", "// d", "/* e\n f */"]
         );
+    }
+
+    #[test]
+    fn comments_for_nasm_are_whole_lines() {
+        let source = ";* a\n;* b\n\nmov eax, ';' ; c\n  ; d";
+        assert_eq!(nasm_comments(source), [";* a\n;* b", "; d"]);
     }
 
     #[test]

@@ -114,6 +114,8 @@ WindowContent {
                 shell: root.shell
                 metrics: metrics
                 active: root.takesFocus && root.recentOpen && root.shell.systemFocus !== Shell.ProfileButton
+                takesTouch: root.takesFocus && root.recentOpen
+                finger: root.finger
                 showsFocus: root.showsFocus
                 visible: root.recentOpen
             }
@@ -124,6 +126,7 @@ WindowContent {
                 metrics: metrics
                 hintsLeft: hintBar.x
                 active: root.takesFocus && root.libraryOpen
+                finger: root.finger
                 showsFocus: root.showsFocus
                 visible: root.libraryOpen
             }
@@ -327,6 +330,8 @@ WindowContent {
                 metrics: metrics
                 buttonLabels: root.shell.buttonLabels
                 confirmsRight: root.shell.confirmsRight
+                takesTouch: root.libraryOpen || root.shell.launchCancellable
+                onBackTapped: finger => root.shell.touchBack(finger)
                 hints: {
                     const open = {
                         button: HintBar.Accept,
@@ -411,6 +416,7 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         kind: Shell.SwitchDialog
+        takesTouch: true
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && !root.shell.systemLayerOpen
@@ -441,9 +447,27 @@ WindowContent {
     RemoveGameDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
-        panelWidth: root.shell.detailsOpen ? 0 : metrics.overlayPanelWidth
+        active: [Shell.Home, Shell.SettingsScreen].includes(root.shell.screen) && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        panelWidth: root.shell.detailsOpen || root.shell.settingsOpen ? 0 : metrics.overlayPanelWidth
         panelAtLeft: true
+    }
+
+    DeleteSaveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    ForgetDriveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    PrepareDriveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     RemoveProfileDialog {

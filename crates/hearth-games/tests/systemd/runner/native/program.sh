@@ -13,8 +13,11 @@ interfaces=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ')
 ls /proc/1/fd /proc/1/root/ > /dev/null 2>&1 && faults+=("it can look into its engine")
 ls "$XDG_RUNTIME_DIR"/hearth-game-*/game.sock > /dev/null 2>&1 && faults+=("it sees the control socket")
 
-# What a recipe may count on (protocols/recipe-offers.txt), on Hearth's image.
+# What a recipe may count on (protocols/recipe-offers.txt), on Hearth's image,
+# where it also reads the drives.
 if [ -e offers ]; then
+    grep -q ' /run/hearth/drives ro[, ]' /proc/self/mountinfo ||
+        faults+=("it has no drives, or can write to them")
     while read -r offer; do
         case $offer in
             /usr/lib/*)

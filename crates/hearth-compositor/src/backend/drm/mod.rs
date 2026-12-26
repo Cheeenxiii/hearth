@@ -1,4 +1,4 @@
-//! DRM/KMS backend: the seat's primary GPU, its connectors and its input
+//! DRM/KMS backend: the GPU that drives the seat's displays, its connectors and its input
 //! devices.
 //!
 //! The seat is taken through libseat (logind), so the compositor runs
@@ -10,10 +10,12 @@
 //! are taken from the keyboard stream and sent to the shell.
 
 mod connector;
+mod gamepads;
 mod gles;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Context;
@@ -48,11 +50,13 @@ use smithay::reexports::drm::control::{connector as kms, crtc};
 use smithay::reexports::input::event::touch::TouchEventSlot;
 use smithay::reexports::input::{DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::udev::{Device, DeviceType, Enumerator};
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{DeviceFd, Logical, Point, Raw};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 
+use self::gamepads::Gamepads;
 use crate::backend::{Backend, RenderOutcome};
 use crate::displays::{Description, DisplayDriver};
 use crate::input::keyboards::driver_of_keyboard;
@@ -77,9 +81,10 @@ type GpuOutput =
 pub struct Drm {
     session: LibSeatSession,
     libinput: Libinput,
-    /// The seat's primary GPU, the only one Hearth drives.
-    primary_node: DrmNode,
+    /// The GPU that drives the displays, the only one Hearth opens.
+    node: DrmNode,
     gpu: Option<Box<Gpu>>,
+    gamepads: Gamepads,
 }
 
 /// An opened GPU: its KMS device, renderer and lit connectors.
@@ -138,22 +143,42 @@ struct SurfaceFeedback {
     scanout: DmabufFeedback,
 }
 
+/// The GPU that drives the displays of `seat`: the one the firmware started with, else the
+/// first, among those that have connectors. On many ARM chips the display engine and the
+/// part that draws are two devices, and the second has none.
+fn display_gpu(seat: &str) -> anyhow::Result<PathBuf> {
+    for gpu in udev::primary_gpu(seat)?
+        .into_iter()
+        .chain(udev::all_gpus(seat)?)
+    {
+        if has_connectors(&gpu)
+            .with_context(|| format!("cannot look for the connectors of {}", gpu.display()))?
+        {
+            return Ok(gpu);
+        }
+    }
+    anyhow::bail!("no GPU of {seat} has connectors")
+}
+
+fn has_connectors(gpu: &Path) -> std::io::Result<bool> {
+    let device = Device::from_devnum(DeviceType::Character, std::fs::metadata(gpu)?.rdev())?;
+    let mut connectors = Enumerator::new()?;
+    connectors.match_parent(&device)?;
+    connectors.match_subsystem("drm")?;
+    connectors.match_property("DEVTYPE", "drm_connector")?;
+    Ok(connectors.scan_devices()?.next().is_some())
+}
+
 impl Drm {
-    /// Takes the seat, opens its primary GPU and lights its displays.
+    /// Takes the seat, opens the GPU that drives its displays and lights its displays.
     pub fn new(hearth: &mut Hearth) -> anyhow::Result<Drm> {
         let (session, session_notifier) =
             LibSeatSession::new().context("cannot take the seat through libseat")?;
         let seat = session.seat();
 
-        let primary_path = match udev::primary_gpu(&seat)? {
-            Some(path) => path,
-            None => udev::all_gpus(&seat)?
-                .into_iter()
-                .next()
-                .with_context(|| format!("no GPU on {seat}"))?,
-        };
-        let primary_node = DrmNode::from_path(&primary_path)
-            .with_context(|| format!("{} is not a DRM node", primary_path.display()))?;
+        let path = display_gpu(&seat)?;
+        let node = DrmNode::from_path(&path)
+            .with_context(|| format!("{} is not a DRM node", path.display()))?;
 
         let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
         libinput
@@ -163,22 +188,21 @@ impl Drm {
         let mut drm = Drm {
             session,
             libinput: libinput.clone(),
-            primary_node,
+            node,
             gpu: None,
+            gamepads: Gamepads::default(),
         };
 
         let udev = UdevBackend::new(&seat).context("cannot watch udev")?;
         for (device_id, path) in udev.device_list() {
-            if device_id == primary_node.dev_id() {
+            if device_id == node.dev_id() {
                 drm.gpu_added(hearth, path)?;
             }
         }
-        let gpu = drm.gpu.as_ref().with_context(|| {
-            format!(
-                "the primary GPU {} is not on {seat}",
-                primary_path.display()
-            )
-        })?;
+        let gpu = drm
+            .gpu
+            .as_ref()
+            .with_context(|| format!("the GPU {} is not on {seat}", path.display()))?;
         let connected = gpu.connected.len();
         anyhow::ensure!(
             connected == 0 || !gpu.surfaces.is_empty(),
@@ -186,6 +210,7 @@ impl Drm {
         );
 
         let loop_handle = hearth.loop_handle.clone();
+        gamepads::watch(&loop_handle)?;
         loop_handle
             .insert_source(udev, |event, _, state| {
                 let State { hearth, backend } = state;
@@ -320,7 +345,7 @@ impl Drm {
     fn udev_event(&mut self, hearth: &mut Hearth, event: UdevEvent) {
         match event {
             UdevEvent::Added { device_id, path } => {
-                if device_id == self.primary_node.dev_id()
+                if device_id == self.node.dev_id()
                     && self.gpu.is_none()
                     && let Err(error) = self.gpu_added(hearth, &path)
                 {
@@ -328,12 +353,12 @@ impl Drm {
                 }
             }
             UdevEvent::Changed { device_id } => {
-                if device_id == self.primary_node.dev_id() {
+                if device_id == self.node.dev_id() {
                     self.scan_connectors(hearth);
                 }
             }
             UdevEvent::Removed { device_id } => {
-                if device_id == self.primary_node.dev_id() {
+                if device_id == self.node.dev_id() {
                     self.gpu_removed(hearth);
                 }
             }
@@ -389,9 +414,9 @@ impl Drm {
         let renderer = gles::renderer(&gbm)?;
         let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
 
-        let render_node = match self.primary_node.node_with_type(NodeType::Render) {
+        let render_node = match self.node.node_with_type(NodeType::Render) {
             Some(Ok(node)) => node,
-            _ => self.primary_node,
+            _ => self.node,
         };
         let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats())
             .build()
@@ -404,7 +429,7 @@ impl Drm {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let node = self.primary_node;
+        let node = self.node;
         let notifier = hearth
             .loop_handle
             .insert_source(notifier, move |event, _, state| {

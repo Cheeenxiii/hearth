@@ -1,6 +1,6 @@
 # Third-party assets
 
-Hearth draws no art of its own, with [one exception](#the-logo). Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its file format and for the pictures of player profiles, which are adapted as [below](#adding-an-asset), and for the drawings of controllers, which take the colours of the interface and leave out details too small to read. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own, with [one exception](#the-logo). Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its file format and for the pictures of player profiles, which are adapted as [below](#adding-an-asset), and for the drawings of controllers, which take the colours of the interface and leave out details too small to read. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). They also show a machine that has [no free drawing](#drawings-of-controllers). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
@@ -33,6 +33,10 @@ The pictures a player chooses from ([content.md](content.md#pictures)) are squar
 | `prints` | Prints | 24 | Details of prints and drawings by Ohara Koson, from the Rijksmuseum | Public domain (CC-PDM-1.0) |
 
 The README of each directory holds the exact sources, the credits and what was changed; every collection but Prints has a plain background behind the drawing. A profile stores `<directory>/<file name without .jpg>` (`cubes/fox`), unique across the collections. A picture that has shipped is never renamed or moved to another collection; one that a later version drops shows as an unknown one. The order in a tab is that of `crates/hearth-design/src/avatars.rs`. 384 pixels cover the largest disc of a 1080-line screen, `profileAvatar`; on a 2160-line one, a profile's page enlarges its picture.
+
+## Drawings of controllers
+
+A free drawing when there is one, otherwise simple shapes ([ADR 0071](../adr/0071-the-controls-a-machine-has.md)). The shapes come from the sheet of the machine and are the primitives above: the case and its screen are rounded rectangles, a stick is two circles, a face button a circle with its letter, the D-pad two crossed bars. Buttons on the top edge and on the back show as tabs that stand out from the case. They sit where the controls are, so that the player finds a button, and stop there: no logo, texture, speaker or other trait of the maker's design. A sheet is not an asset and has no entry in the table.
 
 ## Where they live
 

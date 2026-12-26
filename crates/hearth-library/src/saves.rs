@@ -20,7 +20,8 @@ use hearth_games::{GameId, ProfileId};
 use rusqlite::OptionalExtension;
 use tracing::{error, warn};
 
-use crate::library::{Library, Result, decoded, lock, sync_dir};
+use crate::import::space;
+use crate::library::{IN_LIBRARY, Library, Result, decoded, lock, sync_dir};
 
 /// Directory of the saves being deleted, under the saves; no profile id has this form.
 const REMOVED: &str = ".removed";
@@ -33,12 +34,23 @@ pub struct Save {
     /// The game's last known title; `None` when the library has no readable record of the
     /// game.
     pub title: Option<String>,
-    /// Whether the game is on the console.
+    /// Whether the game is in the library, on the console or on a drive.
     pub installed: bool,
     /// Size of the files, in bytes.
     pub size: u64,
     /// When a file was last written.
     pub written: SystemTime,
+}
+
+/// What fills the console's storage.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Usage {
+    /// The saves of every profile.
+    pub saves: Vec<Save>,
+    /// Bytes free on the console, as [`Library::free_space`] counts them.
+    pub free: u64,
+    /// Bytes that the console can fill, those used included.
+    pub total: u64,
 }
 
 /// A directory moved to `.removed/`, durably out of place, to delete.
@@ -93,7 +105,7 @@ impl Library {
                 let record: Option<(Option<String>, bool)> = self
                     .db()
                     .query_row(
-                        "SELECT title, installed FROM games WHERE id = ?1",
+                        &format!("SELECT title, {IN_LIBRARY} FROM games WHERE id = ?1"),
                         [game.to_string()],
                         |row| Ok((decoded(row.get(0))?, row.get(1)?)),
                     )
@@ -112,12 +124,26 @@ impl Library {
         Ok(saves)
     }
 
-    /// Deletes what `profile` saved of `game`, which the caller makes sure is not open.
-    /// False when there is no such save.
+    /// Measures the saves and the room around them, which takes the time to list every
+    /// save.
+    pub fn usage(&self) -> Result<Usage> {
+        Ok(Usage {
+            saves: self.saves()?,
+            free: self.free_at(&self.console())?,
+            total: space(self.root())?.total,
+        })
+    }
+
+    /// Deletes what `profile` saved of `game`, which is not in the library. False
+    /// when there is no such save, or when the game has come back.
     ///
     /// The save is gone once its directory is moved to `.removed/`: a failure to delete it
     /// after that is logged, and the deletion completed when the library next opens.
     pub fn delete_save(&self, profile: &ProfileId, game: &GameId) -> Result<bool> {
+        let _commit = lock(&self.commit_lock);
+        if self.is_in_library(game)? {
+            return Ok(false);
+        }
         let _saves = lock(&self.saves_lock);
         let profile_dir = self.profile_saves_dir(profile);
         let name = format!("{profile}-{game}");

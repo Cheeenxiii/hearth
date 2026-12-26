@@ -10,6 +10,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use cxx::UniquePtr;
 use cxx_qt_lib::{
@@ -18,20 +19,22 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_games::{Exit, SaveError, Termination};
+use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
+    NotImported, Place, STORAGE_RESERVE, Save,
 };
-use hearth_shell::drives::DriveId;
+use hearth_shell::drives::{DriveId, GamesDrives, GamesPartition};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
 use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
-    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
+    Action, Battery, Charge, ChargeLimit, Connection, ControllerEvent, Discs, Input, Level,
+    LevelKey, PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
+use hearth_shell::storage::{self, DriveReport};
 use hearth_shell::updates;
 
 use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
@@ -74,33 +77,41 @@ const VERSION: &str = "2027.12.28.1234";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Qt has one language and one application in a process: each language has its own,
-/// and each interface size, to share the processors.
-#[test]
-fn texts_fit_their_frames() -> Result<()> {
+/// and each interface size, to share the processors. It also has to stay on the first
+/// thread of the process, where the harness of Rust runs no test, so this program is its own.
+fn main() -> Result<()> {
+    match std::env::var(SCALE) {
+        Ok(scale) => fits_at(UiScale::ALL[scale.parse::<usize>()?]),
+        Err(_) => fits_at_every_scale(),
+    }
+}
+
+fn fits_at_every_scale() -> Result<()> {
     let checks = Language::all()
         .flat_map(|language| (0..UiScale::ALL.len()).map(move |scale| (language, scale)));
     let checks = checks.map(|(language, scale)| {
-        Command::new(std::env::current_exe()?)
-            .args(["--exact", "--ignored", "--nocapture", "at_this_scale"])
+        let check = Command::new(std::env::current_exe()?)
             .env("LC_ALL", format!("{}.UTF-8", language.locale()))
             .env(SCALE, scale.to_string())
             .env("QT_QPA_PLATFORM", "offscreen")
             .env("QT_FORCE_STDERR_LOGGING", "1")
-            .spawn()
+            .spawn()?;
+        Ok((language, scale, check))
     });
-    let checks = checks.collect::<std::io::Result<Vec<_>>>()?;
     let mut fits = true;
-    for mut check in checks {
-        fits &= check.wait()?.success();
+    for (language, scale, mut check) in checks.collect::<Result<Vec<_>>>()? {
+        let status = check.wait()?;
+        let factor = UiScale::ALL[scale].factor();
+        println!("{} at x{factor:.2}: {status}", language.locale());
+        fits &= status.success();
     }
-    assert!(fits, "texts overflow, as listed above");
+    if !fits {
+        return Err("a check failed, as listed above".into());
+    }
     Ok(())
 }
 
-#[test]
-#[ignore = "texts_fit_their_frames runs it in each language, at each interface size"]
-fn at_this_scale() -> Result<()> {
-    let scale = UiScale::ALL[std::env::var(SCALE)?.parse::<usize>()?];
+fn fits_at(scale: UiScale) -> Result<()> {
     hearth_shell::bridge::init();
     let dir = tempfile::tempdir()?;
     let mut check = Check::new(dir.path())?;
@@ -121,7 +132,9 @@ fn at_this_scale() -> Result<()> {
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
     no_controller(&mut check, scale)?;
-    assert_eq!(check.faults, 0);
+    if check.faults > 0 {
+        return Err(format!("{} texts do not fit", check.faults).into());
+    }
     Ok(())
 }
 
@@ -248,12 +261,17 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.input(Input::ChargeLimit(Some(ChargeLimit {
+        is_on: true,
+        percent: Some(80),
+    })));
     let sections = [
         ("Display", 9),
         ("Sound", 2),
         ("Controllers", 6),
+        ("Storage", 1),
         ("Language and region", 5),
-        ("System", 3),
+        ("System", 4),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -281,7 +299,218 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "ResetDialog", "confirming the factory reset");
     console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
-    region(check, scale)
+    region(check, scale)?;
+    storage(check, scale)?;
+    games_drives(check, scale)
+}
+
+/// Settings > Storage, its pages and the dialog about a save.
+fn storage(check: &mut Check, scale: UiScale) -> Result<()> {
+    let save = |player, title: Option<&str>| -> Result<Save> {
+        Ok(Save {
+            profile: console::profile(player)?.id,
+            game: GameId::from_digest([0xff; 32]),
+            title: title.map(Into::into),
+            installed: false,
+            size: 888_800_000,
+            written: SystemTime::UNIX_EPOCH,
+        })
+    };
+    for (scene, free) in [
+        ("with room", 300_000_000_000),
+        ("almost full", 1_900_000_000),
+        ("full", 0),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.open_storage(vec![save(0, Some(GAME))?], free);
+        check.home(
+            &mut console,
+            "SettingsView",
+            &format!("settings, a storage {scene}"),
+        );
+    }
+    let mut console = Console::new(0, scale)?;
+    console.open_storage(Vec::new(), 300_000_000_000);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, a storage without a game",
+    );
+
+    let mut console = Console::new(3, scale)?;
+    console.suspend();
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(
+        &mut console,
+        "ChoicePage",
+        "the games that fill the storage, one of them open",
+    );
+    console.press(Action::Accept);
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a game to close before it is removed",
+    );
+    let mut many = Console::new(500, scale)?;
+    many.open_storage(Vec::new(), 300_000_000_000);
+    many.presses(&[Action::Right, Action::Accept]);
+    many.presses(&[Action::Down; 40]);
+    check.home(&mut many, "ChoicePage", "hundreds of games, scrolled");
+    console.input(Input::Storage(storage::Report::SaveNotDeleted));
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a save that is not deleted",
+    );
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "RemoveGameDialog",
+        "removing a game from the storage",
+    );
+
+    for profiles in [1, 2] {
+        let mut console = Console::with_profiles(3, profiles, scale)?;
+        let saves = vec![save(0, Some(GAME))?, save(profiles - 1, None)?];
+        console.open_storage(saves, 300_000_000_000);
+        console.presses(&[Action::Right, Action::Down]);
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "ChoicePage",
+            &format!("the saves without a game, {profiles} profiles"),
+        );
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "DeleteSaveDialog",
+            &format!("deleting a save, {profiles} profiles"),
+        );
+    }
+    Ok(())
+}
+
+/// The drives for games in Settings > Storage, their pages and their dialogs.
+fn games_drives(check: &mut Check, scale: UiScale) -> Result<()> {
+    let id = GamesDriveId::from_bytes([1; 16]);
+    let drive = |report| Input::Storage(storage::Report::Drive(report));
+    let known = |connected| {
+        drive(DriveReport::Known(vec![GamesDrive {
+            id,
+            model: DISK.into(),
+            size: 2_000_398_934_016,
+            connected,
+        }]))
+    };
+    let partition = |id, disk: &str| GamesPartition {
+        id,
+        at: Some("/run/media/games".into()),
+        is_damaged: false,
+        disk: disk.into(),
+        is_removable: true,
+    };
+    let disk = |name: &str| Disk {
+        name: name.into(),
+        model: Some(DISK.into()),
+        size: 2_000_398_934_016,
+        drive: String::new(),
+    };
+    let found = |partitions| {
+        Input::GamesDrives(GamesDrives {
+            partitions,
+            disks: vec![disk("sda"), disk("sdb")],
+        })
+    };
+    let open = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.input(known(false));
+        console.input(found(vec![partition(id, "sda")]));
+        console.input(known(true));
+        console.input(drive(DriveReport::Connected {
+            id,
+            games: vec![Game {
+                place: Place::Drive(id),
+                ..console::game(1)?
+            }],
+        }));
+        Ok(console)
+    };
+
+    let mut console = open()?;
+    console.input(Input::Import(Report::FreeSpace(vec![
+        (Place::Console, 300_000_000_000),
+        (Place::Drive(id), 1_900_000_000_000),
+    ])));
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.press(Action::Right);
+    for row in ["new games", "a drive", "a disk"] {
+        console.press(Action::Down);
+        check.home(&mut console, "SettingsView", &format!("settings, {row}"));
+    }
+    console.press(Action::Accept);
+    check.home(&mut console, "PrepareDriveDialog", "erasing a drive");
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(&mut console, "SettingsView", "settings, a disk prepared");
+    console.presses(&[Action::Up, Action::Accept]);
+    check.home(&mut console, "ChoicePage", "the page of a drive");
+    console.input(found(Vec::new()));
+    console.input(known(false));
+    check.home(&mut console, "ChoicePage", "the page of a drive away");
+    console.press(Action::Accept);
+    check.home(&mut console, "ForgetDriveDialog", "forgetting a drive");
+    console.press(Action::Back);
+    console.input(found(vec![GamesPartition {
+        at: None,
+        is_damaged: true,
+        ..partition(id, "sda")
+    }]));
+    check.home(&mut console, "ChoicePage", "the page of a damaged drive");
+    console.press(Action::Back);
+    check.home(&mut console, "SettingsView", "settings, a damaged drive");
+
+    let mut console = Console::new(1, scale)?;
+    let other = GamesDriveId::from_bytes([2; 16]);
+    console.input(found(vec![partition(other, "sda")]));
+    console.open_storage(Vec::new(), 300_000_000_000);
+    console.presses(&[Action::Right, Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "PrepareDriveDialog",
+        "erasing the drive of another console",
+    );
+
+    for (scene, report) in [
+        ("not prepared", DriveReport::NotPrepared),
+        ("ejected", DriveReport::Ejected),
+        ("not ejected", DriveReport::NotEjected(id)),
+        ("not forgotten", DriveReport::NotForgotten),
+        ("unreadable", DriveReport::Unreadable(id)),
+    ] {
+        let mut console = Console::new(1, scale)?;
+        console.input(known(false));
+        console.input(found(vec![partition(id, "sda")]));
+        console.input(drive(report));
+        check.view(
+            &mut console,
+            "NoticeLayer",
+            "NoticeLayer",
+            &format!("notice of a drive {scene}"),
+        );
+    }
+    let mut console = open()?;
+    console.input(found(Vec::new()));
+    console.input(known(false));
+    console.presses(&[Action::Right, Action::Accept]);
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "notice of a game whose drive is away",
+    );
+    Ok(())
 }
 
 /// Settings > System > System update, from a drive without any to an end.
@@ -295,7 +524,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
         console.presses(&[Action::Down, Action::Right, Action::Accept]);
-        console.presses(&[Action::Down; 4]);
+        console.presses(&[Action::Down; 5]);
         console.presses(&[Action::Right, Action::Accept]);
         console.plug(1);
         Ok(console)
@@ -386,7 +615,7 @@ fn cable() -> Input {
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Down; 4]);
     console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
@@ -1027,7 +1256,10 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let mut console = open(1)?;
     console.plug(1);
-    console.import(Report::FreeSpace(STORAGE_RESERVE + 1_234_567_890));
+    console.import(Report::FreeSpace(vec![(
+        Place::Console,
+        STORAGE_RESERVE + 1_234_567_890,
+    )]));
     console.import(scanned(Some(Arc::clone(&found))));
     check.home(&mut console, "ImportChoice", "import choosing games");
     for row in 0..found.contents.games.len() {
@@ -1038,8 +1270,14 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             &format!("import on game {row}"),
         );
     }
-    console.import(Report::FreeSpace(STORAGE_RESERVE));
+    console.import(Report::FreeSpace(vec![(Place::Console, STORAGE_RESERVE)]));
     check.home(&mut console, "ImportChoice", "import without room");
+    for _ in &found.contents.games {
+        console.press(Action::Up);
+    }
+    check.home(&mut console, "ImportChoice", "import, manage storage");
+    console.press(Action::Accept);
+    check.home(&mut console, "SettingsView", "import making room");
 
     // Every game, as the scan chose them, or one of them; then what became of them.
     let copy = |only: Option<&str>| -> Result<Console> {
@@ -1210,6 +1448,7 @@ fn installer(check: &mut Check, scale: UiScale) -> Result<()> {
         name: name.to_owned(),
         model: model.map(str::to_owned),
         size: 2_000_398_934_016,
+        drive: String::new(),
     };
     let mut console = Console::installer(scale)?;
     check.home(&mut console, "InstallerView", "installer, language");
@@ -1461,6 +1700,22 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.input(Input::ResetRefused);
     notice(&mut console, "notice of a refused factory reset");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::ChargeLimitUnchanged);
+    notice(
+        &mut console,
+        "notice of a charge limit that stays as it was",
+    );
+    for (free, scene) in [(1_400_000_000, "almost full"), (0, "full")] {
+        let mut console = Console::new(3, scale)?;
+        let free = vec![(Place::Console, free)];
+        console.input(Input::Import(Report::FreeSpace(free)));
+        notice(
+            &mut console,
+            &format!("notice of a storage that is {scene}"),
+        );
+    }
 
     let mut console = Console::new(3, scale)?;
     console.connect_display();

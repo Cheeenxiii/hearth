@@ -1,0 +1,20 @@
+[package]
+name = "hearth-remote"
+description = "Draws the picture of a game of a paired computer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+glow = "0.18"
+hearth-decoder = { path = "../hearth-decoder" }
+khronos-egl = { version = "6", features = ["static"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

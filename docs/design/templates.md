@@ -27,7 +27,7 @@ Shared by templates 1 to 4 and by T9 to T11.
 | T7 | Companion | Whole secondary output; no focus, no status bar, no hints. | Secondary outputs |
 | T8 | Text entry | Frame, the title being what is asked; the keyboard, centred, from `contentBottom` upward; over it, centred between `contentTop` and the keyboard, the message, the field and the line that says why Done is greyed. Sizes in [design-system.md](design-system.md#sizes). | Every line of text the player types |
 | T9 | Controller | Frame; a setting for the whole page, a Row in `bgRaised` as wide as `dialogWidth`, centred at `contentTop`; `space4` under it, two columns of [callouts](design-system.md#components), at `marginX` on both sides, a button of the controller each, `space1` apart and `space4` between groups; between the columns, the [drawing of the controller](design-system.md#components), as large as fits `calloutGap` from both; the description of what has focus in the left half, its last line `descriptionBottom` from the bottom. | Buttons of a game |
-| T10 | Browse | [Below](#t10-browse) | Where the player chooses among a lot without a name in mind: the home of an application, the selection of all their games, a store |
+| T10 | Browse | [Below](#t10-browse) | Where the player chooses among a lot without a name in mind: the home of an application, the selection of all their games. A store that lists only what the player owns is a T2 Grid |
 | T11 | Item | [Below](#t11-item) | One thing, what to do with it and what it holds: a film, a series, a comic, an album, a game that is not on the console yet |
 | T12 | Player | [Below](#t12-player) | What fills the screen while it is watched, read or listened to, in an application |
 

@@ -44,7 +44,8 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
+    Candidate, DriveContents, GameFiles, GamesDrive, GamesDriveId, ImportEnd, ImportReport,
+    Interruption, MAX_PROFILES, Place as GamesPlace, STORAGE_RESERVE, Save, Usage,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -56,21 +57,22 @@ use super::settings::CLOCK_ROWS;
 use super::tests::{KEYBOARD, opening_for};
 use super::*;
 use crate::clock::{City, Region, time_zones};
-use crate::drives::{Drive, DriveId};
+use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
+use crate::storage::DriveReport;
 use crate::updates::{self, Failure};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
-const MAX_STATES: usize = 500_000;
+const MAX_STATES: usize = 600_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 83] = [
+const IMPLEMENTED: [&str; 89] = [
     CONTROLLER_PAGE,
     HEADPHONES_PAGE,
     CONTROLLER_TEST,
@@ -147,6 +149,12 @@ const IMPLEMENTED: [&str; 83] = [
     ZONE_REGIONS,
     ZONE_CITIES,
     STOP_IMPORTING,
+    STORAGE_GAMES,
+    STORAGE_SAVES,
+    DELETE_SAVE,
+    GAMES_DRIVE,
+    FORGET_DRIVE,
+    ERASE_DRIVE,
     TEXT_ENTRY,
     WHO_PLAYS,
     UPDATE_NONE,
@@ -158,19 +166,15 @@ const IMPLEMENTED: [&str; 83] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 12] = [
+const GAPS: [(&str, &str); 8] = [
     (GAME_OPTIONS, "row:toggle"),
     ("Quick access", "row:Layout"),
     (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Screen arrangement"),
     (SETTINGS, "row:How to prepare a USB drive"),
-    (SETTINGS, "row:Games on the console"),
-    (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
-    (IMPORT_CHOOSE, "row:Manage storage"),
-    (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
 const BUTTON_GAPS: [(&str, &str); 15] = [
@@ -258,6 +262,14 @@ struct Plan {
     bluetooth: bool,
     /// Whether the games are of several discs.
     discs: bool,
+    /// Whether the console lacks what its games need.
+    beyond: bool,
+    /// Whether there are saves: of the first game, and of one that is not on
+    /// the console.
+    saves: bool,
+    /// Whether the last game is on a drive for games, which comes and goes, with
+    /// another drive to prepare.
+    games_drive: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -283,6 +295,9 @@ const INSTALLER: Plan = Plan {
     network_time: false,
     bluetooth: false,
     discs: false,
+    beyond: false,
+    saves: false,
+    games_drive: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -291,7 +306,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 44] = [
+const PLANS: [Plan; 48] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -324,6 +339,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -365,6 +383,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -396,6 +417,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -428,6 +452,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // The power key held opens it where a press asks for sleep.
     Plan {
@@ -460,6 +487,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -495,6 +525,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -523,6 +556,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -560,6 +596,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -592,6 +631,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -627,6 +669,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -659,6 +704,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -709,6 +757,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // Over an update online, beside those of the drives.
     Plan {
@@ -750,6 +801,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -792,6 +846,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -842,6 +899,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -867,6 +927,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -891,6 +954,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -916,6 +982,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -951,6 +1020,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 0,
@@ -979,6 +1051,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -1008,6 +1083,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -1037,6 +1115,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -1063,6 +1144,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -1087,6 +1171,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -1120,6 +1207,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -1151,6 +1241,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -1179,6 +1272,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -1207,6 +1303,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     Plan {
         games: 1,
@@ -1235,6 +1334,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -1260,6 +1362,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1295,6 +1400,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
     },
     // The discs of the game in front.
     Plan {
@@ -1322,8 +1430,46 @@ const PLANS: [Plan; 44] = [
         players: false,
         networks: false,
         network_time: false,
+        games_drive: false,
         bluetooth: false,
         discs: true,
+        beyond: false,
+        saves: false,
+    },
+    // On a console that lacks what its games need.
+    Plan {
+        games: ROW_SLOTS + 1,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &LIBRARY,
+                node: HOME_LIBRARY,
+                game_open: false,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: true,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        bluetooth: false,
+        discs: false,
+        beyond: true,
+        network_time: false,
+        saves: false,
+        games_drive: false,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
@@ -1353,6 +1499,9 @@ const PLANS: [Plan; 44] = [
         networks: true,
         network_time: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         bluetooth: false,
     },
     // Over the controllers and the headphones, some paired and others to pair,
@@ -1390,6 +1539,9 @@ const PLANS: [Plan; 44] = [
         networks: false,
         network_time: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         bluetooth: true,
     },
     // Over the controllers of two players, with a game open and without one.
@@ -1426,6 +1578,9 @@ const PLANS: [Plan; 44] = [
         networks: false,
         network_time: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         bluetooth: false,
     },
     // Over a game that the second of two players leaves and joins again.
@@ -1456,6 +1611,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        games_drive: false,
+        beyond: false,
+        saves: false,
     },
     // Over the clock, which the network's time sets.
     Plan {
@@ -1485,6 +1643,9 @@ const PLANS: [Plan; 44] = [
         network_time: true,
         bluetooth: false,
         discs: false,
+        games_drive: false,
+        beyond: false,
+        saves: false,
     },
     Plan {
         games: 0,
@@ -1513,6 +1674,9 @@ const PLANS: [Plan; 44] = [
         network_time: true,
         bluetooth: false,
         discs: false,
+        games_drive: false,
+        beyond: false,
+        saves: false,
     },
     // Over airplane mode, with both radios.
     Plan {
@@ -1542,6 +1706,122 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: true,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
+    },
+    // Over what fills the storage, with a game open and without one.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &SETTINGS_STORAGE,
+                node: SETTINGS,
+                game_open: false,
+            },
+            Start {
+                path: &SETTINGS_STORAGE_SUSPENDED,
+                node: SETTINGS,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: false,
+        bluetooth: false,
+        discs: false,
+        saves: true,
+        beyond: false,
+        games_drive: false,
+    },
+    // Drives for games, one of which comes and goes with a game open or without,
+    // from its row in Settings, then from the tile of its game.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &SETTINGS_STORAGE,
+                node: SETTINGS,
+                game_open: false,
+            },
+            Start {
+                path: &SETTINGS_STORAGE_SUSPENDED,
+                node: SETTINGS,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: false,
+        beyond: false,
+        bluetooth: false,
+        discs: false,
+        saves: false,
+        games_drive: true,
+    },
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED_BY_ONE,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: true,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: false,
+        beyond: false,
+        bluetooth: false,
+        discs: false,
+        saves: false,
+        games_drive: true,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
@@ -1582,6 +1862,9 @@ const PLANS: [Plan; 44] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        beyond: false,
+        saves: false,
+        games_drive: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
         players: false,
@@ -1670,9 +1953,10 @@ const SETTINGS_OPEN: [Symbol; 3] = [
     Symbol::A,
 ];
 /// Its rows of Language and region.
-const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 5] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1680,9 +1964,10 @@ const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     ],
 );
 /// The page of the clock, on a console with a network.
-const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 9] = then(
+const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 10] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1724,6 +2009,18 @@ const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
         Symbol::A,
     ],
 );
+/// Its rows of Storage, on a console without a network.
+const SETTINGS_STORAGE: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+const SETTINGS_STORAGE_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_STORAGE.len()] =
+    then(SUSPENDED, SETTINGS_STORAGE);
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
 /// Import, opened from the page "Add".
@@ -1732,18 +2029,20 @@ const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symb
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
 const IMPORT_SUSPENDED: [Symbol; SUSPENDED.len() + IMPORT_COPIES.len()] =
     then(SUSPENDED, IMPORT_COPIES);
-const COPY: [Symbol; 6] = [
+const COPY: [Symbol; 7] = [
     Symbol::Plug,
     Symbol::Scanned(Scanned::Games),
+    Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Down),
     Symbol::A,
     Symbol::Move(Direction::Up),
     Symbol::A,
 ];
 /// The stage of the update, which waits for a drive.
-const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
+const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 7] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1758,9 +2057,10 @@ const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 /// The stage of the update on a console with a port for a cable, which has one
 /// more section.
-const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 7] = then(
+const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 8] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1872,6 +2172,17 @@ const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
 const REMOVE_GAME: &str = "Remove game";
+const STORAGE_GAMES: &str = "Storage games";
+const STORAGE_SAVES: &str = "Storage saves";
+const DELETE_SAVE: &str = "Delete save";
+/// The drive for games that the console knows, its disk, and the one that a disk
+/// becomes.
+const KNOWN_DRIVE: GamesDriveId = GamesDriveId::from_bytes([1; 16]);
+const DRIVE_DISK: &str = "sda";
+const PREPARED_DRIVE: GamesDriveId = GamesDriveId::from_bytes([2; 16]);
+const GAMES_DRIVE: &str = "Games drive";
+const FORGET_DRIVE: &str = "Forget drive";
+const ERASE_DRIVE: &str = "Erase drive";
 const GAME_BUTTONS: &str = "Game buttons";
 const CHOOSE_BUTTON: &str = "Choose a button";
 const IDLE: &str = "Idle";
@@ -1893,6 +2204,17 @@ const OPENED_BY_SECOND_PLAYER: [&str; 3] = [CONTROLLER_TEST, CONTROLLER_PAGE, PL
 const OPENED_BY_PLAYERS: [&str; 1] = [PLAYER_ORDER];
 /// What the Library tile opens.
 const OPENED_BY_LIBRARY_TILE: [&str; 1] = [HOME_LIBRARY];
+/// What the rows of Storage open.
+const OPENED_BY_GAMES: [&str; 1] = [STORAGE_GAMES];
+const OPENED_BY_SAVES: [&str; 1] = [STORAGE_SAVES];
+/// The dialogs about what a drive for games holds, or what it is.
+const ABOUT_DRIVES: [&str; 5] = [
+    REMOVE_GAME,
+    CONFIRM_SWITCH,
+    WHO_PLAYS,
+    FORGET_DRIVE,
+    ERASE_DRIVE,
+];
 /// What the rows of the devices, and of the networks, open.
 const OPENED_BY_DEVICES: [&str; 3] = [CONTROLLER_PAGE, HEADPHONES_PAGE, PAIRING];
 const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
@@ -2326,6 +2648,7 @@ impl Element {
                     Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
                     Section::Network => "Network",
+                    Section::Storage => "Storage",
                     Section::Region => "Language and region",
                     Section::System => "System",
                 },
@@ -2374,6 +2697,21 @@ impl Element {
                     ..Self::listed("controller", controller.map(|it| it.id), false)
                 };
             }
+            SettingsRow::GamesDrive(index) => {
+                let id = shell.games_drives().get(index).map(|drive| drive.id);
+                return Self {
+                    inner: true,
+                    ..Self::listed("games-drive", id, false)
+                };
+            }
+            SettingsRow::Disk(index) => {
+                let disks = shell.preparable_disks();
+                let name = disks.get(index).map(|disk| &disk.name);
+                return Self {
+                    inner: true,
+                    ..Self::listed("disk", name, false)
+                };
+            }
             SettingsRow::Device(index) => return Self::paired(shell.paired_devices().nth(index)),
             SettingsRow::Headphones(index) => {
                 return Self::paired(shell.paired_headphones().nth(index));
@@ -2391,7 +2729,12 @@ impl Element {
                 | RowKind::OtherNetwork
                 | RowKind::Device
                 | RowKind::PlayerOrder
-                | RowKind::Pairing => None,
+                | RowKind::Pairing
+                | RowKind::StorageGames
+                | RowKind::KeptSaves
+                | RowKind::GamesDrive
+                | RowKind::Disk
+                | RowKind::ReadOnly => None,
             },
             inner: true,
             ..Self::named(
@@ -2421,12 +2764,21 @@ impl Element {
                     SettingsRow::Wifi => "Wi-Fi",
                     SettingsRow::Network(_) => "network",
                     SettingsRow::OtherNetwork => "Other network",
+                    SettingsRow::GamesOnConsole => "Games on the console",
+                    SettingsRow::Saves => "Saves",
+                    SettingsRow::KeptSaves => "Saves without a game",
+                    SettingsRow::SystemData => "System and other data",
+                    SettingsRow::FreeSpace => "Free space",
+                    SettingsRow::NewGamesPlace => "New games go to",
+                    SettingsRow::GamesDrive(_) => "games-drive",
+                    SettingsRow::Disk(_) => "disk",
                     SettingsRow::Language => "Language",
                     SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
+                    SettingsRow::ChargeLimit => "Charge limit",
                     SettingsRow::SystemUpdate => "System update",
                     SettingsRow::LookForUpdates => "Look for updates",
                     SettingsRow::About => "About",
@@ -2475,6 +2827,9 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::RemoveGame { .. } => (REMOVE_GAME, "Remove"),
+            Confirm::DeleteSave => (DELETE_SAVE, "Delete"),
+            Confirm::ForgetDrive { .. } => (FORGET_DRIVE, "Forget"),
+            Confirm::PrepareDrive => (ERASE_DRIVE, "Erase"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
@@ -2608,7 +2963,7 @@ fn view(shell: &Shell) -> View {
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Add => add_view(shell),
-        Screen::Import { dialog: None } => import_view(shell.import()),
+        Screen::Import { dialog: None } => import_view(shell),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
             let (_, elements, focus) = home_elements(shell);
@@ -2848,6 +3203,38 @@ fn settings_view(shell: &Shell) -> View {
                 focus: None,
             };
         }
+        Place::StorageGames(focused) => {
+            let row = |game| Element::listed("game", game, false);
+            return View {
+                node: STORAGE_GAMES,
+                elements: shell.storage_games().into_iter().map(row).collect(),
+                focus: Some(row(focused)),
+            };
+        }
+        Place::KeptSaves(focused) => {
+            let elements: Vec<_> = shell
+                .kept_saves()
+                .iter()
+                .map(|save| Element::listed("save", (save.profile, save.game), false))
+                .collect();
+            return View {
+                node: STORAGE_SAVES,
+                focus: elements.get(focused).cloned(),
+                elements,
+            };
+        }
+        Place::GamesDrive { id, focus } => {
+            let row = |focus: &DriveFocus| match (focus, shell.drive_action(id)) {
+                (DriveFocus::Game(game), _) => Element::listed("game", game, false),
+                (DriveFocus::Action, Some(DriveAction::Eject)) => Element::named("row", "Eject"),
+                (DriveFocus::Action, _) => Element::named("row", "Forget this drive"),
+            };
+            return View {
+                node: GAMES_DRIVE,
+                elements: shell.drive_page(id).iter().map(row).collect(),
+                focus: Some(row(&focus)),
+            };
+        }
         Place::Pairing => {
             let elements: Vec<_> = shell
                 .found_devices()
@@ -2891,7 +3278,7 @@ fn settings_view(shell: &Shell) -> View {
     let sections = Section::shown(shell.conditions());
     let rows = sections
         .iter()
-        .flat_map(|section| section.rows(shell.conditions()));
+        .flat_map(|section| section.focusable_rows(shell.conditions()));
     View {
         node: SETTINGS,
         elements: sections
@@ -3159,7 +3546,10 @@ fn add_view(shell: &Shell) -> View {
     }
 }
 
-fn import_view(import: &Import) -> View {
+fn import_view(shell: &Shell) -> View {
+    let import = shell.import();
+    let manages = shell.import_manages_storage();
+    let manage_storage = || manages.then(|| Element::named("row", "Manage storage"));
     let help = || vec![Element::named("button", "How to prepare the drive")];
     let (node, elements) = match import.step() {
         None | Some(ImportStep::NoDrive) => ("Import: No drive", help()),
@@ -3181,7 +3571,8 @@ fn import_view(import: &Import) -> View {
                 .take(games)
                 .map(|game| Element::listed("toggle", game, false));
             let button = Element::named("button", "Import <k> games");
-            (IMPORT_CHOOSE, std::iter::once(button).chain(rows).collect())
+            let elements = std::iter::once(button).chain(manage_storage()).chain(rows);
+            (IMPORT_CHOOSE, elements.collect())
         }
         Some(ImportStep::Copy) => (
             IMPORT_COPY,
@@ -3192,14 +3583,26 @@ fn import_view(import: &Import) -> View {
             (IMPORT_DRIVE_REMOVED, vec![Element::named("button", "OK")])
         }
         Some(ImportStep::StorageFull) => {
-            (IMPORT_STORAGE_FULL, vec![Element::named("button", "OK")])
+            let ok = Element::named("button", "OK");
+            (
+                IMPORT_STORAGE_FULL,
+                manage_storage().into_iter().chain([ok]).collect(),
+            )
         }
         Some(ImportStep::Help) => (IMPORT_HELP, Vec::new()),
     };
-    let focus = import
-        .focused_drive()
-        .or(import.focused_game().map(|game| game + 1))
-        .unwrap_or(0);
+    let game = import.focused_game();
+    let focus = if import.storage_focused() {
+        elements
+            .iter()
+            .position(|element| element.id == "row:Manage storage")
+    } else if import.step() == Some(ImportStep::StorageFull) {
+        elements.len().checked_sub(1)
+    } else {
+        let game = game.map(|game| game + 1 + usize::from(manages));
+        import.focused_drive().or(game)
+    }
+    .unwrap_or(0);
     View {
         node,
         focus: elements.get(focus).cloned(),
@@ -3324,6 +3727,24 @@ struct Outcome {
     behind_home: bool,
 }
 
+/// What the conditions about the drives for games say.
+#[derive(Debug, Clone, Copy)]
+struct GamesDriveConditions {
+    /// Whether the console's own storage holds no game.
+    own_storage_empty: bool,
+    known: bool,
+    /// Whether the drive of the page is.
+    connected: bool,
+    /// Whether it holds games.
+    used: bool,
+    /// Whether the games of Import go to one.
+    import_to_drive: bool,
+    /// Whether the drive of the game is not connected.
+    away: bool,
+    /// Whether one can be prepared.
+    disk: bool,
+}
+
 /// What the graph allows after an input, from the stack `stack`.
 #[derive(Clone, Copy)]
 struct Expect<'a> {
@@ -3340,10 +3761,16 @@ struct Expect<'a> {
     closing: bool,
     /// Whether the buttons of `game` can be moved.
     buttons_placed: bool,
+    runs: bool,
     /// Whether `game` has a layout of the buttons of its own.
     values_changed: bool,
     /// The games of the library.
     games: usize,
+    /// Whether there are saves of games that are not on the console.
+    orphan_saves: bool,
+    games_drives: GamesDriveConditions,
+    /// Whether the section of Settings shown has a row that takes the focus.
+    focusable_section: bool,
     /// Whether the open game has several discs.
     discs: bool,
     /// Whether an external display is connected beside the console's panel.
@@ -3367,6 +3794,8 @@ struct Expect<'a> {
     read_drive: bool,
     /// Whether the update offered comes from the network.
     read_network: bool,
+    /// Whether the drive that Import reads, or copied from, is still there.
+    read_drive_mounted: bool,
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
@@ -3532,9 +3961,17 @@ impl Expect<'_> {
             "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
             "read-network" => self.read_network,
+            "read-drive-mounted" => self.read_drive_mounted,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
-            "no-games" => self.games == 0,
+            "orphan-saves" => self.orphan_saves,
+            "own-storage-empty" => self.games_drives.own_storage_empty,
+            "games-drive-known" => self.games_drives.known,
+            "games-drive-connected" => self.games_drives.connected,
+            "games-go-to-drive" => self.games_drives.import_to_drive,
+            "games-drive-used" => self.games_drives.used,
+            "game-drive-away" => self.games_drives.away,
+            "disk-to-prepare" => self.games_drives.disk,
             "request-pending" => self.pending,
             "sleep-available" => self.can_sleep && self.phase() == SHELL_PHASE,
             "backlight" => self.panel,
@@ -3546,6 +3983,7 @@ impl Expect<'_> {
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
             "buttons-placed" => self.buttons_placed,
+            "game-runs" => self.runs,
             "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
@@ -3574,9 +4012,7 @@ impl Expect<'_> {
             "network-secured" => self.networks.secured,
             "network-connected" => self.networks.connected,
             "network-name-missing" => self.networks.name_missing,
-            // Nothing else asks for text yet.
-            // Settings shows no section without one.
-            "section-has-focusable-row" => true,
+            "section-has-focusable-row" => self.focusable_section,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -3584,10 +4020,11 @@ impl Expect<'_> {
     /// Whether `view`, the node on top, shows the elements the graph names:
     /// each named element of its actions while one of them holds, and no
     /// other, unless A acts on the whole node. A pending request holds the
-    /// choices, which still show.
+    /// choices, and a section may have nothing to choose: they still show.
     fn check_elements(&self, view: &View) -> Result<(), String> {
         let shown = Expect {
             pending: false,
+            focusable_section: true,
             ..*self
         };
         let node = self.graph.node(view.node)?;
@@ -4225,6 +4662,8 @@ struct World {
     drives: Option<Vec<WalkedDrive>>,
     /// The drive an import copies from.
     copying: Option<DriveId>,
+    /// Whether a game was removed since Import asked for room.
+    room_made: bool,
     /// Whether the walk presses ≡.
     options: bool,
     /// Whether the battery is critical; none on a console whose battery the
@@ -4263,6 +4702,26 @@ struct World {
     finding: Option<Ssid>,
     /// What BlueZ tells, on a console with an adapter for it.
     bluetooth: Option<Radio>,
+    saves: Vec<(ProfileId, GameId)>,
+    /// On a console with a drive for games.
+    places: Option<Places>,
+}
+
+/// The drives for games of the walk, and those that could be.
+#[derive(Debug, Clone, Hash)]
+struct Places {
+    /// Those that the library knows, and whether it reaches their games.
+    known: Vec<(GamesDriveId, bool)>,
+    found: Vec<WalkedPartition>,
+    /// By their names.
+    disks: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, Hash)]
+struct WalkedPartition {
+    id: GamesDriveId,
+    disk: &'static str,
+    mounted: bool,
 }
 
 /// The Bluetooth of the walk.
@@ -4520,6 +4979,8 @@ enum Symbol {
     RadioSwitch,
     /// The network's time arrives, or no longer does.
     NetworkTime,
+    /// The drive for games goes, or comes back.
+    GamesDrive,
     /// The battery becomes critical, or the charger is connected.
     Battery,
 }
@@ -4543,7 +5004,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 60] = [
+const SYMBOLS: [Symbol; 61] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4603,6 +5064,7 @@ const SYMBOLS: [Symbol; 60] = [
     Symbol::JoinFailed,
     Symbol::RadioSwitch,
     Symbol::NetworkTime,
+    Symbol::GamesDrive,
     Symbol::Battery,
 ];
 
@@ -4682,6 +5144,13 @@ impl State {
         world
     }
 
+    /// What the scan of the drive that Import shows gave, once it has ended.
+    fn scanned(&self) -> Option<Scanned> {
+        let read = self.shell.import().drive()?.id;
+        let mut drives = self.world.drives.iter().flatten();
+        drives.find(|drive| drive.id == read)?.scanned
+    }
+
     fn place(&self, drive: DriveId) -> Option<DriveId> {
         let places = (0..).map(DriveId).zip(self.world.drives.iter().flatten());
         places
@@ -4741,6 +5210,8 @@ impl State {
             volume: _,
             brightness: _,
             battery,
+            // Leads nowhere.
+            charge_limit: _,
             indicator: _,
             language,
             session,
@@ -4757,6 +5228,8 @@ impl State {
             saves: _,
             controllers,
             no_controller,
+            // The walks have no touch screen.
+            touch: _,
             displays,
             held,
             held_level_key: _,
@@ -4782,9 +5255,15 @@ impl State {
             new_order,
             controller_batteries: _,
             pressed_by: _,
+            // The library has no app.
+            input_idle: _,
+            app_plays: _,
             network_time,
             // Follows from the networks.
             time_connections: _,
+            storage,
+            // The world keeps what they are.
+            drives: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);
@@ -4892,6 +5371,8 @@ impl State {
             (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
+        // Known once the section was shown.
+        storage.kept_saves().len().hash(&mut hasher);
         asked_text
             .as_ref()
             .map(|asked| asked.subject)
@@ -4940,7 +5421,12 @@ impl State {
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
         (import.step(), read).hash(&mut hasher);
-        (import.focused_drive(), import.focused_game()).hash(&mut hasher);
+        (
+            import.focused_drive(),
+            import.storage_focused(),
+            import.focused_game(),
+        )
+            .hash(&mut hasher);
         for game in 0..self.found.contents.games.len() {
             import.is_included(game).hash(&mut hasher);
         }
@@ -4957,9 +5443,26 @@ impl State {
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
         let import = self.shell.import();
-        let game = match self.shell.options() {
-            Some(options) => Some(options.game),
-            None => self.shell.focused_game(),
+        let to_drive = match self.shell.import_place() {
+            GamesPlace::Drive(id) => Some(id),
+            GamesPlace::Console => None,
+        };
+        let drive = match self.shell.settings_screen().place() {
+            _ if self.shell.import_open() => to_drive,
+            Place::GamesDrive { id, .. } => Some(id),
+            _ => None,
+        };
+        let game = match (self.shell.options(), self.shell.settings_screen().place()) {
+            (Some(options), _) => Some(options.game),
+            (
+                None,
+                Place::StorageGames(game)
+                | Place::GamesDrive {
+                    focus: DriveFocus::Game(game),
+                    ..
+                },
+            ) if self.shell.settings_open() => Some(game),
+            _ => self.shell.focused_game(),
         };
         Expect {
             graph,
@@ -4973,10 +5476,22 @@ impl State {
                 .unit
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && game.is_none_or(|game| game == unit.game)),
+            runs: game.is_none_or(|game| self.shell.runs(game)),
             buttons_placed: game.is_some_and(|game| self.shell.library.buttons(game).is_some()),
             values_changed: game
                 .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
+            orphan_saves: !self.shell.kept_saves().is_empty(),
+            games_drives: GamesDriveConditions {
+                own_storage_empty: self.shell.storage_games().is_empty(),
+                known: !self.shell.games_drives().is_empty(),
+                connected: drive.is_some_and(|id| self.shell.drive_connected(id)),
+                used: drive.is_some_and(|id| !self.shell.games_on_drive(id).is_empty()),
+                import_to_drive: to_drive.is_some(),
+                away: game.is_some_and(|game| self.shell.missing_drive(game).is_some()),
+                disk: !self.shell.preparable_disks().is_empty(),
+            },
+            focusable_section: self.shell.settings_row().is_some(),
             discs: self.world.discs,
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -4987,6 +5502,9 @@ impl State {
             presser: CONTROLLERS[0],
             alone: self.shell.awaits_controller(),
             drives: self.world.drives.as_ref().map_or(0, Vec::len),
+            read_drive_mounted: self
+                .read_drive()
+                .is_some_and(|drive| self.place(drive).is_some()),
             read_drive: self
                 .first_drive()
                 .is_some_and(|drive| Some(drive) == self.read_drive()),
@@ -5016,7 +5534,7 @@ impl State {
                 self.shell.system_update().progress(),
                 Progress::Stopped { .. }
             ),
-            selection: (import.selection().0, import.selection_fits()),
+            selection: (import.selection().0, self.shell.selection_fits()),
             profiles: self.shell.profiles().listed().count(),
             profile_in_game: self.world.unit.is_some()
                 && self
@@ -5054,6 +5572,22 @@ impl State {
                 connected: self.shell.focused_controller().is_some(),
                 paired: self.shell.focused_device().is_some(),
             },
+        }
+    }
+
+    fn usage(&self) -> Usage {
+        let save = |&(profile, game): &(ProfileId, GameId)| Save {
+            profile,
+            game,
+            title: None,
+            installed: self.shell.library.position(&game).is_some(),
+            size: 1,
+            written: SystemTime::UNIX_EPOCH,
+        };
+        Usage {
+            saves: self.world.saves.iter().map(save).collect(),
+            free: STORAGE_RESERVE,
+            total: 2 * STORAGE_RESERVE,
         }
     }
 
@@ -5136,6 +5670,9 @@ impl State {
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,
+            Some(SettingsRow::ChargeLimit) => {
+                self.shell.charge_limit().is_some_and(|limit| limit.is_on)
+            }
             Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             Some(SettingsRow::AirplaneMode) => self.shell.airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.shell.bluetooth_wanted(),
@@ -5162,11 +5699,16 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::LimitCharge(on) = effect {
+                self.handle(Input::ChargeLimit(Some(charge_limit(*on))));
             } else if let Effect::RemoveGame(game) = effect {
+                self.world.room_made |= self.shell.import().step().is_some();
                 self.handle(Input::Import(Report::Removed {
                     id: *game,
                     kept: None,
                 }));
+            } else if let Effect::Storage(command) = effect {
+                self.storage_command(command.clone());
             } else if let Effect::ChangeDisc(place) = effect {
                 self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
@@ -5511,6 +6053,159 @@ impl State {
         });
         let drives = drives.collect();
         self.handle(Input::Drives(drives));
+    }
+
+    /// The library and udisks2 do what `command` asks, and report it.
+    fn storage_command(&mut self, command: StorageCommand) {
+        if let StorageCommand::DeleteSave { profile, game } = &command {
+            self.world.saves.retain(|save| *save != (*profile, *game));
+        }
+        let Some(places) = &mut self.world.places else {
+            return self.report_usage();
+        };
+        let reached = |places: &mut Places, id, reached| {
+            let mut known = places.known.iter_mut();
+            if let Some(drive) = known.find(|drive| drive.0 == id) {
+                drive.1 = reached;
+            }
+        };
+        let report = match command {
+            StorageCommand::Measure | StorageCommand::DeleteSave { .. } => {
+                return self.report_usage();
+            }
+            StorageCommand::Prepare(Disk { name, .. }) => {
+                let disk = places.disks.iter().copied().find(|disk| *disk == name);
+                let prepared = disk.map(|disk| WalkedPartition {
+                    id: PREPARED_DRIVE,
+                    disk,
+                    mounted: true,
+                });
+                places.found.retain(|partition| partition.disk != name);
+                places.found.extend(prepared);
+                self.report_places();
+                Some(DriveReport::Prepared)
+            }
+            StorageCommand::Add { id, .. } => {
+                places.known.push((id, false));
+                None
+            }
+            StorageCommand::Connect { id, .. } => {
+                reached(places, id, true);
+                let games = (0..self.shell.library.len())
+                    .filter_map(|game| self.shell.library.get(game))
+                    .filter(|game| game.place == GamesPlace::Drive(id))
+                    .map(|game| hearth_library::Game {
+                        files: Some(GameFiles {
+                            content: PathBuf::new(),
+                            content_dir: None,
+                        }),
+                        ..game.clone()
+                    })
+                    .collect();
+                Some(DriveReport::Connected { id, games })
+            }
+            StorageCommand::Disconnect(id) => {
+                reached(places, id, false);
+                None
+            }
+            StorageCommand::Eject { id, .. } => {
+                reached(places, id, false);
+                for partition in &mut places.found {
+                    partition.mounted &= partition.id != id;
+                }
+                self.report_places();
+                Some(DriveReport::Ejected)
+            }
+            StorageCommand::Forget(id) => {
+                places.known.retain(|drive| drive.0 != id);
+                None
+            }
+        };
+        self.report_known();
+        if let Some(report) = report {
+            self.handle(Input::Storage(StorageReport::Drive(report)));
+        }
+    }
+
+    fn report_usage(&mut self) {
+        let usage = self.usage();
+        self.handle(Input::Storage(StorageReport::Measured(Some(usage))));
+    }
+
+    /// The library tells which drives for games it knows.
+    fn report_known(&mut self) {
+        let known = self.world.places.iter().flat_map(|places| &places.known);
+        let known = known.map(|&(id, connected)| GamesDrive {
+            id,
+            model: String::new(),
+            size: 0,
+            connected,
+        });
+        let known = DriveReport::Known(known.collect());
+        self.handle(Input::Storage(StorageReport::Drive(known)));
+    }
+
+    /// udisks2 tells which it finds.
+    fn report_places(&mut self) {
+        let Some(places) = &self.world.places else {
+            return;
+        };
+        let partition = |partition: &WalkedPartition| GamesPartition {
+            id: partition.id,
+            at: partition.mounted.then(PathBuf::new),
+            is_damaged: false,
+            disk: partition.disk.into(),
+            is_removable: true,
+        };
+        let disk = |name: &&str| Disk {
+            name: (*name).into(),
+            model: None,
+            size: 0,
+            drive: (*name).into(),
+        };
+        let found = GamesDrives {
+            partitions: places.found.iter().map(partition).collect(),
+            disks: places.disks.iter().map(disk).collect(),
+        };
+        self.handle(Input::GamesDrives(found));
+    }
+
+    /// The drive for games goes or comes back.
+    fn games_drive(&mut self) -> Option<Happening> {
+        let failed = self.game_end("game-failed");
+        let places = self.world.places.as_mut()?;
+        let gone = places.disks.contains(&DRIVE_DISK);
+        if gone {
+            places.disks.retain(|disk| *disk != DRIVE_DISK);
+            places
+                .found
+                .retain(|partition| partition.disk != DRIVE_DISK);
+        } else {
+            places.disks.insert(0, DRIVE_DISK);
+            places.found.push(WalkedPartition {
+                id: KNOWN_DRIVE,
+                disk: DRIVE_DISK,
+                mounted: true,
+            });
+        }
+        let connected = places.known.contains(&(KNOWN_DRIVE, true));
+        let on_drive = |game| {
+            let game = self.shell.library.get(game);
+            game.is_some_and(|game| game.place == GamesPlace::Drive(KNOWN_DRIVE))
+        };
+        let mut happening = Happening::Unseen;
+        if let Some(unit) = &mut self.world.unit
+            && gone
+            && connected
+            && on_drive(unit.game)
+        {
+            if !unit.closing() {
+                happening = failed;
+            }
+            unit.failed |= !unit.stop_requested;
+        }
+        self.report_places();
+        Some(happening)
     }
 
     /// The first scan under way ends as `scanned`.
@@ -5920,7 +6615,8 @@ impl State {
                 return Some(Happening::Unseen);
             }
             // What the drives do while no screen shows is not walked.
-            Symbol::Plug
+            Symbol::GamesDrive
+            | Symbol::Plug
             | Symbol::Unplug
             | Symbol::Scanned(_)
             | Symbol::CopyDone
@@ -6175,6 +6871,7 @@ impl State {
                 }
                 return Some(Happening::Event(&["wake"]));
             }
+            Symbol::GamesDrive => return self.games_drive(),
             Symbol::Battery => {
                 let critical = !self.world.battery_critical?;
                 self.world.battery_critical = Some(critical);
@@ -6257,6 +6954,20 @@ impl State {
         let exited = self.game_end("game-exited");
         let current = self.world.unit.as_mut()?;
         let unit = current.clone();
+        // The game that starts once this one has ended fails if its drive went meanwhile.
+        let next_away = matches!(
+            self.shell.session.as_ref().and_then(|session| session.stopping),
+            Some(AfterStop::Start { game, .. }) if self.shell.missing_drive(game).is_some()
+        );
+        let ended = |happening| {
+            if !unit.closing() {
+                happening
+            } else if next_away {
+                Happening::Event(&["game-failed"])
+            } else {
+                Happening::Unseen
+            }
+        };
         let unless_closing = |happening| {
             if unit.closing() {
                 Happening::Unseen
@@ -6288,7 +6999,7 @@ impl State {
                 Some(unless_closing(failed))
             }
             Symbol::Exited if unit.started => {
-                let happening = unless_closing(exited);
+                let happening = ended(exited);
                 self.unit_ended(unit, Input::GameExited(Exit::Normal));
                 Some(happening)
             }
@@ -6306,7 +7017,7 @@ impl State {
                 Some(happening)
             }
             Symbol::Lost if unit.started => {
-                let happening = unless_closing(failed);
+                let happening = ended(failed);
                 self.unit_ended(unit, Input::GameLost);
                 Some(happening)
             }
@@ -6329,6 +7040,11 @@ impl State {
             _ => None,
         }
     }
+}
+
+fn charge_limit(is_on: bool) -> ChargeLimit {
+    let percent = Some(80);
+    ChargeLimit { is_on, percent }
 }
 
 /// The console's battery, critical or on its charger.
@@ -6552,10 +7268,29 @@ fn walk(
         settings.preferences.screen_off,
         settings.preferences.sleep_after_on_tv,
     ) = plan.timers;
-    let library = if plan.options {
+    let mut library = if plan.options {
         library_with_buttons(plan.games).map_err(|error| error.to_string())?
     } else {
         library(plan.games).map_err(|error| error.to_string())?
+    };
+    let places = if plan.games_drive {
+        let last = library.get(plan.games - 1).cloned().ok_or("no game")?;
+        library.update(&hearth_library::Game {
+            place: GamesPlace::Drive(KNOWN_DRIVE),
+            files: None,
+            ..last
+        });
+        Some(Places {
+            known: vec![(KNOWN_DRIVE, false)],
+            found: vec![WalkedPartition {
+                id: KNOWN_DRIVE,
+                disk: DRIVE_DISK,
+                mounted: true,
+            }],
+            disks: vec![DRIVE_DISK, "sdb"],
+        })
+    } else {
+        None
     };
     let (mut shell, booted) = boot(
         graph,
@@ -6575,16 +7310,20 @@ fn walk(
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
     shell.handle(0, Input::Volume(Some(VOLUME)));
     shell.handle(0, Input::TimeZone(TIME_ZONE.into()));
+    if plan.beyond {
+        shell.handle(0, Input::Beyond(vec![SystemId::Gba]));
+    }
     if plan.displays {
         shell.handle(0, Input::Brightness(Some(BRIGHTNESS)));
         shell.handle(0, Input::Display(DisplayEvent::LidClosed(false)));
         shell.handle(0, Input::Display(DisplayEvent::Connected(PANEL.display())));
         shell.handle(0, Input::Display(PANEL.enabled_alone()));
     }
-    // All the games of the drive do not fit, one less do.
+    // All the new games of the drive do not fit, one less do.
     let games = found.contents.games.iter();
-    let needed: u64 = games.map(Candidate::size).sum();
-    let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
+    let new_games = games.filter(|game| !game.already_on_console());
+    let needed: u64 = new_games.map(Candidate::size).sum();
+    let free = Report::FreeSpace(vec![(GamesPlace::Console, STORAGE_RESERVE + needed - 1)]);
     shell.handle(0, Input::Import(free));
     if plan.first_boot.is_some() {
         for id in CONTROLLERS {
@@ -6599,6 +7338,7 @@ fn walk(
             name: format!("nvme{index}n1"),
             model: None,
             size: 512_000_000_000,
+            drive: String::new(),
         };
         shell.handle(0, Input::Disks((0..disks).map(disk).collect()));
     }
@@ -6619,6 +7359,22 @@ fn walk(
         wifi: state.wifi.filter(|_| !plan.updates),
         ..state
     });
+    let saves = if plan.saves {
+        let first = shell.library.rows().first();
+        let installed = first.and_then(|&game| shell.library.get(game));
+        let games = [
+            Some(GameId::from_digest([0xff; 32])),
+            installed.map(|game| game.id),
+        ];
+        let current = profile(0).id;
+        games
+            .into_iter()
+            .flatten()
+            .map(|game| (current, game))
+            .collect()
+    } else {
+        Vec::new()
+    };
     if let Some(state) = &network {
         shell.handle(
             0,
@@ -6637,6 +7393,7 @@ fn walk(
     }
     if plan.bluetooth {
         shell.handle(0, Input::Battery(Some(battery(false))));
+        shell.handle(0, Input::ChargeLimit(Some(charge_limit(false))));
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
         let paired = [paired_gamepad(), paired_headphones()].map(|device| bluetooth::Device {
             trusted: true,
@@ -6648,7 +7405,7 @@ fn walk(
     let now = shell.accept_from_ms.unwrap_or_default() + GRACE_MS;
     shell.handle(now, Input::Tick);
     let first = view(&shell);
-    let origin = State {
+    let mut origin = State {
         stack: vec![Entry {
             focus: Focused::of(&first),
             ..Entry::new(first.node)
@@ -6679,6 +7436,8 @@ fn walk(
                 paired: BTreeSet::from([paired_gamepad().id, paired_headphones().id]),
                 pairing: None,
             }),
+            saves,
+            places,
             ..World::default()
         },
         behind_home: false,
@@ -6691,6 +7450,10 @@ fn walk(
             .collect(),
         profile_change: None,
     };
+    if plan.games_drive {
+        origin.report_known();
+        origin.report_places();
+    }
     let mut result = Walk {
         states: 0,
         nodes: HashSet::from([BOOT, first.node]),
@@ -6809,6 +7572,27 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
     Ok(())
 }
 
+/// Whether a dialog that a drive for games may close is open.
+fn asks_about_drives(shell: &Shell) -> bool {
+    let home = match shell.screen {
+        Screen::Home { dialog, .. }
+        | Screen::QuickAccess {
+            over: MenuOver::Home { dialog, .. },
+            ..
+        } => dialog.map(|dialog| dialog.confirm),
+        _ => None,
+    };
+    matches!(
+        shell.settings_dialog().or(home),
+        Some(
+            Confirm::RemoveGame { .. }
+                | Confirm::Switch { .. }
+                | Confirm::ForgetDrive { .. }
+                | Confirm::PrepareDrive
+        )
+    ) || shell.who_plays().is_some()
+}
+
 /// The open game runs only while it is in front of an awake console that
 /// something drives, with no dialog of the system open or due. What happens to it
 /// during a sleep waits for the wake.
@@ -6898,12 +7682,8 @@ fn step(
             .stack
             .iter()
             .any(|entry| entry.node == IMPORT_READING)
-            .then(|| next.shell.import().drive().map(|drive| drive.id))
+            .then(|| next.scanned())
             .flatten()
-            .and_then(|read| {
-                let mut drives = next.world.drives.iter().flatten();
-                drives.find(|drive| drive.id == read)?.scanned
-            })
             .map(|scanned| Happening::Event(scanned.event()))
             .into_iter()
             .collect()
@@ -6919,6 +7699,22 @@ fn step(
     }
     if state.shell.recent().library_tile() && !next.shell.recent().library_tile() {
         later.push(Happening::OpenersGone(&OPENED_BY_LIBRARY_TILE));
+    }
+    if !state.shell.storage_games().is_empty() && next.shell.storage_games().is_empty() {
+        later.push(Happening::OpenersGone(&OPENED_BY_GAMES));
+    }
+    if !state.shell.kept_saves().is_empty() && next.shell.kept_saves().is_empty() {
+        later.push(Happening::OpenersGone(&OPENED_BY_SAVES));
+    }
+    if asks_about_drives(&state.shell) && !asks_about_drives(&next.shell) && !symbol.is_button() {
+        later.push(Happening::OpenersGone(&ABOUT_DRIVES));
+    }
+    if !next.shell.makes_room() && std::mem::take(&mut next.world.room_made) {
+        later.push(Happening::Event(&["room-made"]));
+        later.extend(
+            next.scanned()
+                .map(|scanned| Happening::Event(scanned.event())),
+        );
     }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
@@ -7002,13 +7798,20 @@ fn step(
     let after = view(&next.shell);
     let node = graph.node(after.node)?;
     let mut stack = outcome.stack;
-    if [Symbol::Adapter, Symbol::SecondPlayer].contains(&symbol) {
+    if [Symbol::Adapter, Symbol::SecondPlayer, Symbol::GamesDrive].contains(&symbol) {
         // The rows that go with it give the focus to others, which keep it.
         let rows = settings_view(&next.shell).elements;
         for entry in stack.iter_mut().filter(|entry| entry.node == SETTINGS) {
             entry
                 .focus
                 .take_if(|focus| rows.iter().all(|row| row.id != focus.id));
+        }
+    }
+    if symbol == Symbol::GamesDrive {
+        // The entry that removes a game goes with its drive.
+        for entry in &mut stack {
+            let focus = &mut entry.focus;
+            focus.take_if(|focus| focus.id.ends_with(":Remove game"));
         }
     }
     if symbol == Symbol::Paired
@@ -7158,10 +7961,12 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
         let walkers: Vec<_> = (0..cores)
             .map(|_| {
                 scope.spawn(|| {
-                    let plans =
-                        std::iter::from_fn(|| PLANS.get(next_plan.fetch_add(1, Ordering::Relaxed)));
+                    let plans = std::iter::from_fn(|| {
+                        let at = next_plan.fetch_add(1, Ordering::Relaxed);
+                        PLANS.get(at).map(|plan| (at, plan))
+                    });
                     plans
-                        .map(|plan| (plan.games, walk(&graph, &zones, plan, &found)))
+                        .map(|(at, plan)| (at, walk(&graph, &zones, plan, &found)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -7172,14 +7977,14 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             .collect::<Result<Vec<_>, _>>()
     })
     .map_err(|_| "a walk panicked")?;
-    for (games, walk) in walks.into_iter().flatten() {
+    for (plan, walk) in walks.into_iter().flatten() {
         let walk = walk?;
-        println!("{games} games: {} states", walk.states);
+        println!("plan {plan}: {} states", walk.states);
         reached.extend(walk.nodes);
         failures.extend(
             walk.failures
                 .into_iter()
-                .map(|failure| format!("{games} games: {failure}")),
+                .map(|failure| format!("plan {plan}: {failure}")),
         );
     }
     println!(

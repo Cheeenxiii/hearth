@@ -62,6 +62,8 @@ pub struct Environment {
     system_directory: CString,
     /// What the manifest sets: option key to value.
     overrides: HashMap<CString, CString>,
+    /// An override changed since the core last asked whether one did.
+    overrides_changed: bool,
     /// What the core last declared with `SET_VARIABLES`: option key to its
     /// values, the core's default first. The value the host reports for a key
     /// is derived from this and `overrides` when the core asks.
@@ -89,10 +91,18 @@ impl Environment {
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
+            overrides_changed: false,
             declared: HashMap::new(),
             reported: HashSet::new(),
             message: None,
         }
+    }
+
+    /// Changes an option in play: the core takes the value when it next asks whether one
+    /// changed.
+    pub(super) fn change(&mut self, option: OptionOverride) {
+        self.overrides.insert(option.key, option.value);
+        self.overrides_changed = true;
     }
 
     /// Handles one request. Returns whether it is supported.
@@ -174,7 +184,8 @@ impl Environment {
             }
             ffi::ENVIRONMENT_GET_VARIABLE_UPDATE => {
                 // SAFETY: the command takes a `bool *`.
-                unsafe { write(data.cast::<bool>(), false) };
+                unsafe { write(data.cast::<bool>(), self.overrides_changed) };
+                self.overrides_changed = false;
                 true
             }
             ffi::ENVIRONMENT_GET_USERNAME => {

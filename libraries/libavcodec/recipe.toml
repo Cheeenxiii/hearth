@@ -1,0 +1,43 @@
+# The decoder of the picture of a computer's game (ADR 0066): FFmpeg's libavcodec and
+# libavutil, at the release 8.1.4, with three decoders and VA-API alone.
+#
+# None of FFmpeg's GPL or non-free parts is in it. The two libraries are linked as one,
+# whose symbols are bound to itself: its assembly needs that.
+#
+# Nothing repairs a picture that is damaged inside: the library of the protocol gives whole
+# ones alone, and asks the computer for another when a part is lost. Without
+# `error-resilience` and `faan`, nothing of the Independent JPEG Group's is built.
+#
+# FFmpeg is LGPL-2.1-or-later. Built with it are the film grain of AV1 (BSD-2-Clause), the
+# fixed point arithmetic and the UUIDs (BSD-3-Clause), an arithmetic of Boost's (BSL-1.0),
+# musl's `sscanf` (MIT), the base of the assembly for x86 (ISC), Adler-32 (Zlib), and SHA-1
+# (public domain).
+source = "https://github.com/FFmpeg/FFmpeg"
+commit = "b591b1fc0f69af869a2462963b96ef8aeeb456b6"
+license = "LGPL-2.1-or-later AND MIT AND ISC AND Zlib AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND LicenseRef-public-domain"
+build = [
+    [
+        "./configure",
+        "--enable-static", "--disable-shared", "--enable-pic",
+        "--disable-everything", "--disable-autodetect", "--disable-programs", "--disable-doc",
+        "--disable-debug", "--disable-network", "--disable-faan",
+        "--disable-error-resilience",
+        "--disable-avdevice", "--disable-avfilter", "--disable-avformat",
+        "--disable-swresample", "--disable-swscale",
+        "--enable-libdrm", "--enable-vaapi",
+        "--enable-decoder=h264", "--enable-decoder=hevc", "--enable-decoder=av1",
+        "--enable-hwaccel=h264_vaapi", "--enable-hwaccel=hevc_vaapi", "--enable-hwaccel=av1_vaapi",
+    ],
+    ["make", "-j{jobs}"],
+    [
+        "cc", "-shared", "-o", "libavcodec.so",
+        "-Wl,-soname,libavcodec.so", "-Wl,-Bsymbolic", "-Wl,--no-undefined", "-Wl,-z,noexecstack",
+        "-Wl,--whole-archive", "libavcodec/libavcodec.a", "libavutil/libavutil.a",
+        "-Wl,--no-whole-archive",
+        "-lva-drm", "-lva", "-ldrm", "-lm", "-pthread",
+    ],
+    ["strip", "--strip-unneeded", "libavcodec.so"],
+]
+output = "libavcodec.so"
+links = ["libdrm.so.2", "libva-drm.so.2", "libva.so.2"]
+license_files = ["LICENSE.md", "COPYING.LGPLv2.1"]

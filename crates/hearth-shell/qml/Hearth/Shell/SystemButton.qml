@@ -13,6 +13,7 @@ Rectangle {
     property bool focused: false
     // Whether A only says why nothing happens.
     property bool held: false
+    property bool touched: false
 
     width: metrics.systemButton
     height: metrics.systemButton
@@ -20,6 +21,7 @@ Rectangle {
     transform: Lift {
         target: root
         focused: root.focused
+        touched: root.touched
         focusScale: Tokens.buttonFocusScale
     }
     color: focused && !held ? Tokens.focusFill : Tokens.bgElevated

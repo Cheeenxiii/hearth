@@ -8,6 +8,7 @@ mod disk;
 mod image;
 mod installer;
 mod licenses;
+mod release;
 mod self_test;
 mod shell_screens;
 mod test_rom;
@@ -35,12 +36,16 @@ struct Cli {
 enum Task {
     /// Check and build the libretro cores.
     Cores(cores::Args),
+    /// Check and build the libraries of Hearth's engines.
+    Libraries(cores::libraries::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Build a version of the system as an update for a USB drive.
     Update(update::Args),
     /// Make the installation medium from the disk image.
     Installer(installer::Args),
+    /// Prepare the files of a release, and sign them.
+    Release(release::Args),
     /// Make the drive that tests a machine from the disk image.
     SelfTest(self_test::Args),
     /// Check the licences of the crates in the image, and install their notices.
@@ -65,9 +70,11 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Task::Cores(args) => cores::run(&args),
+        Task::Libraries(args) => cores::libraries::run(&args),
         Task::Image(args) => image::run(&args),
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),
+        Task::Release(args) => release::run(&args),
         Task::SelfTest(args) => self_test::run(&args),
         Task::Licenses(args) => licenses::run(&args),
         Task::TestRom => test_rom::run(),

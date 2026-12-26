@@ -39,7 +39,9 @@ use zbus::{Connection, Guid, Variant, fdo, interface};
 
 use crate::discs::DiscStatus;
 use crate::save_error::SaveError;
-use crate::settings::{Picture, PictureSettings, Surround};
+use crate::settings::{
+    ButtonLabels, ConfirmButton, ControllerHints, Picture, PictureSettings, Surround,
+};
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -66,6 +68,22 @@ impl State {
     }
 }
 
+/// Whether the console keeps up with a game, by the last times that it was played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    InTime,
+    Slow,
+}
+
+impl Speed {
+    fn as_str(self) -> &'static str {
+        match self {
+            Speed::InTime => "in-time",
+            Speed::Slow => "slow",
+        }
+    }
+}
+
 /// What the engine reports to its clients.
 #[derive(Clone, Copy, Debug)]
 pub struct Status {
@@ -80,8 +98,14 @@ pub struct Status {
     pub picture: PictureSettings,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
+    /// The buttons of the player's controller.
+    pub controller: ControllerHints,
     /// The discs of the game.
     pub discs: DiscStatus,
+    /// Whether this console keeps up with the game, once it was played enough to tell.
+    pub speed: Option<Speed>,
+    /// Whether the console does work of its own, which can hold the game back.
+    pub console_busy: bool,
 }
 
 /// What a client asked the engine to do.
@@ -99,8 +123,14 @@ pub enum Command {
     FillScreen(bool),
     /// A write of `Vibration`.
     Vibration(bool),
+    /// A write of `ButtonLabels`.
+    ButtonLabels(ButtonLabels),
+    /// A write of `ConfirmButton`.
+    ConfirmButton(ConfirmButton),
     /// A write of `Disc`, one of the game's.
     Disc(u32),
+    /// A write of `ConsoleBusy`.
+    ConsoleBusy(bool),
 }
 
 /// A method call or property write waiting for the main thread.
@@ -153,6 +183,11 @@ impl Publisher {
     pub fn publish_discs(&self, discs: DiscStatus) {
         self.shared.update(|stored| stored.discs = discs);
     }
+
+    /// Stores what the play showed, announced like the save error.
+    pub fn publish_speed(&self, speed: Option<Speed>) {
+        self.shared.update(|stored| stored.speed = speed);
+    }
 }
 
 /// The properties whose value changed.
@@ -165,8 +200,12 @@ struct Changes {
     surround: bool,
     fill_screen: bool,
     vibration: bool,
+    button_labels: bool,
+    confirm_button: bool,
     disc: bool,
     disc_error: bool,
+    speed: bool,
+    console_busy: bool,
 }
 
 impl Changes {
@@ -179,8 +218,12 @@ impl Changes {
             surround: old.picture.surround != new.picture.surround,
             fill_screen: old.picture.fill_screen != new.picture.fill_screen,
             vibration: old.vibration != new.vibration,
+            button_labels: old.controller.button_labels != new.controller.button_labels,
+            confirm_button: old.controller.confirm_button != new.controller.confirm_button,
             disc: old.discs.disc != new.discs.disc,
             disc_error: old.discs.error != new.discs.error,
+            speed: old.speed != new.speed,
+            console_busy: old.console_busy != new.console_busy,
         }
     }
 
@@ -192,8 +235,12 @@ impl Changes {
             || self.surround
             || self.fill_screen
             || self.vibration
+            || self.button_labels
+            || self.confirm_button
             || self.disc
             || self.disc_error
+            || self.speed
+            || self.console_busy
     }
 }
 
@@ -312,11 +359,26 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     if changes.vibration {
         property_changed(&iface, "Vibration", game.shared.status().vibration).await?;
     }
+    let controller = game.shared.status().controller;
+    if changes.button_labels {
+        let value = controller.button_labels.as_str().to_owned();
+        property_changed(&iface, "ButtonLabels", value).await?;
+    }
+    if changes.confirm_button {
+        let value = controller.confirm_button.as_str().to_owned();
+        property_changed(&iface, "ConfirmButton", value).await?;
+    }
     if changes.disc {
         property_changed(&iface, "Disc", game.shared.status().discs.disc).await?;
     }
     if changes.disc_error {
         game.disc_error_changed(iface.signal_emitter()).await?;
+    }
+    if changes.speed {
+        game.speed_changed(iface.signal_emitter()).await?;
+    }
+    if changes.console_busy {
+        property_changed(&iface, "ConsoleBusy", game.shared.status().console_busy).await?;
     }
     Ok(())
 }
@@ -451,6 +513,33 @@ impl Game {
         self.forward(Command::Vibration(value)).await;
     }
 
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn button_labels(&self) -> String {
+        let controller = self.shared.status().controller;
+        controller.button_labels.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_button_labels(&self, value: String) -> fdo::Result<()> {
+        let labels = ButtonLabels::parse(&value).ok_or_else(|| invalid("ButtonLabels", &value))?;
+        self.forward(Command::ButtonLabels(labels)).await;
+        Ok(())
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn confirm_button(&self) -> String {
+        let controller = self.shared.status().controller;
+        controller.confirm_button.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_confirm_button(&self, value: String) -> fdo::Result<()> {
+        let button =
+            ConfirmButton::parse(&value).ok_or_else(|| invalid("ConfirmButton", &value))?;
+        self.forward(Command::ConfirmButton(button)).await;
+        Ok(())
+    }
+
     #[zbus(property(emits_changed_signal = "const"))]
     async fn discs(&self) -> u32 {
         self.shared.status().discs.discs
@@ -473,6 +562,25 @@ impl Game {
     #[zbus(property)]
     async fn disc_error(&self) -> bool {
         self.shared.status().discs.error
+    }
+
+    #[zbus(property)]
+    async fn speed(&self) -> String {
+        self.shared
+            .status()
+            .speed
+            .map_or("", Speed::as_str)
+            .to_owned()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn console_busy(&self) -> bool {
+        self.shared.status().console_busy
+    }
+
+    #[zbus(property)]
+    async fn set_console_busy(&self, value: bool) {
+        self.forward(Command::ConsoleBusy(value)).await;
     }
 }
 
@@ -668,11 +776,25 @@ mod tests {
         #[zbus(property)]
         fn set_vibration(&self, value: bool) -> zbus::Result<()>;
         #[zbus(property)]
+        fn button_labels(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_button_labels(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn confirm_button(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_confirm_button(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
         fn disc(&self) -> zbus::Result<u32>;
         #[zbus(property)]
         fn set_disc(&self, value: u32) -> zbus::Result<()>;
         #[zbus(property)]
         fn disc_error(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn speed(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn console_busy(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -723,7 +845,14 @@ mod tests {
                             status.picture.fill_screen = fill_screen
                         }
                         Command::Vibration(vibration) => status.vibration = vibration,
+                        Command::ButtonLabels(labels) => {
+                            status.controller.button_labels = labels;
+                        }
+                        Command::ConfirmButton(button) => {
+                            status.controller.confirm_button = button;
+                        }
                         Command::Disc(disc) => status.discs.disc = disc,
+                        Command::ConsoleBusy(busy) => status.console_busy = busy,
                     }
                     match behaviour {
                         Behaviour::Obey => request.reply(status),
@@ -743,11 +872,14 @@ mod tests {
             save_error: None,
             picture: PictureSettings::default(),
             vibration: true,
+            controller: ControllerHints::default(),
             discs: DiscStatus {
                 discs: 2,
                 disc: 1,
                 error: false,
             },
+            speed: None,
+            console_busy: false,
         }
     }
 
@@ -820,6 +952,53 @@ mod tests {
             assert!(!change.get().await?);
             caller.set_vibration(true).await?;
             assert!(caller.vibration().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn the_buttons_of_the_controller_are_written_and_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let caller = client(&path).await?;
+            let listener = client(&path).await?;
+            let mut labels = listener.receive_button_labels_changed().await;
+            let mut buttons = listener.receive_confirm_button_changed().await;
+            labels.next().await;
+            buttons.next().await;
+            assert_eq!(caller.button_labels().await?, "position");
+            caller.set_button_labels("nintendo").await?;
+            let change = labels.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "nintendo");
+            assert!(caller.set_button_labels("Xbox").await.is_err());
+
+            assert_eq!(caller.confirm_button().await?, "bottom");
+            caller.set_confirm_button("right").await?;
+            let change = buttons.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "right");
+            assert!(caller.set_confirm_button("left").await.is_err());
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn work_of_the_console_is_written_and_a_slow_game_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let game = client(&path).await?;
+            let mut heard = game.receive_speed_changed().await;
+            let first = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(first.get().await?, "");
+            publisher.publish_speed(Some(Speed::Slow));
+            let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "slow");
+            assert!(!game.console_busy().await?);
+            game.set_console_busy(true).await?;
+            assert!(game.console_busy().await?);
             Ok(())
         });
         Ok(())

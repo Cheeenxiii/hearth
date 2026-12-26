@@ -1,14 +1,15 @@
 //! The part of the view that shows the console being set up: the first boot,
 //! the clock, the time zones and the controllers.
 
-use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
+use cxx_qt_lib::{QList, QString, QStringList, QVariant};
 
 use tracing::error;
 
 use crate::bridge::controller::ffi;
 use crate::clock::{self, City, Region};
 use crate::controller::{
-    ShellController, count, index, interface_size, language_index, list, optional_index,
+    QVariantMap, ShellController, count, index, interface_size, language_index, list,
+    optional_index,
 };
 use crate::language::Language;
 use crate::settings::{HourCycle, UiScale};
@@ -181,8 +182,6 @@ fn region(region: Region) -> ffi::ZoneRegion {
         Region::Utc => ffi::ZoneRegion::UtcRegion,
     }
 }
-
-type QVariantMap = QMap<QMapPair_QString_QVariant>;
 
 pub(crate) fn map<const N: usize>(entries: [(&str, QVariant); N]) -> QVariantMap {
     let mut map = QVariantMap::default();

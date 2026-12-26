@@ -11,15 +11,19 @@ use std::path::Path;
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 use hearth_qt_build::Qt;
 
-const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
+const PROTOCOLS: [&str; 2] = [
+    "../../protocols/wayland/hearth-shell-v1.xml",
+    "protocols/ext-idle-notify-v1.xml",
+];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 96] = [
+const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
+    "qml/Hearth/Shell/FirstFinger.qml",
     "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
@@ -51,6 +55,8 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/AvatarGrid.qml",
     "qml/Hearth/Shell/WhoPlaysDialog.qml",
     "qml/Hearth/Shell/RemoveGameDialog.qml",
+    "qml/Hearth/Shell/DeleteSaveDialog.qml",
+    "qml/Hearth/Shell/StorageUsage.qml",
     "qml/Hearth/Shell/RemoveProfileDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
@@ -69,11 +75,13 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/ControllerTestPage.qml",
     "qml/Hearth/Shell/PlayerOrderStage.qml",
     "qml/Hearth/Shell/ForgetDeviceDialog.qml",
+    "qml/Hearth/Shell/ForgetDriveDialog.qml",
     "qml/Hearth/Shell/PairingStage.qml",
     "qml/Hearth/Shell/CompareCodeDialog.qml",
     "qml/Hearth/Shell/TypeCodeDialog.qml",
     "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
+    "qml/Hearth/Shell/PrepareDriveDialog.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
@@ -115,7 +123,10 @@ const QML_FILES: [&str; 96] = [
 
 fn main() -> Result<(), Box<dyn Error>> {
     let qt = Qt::find()?;
-    let protocol = qt.wayland_client(Path::new(PROTOCOL))?;
+    let protocols = PROTOCOLS
+        .into_iter()
+        .map(|protocol| qt.wayland_client(Path::new(protocol)))
+        .collect::<Result<Vec<_>, _>>()?;
     // Probed without its link flags, which follow Qt's below: a system
     // directory in ICU's flags must not take precedence over Qt's own.
     let icu = ["icu-i18n", "icu-uc"]
@@ -160,15 +171,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         .cpp_file("cpp/time_zone.cpp")
         .cpp_file("cpp/wall_clock.h")
         .cpp_file("cpp/wall_clock.cpp");
-    // SAFETY: only a source file and include directories are added; cxx-qt's own
+    // SAFETY: only source files and include directories are added; cxx-qt's own
     // settings are left as they are.
     #[allow(unsafe_code)]
     let builder = unsafe {
         builder.cc_builder(|cc| {
             // Not a `cpp_file`, which cxx-qt-build watches: this script writes the
-            // file, so every build would run it again.
-            cc.file(&protocol.source);
-            cc.includes(&protocol.includes);
+            // files, so every build would run it again.
+            for protocol in &protocols {
+                cc.file(&protocol.source);
+                cc.includes(&protocol.includes);
+            }
             for library in &icu {
                 cc.includes(&library.include_paths);
             }

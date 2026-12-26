@@ -20,6 +20,9 @@
  * at frame DOUBLED_FRAME, as Super NES games do in play: each pixel is sent
  * twice in both directions, and the top-right quadrant turns blue.
  *
+ * When the content ends with BLANK_SUFFIX, the picture is white up to frame
+ * BLANK_FRAMES, as that of a console that has just been turned on.
+ *
  * A game whose content ends with SLOW_SUFFIX takes SLOW_SECONDS to load: long
  * enough for the shell to show its spinner, within the time a launch has.
  *
@@ -36,7 +39,10 @@
  * When the content ends with GPU_SUFFIX, the core draws the same picture, tall
  * after TALL_GPU_SUFFIX, with OpenGL ES 3 in the rendering context of the
  * frontend, and tells when it is given the context and when it loses it. After
- * LARGE_GPU_SUFFIX its frame OFF_FRAME is larger than the framebuffer.
+ * LARGE_GPU_SUFFIX its frame OFF_FRAME is larger than the framebuffer. The option
+ * SCALE_OPTION has it draw each pixel as a square of so many. After
+ * HEAVY_GPU_SUFFIX the GPU works at each pixel first, for far longer than a frame
+ * lasts from the second scale on.
  *
  * When the game's content ends with HANG_SUFFIX, frame HANG_FRAME never ends,
  * as when a crashed game takes its core with it.
@@ -62,6 +68,9 @@
 #define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_SET_HW_RENDER 14
+#define RETRO_ENVIRONMENT_GET_VARIABLE 15
+#define RETRO_ENVIRONMENT_SET_VARIABLES 16
+#define RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE 17
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
 #define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
@@ -84,11 +93,15 @@
 #define TALL_SUFFIX "TALL"
 #define DOUBLED_SUFFIX "DOUBLED"
 #define DOUBLED_FRAME 120
+#define BLANK_SUFFIX "BLANK"
+#define BLANK_FRAMES 55
 #define OFF_SUFFIX "OFF"
 #define OFF_FRAME 150
 #define GPU_SUFFIX "GPU"
 #define TALL_GPU_SUFFIX "TALL GPU"
 #define LARGE_GPU_SUFFIX "LARGE GPU"
+#define HEAVY_GPU_SUFFIX "HEAVY GPU"
+#define SCALE_OPTION "hearth_test_scale"
 #define SLOW_SUFFIX "SLOW"
 #define SLOW_SECONDS 8
 #define HANG_SUFFIX "HANG"
@@ -177,10 +190,34 @@ struct retro_hw_render_callback {
     bool debug_context;
 };
 
+struct retro_variable {
+    const char *key;
+    const char *value;
+};
+
 #define GL_VERSION 0x1F02
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_COLOR_BUFFER_BIT 0x4000
 #define GL_FRAMEBUFFER 0x8D40
+#define GL_TRIANGLES 4
+#define GL_FRAGMENT_SHADER 0x8B30
+#define GL_VERTEX_SHADER 0x8B31
+
+static const char heavy_vertex_shader[] =
+    "#version 300 es\n"
+    "void main() {\n"
+    "    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+    "    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);\n"
+    "}\n";
+static const char heavy_fragment_shader[] =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "out vec4 color;\n"
+    "void main() {\n"
+    "    vec2 p = gl_FragCoord.xy / 1000.0;\n"
+    "    for (int i = 0; i < 10000; i++) p = fract(p.yx * 1.7 + p * 0.3);\n"
+    "    color = vec4(p, 0.0, 1.0);\n"
+    "}\n";
 
 typedef bool (*retro_environment_t)(unsigned cmd, void *data);
 typedef void (*retro_video_refresh_t)(const void *data, unsigned width, unsigned height,
@@ -201,6 +238,7 @@ static uint16_t picture[WIDTH * TALL_HEIGHT];
 static uint16_t doubled_picture[2 * WIDTH * 2 * HEIGHT];
 static unsigned height = HEIGHT;
 static bool doubles;
+static bool starts_blank;
 static bool turns_off;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
@@ -226,6 +264,18 @@ static void (*gl_enable)(unsigned capability);
 static void (*gl_scissor)(int x, int y, int width, int height);
 static void (*gl_clear_color)(float red, float green, float blue, float alpha);
 static void (*gl_clear)(unsigned mask);
+static void (*gl_viewport)(int x, int y, int width, int height);
+static unsigned (*gl_create_shader)(unsigned type);
+static void (*gl_shader_source)(unsigned shader, int count, const char *const *text,
+                                const int *lengths);
+static void (*gl_compile_shader)(unsigned shader);
+static unsigned (*gl_create_program)(void);
+static void (*gl_attach_shader)(unsigned program, unsigned shader);
+static void (*gl_link_program)(unsigned program);
+static void (*gl_use_program)(unsigned program);
+static void (*gl_draw_arrays)(unsigned mode, int first, int count);
+static bool is_heavy;
+static unsigned scale = 1;
 
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
 
@@ -244,6 +294,13 @@ static void write_body(const char *path)
         fwrite(save, 1, BODY_SIZE, file);
         fclose(file);
     }
+}
+
+static void read_scale(void)
+{
+    struct retro_variable option = {SCALE_OPTION, NULL};
+    if (environment(RETRO_ENVIRONMENT_GET_VARIABLE, &option) && option.value)
+        scale = (unsigned)(option.value[0] - '0');
 }
 
 static bool set_lid(bool open)
@@ -277,6 +334,32 @@ static bool set_first_disc(unsigned index, const char *path)
     return true;
 }
 
+static void attach(unsigned program, unsigned type, const char *text)
+{
+    unsigned shader = gl_create_shader(type);
+    gl_shader_source(shader, 1, &text, NULL);
+    gl_compile_shader(shader);
+    gl_attach_shader(program, shader);
+}
+
+static void build_heavy_program(void)
+{
+    gl_viewport = (void *)hardware.get_proc_address("glViewport");
+    gl_create_shader = (void *)hardware.get_proc_address("glCreateShader");
+    gl_shader_source = (void *)hardware.get_proc_address("glShaderSource");
+    gl_compile_shader = (void *)hardware.get_proc_address("glCompileShader");
+    gl_create_program = (void *)hardware.get_proc_address("glCreateProgram");
+    gl_attach_shader = (void *)hardware.get_proc_address("glAttachShader");
+    gl_link_program = (void *)hardware.get_proc_address("glLinkProgram");
+    gl_use_program = (void *)hardware.get_proc_address("glUseProgram");
+    gl_draw_arrays = (void *)hardware.get_proc_address("glDrawArrays");
+    unsigned program = gl_create_program();
+    attach(program, GL_VERTEX_SHADER, heavy_vertex_shader);
+    attach(program, GL_FRAGMENT_SHADER, heavy_fragment_shader);
+    gl_link_program(program);
+    gl_use_program(program);
+}
+
 static void context_reset(void)
 {
     gl_get_string = (void *)hardware.get_proc_address("glGetString");
@@ -285,6 +368,8 @@ static void context_reset(void)
     gl_scissor = (void *)hardware.get_proc_address("glScissor");
     gl_clear_color = (void *)hardware.get_proc_address("glClearColor");
     gl_clear = (void *)hardware.get_proc_address("glClear");
+    if (is_heavy)
+        build_heavy_program();
     fprintf(stderr, "context given: %s\n", (const char *)gl_get_string(GL_VERSION));
 }
 
@@ -296,7 +381,8 @@ static void context_destroy(void)
 static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
 {
     if (uses_gpu) {
-        gl_scissor((int)x, (int)(height - y - h), (int)w, (int)h);
+        gl_scissor((int)(scale * x), (int)(scale * (height - y - h)), (int)(scale * w),
+                   (int)(scale * h));
         gl_clear_color((color >> 11) / 31.0f, (color >> 5 & 63) / 63.0f, (color & 31) / 31.0f, 1);
         gl_clear(GL_COLOR_BUFFER_BIT);
         return;
@@ -313,13 +399,14 @@ static bool ends_with(const struct retro_game_info *game, const char *suffix)
            memcmp((const char *)game->data + game->size - length, suffix, length) == 0;
 }
 
-static struct retro_game_geometry geometry(unsigned scale)
+static struct retro_game_geometry geometry(unsigned drawn)
 {
+    unsigned most = doubles ? 2 : scale;
     return (struct retro_game_geometry){
-        .base_width = scale * WIDTH,
-        .base_height = scale * height,
-        .max_width = doubles ? 2 * WIDTH : WIDTH,
-        .max_height = doubles ? 2 * HEIGHT : TALL_HEIGHT,
+        .base_width = drawn * WIDTH,
+        .base_height = drawn * height,
+        .max_width = most * WIDTH,
+        .max_height = doubles ? most * HEIGHT : most * TALL_HEIGHT,
         .aspect_ratio = 1.5f,
     };
 }
@@ -329,8 +416,8 @@ static bool is_doubled(void) { return doubles && frames >= DOUBLED_FRAME; }
 static void send_picture(void)
 {
     if (uses_gpu) {
-        unsigned scale = draws_too_large && frames == OFF_FRAME ? 2 : 1;
-        video_refresh(RETRO_HW_FRAME_BUFFER_VALID, scale * WIDTH, scale * height, 0);
+        unsigned drawn = draws_too_large && frames == OFF_FRAME ? 2 : scale;
+        video_refresh(RETRO_HW_FRAME_BUFFER_VALID, drawn * WIDTH, drawn * height, 0);
         return;
     }
     if (!is_doubled()) {
@@ -349,10 +436,12 @@ static void send_picture(void)
 
 void retro_set_environment(retro_environment_t cb)
 {
+    static const struct retro_variable options[] = {{SCALE_OPTION, "Scale; 1|2|3"}, {0}};
     static const struct retro_controller_description port_1[] = {{"Controller", 1}};
     static const struct retro_controller_description port_2[] = {{"Controller", 1}, {"Multitap", 513}};
     static const struct retro_controller_info ports[] = {{port_1, 1}, {port_2, 2}, {NULL, 0}};
     environment = cb;
+    environment(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)options);
     environment(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
 }
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
@@ -392,7 +481,7 @@ void retro_get_system_info(struct retro_system_info *info)
 
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
-    info->geometry = geometry(1);
+    info->geometry = geometry(scale);
     info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
 }
 
@@ -409,6 +498,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (ends_with(game, TALL_SUFFIX) || ends_with(game, TALL_GPU_SUFFIX))
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);
+    starts_blank = ends_with(game, BLANK_SUFFIX);
     turns_off = ends_with(game, OFF_SUFFIX);
     hangs = ends_with(game, HANG_SUFFIX);
     if (ends_with(game, DISCS_SUFFIX)) {
@@ -421,6 +511,8 @@ bool retro_load_game(const struct retro_game_info *game)
     uses_gpu = ends_with(game, GPU_SUFFIX);
     draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);
     if (uses_gpu) {
+        read_scale();
+        is_heavy = ends_with(game, HEAVY_GPU_SUFFIX);
         hardware = (struct retro_hw_render_callback){
             .context_type = RETRO_HW_CONTEXT_OPENGLES3,
             .context_reset = context_reset,
@@ -477,6 +569,9 @@ void retro_unload_game(void)
 void retro_run(void)
 {
     input_poll();
+    bool changed = false;
+    if (environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed)
+        read_scale();
     while (hangs && frames == HANG_FRAME)
         pause();
     if (frames == 0) {
@@ -487,6 +582,11 @@ void retro_run(void)
     if (uses_gpu) {
         gl_bind_framebuffer(GL_FRAMEBUFFER, (unsigned)hardware.get_current_framebuffer());
         gl_enable(GL_SCISSOR_TEST);
+        if (is_heavy) {
+            gl_viewport(0, 0, (int)(scale * WIDTH), (int)(scale * height));
+            gl_scissor(0, 0, (int)(scale * WIDTH), (int)(scale * height));
+            gl_draw_arrays(GL_TRIANGLES, 0, 3);
+        }
     }
     draw_quadrants();
     draw_pointer();
@@ -507,6 +607,8 @@ void retro_run(void)
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
         fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
              (frames >> bit) & 1 ? 0xFFFF : 0x0000);
+    if (starts_blank && frames < BLANK_FRAMES)
+        fill(0, 0, WIDTH, height, 0xFFFF);
     send_picture();
 
     samples_owed += SAMPLE_RATE / FPS;

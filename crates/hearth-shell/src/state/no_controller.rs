@@ -17,6 +17,9 @@ use super::controllers::{Connection, Controller};
 pub const GRACE_MS: u64 = 5000;
 /// The same when InputPlumber went away: its unit starts it again within 15 s.
 pub const INTERRUPTED_GRACE_MS: u64 = 15_000 + GRACE_MS;
+/// After a film, the next one has this long to start before the console waits
+/// for a controller, which would pause it.
+pub const FILM_GRACE_MS: u64 = 30_000;
 /// A gamepad found has this long to be connected as a controller.
 pub const CONNECT_MS: u64 = 30_000;
 /// It then has this long to be pressed.
@@ -102,6 +105,8 @@ pub(super) struct NoController {
     /// Until the first screen, no controller is missed.
     started: bool,
     grace_until_ms: Option<u64>,
+    /// The time that the app in front has to go on with the next film.
+    film_grace_until_ms: Option<u64>,
     /// The controllers that drive the interface.
     drivers: BTreeMap<u32, Driver>,
     /// Those that do not before their first press.
@@ -139,9 +144,21 @@ impl NoController {
         }
     }
 
+    /// A film ended, whose player may have let the controllers turn off.
+    pub(super) fn film_ended(&mut self, now_ms: u64) {
+        if self.is_alone() {
+            self.film_grace_until_ms = Some(now_ms + FILM_GRACE_MS);
+        }
+    }
+
+    /// The app that showed films is no longer in front.
+    pub(super) fn film_left(&mut self) {
+        self.film_grace_until_ms = None;
+    }
+
     /// Whether controllers still have the time to come back.
     pub(super) fn in_grace(&self) -> bool {
-        !self.started || self.grace_until_ms.is_some()
+        !self.started || self.grace_until_ms.is_some() || self.film_grace_until_ms.is_some()
     }
 
     /// Whether a controller or a keyboard drives the interface.
@@ -419,7 +436,9 @@ impl NoController {
     }
 
     pub(super) fn tick(&mut self, now_ms: u64) -> Vec<Command> {
-        self.grace_until_ms.take_if(|until| now_ms >= *until);
+        for grace in [&mut self.grace_until_ms, &mut self.film_grace_until_ms] {
+            grace.take_if(|until| now_ms >= *until);
+        }
         self.failed.take_if(|failed| now_ms >= failed.until_ms);
         let (late, claims) = std::mem::take(&mut self.claims)
             .into_iter()
@@ -440,6 +459,7 @@ impl NoController {
         let claims = self.claims.iter().filter_map(Claim::until_ms);
         self.grace_until_ms
             .into_iter()
+            .chain(self.film_grace_until_ms)
             .chain(self.failed.as_ref().map(|failed| failed.until_ms))
             .chain(claims)
             .min()

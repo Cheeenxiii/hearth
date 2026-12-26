@@ -18,6 +18,9 @@ pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
 /// after two seconds, and turns the top-right quadrant blue.
 pub const DOUBLED_CONTENT: &[u8] = b"HEARTH-TEST content DOUBLED";
 
+/// Contents of a game whose first 55 frames are white.
+pub const BLANK_CONTENT: &[u8] = b"HEARTH-TEST content BLANK";
+
 /// Contents of a game that turns the console off at frame [`OFF_FRAME`].
 pub const OFF_CONTENT: &[u8] = b"HEARTH-TEST content OFF";
 pub const OFF_FRAME: u32 = 150;
@@ -29,6 +32,10 @@ pub const TALL_GPU_CONTENT: &[u8] = b"HEARTH-TEST content TALL GPU";
 /// Contents of a game drawn with the GPU whose frame [`OFF_FRAME`] is larger
 /// than the core said it can be.
 pub const LARGE_GPU_CONTENT: &[u8] = b"HEARTH-TEST content LARGE GPU";
+
+/// Contents of a game drawn with the GPU that no machine draws in time from the
+/// second scale on.
+pub const HEAVY_GPU_CONTENT: &[u8] = b"HEARTH-TEST content HEAVY GPU";
 
 /// Contents the test core stops for ever with, at its frame 60.
 pub const HANGING_CONTENT: &[u8] = b"HEARTH-TEST content HANG";
@@ -53,6 +60,14 @@ pub trait TestGames {
     /// Starts the game host as a game of `system` whose unit has `cache` for
     /// its `CACHE_DIRECTORY`.
     fn launch_cached(&self, system: &str, options: &[&str], cache: &Path) -> anyhow::Result<Game>;
+    /// The same with `content` as a game drawn at one of three levels, on a GPU of
+    /// `gpu_power`.
+    fn launch_at_a_level(
+        &self,
+        content: &[u8],
+        gpu_power: &str,
+        cache: &Path,
+    ) -> anyhow::Result<Game>;
 }
 
 impl TestGames for Session {
@@ -85,6 +100,23 @@ impl TestGames for Session {
 
     fn launch_cached(&self, system: &str, options: &[&str], cache: &Path) -> anyhow::Result<Game> {
         launch(self, system, CONTENT, options, Some(cache))
+    }
+
+    fn launch_at_a_level(
+        &self,
+        content: &[u8],
+        gpu_power: &str,
+        cache: &Path,
+    ) -> anyhow::Result<Game> {
+        let options = [
+            ["--gpu-power", gpu_power],
+            ["--console-size", "240x160"],
+            ["--pixel-power", "100"],
+            ["--level", "1:hearth_test_scale=1"],
+            ["--level", "2:hearth_test_scale=2"],
+            ["--level", "3:hearth_test_scale=3"],
+        ];
+        launch(self, "gba", content, options.as_flattened(), Some(cache))
     }
 }
 

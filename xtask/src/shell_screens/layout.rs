@@ -42,6 +42,8 @@ const MARGIN_TOP: f64 = 40.0;
 const MARGIN_BOTTOM: f64 = 36.0;
 /// `glyphSize`, the height of the line of the hints.
 const GLYPH_SIZE: f64 = 48.0;
+/// `hintGap`, between two hints.
+const HINT_GAP: f64 = 36.0;
 /// `statusBarHeight`.
 const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
@@ -142,11 +144,13 @@ const STAGE_CONTROL_OFFSET: f64 = 32.0;
 const BUTTON_HEIGHT: f64 = 80.0;
 const BUTTON_STACK_WIDTH: f64 = 440.0;
 /// The sections of Settings on a console without network hardware: Display,
-/// Sound, Controllers, Language and region and System.
-pub const SETTINGS_SECTIONS: usize = 5;
+/// Sound, Controllers, Storage, Language and region and System.
+pub const SETTINGS_SECTIONS: usize = 6;
+/// The place of Storage among them.
+pub const STORAGE_SECTION: usize = 3;
 /// The place of Language and region among them.
-pub const REGION_SECTION: usize = 3;
-/// The place of Network, before it, on a console with that hardware.
+pub const REGION_SECTION: usize = 4;
+/// The place of Network, before Storage, on a console with that hardware.
 pub const NETWORK_SECTION: usize = 3;
 /// The rows of Language and region.
 const REGION_ROWS: usize = 5;
@@ -674,6 +678,95 @@ impl Home {
         brightness(frame) < brightness(home)
     }
 
+    /// Where a finger goes, as fractions of the output's width and height.
+    fn place(&self, x: f64, y: f64) -> (f64, f64) {
+        (x / self.width, y / self.height)
+    }
+
+    /// On the recent row, at a fraction of the output's width.
+    pub fn row_place(&self, x: f64) -> (f64, f64) {
+        self.place(x * self.width, self.row_middle())
+    }
+
+    /// The middle of the first tile of the recent row, scrolled to its start.
+    pub fn first_tile(&self) -> (f64, f64) {
+        self.place(self.px(MARGIN_X + HOME_TILE / 2.0), self.row_middle())
+    }
+
+    /// The middle of the last of `tiles` in the recent row, scrolled to its
+    /// end.
+    pub fn last_tile(&self, tiles: usize) -> (f64, f64) {
+        let left = self.tile_left(tiles - 1, self.first(tiles - 1, tiles));
+        self.place(left + self.px(HOME_TILE / 2.0), self.row_middle())
+    }
+
+    /// Whether the recent row is scrolled to its start: nothing shows in the
+    /// left margin, unlike once it is scrolled.
+    pub fn shows_row_start(&self, frame: &Frame) -> bool {
+        let y = self.row_middle();
+        !frame.draws_in(0.0, y, self.px(MARGIN_X - HOME_TILE_GAP) - INSET, y + 1.0)
+    }
+
+    /// Whether the recent row is scrolled to the end of `tiles`: nothing
+    /// follows the last one, unlike while there is more.
+    pub fn shows_row_end(&self, frame: &Frame, tiles: usize) -> bool {
+        let after = self.tile_left(tiles, self.first(tiles - 1, tiles));
+        let y = self.row_middle();
+        !frame.draws_in(
+            after - self.px(HOME_TILE_GAP) + INSET,
+            y,
+            self.width,
+            y + 1.0,
+        )
+    }
+
+    /// Whether the focused tile is the one at the left margin, wherever the
+    /// recent row is scrolled.
+    pub fn check_focus_at_margin(&self, frame: &Frame) -> Vec<String> {
+        let grown = self.grown(HOME_TILE, TILE_FOCUS_SCALE);
+        if self.ringed(frame, self.px(MARGIN_X), self.row_middle(), grown) == Some(true) {
+            Vec::new()
+        } else {
+            vec!["the tile at the margin has no focus ring".to_owned()]
+        }
+    }
+
+    /// Whether the recent row is without its focus, scrolled out of view.
+    pub fn check_no_focus(&self, frame: &Frame) -> Vec<String> {
+        let y = self.row_middle();
+        if frame.holds(0.0, y, self.width, y + 1.0, FOCUS_RING) {
+            vec!["the row shows its focus, scrolled out of view".to_owned()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The middle of a hint at the bottom right, counted from the right.
+    pub fn hint(&self, frame: &Frame, from_right: usize) -> Option<(f64, f64)> {
+        let right = self.width - self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        let ground = frame.colour(right + INSET, bottom)?;
+        let gap = self.px(HINT_GAP) - 2.0 * INSET;
+        let (mut end, mut start) = (right, right);
+        let mut passed = 0;
+        let mut x = right;
+        while x > 0.0 {
+            x -= 1.0;
+            if frame.differs_in(x, bottom - self.px(GLYPH_SIZE), x + 1.0, bottom, ground) {
+                if start - x > gap {
+                    if passed == from_right {
+                        break;
+                    }
+                    passed += 1;
+                    end = x;
+                }
+                start = x;
+            }
+        }
+        (passed == from_right)
+            .then(|| self.place((start + end) / 2.0, bottom - self.px(GLYPH_SIZE / 2.0)))
+    }
+
     /// Whether a hint shows at the bottom right.
     pub fn shows_hint(&self, frame: &Frame) -> bool {
         let right = self.width - self.px(MARGIN_X);
@@ -755,6 +848,16 @@ impl Home {
         let x = self.width / 2.0 - self.px(row / 2.0) + self.px(SPACE3);
         let y = self.system_row_top() + self.px(SYSTEM_BUTTON / 2.0);
         frame.is_background(x, y) == Some(false)
+    }
+
+    /// Whether home shows at any interface size, with no layer over it: the
+    /// first button of its system row, on the shape of the row.
+    pub fn shows_open_home(&self, frame: &Frame) -> bool {
+        let row = SYSTEM_BUTTONS as f64 * (SYSTEM_BUTTON + SYSTEM_BUTTON_GAP) - SYSTEM_BUTTON_GAP;
+        let button = self.width / 2.0 - self.px(row / 2.0);
+        let y = self.system_row_top() + self.px(SYSTEM_BUTTON / 2.0);
+        frame.is(button + self.px(SPACE3), y, BG_ELEVATED) == Some(true)
+            && frame.is(button - self.px(SPACE3) + INSET, y, BG_RAISED) == Some(true)
     }
 
     /// The system row: its buttons on their shape, centred, the one at

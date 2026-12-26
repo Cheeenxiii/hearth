@@ -71,10 +71,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>They are at the front of home. You can unplug the drive.</source>
+        <source>They are at the front of home. You can unplug the USB drive.</source>
         <translation>
-            <numerusform>It is at the front of home. You can unplug the drive.</numerusform>
-            <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
+            <numerusform>It is at the front of home. You can unplug the USB drive.</numerusform>
+            <numerusform>They are at the front of home. You can unplug the USB drive.</numerusform>
         </translation>
     </message>
 </context>
@@ -86,6 +86,25 @@
         <translation>
             <numerusform>%Ln game, the settings and every profile with its saves will be erased. This can&apos;t be undone.</numerusform>
             <numerusform>%Ln games, the settings and every profile with its saves will be erased. This can&apos;t be undone.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SettingsView</name>
+    <message numerus="yes">
+        <source>%1 · %Ln games</source>
+        <extracomment>%1 is the size of the games, such as &quot;42 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>%1 · %Ln game</numerusform>
+            <numerusform>%1 · %Ln games</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln saves · %1</source>
+        <extracomment>%1 is the size of the saves, such as &quot;36 MB&quot;.</extracomment>
+        <translation>
+            <numerusform>%Ln save · %1</numerusform>
+            <numerusform>%Ln saves · %1</numerusform>
         </translation>
     </message>
 </context>

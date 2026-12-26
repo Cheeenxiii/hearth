@@ -44,12 +44,15 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
 cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
 cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped too; the checks themselves run in CI
-cargo clippy -p hearth-design --no-default-features --all-targets --locked -- -D warnings   # as an application without Qt uses it
+cargo clippy -p hearth-design -p hearth-controller --no-default-features --all-targets --locked -- -D warnings   # as an application without Qt or controllers uses them
 HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
+cargo clippy -p hearth-gamestream --test sunshine --locked -- -D warnings   # skipped too
+HEARTH_LIBRARIES_DIR=<built libraries> xvfb-run -s "-screen 0 1280x720x24 -noreset" cargo test -p hearth-gamestream --test sunshine --locked   # needs Sunshine and Avahi, as `tests.yml` installs them
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask licenses hearth   # every crate of Hearth's programs has an allowed licence and its text
 cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
+cargo xtask libraries check   # recipes of `libraries/`; `build` installs them, with the options of `cores build`
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
 cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
@@ -65,6 +68,7 @@ cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
 cargo xtask installer             # the installation medium, from the built image
+cargo xtask release pack|sign     # the files of a release (docs/releasing.md)
 cargo xtask self-test             # the drive that tests a machine, from the built image
 ```
 
@@ -83,13 +87,15 @@ gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge-async -f merge_action=me
 
 The answer only says that the request was received: `GET` the same address with `/<uuid>` added tells whether the PR is `enqueued`.
 
-The queue tests several PRs at once and merges them in order. One that fails leaves the queue, and those behind it are tested again without it: read the failed run, fix the branch, and add the PR again. Never cancel a run of the queue: its check would stay missing, and the queue would wait for it until its time limit.
+The queue tests several PRs at once and merges them in order. One that fails leaves the queue, and those behind it are tested again without it: read the failed run, fix the branch, and add the PR again. Never cancel a run of the queue: its check would stay missing, and the queue would wait for it until its time limit. `Queue` stops those of an entry that leaves the queue or is tested again on another branch.
 
 The queue runs every scenario of a PR that changes the image, so a branch does not run them before it, with two exceptions: a PR that adds or rewrites a scenario, and one that repairs a failed run of `main` outside the paths of `image.yml`. These run `image` by hand on their branch, once, when it has stopped moving. Any other run by hand on a branch takes runners from the queue: the organization has 20 for all its repositories, and GitHub gives them to whoever asked first (ADR 0033). A push that makes a run by hand useless does not stop it: cancel it.
 
-`ARM` runs the tests of `CI` on a 64-bit ARM machine, for each PR that changes the code, once, when it is marked ready, and every night on `main`. No merge waits for it yet; a PR that breaks it says so, and why. Run it by hand on the branch if a later push touches what depends on the processor.
+`ARM` runs the tests of `CI` on a 64-bit ARM machine every night on `main`. No merge waits for it: a failed night opens an issue, which a PR of its own repairs. A PR that touches what depends on the processor runs it by hand on its branch, once, when it has stopped moving.
 
 `image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: a failed night opens an issue, which a PR of its own repairs. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
+
+`release` prepares a release, or rehearses one with keys thrown away afterwards, which a PR that changes how a release is made does once, when it is ready. After a change to what `image` or `image-arm64` does for a release, start a rehearsal by hand. Only the project owner decides on a release ([docs/releasing.md](docs/releasing.md)).
 
 The runs of `image` on `main`, and that of `CI` every night, save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, a libretro core or how `xtask` builds them, run `CI` by hand on `main`, or every run of it compiles them again until the night. GitHub can start a scheduled run hours late, or not at all: if `main` has had no run of `image` for a day, start one by hand.
 

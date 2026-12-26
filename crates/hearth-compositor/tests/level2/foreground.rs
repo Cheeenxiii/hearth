@@ -235,6 +235,7 @@ fn a_restarted_shell_recovers_the_game_in_the_foreground() -> anyhow::Result<()>
                 ShellEvent::ConfirmButton(ConfirmPlace::Bottom),
                 ShellEvent::ButtonLabels(ButtonLabels::Position),
                 ShellEvent::ControllersDone,
+                ShellEvent::PrimaryTouch { present: false },
                 ShellEvent::RetainedFrame(OUTPUT.to_owned()),
                 ShellEvent::GameMapped("g".to_owned()),
                 ShellEvent::Foreground("g".to_owned()),

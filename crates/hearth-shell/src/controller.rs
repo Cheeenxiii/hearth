@@ -41,6 +41,7 @@ use crate::controllers_view::{ControllersView, controller_page_row};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
+use crate::drives_view::DrivesView;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found};
@@ -53,15 +54,17 @@ use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::{
-    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, FlamePhase, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow,
-    ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
-    Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject,
-    UpdateStep, Warning,
+    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, ChargeLimit, Configuration, Confirm,
+    Connection, ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent,
+    DisplayName, Edited, Effect, Element, FlamePhase, GameButtons, GameOption, GamePage, HomeView,
+    Identity, ImportStep, Input, KeyboardEvent, Level, Light, LightChange, List, MenuEntry,
+    MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin,
+    Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen,
+    Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent,
+    TextSubject, Touch, UpdateStep, Warning,
 };
+use crate::storage;
+use crate::storage_view::StorageView;
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
 use hearth_system::service;
@@ -81,8 +84,11 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
+    /// Whether the battery is to stop charging before it is full.
+    pub charge_limit: Sender<bool>,
     pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
+    pub storage: Sender<storage::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
     pub installer: Sender<String>,
@@ -224,6 +230,11 @@ impl ShellController {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
         let changes: &[(bool, Notify)] = &[
+            // First, which stops a scroll before the row follows its focus.
+            (
+                before.touch_acts != after.touch_acts,
+                Self::touch_acts_changed,
+            ),
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -417,9 +428,20 @@ impl ShellController {
                 before.no_controller_open != after.no_controller_open,
                 Self::no_controller_open_changed,
             ),
+            (
+                before.touch_dismisses != after.touch_dismisses,
+                Self::touch_dismisses_changed,
+            ),
+            (
+                before.focus_hidden != after.focus_hidden,
+                Self::focus_hidden_changed,
+            ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
-            (before.battery != after.battery, Self::battery_changed),
+            (
+                before.battery != after.battery || before.charge_limit != after.charge_limit,
+                Self::battery_changed,
+            ),
             (
                 before.brightness != after.brightness,
                 Self::brightness_changed,
@@ -540,7 +562,8 @@ impl ShellController {
                 Self::edited_values_changed,
             ),
             (
-                before.settings_open != after.settings_open,
+                before.settings_open != after.settings_open
+                    || before.makes_room != after.makes_room,
                 Self::settings_open_changed,
             ),
             (before.add != after.add, Self::add_changed),
@@ -560,6 +583,8 @@ impl ShellController {
             ),
             (before.network != after.network, Self::network_changed),
             (before.devices != after.devices, Self::devices_changed),
+            (before.storage != after.storage, Self::storage_changed),
+            (before.drives != after.drives, Self::drives_changed),
             (before.connected != after.connected, Self::connected_changed),
             (before.test != after.test, Self::test_changed),
             (
@@ -660,6 +685,7 @@ impl ShellController {
             }
             Effect::ChangeDisc(place) => Command::ChangeDisc(place),
             Effect::ReadSession => Command::ReadSession,
+            Effect::ConsoleBusy(busy) => Command::ConsoleBusy(busy),
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {
@@ -674,6 +700,12 @@ impl ShellController {
             Effect::SetLanguage(language) => {
                 if self.services.language.try_send(language).is_err() {
                     error!("nothing sets the language any more");
+                }
+                return;
+            }
+            Effect::LimitCharge(on) => {
+                if self.services.charge_limit.try_send(on).is_err() {
+                    error!("nothing limits the charge any more");
                 }
                 return;
             }
@@ -695,6 +727,7 @@ impl ShellController {
                 return self.handle_now(Input::Clock { date, time });
             }
             Effect::RecordFirstBoot(step) => Command::RecordFirstBoot(step),
+            Effect::TellController => Command::TellController(self.shell.controller_hints()),
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -731,16 +764,26 @@ impl ShellController {
                         drive: copying.drive(),
                         found: Arc::clone(copying.found()),
                         games: copying.games().to_vec(),
+                        place: copying.place(),
                     });
                 }
                 return;
             }
             Effect::StopImport => return self.ask_importer(importer::Command::Stop),
+            Effect::ImportPlaceGone => {
+                return self.ask_importer(importer::Command::PlaceGone);
+            }
             Effect::RemoveGame(game) => {
                 return self.ask_importer(importer::Command::Remove(game));
             }
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
+            }
+            Effect::Storage(command) => {
+                if self.services.storage.try_send(command).is_err() {
+                    error!("nothing looks after the storage any more");
+                }
+                return;
             }
             Effect::Profile(request) => Command::Profile(request),
             Effect::HistoryChanged => return self.history_changed(),
@@ -1019,6 +1062,40 @@ impl ShellController {
         self.handle_now(Input::Typing(text_entry::Input::Cancel));
     }
 
+    pub(crate) fn touch_landed(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Landed { finger }));
+    }
+
+    pub(crate) fn touch_moved(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Moved { finger }));
+    }
+
+    pub(crate) fn touch_tapped(
+        self: Pin<&mut Self>,
+        finger: i32,
+        list: ffi::TouchedList,
+        index: i32,
+    ) {
+        if let (Some(list), Ok(index)) = (touched_list(list), usize::try_from(index)) {
+            let element = Element { list, index };
+            self.handle_now(Input::Touch(Touch::Tapped { finger, element }));
+        }
+    }
+
+    pub(crate) fn touch_back(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Back { finger }));
+    }
+
+    pub(crate) fn touch_dismissed(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Dismissed { finger }));
+    }
+
+    pub(crate) fn touch_scrolled(self: Pin<&mut Self>, list: ffi::TouchedList, shows_focus: bool) {
+        if let Some(list) = touched_list(list) {
+            self.handle_now(Input::Touch(Touch::Scrolled { list, shows_focus }));
+        }
+    }
+
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
         let input = if pressed {
             Input::Pressed(action)
@@ -1042,6 +1119,14 @@ impl ShellController {
 
     pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
         self.handle_now(Input::Marks(button_marks(labels)));
+    }
+
+    pub(crate) fn input_idle(self: Pin<&mut Self>, idle: bool) {
+        self.handle_now(Input::InputIdle(idle));
+    }
+
+    pub(crate) fn app_plays(self: Pin<&mut Self>, plays: bool) {
+        self.handle_now(Input::AppPlays(plays));
     }
 
     pub(crate) fn set_confirms_right(self: Pin<&mut Self>, right: bool) {
@@ -1157,6 +1242,10 @@ impl ShellController {
         self.handle_now(Input::Keyboard(KeyboardEvent::Removed { id }));
     }
 
+    pub(crate) fn primary_touch(self: Pin<&mut Self>, present: bool) {
+        self.handle_now(Input::TouchScreen(present));
+    }
+
     pub(crate) fn display_connected(self: Pin<&mut Self>, display: &DisplayInfo) {
         self.handle_now(Input::Display(DisplayEvent::Connected(Display {
             id: display.id,
@@ -1195,6 +1284,18 @@ impl ShellController {
 
     pub(crate) fn no_controller_open(&self) -> bool {
         self.view.no_controller_open
+    }
+
+    pub(crate) fn touch_dismisses(&self) -> bool {
+        self.view.touch_dismisses
+    }
+
+    pub(crate) fn touch_acts(&self) -> bool {
+        self.view.touch_acts
+    }
+
+    pub(crate) fn focus_hidden(&self) -> bool {
+        self.view.focus_hidden
     }
 
     pub(crate) fn controller_prompt(&self) -> ffi::ControllerPrompt {
@@ -1346,6 +1447,8 @@ impl ShellController {
             if let Some(played) = &shown.last_played {
                 title.insert(QString::from("lastPlayed"), QVariant::from(played));
             }
+            title.insert(QString::from("runs"), QVariant::from(&shown.runs));
+            title.insert(QString::from("slow"), QVariant::from(&shown.slow));
         }
         title
     }
@@ -1539,6 +1642,15 @@ impl ShellController {
             .is_some_and(|battery| battery.charge == Charge::Charging)
     }
 
+    pub(crate) fn charge_limited(&self) -> bool {
+        self.view.charge_limit.is_some_and(|limit| limit.is_on)
+    }
+
+    pub(crate) fn charge_limit(&self) -> i32 {
+        let percent = self.view.charge_limit.and_then(|limit| limit.percent);
+        percent.map_or(-1, i32::from)
+    }
+
     pub(crate) fn battery_tone(&self) -> ffi::Tone {
         match self.view.battery {
             Some(Battery {
@@ -1634,6 +1746,10 @@ impl ShellController {
 
     pub(crate) fn settings_open(&self) -> bool {
         self.view.settings_open
+    }
+
+    pub(crate) fn makes_room(&self) -> bool {
+        self.view.makes_room
     }
 
     pub(crate) fn profiles(&self) -> QList<QVariant> {
@@ -1794,6 +1910,22 @@ impl ShellController {
         self.view.import.remaining_seconds
     }
 
+    pub(crate) fn import_manages_storage(&self) -> bool {
+        self.view.import.manages_storage
+    }
+
+    pub(crate) fn import_storage_focused(&self) -> bool {
+        self.view.import.storage_focused
+    }
+
+    pub(crate) fn imports_to_drive(&self) -> bool {
+        self.view.import.to_drive
+    }
+
+    pub(crate) fn import_lost_drive(&self) -> bool {
+        self.view.import.lost_drive
+    }
+
     pub(crate) fn import_imported(&self) -> i32 {
         self.view.import.imported
     }
@@ -1869,6 +2001,11 @@ impl ShellController {
     pub(crate) fn found_on_console(&self, found: i32) -> bool {
         self.found_game(found)
             .is_some_and(Candidate::already_on_console)
+    }
+
+    pub(crate) fn found_runs(&self, found: i32) -> bool {
+        self.found_game(found)
+            .is_none_or(|game| !self.view.import.beyond.contains(&game.system()))
     }
 
     pub(crate) fn found_has_cover(&self, found: i32) -> bool {
@@ -2052,6 +2189,14 @@ impl ShellController {
         &self.view.devices
     }
 
+    pub(crate) fn drives_view(&self) -> &DrivesView {
+        &self.view.drives
+    }
+
+    pub(crate) fn storage_view(&self) -> &StorageView {
+        &self.view.storage
+    }
+
     pub(crate) fn network_view(&self) -> &NetworkView {
         &self.view.network
     }
@@ -2161,6 +2306,7 @@ struct View {
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
+    charge_limit: Option<ChargeLimit>,
     brightness: i32,
     session_seconds: i32,
     played_seconds: i32,
@@ -2174,6 +2320,9 @@ struct View {
     flame_phase: ffi::FlamePhase,
     players: Vec<i32>,
     no_controller_open: bool,
+    touch_dismisses: bool,
+    touch_acts: bool,
+    focus_hidden: bool,
     controller_prompt: ffi::ControllerPrompt,
     /// The name of the controller it is about, if one.
     prompted_controller: String,
@@ -2182,6 +2331,7 @@ struct View {
     installer: InstallerView,
     settings_open: bool,
     network_sets_clock: bool,
+    makes_room: bool,
     add: AddView,
     import: ImportView,
     profiles: ProfilesView,
@@ -2190,6 +2340,8 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
+    storage: StorageView,
+    drives: DrivesView,
     devices: DevicesView,
     connected: ControllersView,
     /// None while no controller is tested.
@@ -2415,6 +2567,8 @@ struct ImportView {
     drive: String,
     checked: i32,
     found: Option<Arc<Found>>,
+    /// The systems whose games the console cannot run.
+    beyond: Vec<SystemId>,
     /// Whether each game found is chosen.
     included: Vec<bool>,
     /// The focused drive or game found; -1 for the button.
@@ -2438,6 +2592,12 @@ struct ImportView {
     already: i32,
     failures: Arc<[NotImported]>,
     first_line: i32,
+    /// Whether the games go to a drive.
+    to_drive: bool,
+    manages_storage: bool,
+    storage_focused: bool,
+    /// Whether that drive was removed.
+    lost_drive: bool,
 }
 
 impl ImportView {
@@ -2461,13 +2621,14 @@ impl ImportView {
                 .and_then(|drive| drive.label.clone())
                 .unwrap_or_default(),
             checked: i32::try_from(import.files_checked()).unwrap_or(i32::MAX),
+            beyond: shell.library().beyond().to_vec(),
             included: (0..games).map(|game| import.is_included(game)).collect(),
             found,
             focus: optional_index(import.focused_drive().or(import.focused_game())),
             selected: index(selected),
             selected_bytes: bytes(selected_bytes),
-            free_bytes: import.free().map_or(-1.0, bytes),
-            fits: import.selection_fits(),
+            free_bytes: shell.free_for_games().map_or(-1.0, bytes),
+            fits: shell.selection_fits(),
             games: index(
                 copying
                     .map(|copying| copying.games().len())
@@ -2486,6 +2647,10 @@ impl ImportView {
                 |outcome| Arc::clone(outcome.not_imported()),
             ),
             first_line: index(outcome.map_or(0, Outcome::first_line)),
+            to_drive: shell.imports_to_drive(),
+            manages_storage: shell.import_manages_storage(),
+            storage_focused: import.storage_focused(),
+            lost_drive: outcome.is_some_and(Outcome::lost_its_place),
         }
     }
 }
@@ -2515,7 +2680,7 @@ struct ProfilesView {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct ProfileView {
+pub struct ProfileView {
     /// The number of a default name; 0 for a name the player chose.
     number: i32,
     /// The name the player chose; empty for a default name.
@@ -2524,7 +2689,7 @@ struct ProfileView {
 }
 
 impl ProfileView {
-    fn of(profile: &Profile) -> Self {
+    pub fn of(profile: &Profile) -> Self {
         let (number, name) = match &profile.name {
             ProfileName::Default(number) => (i32::try_from(*number).unwrap_or(i32::MAX), ""),
             ProfileName::Chosen(name) => (0, name.as_str()),
@@ -2536,7 +2701,7 @@ impl ProfileView {
         }
     }
 
-    fn to_map(&self) -> QMap<QMapPair_QString_QVariant> {
+    pub fn to_map(&self) -> QVariantMap {
         let mut map = QMap::default();
         map.insert(QString::from("number"), QVariant::from(&self.number));
         for (key, value) in [("name", &self.name), ("avatar", &self.avatar)] {
@@ -2628,21 +2793,27 @@ impl ProfilesView {
 /// What the options panel and the details page tell of a game.
 #[derive(Clone, PartialEq)]
 struct TitleView {
+    /// The console runs it.
+    runs: bool,
     system: ffi::System,
     size: u64,
     added: i64,
     play_seconds: u64,
     last_played: Option<i64>,
+    /// The console did not keep up with it the last times it was played.
+    slow: bool,
 }
 
 impl TitleView {
-    fn of(game: &Game, play: Play) -> Self {
+    fn of(game: &Game, play: Play, runs: bool) -> Self {
         Self {
+            runs,
             system: system(game.system),
             size: game.size,
             added: unix_ms(game.added),
             play_seconds: play.play_time.as_secs(),
             last_played: play.last_played.map(unix_ms),
+            slow: game.slow,
         }
     }
 }
@@ -2741,6 +2912,8 @@ impl NoticeView {
                 | NoticeKind::RolledBack(version),
                 _,
             ) => version.clone(),
+            (NoticeKind::StorageAlmostFull(free), _) => free.to_string(),
+            (NoticeKind::ConnectDrive(drive), _) => drive.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
@@ -2770,8 +2943,10 @@ impl NoticeView {
                 Subject::Profiles => -7,
                 Subject::UpdateOnline => -8,
                 Subject::Sound => -9,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -10),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -11),
+                Subject::GamesDrives => -10,
+                Subject::Storage => -11,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -13),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2889,7 +3064,11 @@ impl View {
             option_entries: option_entries.into_iter().map(game_option).collect(),
             option_title: options.map(|options| options.game).and_then(|game| {
                 let library = shell.library();
-                Some(TitleView::of(library.get(game)?, library.play(game)))
+                Some(TitleView::of(
+                    library.get(game)?,
+                    library.play(game),
+                    shell.runs(game),
+                ))
             }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
@@ -2928,6 +3107,7 @@ impl View {
             volume: percent,
             muted,
             battery: shell.battery(),
+            charge_limit: shell.charge_limit(),
             brightness,
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
@@ -2939,6 +3119,9 @@ impl View {
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
             no_controller_open: prompt.is_some(),
+            touch_dismisses: shell.touch_dismisses(),
+            touch_acts: shell.touch_acts(),
+            focus_hidden: shell.focus_hidden(),
             controller_prompt: match prompt {
                 Some(Prompt::Searching) => ffi::ControllerPrompt::SearchingController,
                 Some(Prompt::Connecting(_)) => ffi::ControllerPrompt::ConnectingController,
@@ -2970,6 +3153,7 @@ impl View {
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
             network_sets_clock: shell.network_sets_clock(),
+            makes_room: shell.makes_room(),
             add: AddView::of(shell),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -2981,7 +3165,7 @@ impl View {
                     .settings_row()
                     .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
             ),
-            settings_page_focus: settings_page_focus(settings),
+            settings_page_focus: settings_page_focus(shell),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
@@ -3004,6 +3188,8 @@ impl View {
                 .map(settings_section)
                 .collect(),
             network: NetworkView::of(shell),
+            storage: StorageView::of(shell),
+            drives: DrivesView::of(shell),
             devices: DevicesView::of(shell),
             connected: ControllersView::of(shell),
             test: shell.controller_test().cloned(),
@@ -3046,6 +3232,8 @@ impl View {
                 ..before.add.clone()
             };
         }
+        self.storage = self.storage.after(&before.storage);
+        self.drives = self.drives.after(&before.drives);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -3082,6 +3270,8 @@ impl View {
         self
     }
 }
+
+pub type QVariantMap = QMap<QMapPair_QString_QVariant>;
 
 /// A list of maps for QML, from the entries of each.
 pub fn maps<const LENGTH: usize>(
@@ -3150,6 +3340,9 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::RemoveGame { .. }) => ffi::Dialog::RemoveGameDialog,
+        Some(Confirm::DeleteSave) => ffi::Dialog::DeleteSaveDialog,
+        Some(Confirm::ForgetDrive { .. }) => ffi::Dialog::ForgetDriveDialog,
+        Some(Confirm::PrepareDrive) => ffi::Dialog::PrepareDriveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
@@ -3204,6 +3397,8 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Nes => ffi::System::Nes,
         SystemId::Snes => ffi::System::SuperNes,
         SystemId::Md => ffi::System::MegaDrive,
+        SystemId::Sms => ffi::System::MasterSystem,
+        SystemId::Gg => ffi::System::GameGear,
         SystemId::Ps1 => ffi::System::FirstPlayStation,
         SystemId::Nds => ffi::System::NintendoDs,
         SystemId::N3ds => ffi::System::Nintendo3ds,
@@ -3260,6 +3455,9 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::ControllerTest => ffi::SettingsPlace::AtControllerTest,
         Place::PlayerOrder => ffi::SettingsPlace::AtPlayerOrder,
         Place::Pairing => ffi::SettingsPlace::AtPairing,
+        Place::StorageGames(_) => ffi::SettingsPlace::AtStorageGames,
+        Place::KeptSaves(_) => ffi::SettingsPlace::AtKeptSaves,
+        Place::GamesDrive { .. } => ffi::SettingsPlace::AtGamesDrive,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -3268,8 +3466,15 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     }
 }
 
-fn settings_page_focus(settings: &SettingsScreen) -> i32 {
-    match settings.place() {
+fn settings_page_focus(shell: &Shell) -> i32 {
+    match shell.settings_screen().place() {
+        Place::StorageGames(game) => {
+            optional_index(shell.storage_games().iter().position(|&at| at == game))
+        }
+        Place::KeptSaves(row) => index(row),
+        Place::GamesDrive { id, focus } => {
+            optional_index(shell.drive_page(id).iter().position(|&at| at == focus))
+        }
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
@@ -3296,6 +3501,7 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
         Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
         Section::Network => ffi::SettingsSection::NetworkSection,
+        Section::Storage => ffi::SettingsSection::StorageSection,
         Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
@@ -3328,12 +3534,21 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
         SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
         SettingsRow::OtherNetwork => ffi::SettingsRow::OtherNetworkRow,
+        SettingsRow::GamesOnConsole => ffi::SettingsRow::StorageGamesRow,
+        SettingsRow::Saves => ffi::SettingsRow::SavesRow,
+        SettingsRow::KeptSaves => ffi::SettingsRow::KeptSavesRow,
+        SettingsRow::SystemData => ffi::SettingsRow::SystemDataRow,
+        SettingsRow::FreeSpace => ffi::SettingsRow::FreeSpaceRow,
+        SettingsRow::NewGamesPlace => ffi::SettingsRow::NewGamesPlaceRow,
+        SettingsRow::GamesDrive(_) => ffi::SettingsRow::GamesDriveRow,
+        SettingsRow::Disk(_) => ffi::SettingsRow::DiskRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
         SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
+        SettingsRow::ChargeLimit => ffi::SettingsRow::ChargeLimitRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
         SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
@@ -3407,6 +3622,8 @@ fn game_layout(choice: LayoutChoice) -> ffi::GameLayout {
 
 fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
     match button {
+        ConsoleButton::One => ffi::GameButtonMark::MarkOne,
+        ConsoleButton::Two => ffi::GameButtonMark::MarkTwo,
         ConsoleButton::A => ffi::GameButtonMark::MarkA,
         ConsoleButton::B => ffi::GameButtonMark::MarkB,
         ConsoleButton::C => ffi::GameButtonMark::MarkC,
@@ -3416,6 +3633,7 @@ fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
         ConsoleButton::L => ffi::GameButtonMark::MarkL,
         ConsoleButton::R => ffi::GameButtonMark::MarkR,
         ConsoleButton::Mode => ffi::GameButtonMark::MarkMode,
+        ConsoleButton::Pause => ffi::GameButtonMark::MarkPause,
         ConsoleButton::Cross => ffi::GameButtonMark::MarkCross,
         ConsoleButton::Circle => ffi::GameButtonMark::MarkCircle,
         ConsoleButton::Square => ffi::GameButtonMark::MarkSquare,
@@ -3542,6 +3760,17 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::NotRemoved => ffi::NoticeKind::NotRemoved,
+        NoticeKind::SaveNotDeleted => ffi::NoticeKind::SaveNotDeleted,
+        NoticeKind::DriveRemovedInGame => ffi::NoticeKind::DriveRemovedInGame,
+        NoticeKind::ConnectDrive(_) => ffi::NoticeKind::ConnectDrive,
+        NoticeKind::DriveReady => ffi::NoticeKind::DriveReady,
+        NoticeKind::DriveNotPrepared => ffi::NoticeKind::DriveNotPrepared,
+        NoticeKind::DriveEjected => ffi::NoticeKind::DriveEjected,
+        NoticeKind::DriveNotEjected => ffi::NoticeKind::DriveNotEjected,
+        NoticeKind::DriveNotForgotten => ffi::NoticeKind::DriveNotForgotten,
+        NoticeKind::ChargeLimitUnchanged => ffi::NoticeKind::ChargeLimitUnchanged,
+        NoticeKind::GamesDriveUnreadable => ffi::NoticeKind::GamesDriveUnreadable,
+        NoticeKind::WaitForDrive => ffi::NoticeKind::WaitForDrive,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
@@ -3567,12 +3796,15 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
+        NoticeKind::GameBeyondConsole => ffi::NoticeKind::GameBeyondConsole,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
         NoticeKind::ProfileNotAdded => ffi::NoticeKind::ProfileNotAdded,
         NoticeKind::ProfileNotChanged => ffi::NoticeKind::ProfileNotChanged,
         NoticeKind::ProfileNotRemoved => ffi::NoticeKind::ProfileNotRemoved,
         NoticeKind::BatteryLow(_) => ffi::NoticeKind::BatteryLow,
         NoticeKind::BatteryAlmostEmpty(_) => ffi::NoticeKind::BatteryAlmostEmpty,
+        NoticeKind::StorageAlmostFull(_) => ffi::NoticeKind::StorageAlmostFull,
+        NoticeKind::StorageFilled => ffi::NoticeKind::StorageFilled,
         NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
@@ -3598,6 +3830,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
         NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
         NoticeKind::CloseToTest => ffi::NoticeKind::CloseToTest,
+        NoticeKind::CloseFirst => ffi::NoticeKind::CloseFirst,
         NoticeKind::GameClosing => ffi::NoticeKind::GameClosing,
         NoticeKind::TestFailed => ffi::NoticeKind::TestFailed,
     }
@@ -3683,6 +3916,20 @@ pub(crate) fn index(value: usize) -> i32 {
 
 pub fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
+}
+
+/// `None` for a value that C++ made up.
+fn touched_list(list: ffi::TouchedList) -> Option<List> {
+    Some(match list {
+        ffi::TouchedList::CriticalButtons => List::CriticalButtons,
+        ffi::TouchedList::PowerRows => List::PowerRows,
+        ffi::TouchedList::DialogButtons => List::DialogButtons,
+        ffi::TouchedList::WhoPlaysProfiles => List::WhoPlays,
+        ffi::TouchedList::RecentRow => List::RecentRow,
+        ffi::TouchedList::HomeButtons => List::HomeButtons,
+        ffi::TouchedList::LibraryGrid => List::Library,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

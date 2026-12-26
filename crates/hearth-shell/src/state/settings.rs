@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
+use hearth_library::GamesDriveId;
 
+use super::games_drives::DriveFocus;
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
 use crate::language::Language;
@@ -44,6 +46,18 @@ pub(super) struct Conditions {
     pub(super) devices: usize,
     /// How many headphones are listed as paired.
     pub(super) headphones: usize,
+    /// Whether there are games on the console.
+    pub(super) games: bool,
+    /// Whether there are saves of games that are not on the console.
+    pub(super) kept_saves: bool,
+    /// Whether new games can go elsewhere than on the console.
+    pub(super) places: bool,
+    /// How many drives keep games.
+    pub(super) drives: usize,
+    /// How many disks can be prepared for games.
+    pub(super) disks: usize,
+    /// Whether the charge of the battery can be limited.
+    pub(super) charge_limit: bool,
 }
 
 /// A section of the navigation column, in its order.
@@ -55,17 +69,19 @@ pub enum Section {
     Controllers,
     /// Shows with the hardware for a network.
     Network,
+    Storage,
     /// Language and region.
     Region,
     System,
 }
 
 impl Section {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Display,
         Self::Sound,
         Self::Controllers,
         Self::Network,
+        Self::Storage,
         Self::Region,
         Self::System,
     ];
@@ -84,12 +100,16 @@ impl Section {
         let controllers = (0..conditions.controllers).map(SettingsRow::Controller);
         let devices = (0..conditions.devices).map(SettingsRow::Device);
         let headphones = (0..conditions.headphones).map(SettingsRow::Headphones);
+        let drives = (0..conditions.drives).map(SettingsRow::GamesDrive);
+        let disks = (0..conditions.disks).map(SettingsRow::Disk);
         let mut rows: Vec<_> = SettingsRow::ALL
             .into_iter()
             .chain(networks)
             .chain(controllers)
             .chain(devices)
             .chain(headphones)
+            .chain(drives)
+            .chain(disks)
             .filter(|row| row.section() == self)
             .filter(|row| match row {
                 SettingsRow::Screen => conditions.screen_choice,
@@ -105,10 +125,23 @@ impl Section {
                 SettingsRow::Wifi => conditions.wifi,
                 SettingsRow::OtherNetwork => conditions.networks.is_some(),
                 SettingsRow::LookForUpdates => conditions.wired || conditions.wifi,
+                SettingsRow::KeptSaves => conditions.kept_saves,
+                SettingsRow::NewGamesPlace => conditions.places,
+                SettingsRow::ChargeLimit => conditions.charge_limit,
                 _ => true,
             })
             .collect();
         rows.sort_unstable();
+        rows
+    }
+
+    /// Those that take the focus.
+    pub(super) fn focusable_rows(self, conditions: Conditions) -> Vec<SettingsRow> {
+        let mut rows = self.rows(conditions);
+        rows.retain(|&row| match row {
+            SettingsRow::GamesOnConsole => conditions.games,
+            row => row.kind() != RowKind::ReadOnly,
+        });
         rows
     }
 }
@@ -159,12 +192,28 @@ pub enum SettingsRow {
     Network(usize),
     /// Joins a network that does not show its name.
     OtherNetwork,
+    /// The room they take; opens their list, unless there is none.
+    GamesOnConsole,
+    /// The room they take.
+    Saves,
+    /// Those of the games that are not on the console; shows while there are any.
+    KeptSaves,
+    SystemData,
+    FreeSpace,
+    /// Shows while a drive for games is connected.
+    NewGamesPlace,
+    /// One of the drives that keep games, by its place.
+    GamesDrive(usize),
+    /// One of the disks that can be prepared for games, by its place.
+    Disk(usize),
     Language,
     /// The arrangement of the letters of the on-screen keyboard.
     KeyboardLayout,
     TimeZone,
     DateAndTime,
     TimeFormat,
+    /// Shows where the charge of the battery can be limited.
+    ChargeLimit,
     SystemUpdate,
     /// Shows with the hardware for a network.
     LookForUpdates,
@@ -195,6 +244,16 @@ pub enum RowKind {
     PlayerOrder,
     /// A opens the page that pairs, unless Bluetooth is off.
     Pairing,
+    /// A opens the list of the games.
+    StorageGames,
+    /// A opens the list of the saves without a game.
+    KeptSaves,
+    /// A opens the page of a drive for games.
+    GamesDrive,
+    /// A asks to erase the disk for games.
+    Disk,
+    /// It never takes the focus.
+    ReadOnly,
 }
 
 /// A page opened from a row, in place of the content column.
@@ -210,8 +269,9 @@ pub enum Page {
 }
 
 impl SettingsRow {
-    /// But for the networks, the controllers and the devices.
-    const ALL: [Self; 31] = [
+    /// But for the networks, the controllers, the devices, the headphones, the drives and the
+    /// disks.
+    const ALL: [Self; 38] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -234,11 +294,18 @@ impl SettingsRow {
         Self::WiredConnection,
         Self::Wifi,
         Self::OtherNetwork,
+        Self::GamesOnConsole,
+        Self::Saves,
+        Self::KeptSaves,
+        Self::SystemData,
+        Self::FreeSpace,
+        Self::NewGamesPlace,
         Self::Language,
         Self::KeyboardLayout,
         Self::TimeZone,
         Self::DateAndTime,
         Self::TimeFormat,
+        Self::ChargeLimit,
         Self::SystemUpdate,
         Self::LookForUpdates,
         Self::About,
@@ -272,14 +339,24 @@ impl SettingsRow {
             | Self::Wifi
             | Self::Network(_)
             | Self::OtherNetwork => Section::Network,
+            Self::GamesOnConsole
+            | Self::Saves
+            | Self::KeptSaves
+            | Self::SystemData
+            | Self::FreeSpace
+            | Self::NewGamesPlace
+            | Self::GamesDrive(_)
+            | Self::Disk(_) => Section::Storage,
             Self::Language
             | Self::KeyboardLayout
             | Self::TimeZone
             | Self::DateAndTime
             | Self::TimeFormat => Section::Region,
-            Self::SystemUpdate | Self::LookForUpdates | Self::About | Self::FactoryReset => {
-                Section::System
-            }
+            Self::ChargeLimit
+            | Self::SystemUpdate
+            | Self::LookForUpdates
+            | Self::About
+            | Self::FactoryReset => Section::System,
         }
     }
 
@@ -296,6 +373,7 @@ impl SettingsRow {
             | Self::ConfirmButton
             | Self::ButtonsInGames
             | Self::KeyboardLayout
+            | Self::NewGamesPlace
             | Self::TimeFormat => RowKind::Value,
             Self::FillScreen
             | Self::InterfaceSounds
@@ -304,6 +382,7 @@ impl SettingsRow {
             | Self::Bluetooth
             | Self::WiredConnection
             | Self::Wifi
+            | Self::ChargeLimit
             | Self::ReducedMotion
             | Self::LookForUpdates => RowKind::Toggle,
             Self::Controller(_) | Self::Device(_) | Self::Headphones(_) => RowKind::Device,
@@ -311,6 +390,11 @@ impl SettingsRow {
             Self::PairHeadphones | Self::PairController => RowKind::Pairing,
             Self::Network(_) => RowKind::Network,
             Self::OtherNetwork => RowKind::OtherNetwork,
+            Self::GamesOnConsole => RowKind::StorageGames,
+            Self::KeptSaves => RowKind::KeptSaves,
+            Self::GamesDrive(_) => RowKind::GamesDrive,
+            Self::Disk(_) => RowKind::Disk,
+            Self::Saves | Self::SystemData | Self::FreeSpace => RowKind::ReadOnly,
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
@@ -325,8 +409,9 @@ impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
     /// the first, and switches a toggle. The displays keep the Screen row's,
     /// the sound server the volume, NetworkManager those of the network,
-    /// airplane mode has parts of its own, and those of the keyboard layout and
-    /// of the time format are at first the language's.
+    /// airplane mode has parts of its own, those of the keyboard layout and of
+    /// the time format are at first the language's, the drives give the places
+    /// of new games, and UPower keeps the limit of the charge.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -374,11 +459,20 @@ impl Preferences {
             | SettingsRow::Wifi
             | SettingsRow::Network(_)
             | SettingsRow::OtherNetwork
+            | SettingsRow::GamesOnConsole
+            | SettingsRow::Saves
+            | SettingsRow::KeptSaves
+            | SettingsRow::SystemData
+            | SettingsRow::FreeSpace
+            | SettingsRow::NewGamesPlace
+            | SettingsRow::GamesDrive(_)
+            | SettingsRow::Disk(_)
             | SettingsRow::Language
             | SettingsRow::KeyboardLayout
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
+            | SettingsRow::ChargeLimit
             | SettingsRow::SystemUpdate
             | SettingsRow::About
             | SettingsRow::FactoryReset => {}
@@ -412,6 +506,15 @@ pub enum Place {
     /// On the page that pairs, in place of the whole screen;
     /// [`super::Shell::focused_found`] tells where.
     Pairing,
+    /// On the list of the games on the console, on one of them.
+    StorageGames(usize),
+    /// On the list of the saves without a game, on one of its rows.
+    KeptSaves(usize),
+    /// On the page of a drive for games.
+    GamesDrive {
+        id: GamesDriveId,
+        focus: DriveFocus,
+    },
     /// On the page of the languages, on one of them.
     Language(Language),
     /// On the page of the date and the time, on one of them.
@@ -473,6 +576,15 @@ pub struct SettingsScreen {
 }
 
 impl SettingsScreen {
+    /// The screen on `page`, of the Storage section.
+    pub(super) fn on_storage(page: Place) -> Self {
+        Self {
+            section: Section::Storage,
+            place: page,
+            focused: BTreeMap::new(),
+        }
+    }
+
     pub fn section(&self) -> Section {
         self.section
     }
@@ -516,6 +628,9 @@ impl SettingsScreen {
             | Place::ControllerTest
             | Place::PlayerOrder
             | Place::Pairing
+            | Place::StorageGames(_)
+            | Place::KeptSaves(_)
+            | Place::GamesDrive { .. }
             | Place::UpdateStage { .. }
             | Place::About => None,
         };
@@ -531,7 +646,7 @@ impl SettingsScreen {
     /// When that row does not show any more, the next one, or else the one
     /// before it.
     pub(super) fn row(&self, conditions: Conditions) -> Option<SettingsRow> {
-        let rows = self.rows(conditions);
+        let rows = self.section.focusable_rows(conditions);
         let focused = self.focused.get(&self.section);
         rows.iter()
             .find(|&row| Some(row) >= focused)
@@ -540,12 +655,17 @@ impl SettingsScreen {
     }
 
     /// Keeps the row that has the focus: neither a row that shows again nor a
-    /// new first row takes it back.
+    /// new first row takes it back. Without any row to focus, it goes back to the
+    /// sections.
     pub(super) fn settle_row(&mut self, conditions: Conditions) {
-        if let Some(row) = self.row(conditions)
-            && (self.place != Place::Sections || self.focused.contains_key(&self.section))
-        {
-            self.focus(row);
+        match self.row(conditions) {
+            Some(row)
+                if self.place != Place::Sections || self.focused.contains_key(&self.section) =>
+            {
+                self.focus(row);
+            }
+            None if self.place == Place::Rows => self.place = Place::Sections,
+            _ => {}
         }
     }
 
@@ -558,7 +678,8 @@ impl SettingsScreen {
 
     /// Moves up or down the section's rows; false at an end.
     pub(super) fn move_row(&mut self, direction: Direction, conditions: Conditions) -> bool {
-        step_in(&self.rows(conditions), self.row(conditions), direction)
+        let rows = self.section.focusable_rows(conditions);
+        step_in(&rows, self.row(conditions), direction)
             .inspect(|&row| self.focus(row))
             .is_some()
     }
@@ -600,6 +721,17 @@ impl SettingsScreen {
     /// `row` now.
     pub(super) fn devices_listed(&mut self, section: Section, row: SettingsRow) {
         self.focused.insert(section, row);
+    }
+
+    /// The row focused last in Storage.
+    pub(super) fn focused_in_storage(&self) -> Option<SettingsRow> {
+        self.focused.get(&Section::Storage).copied()
+    }
+
+    /// The drives or the disks are listed anew: the one focused last is at `row`
+    /// now.
+    pub(super) fn storage_listed(&mut self, row: SettingsRow) {
+        self.focused.insert(Section::Storage, row);
     }
 
     /// The networks are listed anew: the one focused last is at `row` now, if
@@ -648,6 +780,12 @@ mod tests {
         players: true,
         devices: 0,
         headphones: 0,
+        games: true,
+        kept_saves: true,
+        places: true,
+        drives: 0,
+        disks: 0,
+        charge_limit: true,
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
@@ -665,6 +803,12 @@ mod tests {
         players: false,
         devices: 0,
         headphones: 0,
+        games: false,
+        kept_saves: false,
+        places: false,
+        drives: 0,
+        disks: 0,
+        charge_limit: false,
     };
 
     #[test]

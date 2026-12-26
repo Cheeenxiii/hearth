@@ -1,4 +1,4 @@
-//! A core's recipe, `cores/<core>/recipe.toml`.
+//! A recipe: `cores/<core>/recipe.toml` or `libraries/<library>/recipe.toml`.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -9,12 +9,12 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 
 use crate::licenses::rule;
 
-/// How to fetch, build and license one libretro core.
+/// How to fetch, build and license one libretro core, or a library of Hearth's engines.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
-    /// The systems the core runs, as in the engine manifest.
-    #[serde(deserialize_with = "systems")]
+    /// The systems the core runs, as in the engine manifest; none for a library.
+    #[serde(default, deserialize_with = "systems")]
     pub systems: Vec<SystemId>,
     /// Git repository of the source.
     pub source: String,
@@ -38,6 +38,10 @@ pub struct Recipe {
     /// as its system directory.
     #[serde(default)]
     pub data: BTreeMap<PathBuf, PathBuf>,
+    /// The libraries of the image that the built one links against, beside the
+    /// runtimes that any may.
+    #[serde(default)]
+    pub links: Vec<String>,
     /// Files compiled in whose licence could not be checked, relative to the
     /// source directory. The record of what is cleared or left out before a
     /// release.
@@ -61,7 +65,6 @@ impl Recipe {
     }
 
     fn validate(&self) -> Result<()> {
-        ensure!(!self.systems.is_empty(), "no system listed");
         ensure!(
             self.source.starts_with("https://"),
             "source {:?} is not an https:// URL",

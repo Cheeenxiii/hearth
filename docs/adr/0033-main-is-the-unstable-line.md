@@ -1,6 +1,6 @@
 # 0033: Main is the unstable line, and only tested snapshots of it are published
 
-Status: accepted (2026-12-22), amended (2026-12-24)
+Status: accepted (2026-12-22), amended (2026-12-24, 2026-12-25), also by [0060](0060-releases-signed-outside-ci.md) (a release is built under its number)
 
 ## Context
 Every PR waited for its own image and VM scenarios ([0005](0005-four-level-cloud-validation.md)), on a free plan of 20 concurrent jobs. With 24 PRs open, jobs often waited longer for a runner than they ran.
@@ -66,4 +66,8 @@ From 07:05 UTC that day, right after the repositories moved to the organization,
 
 The same afternoon, PR 318 added packages to build with. Only runs of `main` save the caches, so it and each PR behind it in the queue compiled all the cores and InputPlumber again: 38 minutes to build the image instead of 12. `image` therefore also runs on `main` after a merge that changes what the keys of its caches are made from, about ten a day at the pace of that week, once the run of `main` under way has ended.
 
-From 13:40 to 16:20 that day, all 20 runners were busy, and `ARM` on ready PRs took 12 % of them, once for each push. It now runs once for each PR, when it is marked ready.
+From 13:40 to 16:20 that day, all 20 runners were busy, and `ARM` on ready PRs took 12 % of them, once for each push. From then on it ran once for each PR, when it was marked ready.
+
+Before it tests an entry again, the queue deletes the branch of its last test, but GitHub lets the runs of that branch go on. From 22:00 to 10:00 UTC on the night of 24 December, with all 20 runners busy, 14 % of the minutes of the queue went to such runs. The workflow `Queue` now stops them when their branch is deleted, which also cuts short the other tests of an entry that failed. It needs a runner itself, so it waits its turn when all are busy.
+
+From 10:00 to 22:45 UTC on 25 December, `ARM` on ready PRs still took 6 % of the minutes of runners. Of the 56 that ended on their own since 10:00 the day before, one failed, for a defect that the same PR's `CI` found too. `ARM` therefore runs only once a night on `main`, and by hand for a PR that touches what depends on the processor. A defect that only ARM shows is found up to a day later, and a failed night opens an issue.

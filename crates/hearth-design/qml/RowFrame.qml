@@ -14,6 +14,7 @@ Rectangle {
     property real leadingWidth: icon !== "" ? metrics.iconRow : 0
     property bool focused: false
     property bool selected: false
+    property bool touched: false
     // Whether the row is greyed: a pending request holds it, or what it does
     // is not possible.
     property bool held: false
@@ -31,6 +32,7 @@ Rectangle {
     transform: Lift {
         target: root
         focused: root.focused
+        touched: root.touched
         pressScale: Tokens.rowPressScale
     }
     color: focused || selected ? Tokens.bgElevated : "transparent"

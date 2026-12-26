@@ -7,9 +7,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
-use crate::buttons::{ButtonMarks, ButtonsError, ConsoleButtons};
+use crate::buttons::{ButtonsError, ConsoleButtons, ControllerHints};
+use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
@@ -23,6 +25,10 @@ pub enum SystemId {
     Nes,
     Snes,
     Md,
+    /// Master System.
+    Sms,
+    /// Game Gear.
+    Gg,
     Ps1,
     Nds,
     N3ds,
@@ -34,13 +40,15 @@ pub enum SystemId {
 }
 
 impl SystemId {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Gba,
         Self::Gb,
         Self::Gbc,
         Self::Nes,
         Self::Snes,
         Self::Md,
+        Self::Sms,
+        Self::Gg,
         Self::Ps1,
         Self::Nds,
         Self::N3ds,
@@ -58,6 +66,8 @@ impl SystemId {
             Self::Nes => "nes",
             Self::Snes => "snes",
             Self::Md => "md",
+            Self::Sms => "sms",
+            Self::Gg => "gg",
             Self::Ps1 => "ps1",
             Self::Nds => "nds",
             Self::N3ds => "3ds",
@@ -102,7 +112,9 @@ pub(crate) enum Arg {
     FillScreen,
     Vibration,
     Installed,
+    Gpu,
     GpuPower,
+    Vulkan,
     Language,
     InterfaceSize,
     ReducedMotion,
@@ -126,6 +138,25 @@ impl InstallArg {
             "{installer}" => Self::Installer,
             "{installer_kind}" => Self::InstallerKind,
             "{staging_dir}" => Self::StagingDir,
+            _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
+            _ => Self::Literal(arg),
+        })
+    }
+}
+
+/// One argument of the command line that prepares the player's files.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum PrepareArg {
+    Literal(String),
+    Content,
+    ContentDir,
+}
+
+impl PrepareArg {
+    fn parse(arg: String) -> Result<Self, ManifestError> {
+        Ok(match arg.as_str() {
+            "{content}" => Self::Content,
+            "{content_dir}" => Self::ContentDir,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
@@ -168,7 +199,9 @@ impl Arg {
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
             "{installed}" => Self::Installed,
+            "{gpu}" => Self::Gpu,
             "{gpu_power}" => Self::GpuPower,
+            "{vulkan}" => Self::Vulkan,
             "{language}" => Self::Language,
             "{interface_size}" => Self::InterfaceSize,
             "{reduced_motion}" => Self::ReducedMotion,
@@ -194,6 +227,10 @@ pub(crate) struct Placeholders<'a> {
     pub vibration: bool,
     /// In billions of operations a second, if it is known.
     pub gpu_power: Option<u32>,
+    /// What the GPU and its driver call themselves, if it is known.
+    pub gpu: Option<&'a str>,
+    /// Whether a driver offers Vulkan, if it is known.
+    pub vulkan: Option<bool>,
     pub program: &'a ProgramSettings,
 }
 
@@ -205,10 +242,7 @@ pub struct ProgramSettings {
     /// The size of Hearth's interface: `standard`, `large` or `larger`.
     pub interface_size: &'static str,
     pub reduced_motion: bool,
-    /// Those of the controller last used.
-    pub button_marks: ButtonMarks,
-    /// Whether the right button of that controller confirms, and not the bottom one.
-    pub confirms_right: bool,
+    pub controller: ControllerHints,
     /// The name of the profile that plays.
     pub player: String,
 }
@@ -296,12 +330,15 @@ pub struct Engine {
     systems: Vec<SystemId>,
     saves: HashMap<SystemId, SystemSaves>,
     buttons: HashMap<SystemId, ConsoleButtons>,
+    requirements: Requirements,
     /// Absolute path of the program, `exec[0]`.
     program: String,
     /// `exec[1..]`.
     args: Vec<Arg>,
     /// The program that installs games, by its absolute path, and its arguments.
     install: Option<(String, Vec<InstallArg>)>,
+    /// The program that prepares the player's files, in the same way.
+    prepare: Option<(String, Vec<PrepareArg>)>,
 }
 
 impl Engine {
@@ -313,10 +350,13 @@ impl Engine {
             systems: Vec<String>,
             exec: Vec<String>,
             install: Option<Vec<String>>,
+            prepare: Option<Vec<String>>,
             #[serde(default)]
             saves: HashMap<String, SystemSaves>,
             #[serde(default)]
             buttons: HashMap<String, ConsoleButtons>,
+            #[serde(default)]
+            requires: Requirements,
         }
 
         if !is_engine_id(id) {
@@ -362,14 +402,20 @@ impl Engine {
             .install
             .map(|install| command_line(install, InstallArg::parse))
             .transpose()?;
+        let prepare = raw
+            .prepare
+            .map(|prepare| command_line(prepare, PrepareArg::parse))
+            .transpose()?;
         Ok(Self {
             id: id.to_owned(),
             systems,
             saves,
             buttons,
+            requirements: raw.requires,
             program,
             args,
             install,
+            prepare,
         })
     }
 
@@ -417,6 +463,11 @@ impl Engine {
         self.install.is_some()
     }
 
+    /// Whether the engine prepares the player's files.
+    pub fn prepares(&self) -> bool {
+        self.prepare.is_some()
+    }
+
     /// Absolute path of the engine's program.
     pub(crate) fn program(&self) -> &str {
         &self.program
@@ -443,6 +494,25 @@ impl Engine {
         ))
     }
 
+    /// The program that prepares the player's files and its command line for the game
+    /// `content` in `content_dir`, as [`install_command`](Self::install_command) gives them.
+    pub(crate) fn prepare_command(
+        &self,
+        content: &str,
+        content_dir: &str,
+    ) -> Option<(&str, Vec<String>)> {
+        let (program, args) = self.prepare.as_ref()?;
+        let args = args.iter().map(|arg| match arg {
+            PrepareArg::Literal(arg) => arg.clone(),
+            PrepareArg::Content => content.to_owned(),
+            PrepareArg::ContentDir => content_dir.to_owned(),
+        });
+        Some((
+            program,
+            std::iter::once(program.clone()).chain(args).collect(),
+        ))
+    }
+
     /// The command line for one game, program first, placeholders replaced.
     pub(crate) fn command(&self, values: &Placeholders<'_>) -> Vec<String> {
         let args = self.args.iter().map(|arg| match arg {
@@ -456,25 +526,23 @@ impl Engine {
             Arg::FillScreen => values.picture.fill_screen.to_string(),
             Arg::Vibration => values.vibration.to_string(),
             Arg::Installed => values.installed.to_string(),
-            Arg::GpuPower => values
-                .gpu_power
-                .map_or_else(|| "unknown".to_owned(), |power| power.to_string()),
+            Arg::Gpu => known(values.gpu),
+            Arg::GpuPower => known(values.gpu_power),
+            Arg::Vulkan => known(values.vulkan),
             Arg::Language => values.program.language.to_owned(),
             Arg::InterfaceSize => values.program.interface_size.to_owned(),
             Arg::ReducedMotion => values.program.reduced_motion.to_string(),
-            Arg::ButtonLabels => values.program.button_marks.as_str().to_owned(),
-            Arg::ConfirmButton => {
-                let button = if values.program.confirms_right {
-                    "right"
-                } else {
-                    "bottom"
-                };
-                button.to_owned()
-            }
+            Arg::ButtonLabels => values.program.controller.marks.as_str().to_owned(),
+            Arg::ConfirmButton => values.program.controller.confirm_button().to_owned(),
             Arg::Player => values.program.player.clone(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
+}
+
+/// The value of a placeholder that the drivers may not tell.
+fn known(value: Option<impl ToString>) -> String {
+    value.map_or_else(|| "unknown".to_owned(), |value| value.to_string())
 }
 
 /// The program of a command line and its arguments, parsed by `parse`.
@@ -610,6 +678,18 @@ impl Engines {
         Self { by_system, refused }
     }
 
+    /// The systems whose engine needs something that `machine` lacks.
+    pub fn beyond(&self, machine: &Machine) -> Vec<SystemId> {
+        SystemId::ALL
+            .into_iter()
+            .filter(|&system| {
+                self.for_system(system).is_some_and(|engine| {
+                    !engine.requirements.are_met(machine, std::env::consts::ARCH)
+                })
+            })
+            .collect()
+    }
+
     /// The engine that runs `system`, if one was accepted.
     pub fn for_system(&self, system: SystemId) -> Option<&Engine> {
         self.by_system.get(&system)
@@ -634,6 +714,7 @@ fn load_one(path: &Path) -> Result<Engine, ManifestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ButtonMarks;
     use crate::buttons::Position;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -660,8 +741,10 @@ resume_points = false
             language: "fr",
             interface_size: "large",
             reduced_motion: false,
-            button_marks: ButtonMarks::Nintendo,
-            confirms_right: true,
+            controller: ControllerHints {
+                marks: ButtonMarks::Nintendo,
+                confirms_right: true,
+            },
             player: "-Zoé".to_owned(),
         }
     }
@@ -678,7 +761,9 @@ resume_points = false
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -722,7 +807,8 @@ exec = [
     #[test]
     fn system_ids_round_trip() -> TestResult {
         let expected = [
-            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp", "pc", "native",
+            "gba", "gb", "gbc", "nes", "snes", "md", "sms", "gg", "ps1", "nds", "3ds", "psp", "pc",
+            "native",
         ];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {
@@ -745,7 +831,9 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -763,6 +851,14 @@ exec = [
                 "true",
                 "--vibration",
                 "true",
+                "--gpu",
+                "unknown",
+                "--gpu-power",
+                "unknown",
+                "--pixel-power",
+                "225",
+                "--vulkan",
+                "unknown",
                 "/games/a/bin/a.exe",
             ]
         );
@@ -818,7 +914,9 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -856,7 +954,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -1035,6 +1135,26 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     }
 
     #[test]
+    fn prepares_with_a_command_of_its_own_placeholders() -> TestResult {
+        let engine = Engine::parse("e", EXAMPLE)?;
+        assert!(!engine.prepares());
+        assert_eq!(engine.prepare_command("/a/recipe.toml", "/a"), None);
+        let manifest = "systems = [\"native\"]\nexec = [\"/bin/e\"]\nprepare = ";
+        let command = r#"["/bin/p", "--in", "{content_dir}", "{content}"]"#;
+        let engine = Engine::parse("e", &format!("{manifest}{command}\n"))?;
+        let line = ["/bin/p", "--in", "/a", "/a/recipe.toml"];
+        assert_eq!(
+            engine.prepare_command("/a/recipe.toml", "/a"),
+            Some(("/bin/p", line.map(str::to_owned).to_vec()))
+        );
+        assert_eq!(
+            Engine::parse("e", &format!("{manifest}[\"/bin/p\", \"{{player}}\"]\n")),
+            Err(ManifestError::UnknownPlaceholder("{player}".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn refuses_an_unknown_placeholder() {
         let manifest = "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{foo}\"]\n";
         assert_eq!(
@@ -1069,7 +1189,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
@@ -1090,7 +1212,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/saves/x",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(
@@ -1114,7 +1238,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
@@ -1131,7 +1257,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: chosen,
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
@@ -1139,12 +1267,20 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     }
 
     #[test]
-    fn command_substitutes_the_power_of_the_gpu() -> TestResult {
+    fn command_substitutes_what_the_drivers_tell() -> TestResult {
         let engine = Engine::parse(
             "e",
-            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\"]\n",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu}\", \"{gpu_power}\", \"{vulkan}\"]\n",
         )?;
-        for (gpu_power, argument) in [(Some(1638), "1638"), (None, "unknown")] {
+        for (gpu, gpu_power, vulkan, arguments) in [
+            (
+                Some("A GPU, 1.0"),
+                Some(1638),
+                Some(false),
+                ["A GPU, 1.0", "1638", "false"],
+            ),
+            (None, None, None, ["unknown"; 3]),
+        ] {
             let command = engine.command(&Placeholders {
                 system: SystemId::Psp,
                 content: "/g",
@@ -1153,10 +1289,12 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 save_dir: "/s",
                 picture: PictureSettings::default(),
                 vibration: true,
+                gpu,
                 gpu_power,
+                vulkan,
                 program: &program(),
             });
-            assert_eq!(command, ["/bin/e", argument]);
+            assert_eq!(command[1..], arguments);
         }
         Ok(())
     }
@@ -1175,7 +1313,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
@@ -1187,7 +1327,9 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: false,
+            gpu: None,
             gpu_power: None,
+            vulkan: None,
             program: &program(),
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);

@@ -18,6 +18,8 @@ pub const GAME_B: [u8; 3] = [40, 90, 210];
 
 /// Sandbox engine of the security contexts the shell creates for games.
 pub const GAME_ENGINE: &str = "org.hearth";
+/// The same for apps.
+const APP_ENGINE: &str = "org.hearth.app";
 
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
@@ -60,7 +62,16 @@ pub struct Game {
 /// Connects a game with instance id `instance_id`, as the shell's security
 /// context allows it.
 pub fn connect_game(shell: &mut Client, instance_id: &str) -> anyhow::Result<Game> {
-    let socket = shell.create_game_socket(Some(GAME_ENGINE), Some(instance_id))?;
+    connect(shell, GAME_ENGINE, instance_id)
+}
+
+/// Connects an app in the same way.
+pub fn connect_app(shell: &mut Client, instance_id: &str) -> anyhow::Result<Game> {
+    connect(shell, APP_ENGINE, instance_id)
+}
+
+fn connect(shell: &mut Client, engine: &str, instance_id: &str) -> anyhow::Result<Game> {
+    let socket = shell.create_game_socket(Some(engine), Some(instance_id))?;
     let client = Client::connect_to(socket.path())?;
     Ok(Game {
         client,

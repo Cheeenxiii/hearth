@@ -1,4 +1,5 @@
-//! `hearth_game_v1`: screen assignment for dual-screen games.
+//! `hearth_game_v1`: the screens of dual-screen games, the size of display a game is shown, and
+//! how many of its pictures were.
 
 use std::cell::Cell;
 
@@ -10,7 +11,7 @@ use smithay::reexports::wayland_server::{
 use smithay::wayland::compositor::with_states;
 
 use crate::protocols::hearth_game::hearth_game_v1::{self, HearthGameV1};
-use crate::state::{ClientState, State};
+use crate::state::{ClientState, State, logical_size};
 use crate::windows::ClientKind;
 
 const VERSION: u32 = 1;
@@ -46,27 +47,28 @@ pub fn create_global(display: &DisplayHandle) {
 
 impl GlobalDispatch<HearthGameV1, GameGlobal> for State {
     fn bind(
-        _state: &mut Self,
+        state: &mut Self,
         _handle: &DisplayHandle,
         _client: &Client,
         resource: New<HearthGameV1>,
         _global_data: &GameGlobal,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        let game = data_init.init(resource, ());
+        send_display_size(state, &game);
     }
 
     fn can_view(client: Client, _global_data: &GameGlobal) -> bool {
         client
             .get_data::<ClientState>()
-            .is_some_and(|data| matches!(data.kind, ClientKind::Game(_)))
+            .is_some_and(|data| matches!(data.kind, ClientKind::Game { .. }))
     }
 }
 
 impl Dispatch<HearthGameV1, ()> for State {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         game: &HearthGameV1,
         request: hearth_game_v1::Request,
         _data: &(),
@@ -78,7 +80,35 @@ impl Dispatch<HearthGameV1, ()> for State {
             hearth_game_v1::Request::SetScreen { toplevel, screen } => {
                 set_screen(state, game, &toplevel, screen);
             }
+            hearth_game_v1::Request::SetDisplayHeight { height: 0 } => {
+                game.post_error(hearth_game_v1::Error::InvalidHeight, "a display has lines");
+            }
+            hearth_game_v1::Request::SetDisplayHeight { height } => {
+                if let Some(id) = instance_id(client) {
+                    state.hearth.set_display_height(&id, height);
+                }
+            }
+            hearth_game_v1::Request::CountFrames => {
+                send_display_size(state, game);
+                if let Some(id) = instance_id(client) {
+                    game.frames(state.hearth.game_frames(&id));
+                }
+            }
         }
+    }
+}
+
+fn send_display_size(state: &State, game: &HearthGameV1) {
+    if let Some(size) = state.hearth.primary_output().map(logical_size) {
+        game.display_size(size.w.unsigned_abs(), size.h.unsigned_abs());
+    }
+}
+
+/// The instance id of the game that `client` belongs to.
+fn instance_id(client: &Client) -> Option<String> {
+    match &client.get_data::<ClientState>()?.kind {
+        ClientKind::Game { instance_id, .. } => Some(instance_id.clone()),
+        ClientKind::Shell | ClientKind::Untrusted => None,
     }
 }
 
