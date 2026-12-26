@@ -15,6 +15,7 @@ mod content;
 mod history;
 mod replacement;
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt as _;
@@ -90,7 +91,8 @@ impl Library {
         Ok(Some(save_dir))
     }
 
-    /// The saves of every profile, in no particular order. A game that was started but
+    /// The saves of every profile, in no particular order, those of which only earlier ones
+    /// are left included. A game that was started but
     /// never wrote a file has no save, and one that cannot be read is logged and left out.
     pub fn saves(&self) -> Result<Vec<Save>> {
         let _saves = lock(&self.saves_lock);
@@ -101,15 +103,18 @@ impl Library {
                 error!(path = %dir.display(), %error, "cannot list the saves of a profile");
                 Vec::new()
             });
-            for entry in games {
-                let Some(game) = game_of(&entry) else {
-                    continue;
-                };
-                let (size, written) = match measure(&entry.path()) {
-                    Ok(Some(measured)) => measured,
-                    Ok(None) => continue,
+            let history = self.profile_history_dir(&profile.id);
+            let earlier = entries(&history).unwrap_or_else(|error| {
+                error!(path = %history.display(), %error, "cannot list earlier saves");
+                Vec::new()
+            });
+            let games: HashSet<GameId> = games.iter().chain(&earlier).filter_map(game_of).collect();
+            for game in games {
+                let save_dir = self.save_dir(&profile.id, &game);
+                let present = match measure(&save_dir) {
+                    Ok(present) => present,
                     Err(error) => {
-                        error!(path = %entry.path().display(), %error, "cannot measure a save");
+                        error!(path = %save_dir.display(), %error, "cannot measure a save");
                         continue;
                     }
                 };
@@ -118,7 +123,14 @@ impl Library {
                     error!(profile = %profile.id, %game, %error, "cannot measure earlier saves");
                     None
                 });
-                let size = size.saturating_add(earlier.map_or(0, |(size, _)| size));
+                let Some((_, written)) = present.or(earlier) else {
+                    continue;
+                };
+                let size = [present, earlier]
+                    .iter()
+                    .flatten()
+                    .map(|(size, _)| size)
+                    .sum();
                 let record: Option<(Option<String>, bool)> = self
                     .db()
                     .query_row(
@@ -162,13 +174,15 @@ impl Library {
             return Ok(false);
         }
         let _saves = lock(&self.saves_lock);
-        self.settle_save(profile, game)?;
+        if let Err(error) = self.settle_save(profile, game) {
+            warn!(%profile, %game, %error, "a save is deleted before the new one took its place");
+        }
         let profile_dir = self.profile_saves_dir(profile);
         let name = format!("{profile}-{game}");
         let history = self.profile_history_dir(profile);
         let earlier = self.set_aside(&history, &game.to_string(), &format!("{name}-history"))?;
         let removed = self.set_aside(&profile_dir, &game.to_string(), &name)?;
-        let is_removed = removed.is_some();
+        let is_removed = earlier.is_some() || removed.is_some();
         for removed in earlier.into_iter().chain(removed) {
             if let Err(error) = removed.delete() {
                 error!(%profile, %game, %error, "cannot delete a removed save");

@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! <data>/saves/.arriving/<id>.new/        new saves being prepared, worth nothing yet
+//! <data>/saves/.arriving/<id>.beside/     saves that go to the history instead
 //! <data>/saves/.arriving/<id>/            a replacement that is decided, until it is over
 //!     <profile id>-<game id>/             the part of a game, an entry of its history
 //!         save/                           the new save directory, then the replaced one
@@ -35,6 +36,7 @@ use crate::library::{Library, Result, lock, sync_dir};
 pub(super) const ARRIVING: &str = ".arriving";
 
 const PREPARED: &str = ".new";
+const GIVEN_UP: &str = ".beside";
 const MARK: &str = ".replacement";
 
 /// Room for the directories and the records of a replacement, beside its saves.
@@ -93,8 +95,17 @@ impl Part {
     }
 
     fn is_to_swap(&self, id: &str) -> io::Result<bool> {
-        match fs::read(self.save().join(MARK)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        let mark = self.save().join(MARK);
+        let found = match fs::symlink_metadata(&mark) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            found => found?,
+        };
+        // Something else is of the game's making, in the replaced one.
+        if !found.is_file() || found.len() != id.len() as u64 {
+            return Ok(false);
+        }
+        match fs::read(mark) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(false),
             mark => Ok(mark? == id.as_bytes()),
         }
     }
@@ -114,16 +125,14 @@ struct Prepared {
 }
 
 impl Prepared {
-    /// Gives the replacement its final name.
-    fn decide(mut self) -> io::Result<Decided> {
-        let decided = Decided {
-            dir: self.dir.with_extension(""),
-        };
-        fs::rename(&self.dir, &decided.dir)?;
+    /// Gives the replacement its final name, and returns it.
+    fn decide(mut self) -> io::Result<PathBuf> {
+        let decided = self.dir.with_extension("");
+        fs::rename(&self.dir, &decided)?;
         let parent = self.dir.parent().unwrap_or(&self.dir);
         // Decided all the same if it cannot be taken back.
         if let Err(error) = sync_dir(parent)
-            && fs::rename(&decided.dir, &self.dir).is_ok()
+            && fs::rename(&decided, &self.dir).is_ok()
         {
             return Err(error);
         }
@@ -142,40 +151,54 @@ impl Drop for Prepared {
     }
 }
 
+/// A replacement that is decided.
 struct Decided {
     dir: PathBuf,
+    id: String,
+    /// Its saves go to the history: the player went on with those they were to replace.
+    is_given_up: bool,
+    /// Those that are not over.
+    parts: Vec<Part>,
 }
 
 impl Decided {
-    fn id(&self) -> &str {
-        let name = self.dir.file_name().and_then(|name| name.to_str());
-        name.unwrap_or_default()
-    }
-
-    /// Its parts, but for those that are over.
-    fn parts(&self) -> io::Result<Vec<Part>> {
+    /// `None` for what this version of Hearth does not know, which stays as it is.
+    fn open(dir: PathBuf) -> io::Result<Option<Self>> {
+        let name = dir.file_name().and_then(|name| name.to_str());
+        let name = name.unwrap_or_default();
+        let (id, is_given_up) = match name.strip_suffix(GIVEN_UP) {
+            Some(id) => (id, true),
+            None => (name, false),
+        };
+        if !is_id(id) {
+            return Ok(None);
+        }
         let mut parts = Vec::new();
-        for entry in entries(&self.dir)? {
-            let name = entry.file_name();
+        for entry in entries(&dir)? {
             // The id of a profile has dashes too.
-            let ids = name.to_str().and_then(|name| {
+            let ids = entry.file_name().to_str().and_then(|name| {
                 let (profile, game) = name.rsplit_once('-')?;
                 Some((profile.parse().ok()?, game.parse().ok()?))
             });
-            match ids {
-                Some((profile, game)) => parts.push(Part::new(&self.dir, profile, game)),
-                None => warn!(?name, "no part of a replacement of saves"),
-            }
+            let Some((profile, game)) = ids else {
+                return Ok(None);
+            };
+            parts.push(Part::new(&dir, profile, game));
         }
-        Ok(parts)
+        Ok(Some(Self {
+            id: id.to_owned(),
+            dir,
+            is_given_up,
+            parts,
+        }))
     }
 
     /// Whether every save is still to swap.
-    fn is_untouched(&self, parts: &[Part]) -> io::Result<bool> {
-        for part in parts {
-            let replaced = Replaced::read(&part.dir)?;
-            if !part.is_to_swap(self.id())?
-                || replaced.is_some_and(|replaced| replaced.games.len() != parts.len())
+    fn is_untouched(&self) -> io::Result<bool> {
+        for part in &self.parts {
+            let replaced = Replaced::read(&part.dir);
+            if !part.is_to_swap(&self.id)?
+                || replaced.is_some_and(|replaced| replaced.games.len() != self.parts.len())
             {
                 return Ok(false);
             }
@@ -223,7 +246,7 @@ impl Library {
         }
         let decided = prepared.decide()?;
         info!(%profile, by = cause.by, saves = saves.len(), "saves take the place of others");
-        if let Err(error) = self.complete(&decided) {
+        if let Err(error) = self.resume(decided) {
             error!(%profile, %error, "saves wait to take their place");
         }
         Ok(Replacement::Done)
@@ -263,9 +286,9 @@ impl Library {
     /// Completes what is decided for a save. The caller holds `saves_lock`.
     pub(super) fn settle_save(&self, profile: &ProfileId, game: &GameId) -> io::Result<()> {
         for decided in self.decided()? {
-            let is_of_save = Part::new(&decided.dir, *profile, *game).dir.try_exists()?;
-            if is_of_save {
-                self.resume(&decided)?;
+            let mut parts = decided.parts.iter();
+            if parts.any(|part| part.profile == *profile && part.game == *game) {
+                self.settle(&decided)?;
             }
         }
         Ok(())
@@ -273,28 +296,41 @@ impl Library {
 
     /// Completes the replacements that were interrupted, when the library opens. One that
     /// cannot be waits for the next start of its games.
-    pub(crate) fn resume_replacements(&self) -> Result<()> {
-        for entry in entries(&self.saves_dir().join(ARRIVING))? {
-            if is_prepared(&entry.path())
-                && let Err(error) = delete_dir(&entry.path())
-            {
-                error!(%error, "cannot delete saves that were prepared");
+    pub(crate) fn resume_replacements(&self) {
+        let arriving = entries(&self.saves_dir().join(ARRIVING)).unwrap_or_else(|error| {
+            error!(%error, "cannot list the saves that arrive");
+            Vec::new()
+        });
+        for entry in arriving {
+            let name = entry.file_name();
+            let id = name.to_str().and_then(|name| name.strip_suffix(PREPARED));
+            let resumed = if id.is_some_and(is_id) {
+                delete_dir(&entry.path())
+            } else {
+                self.resume(entry.path())
+            };
+            if let Err(error) = resumed {
+                error!(?name, %error, "saves wait to take their place");
             }
         }
-        for decided in self.decided()? {
-            if let Err(error) = self.resume(&decided) {
-                error!(id = decided.id(), %error, "saves wait to take their place");
-            }
-        }
-        Ok(())
     }
 
     fn decided(&self) -> io::Result<Vec<Decided>> {
-        let arriving = entries(&self.saves_dir().join(ARRIVING))?;
-        let decided = arriving.iter().map(|entry| Decided { dir: entry.path() });
-        Ok(decided
-            .filter(|decided| !is_prepared(&decided.dir))
-            .collect())
+        let mut decided = Vec::new();
+        for entry in entries(&self.saves_dir().join(ARRIVING))? {
+            decided.extend(Decided::open(entry.path())?);
+        }
+        Ok(decided)
+    }
+
+    fn resume(&self, dir: PathBuf) -> io::Result<()> {
+        match Decided::open(dir)? {
+            Some(decided) => self.settle(&decided),
+            None => {
+                warn!("saves that this version of Hearth does not know stay as they are");
+                Ok(())
+            }
+        }
     }
 
     /// Prepares whole new saves; `None` without room for them.
@@ -342,70 +378,85 @@ impl Library {
         }
     }
 
-    /// Goes on with a replacement that was interrupted. It is given up when nothing of it is
-    /// done and one of the saves has changed since, as a version of Hearth that knows nothing
-    /// of it lets a game do.
-    fn resume(&self, decided: &Decided) -> io::Result<()> {
-        let parts = decided.parts()?;
-        if decided.is_untouched(&parts)? && self.has_changed(&parts)? {
-            warn!(
-                id = decided.id(),
-                "a save has changed: the new ones are given up"
-            );
-            let prepared = decided.dir.with_extension(&PREPARED[1..]);
-            fs::rename(&decided.dir, &prepared)?;
-            sync_dir(&self.saves_dir().join(ARRIVING))?;
-            return delete_dir(&prepared);
+    /// Goes on with a decided replacement from wherever it is, to its end. It is given up when
+    /// nothing of it is done and one of the saves has changed since, as a version of Hearth
+    /// that knows nothing of it lets a game do.
+    fn settle(&self, decided: &Decided) -> io::Result<()> {
+        if !decided.is_given_up {
+            if decided.is_untouched()? && self.has_changed(&decided.parts)? {
+                warn!(
+                    id = decided.id,
+                    "a save has changed: the new ones are given up"
+                );
+                let given_up = decided.dir.with_extension(&GIVEN_UP[1..]);
+                fs::rename(&decided.dir, &given_up)?;
+                sync_dir(&self.saves_dir().join(ARRIVING))?;
+                return self.resume(given_up);
+            }
+            for part in &decided.parts {
+                let save_dir = self.save_dir(&part.profile, &part.game);
+                if part.is_to_swap(&decided.id)? && is_there(&save_dir)? {
+                    part.swap(&save_dir)?;
+                }
+            }
         }
-        self.complete(decided)
+        for part in &decided.parts {
+            self.put_away(decided, part)?;
+        }
+        fs::remove_dir(&decided.dir)?;
+        sync_dir(&self.saves_dir().join(ARRIVING))
     }
 
     /// Whether one of the saves to replace is not the one that was seen.
     fn has_changed(&self, parts: &[Part]) -> io::Result<bool> {
         for part in parts {
-            let present = content::read(&self.save_dir(&part.profile, &part.game))?;
-            if let Some(replaced) = Replaced::read(&part.dir)?
-                && replaced.digest != digest(&present)
-            {
-                return Ok(true);
+            let Some(replaced) = Replaced::read(&part.dir) else {
+                continue;
+            };
+            match content::read(&self.save_dir(&part.profile, &part.game)) {
+                // It was read when it was seen.
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(true),
+                present => {
+                    if replaced.digest != digest(&present?) {
+                        return Ok(true);
+                    }
+                }
             }
         }
         Ok(false)
     }
 
-    /// Goes on with a decided replacement from wherever it is, to its end.
-    fn complete(&self, decided: &Decided) -> io::Result<()> {
-        let parts = decided.parts()?;
-        for part in &parts {
-            let save_dir = self.save_dir(&part.profile, &part.game);
-            if part.is_to_swap(decided.id())? && is_there(&save_dir)? {
-                part.swap(&save_dir)?;
-            }
-        }
-        for part in &parts {
-            self.put_away(decided, part)?;
-        }
-        delete_dir(&decided.dir)?;
-        sync_dir(&self.saves_dir().join(ARRIVING))
-    }
-
-    /// Moves what a part replaced to the history of its game. A save deleted meanwhile has
-    /// none, and neither has a game that had no save.
+    /// Moves the save that a part holds to the history of its game. A save deleted meanwhile
+    /// has none, and neither has a game that had no save.
     fn put_away(&self, decided: &Decided, part: &Part) -> io::Result<()> {
+        let held = content::read(&part.save());
         let is_deleted = !is_there(&self.save_dir(&part.profile, &part.game))?;
-        if is_deleted || content::read(&part.save())?.is_none() {
+        if is_deleted || matches!(held, Ok(None)) {
             // Out of the replacement in one step: a part of it would pass for a whole save.
             let name = format!("{}-{}", part.profile, part.game);
-            let removed_name = format!("{}-{name}", decided.id());
+            let removed_name = format!("{}-{name}", decided.id);
             let removed = self.set_aside(&decided.dir, &name, &removed_name)?;
             return removed.map_or(Ok(()), |removed| removed.delete());
+        }
+        let held = held.unwrap_or_else(|error| {
+            warn!(path = %part.dir.display(), %error, "a replaced save cannot be read whole");
+            None
+        });
+        // Not always the one that was seen: a version of Hearth that knows nothing of the
+        // replacement may have let the player go on.
+        if let Some(mut replaced) = Replaced::read(&part.dir)
+            && replaced.digest != digest(&held)
+        {
+            replaced.digest = digest(&held);
+            replaced.write(&part.dir)?;
         }
         self.enter_history(&part.profile, &part.game, &part.dir)
     }
 }
 
-fn is_prepared(dir: &Path) -> bool {
-    dir.extension().is_some()
+/// Whether `name` is the id of a replacement.
+fn is_id(name: &str) -> bool {
+    Uuid::try_parse(name).is_ok_and(|id| id.simple().to_string() == name)
 }
 
 /// Whether a directory is there. What cannot be known is an error.
@@ -544,7 +595,8 @@ mod tests {
             ];
             let library = &self.library;
             let prepared = library.prepare_saves(&self.player, &cause(), &mut saves)?;
-            Ok(prepared.ok_or("no room")?.decide()?)
+            let decided = prepared.ok_or("no room")?.decide()?;
+            Ok(Decided::open(decided)?.ok_or("not a replacement")?)
         }
 
         fn reopen(self) -> TestResult<Self> {
@@ -580,7 +632,10 @@ mod tests {
         let game = GAMES[0];
         bench.replace(&[game], "1")?;
         bench.replace(&[game], "3")?;
-        assert_eq!(bench.earlier(&game)?, ["2", "1"]);
+        assert_eq!(bench.earlier(&game)?, ["1", "2", "1"]);
+        bench.replace(&[game], "2")?;
+        bench.replace(&[game], "4")?;
+        assert_eq!(bench.earlier(&game)?, ["1", "1", "3", "2"]);
         for level in 4..16 {
             bench.replace(&[game], &level.to_string())?;
         }
@@ -625,7 +680,7 @@ mod tests {
         for steps in 0..=4 {
             let bench = Bench::new()?;
             let decided = bench.decide()?;
-            let parts = decided.parts()?;
+            let parts = &decided.parts;
             for part in parts.iter().take(steps) {
                 part.swap(&bench.library.save_dir(&bench.player, &part.game))?;
             }
@@ -664,10 +719,11 @@ mod tests {
         let bench = bench.reopen()?;
         assert_eq!(bench.level(&GAMES[0])?, "1");
         assert_eq!(bench.level(&GAMES[1])?, "weeks");
+        assert_eq!(bench.earlier(&GAMES[0])?, ["2"]);
+        assert_eq!(bench.earlier(&GAMES[1])?, ["2"]);
 
         let decided = bench.decide()?;
-        let parts = decided.parts()?;
-        let (first, last) = (parts.first().ok_or("no part")?, &parts[1]);
+        let (first, last) = (&decided.parts[0], &decided.parts[1]);
         first.swap(&bench.library.save_dir(&bench.player, &first.game))?;
         bench.library.put_away(&decided, first)?;
         fs::write(
@@ -679,18 +735,21 @@ mod tests {
         )?;
         let bench = bench.reopen()?;
         assert_eq!(bench.level(&last.game)?, "2");
-        assert_eq!(bench.earlier(&last.game)?, ["months"]);
+        assert_eq!(bench.earlier(&last.game)?, ["2", "months"]);
+        bench.replace(&[last.game], "weeks")?;
+        bench.replace(&[last.game], "3")?;
+        assert_eq!(bench.earlier(&last.game)?, ["2", "months", "2", "weeks"]);
         Ok(())
     }
 
     #[test]
     fn a_failure_keeps_the_game_from_starting_until_it_is_over() -> TestResult {
         let bench = Bench::new()?;
-        let decided = bench.decide()?;
-        let damaged = decided.dir.join(format!("{}-{}", bench.player, GAMES[0]));
-        let mark = damaged.join("save").join(MARK);
-        fs::remove_file(&mark)?;
-        fs::create_dir(&mark)?;
+        bench.decide()?;
+        let save_dir = bench.library.save_dir(&bench.player, &GAMES[0]);
+        let aside = bench.dir.path().join("aside");
+        fs::rename(&save_dir, &aside)?;
+        fs::write(&save_dir, "")?;
         assert!(
             bench
                 .library
@@ -698,8 +757,8 @@ mod tests {
                 .is_err()
         );
         assert!(bench.replace(&[GAMES[1]], "3").is_err());
-        fs::remove_dir(&mark)?;
-        fs::write(&mark, decided.id())?;
+        fs::remove_file(&save_dir)?;
+        fs::rename(&aside, &save_dir)?;
         assert_eq!(bench.replace(&[GAMES[1]], "3")?, Replacement::Done);
         assert_eq!(bench.earlier(&GAMES[1])?, ["1", "2"]);
         assert_eq!(bench.level(&GAMES[0])?, "2");
@@ -773,6 +832,53 @@ mod tests {
         let bench = bench.reopen()?;
         assert!(!removed.exists());
         assert_eq!(bench.earlier(&GAMES[0])?, ["1"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_replaced_save_that_cannot_be_read_does_not_block_its_game() -> TestResult {
+        let bench = Bench::new()?;
+        let decided = bench.decide()?;
+        for part in &decided.parts {
+            part.swap(&bench.library.save_dir(&bench.player, &part.game))?;
+            let slot = part.save().join("slot");
+            fs::set_permissions(slot, fs::Permissions::from_mode(0o000))?;
+            fs::create_dir(part.save().join(MARK))?;
+        }
+        let bench = bench.reopen()?;
+        assert_eq!(bench.arriving()?, 0);
+        for game in *GAMES {
+            assert_eq!(bench.level(&game)?, "2");
+            let history = bench.library.history_dir(&bench.player, &game);
+            assert_eq!(entries(&history)?.len(), 1);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_a_later_version_left_stays_and_blocks_nothing() -> TestResult {
+        let bench = Bench::new()?;
+        let decided = bench.decide()?;
+        fs::create_dir(decided.dir.join("shared-data"))?;
+        let arriving = bench.library.saves_dir().join(ARRIVING);
+        fs::write(arriving.join("index"), "")?;
+        fs::create_dir(arriving.join("carried"))?;
+        let bench = bench.reopen()?;
+        assert_eq!(bench.replace(&*GAMES, "3")?, Replacement::Done);
+        assert_eq!(bench.arriving()?, 3);
+        assert_eq!(entries(&decided.dir)?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn earlier_saves_without_a_present_one_are_listed_and_deleted() -> TestResult {
+        let bench = Bench::new()?;
+        let game = GAMES[0];
+        bench.replace(&[game], "2")?;
+        fs::remove_dir_all(bench.library.save_dir(&bench.player, &game))?;
+        assert!(bench.library.saves()?.iter().any(|save| save.game == game));
+        assert!(bench.library.delete_save(&bench.player, &game)?);
+        assert!(!bench.library.history_dir(&bench.player, &game).exists());
         Ok(())
     }
 }

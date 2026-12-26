@@ -12,15 +12,19 @@ use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _,
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use rustix::buffer::spare_capacity;
 use rustix::fs::{
-    AtFlags, CWD, Mode, Timespec, Timestamps, UTIME_OMIT, XattrFlags, lgetxattr, mknodat, setxattr,
-    utimensat,
+    AtFlags, CWD, Mode, Timespec, Timestamps, UTIME_OMIT, XattrFlags, lgetxattr, llistxattr,
+    mknodat, setxattr, utimensat,
 };
 use rustix::io::Errno;
 use sha2::{Digest as _, Sha256};
 
 /// How overlays with the option `userxattr` mark a directory that hides the one below it.
 const OPAQUE: &str = "user.overlay.opaque";
+const OVERLAY: &str = "user.overlay.";
+/// The most that the kernel gives of the names of attributes, and of the value of one.
+const ATTRIBUTES_MAX: usize = 64 * 1024;
 const OPAQUE_VALUE: &[u8] = b"y";
 
 const WORK_SUFFIX: &[u8] = b".work";
@@ -111,9 +115,7 @@ pub(super) fn copy(from: &Path, to: &Path) -> io::Result<()> {
     let mut pending = vec![(from.to_owned(), to.to_owned())];
     while let Some((from_dir, to_dir)) = pending.pop() {
         fs::create_dir(&to_dir)?;
-        if is_opaque(&from_dir)? {
-            setxattr(&to_dir, OPAQUE, OPAQUE_VALUE, XattrFlags::empty())?;
-        }
+        copy_attributes(&from_dir, &to_dir)?;
         modes.push((to_dir.clone(), fs::metadata(&from_dir)?.permissions()));
         for (path, kind) in list(&from_dir, from_dir == from)? {
             let target = to_dir.join(path.file_name().unwrap_or_default());
@@ -121,6 +123,7 @@ pub(super) fn copy(from: &Path, to: &Path) -> io::Result<()> {
                 Kind::Directory => pending.push((path.clone(), target.clone())),
                 Kind::File => {
                     fs::copy(&path, &target)?;
+                    copy_attributes(&path, &target)?;
                 }
                 Kind::Link => symlink(fs::read_link(&path)?, &target)?,
                 Kind::Whiteout => mknodat(
@@ -141,6 +144,32 @@ pub(super) fn copy(from: &Path, to: &Path) -> io::Result<()> {
         fs::set_permissions(dir, mode)?;
     }
     let_move(to)
+}
+
+/// Copies what a game added to a file or a directory, such as the attributes that Wine keeps,
+/// and leaves what an overlay noted for itself.
+fn copy_attributes(from: &Path, to: &Path) -> io::Result<()> {
+    let mut names = Vec::with_capacity(ATTRIBUTES_MAX);
+    match llistxattr(from, spare_capacity(&mut names)) {
+        Err(Errno::OPNOTSUPP) => return Ok(()),
+        listed => listed?,
+    };
+    let names = names.split(|byte| *byte == 0).filter(|name| {
+        *name == OPAQUE.as_bytes()
+            || name.starts_with(b"user.") && !name.starts_with(OVERLAY.as_bytes())
+    });
+    let mut names = names.peekable();
+    if names.peek().is_none() {
+        return Ok(());
+    }
+    let permissions = fs::metadata(to)?.permissions();
+    let_move(to)?;
+    for name in names {
+        let mut value = Vec::with_capacity(ATTRIBUTES_MAX);
+        lgetxattr(from, name, spare_capacity(&mut value))?;
+        setxattr(to, name, &value, XattrFlags::empty())?;
+    }
+    fs::set_permissions(to, permissions)
 }
 
 fn copy_date(from: &Path, to: &Path) -> io::Result<()> {
@@ -229,6 +258,11 @@ mod tests {
         fs::set_permissions(path("save/game/deep/slot"), Permissions::from_mode(0o444))?;
         fs::write(path("save/game").join(OsStr::from_bytes(b"\xff")), "")?;
         fs::write(path("save/.record"), "one")?;
+        let attribute = "user.DOSATTRIB";
+        let slot = path("save/game/deep/slot");
+        fs::set_permissions(&slot, Permissions::from_mode(0o644))?;
+        setxattr(&slot, attribute, b"0x2", XattrFlags::empty())?;
+        fs::set_permissions(&slot, Permissions::from_mode(0o444))?;
         symlink("/nowhere", path("save/game/link"))?;
         let whole = read(&path("save"))?.ok_or("no save")?;
 
@@ -243,6 +277,11 @@ mod tests {
         assert_eq!(read(&path("copy"))?, Some(changed.clone()));
         assert_eq!(fs::read(path("copy/.record"))?, b"one");
         assert!(!path("copy/game.work").exists());
+        let slot = path("copy/game/deep/slot");
+        let mut value = [0; 3];
+        lgetxattr(&slot, attribute, &mut value)?;
+        assert_eq!(&value, b"0x2");
+        assert_eq!(fs::metadata(&slot)?.permissions().mode() & 0o777, 0o444);
 
         fs::write(path("save/.record"), "two")?;
         assert_eq!(read(&path("save"))?, Some(changed.clone()));

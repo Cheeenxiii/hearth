@@ -50,23 +50,24 @@ impl Replaced {
         }
     }
 
-    /// That of the entry `dir`; `None` for one that is damaged.
-    pub(super) fn read(dir: &Path) -> io::Result<Option<Self>> {
-        let text = match fs::read(dir.join(REPLACED)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            text => text?,
-        };
-        let read = serde_json::from_slice(&text);
-        Ok(read
-            .inspect_err(|error| {
-                warn!(path = %dir.display(), %error, "a replaced save says not what it is");
-            })
-            .ok())
+    /// That of the entry `dir`; `None` for one that cannot be read.
+    pub(super) fn read(dir: &Path) -> Option<Self> {
+        let text = fs::read(dir.join(REPLACED));
+        let read = text.and_then(|text| Ok(serde_json::from_slice(&text)?));
+        read.inspect_err(|error| {
+            warn!(path = %dir.display(), %error, "a replaced save says not what it is");
+        })
+        .ok()
     }
 
+    /// Writes it durably in the entry `dir`.
     pub(super) fn write(&self, dir: &Path) -> io::Result<()> {
-        let mut file = fs::File::create(dir.join(REPLACED))?;
-        file.write_all(&serde_json::to_vec(self)?)
+        let partial = dir.join(format!("{REPLACED}.partial"));
+        let mut file = fs::File::create(&partial)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        fs::rename(partial, dir.join(REPLACED))?;
+        sync_dir(dir)
     }
 }
 
@@ -86,7 +87,7 @@ impl Library {
     }
 
     /// Moves `entry`, whole and durable, to the history of a game in one step. Then deletes
-    /// the older ones that hold the same save, and those beyond its length. The caller holds
+    /// the older ones that hold the same save and were replaced alone, and those beyond its length. The caller holds
     /// `saves_lock`.
     pub(super) fn enter_history(
         &self,
@@ -110,13 +111,17 @@ impl Library {
     /// removed: they have neither a row nor saves.
     pub(crate) fn delete_unowned_history(&self) -> Result<()> {
         let profiles = self.profiles()?;
-        for entry in entries(&self.history)? {
+        let histories = entries(&self.history).unwrap_or_else(|error| {
+            error!(%error, "cannot list the earlier saves");
+            Vec::new()
+        });
+        for entry in histories {
             let Some(id) = directory_name::<ProfileId>(&entry) else {
                 continue;
             };
-            let is_owned = profiles.iter().any(|profile| profile.id == id)
-                || self.profile_saves_dir(&id).try_exists()?;
-            if !is_owned && let Err(error) = delete_dir(&entry.path()) {
+            let is_removed = profiles.iter().all(|profile| profile.id != id)
+                && matches!(self.profile_saves_dir(&id).try_exists(), Ok(false));
+            if is_removed && let Err(error) = delete_dir(&entry.path()) {
                 error!(profile = %id, %error, "cannot delete the history of a removed profile");
             }
         }
@@ -131,13 +136,14 @@ impl Library {
         entered: &Path,
     ) -> io::Result<()> {
         let history = self.history_dir(profile, game);
-        let digest = Replaced::read(entered)?.and_then(|entered| entered.digest);
+        let digest = Replaced::read(entered).and_then(|entered| entered.digest);
         let mut length = 1;
         for number in earlier.iter().rev() {
             let name = number.to_string();
-            let replaced = Replaced::read(&history.join(&name))?;
-            let is_same =
-                digest.is_some() && replaced.is_some_and(|replaced| replaced.digest == digest);
+            let replaced = Replaced::read(&history.join(&name));
+            let is_same = digest.is_some()
+                && replaced
+                    .is_some_and(|replaced| replaced.games.len() == 1 && replaced.digest == digest);
             if !is_same {
                 length += 1;
             }
