@@ -1,0 +1,24 @@
+[package]
+name = "hearth-capture"
+description = "What another program of the console gets of the open game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gbm = { version = "0.18", default-features = false }
+memmap2 = "0.9"
+rustix = { version = "1", features = ["event", "fs"] }
+thiserror.workspace = true
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-scanner = "0.31"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

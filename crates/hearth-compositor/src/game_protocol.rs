@@ -108,7 +108,7 @@ fn send_display_size(state: &State, game: &HearthGameV1) {
 fn instance_id(client: &Client) -> Option<String> {
     match &client.get_data::<ClientState>()?.kind {
         ClientKind::Game(id) => Some(id.clone()),
-        ClientKind::Shell | ClientKind::Untrusted => None,
+        ClientKind::Shell | ClientKind::Capture | ClientKind::Untrusted => None,
     }
 }
 

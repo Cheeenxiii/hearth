@@ -10,6 +10,7 @@ tests on both sides keep provider and consumers in agreement.
 |---|---|---|---|---|
 | [`wayland/hearth-shell-v1.xml`](wayland/hearth-shell-v1.xml) | `hearth-compositor` | `hearth-shell` | Wayland, clients outside any security context | One game |
 | [`wayland/hearth-game-v1.xml`](wayland/hearth-game-v1.xml) | `hearth-compositor` | engines | Wayland, security-context clients only | Breadth and dual screen |
+| [`wayland/hearth-capture-v1.xml`](wayland/hearth-capture-v1.xml) | `hearth-compositor` | programs that send or keep the picture of the game, through `hearth-capture` | Wayland, a socket of its own | Play on another screen |
 | [`dbus/org.hearth.Game1.xml`](dbus/org.hearth.Game1.xml) | engine (`hearth-emu`) | `hearth-shell` | peer-to-peer D-Bus on a per-unit socket | One game |
 | [`engine-manifest.md`](engine-manifest.md) | image (`/usr/share/hearth/engines/`) | `hearth-shell` | files, systemd units | One game |
 | [`recipe.md`](recipe.md) | authors of recipes | `hearth-library` | `.hearth-recipe` files | Developer mode and polish |
@@ -31,6 +32,8 @@ Standard interfaces used instead of private ones:
   stand-in `hearth_shell_v1` in Weston (each role arrives before the
   surface's first buffer, including after hide and show); unverified against
   `hearth-compositor`.
+- `ext-image-copy-capture-v1` for the pictures of the open game;
+  `hearth_capture_v1` only creates its sources.
 - `wp_security_context_v1` to tell game connections from the shell's.
 - `org.freedesktop.systemd1` for game units, freezing and stopping.
 - InputPlumber's D-Bus API on the system bus, used by the compositor only

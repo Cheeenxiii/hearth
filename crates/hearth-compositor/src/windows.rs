@@ -44,6 +44,9 @@ pub const GAME_SANDBOX_ENGINE: &str = "org.hearth";
 pub enum ClientKind {
     Shell,
     Game(String),
+    /// A program that captures the picture of the game, on a socket and a
+    /// display of its own.
+    Capture,
     Untrusted,
 }
 
@@ -506,7 +509,7 @@ impl Hearth {
                 .client()
                 .and_then(|client| match &client.get_data::<ClientState>()?.kind {
                     ClientKind::Game(id) => self.games.get(id)?.display_height,
-                    ClientKind::Shell | ClientKind::Untrusted => None,
+                    ClientKind::Shell | ClientKind::Capture | ClientKind::Untrusted => None,
                 });
         let Some(mode) = output.current_mode().filter(|_| height.is_some()) else {
             return;
@@ -541,7 +544,7 @@ impl Hearth {
             .visible_toplevels(layers)
             .filter_map(|toplevel| match &toplevel.kind {
                 ClientKind::Game(id) => Some(id.clone()),
-                ClientKind::Shell | ClientKind::Untrusted => None,
+                ClientKind::Shell | ClientKind::Capture | ClientKind::Untrusted => None,
             })
             .collect();
         for id in shown {
@@ -564,6 +567,37 @@ impl Hearth {
             .iter()
             .filter(|(_, g)| g.mapped)
             .map(|(id, _)| id.as_str())
+    }
+
+    /// The game in the foreground, else the one whose window was mapped last.
+    pub fn open_game(&self) -> Option<&str> {
+        if let Foreground::Game(instance_id) = self.stage.foreground() {
+            return Some(instance_id);
+        }
+        self.toplevels
+            .iter()
+            .filter(|t| t.mapping > 0)
+            .filter_map(|t| match &t.kind {
+                ClientKind::Game(instance_id) => Some((t.mapping, instance_id)),
+                ClientKind::Shell | ClientKind::Capture | ClientKind::Untrusted => None,
+            })
+            .max()
+            .map(|(_, instance_id)| instance_id.as_str())
+    }
+
+    /// Whether `output` shows the game `instance_id`: never while it is
+    /// hidden, or the output off.
+    pub fn shows_game(&self, output: &Output, instance_id: &str) -> bool {
+        let Some(position) = self.layout_outputs().position(|o| o == output) else {
+            return false;
+        };
+        self.stage.foreground().instance_id() == instance_id
+            && self.is_on(output)
+            && self.toplevels.iter().any(|t| {
+                t.mapped
+                    && matches!(&t.kind, ClientKind::Game(id) if id == instance_id)
+                    && t.placement.is_some_and(|p| p.output == position)
+            })
     }
 
     pub fn show_home(&mut self) {
@@ -684,7 +718,7 @@ impl Hearth {
                 instance_id: instance_id.clone(),
                 screen: game_protocol::screen(surface),
             },
-            ClientKind::Untrusted => Role::Hidden,
+            ClientKind::Capture | ClientKind::Untrusted => Role::Hidden,
         }
     }
 
@@ -849,7 +883,7 @@ impl Hearth {
                                 let height = self.games.get(id).and_then(|g| g.display_height);
                                 size.map(|size| layout::offered(size, height))
                             }
-                            ClientKind::Shell | ClientKind::Untrusted => size,
+                            ClientKind::Shell | ClientKind::Capture | ClientKind::Untrusted => size,
                         };
                         state.states.set(xdg_toplevel::State::Fullscreen);
                     }

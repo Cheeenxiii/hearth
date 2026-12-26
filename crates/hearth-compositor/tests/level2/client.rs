@@ -1412,7 +1412,7 @@ fn keyboard_focus(events: &[KeyboardEvent], surface: &ObjectId) -> bool {
 }
 
 /// Reads what is in the socket, which may be nothing.
-fn read_events(guard: ReadEventsGuard) -> anyhow::Result<()> {
+pub fn read_events(guard: ReadEventsGuard) -> anyhow::Result<()> {
     match guard.read() {
         Ok(_) => Ok(()),
         Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
@@ -1420,7 +1420,7 @@ fn read_events(guard: ReadEventsGuard) -> anyhow::Result<()> {
     }
 }
 
-fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
+pub fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
     Ok(Timespec {
         tv_sec: duration.as_secs().try_into()?,
         tv_nsec: duration.subsec_nanos().into(),

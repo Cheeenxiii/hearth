@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="hearth_capture_v1">
+  <description summary="pictures of the open game for other programs">
+    The programs of the console that need the picture of the open game, to
+    send it to another screen or to keep it, connect to a socket of their own,
+    $XDG_RUNTIME_DIR/wayland-hearth-capture. The globals there are wl_shm,
+    zwp_linux_dmabuf_v1 where the compositor draws with a GPU,
+    ext_image_copy_capture_manager_v1 and hearth_capture_v1. No other socket
+    has the last two.
+
+    This protocol only creates sources. What is done with one is the standard
+    ext-image-copy-capture-v1, which says how a session gives its buffers. Of
+    what that protocol leaves open:
+
+    A session answers its first capture at once, with the last picture the
+    game drew, also while the game is hidden or stands still: a screenshot is
+    the first frame of a session. From then on, a capture is answered once the
+    game has drawn something the session has not given yet and an output has
+    drawn it, never while the game is hidden. The client's own rate decides how
+    often it asks.
+
+    presentation_time is the refresh at which an output showed the picture or,
+    as the answer does not wait for it, is due to.
+
+    A session whose source has no size of its own gets new buffer constraints
+    when the size changes. A capture under way then fails with
+    buffer_constraints.
+
+    There is no cursor, so the option paint_cursors changes nothing.
+  </description>
+
+  <interface name="hearth_capture_v1" version="1">
+    <enum name="error">
+      <entry name="invalid_size" value="0" summary="a side of a picture that is 0, or above 8192"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="unbind the interface">
+        The sources created with this object stay.
+      </description>
+    </request>
+
+    <request name="create_game_source">
+      <description summary="the picture of the open game">
+        Creates a source that gives the picture of the open game: the one in
+        the foreground, else the one that was opened last.
+
+        The picture is the game's alone: its windows, with their dialogs and
+        popups, on black, upright whatever the orientation of a panel, and
+        without anything the console draws over a game. It is laid out as on a
+        display of its size: scaled to fit with its shape kept and centred, and
+        the two screens of a dual-screen game side by side, whatever outputs
+        they are really on.
+
+        The size is the one given or, for 0 by 0, that of the primary output,
+        which is the size the game is shown at.
+
+        The sessions of the source are stopped when the game goes, that is
+        when its last client disconnects, and at once if no game is open.
+        Another game needs a new source.
+      </description>
+      <arg name="source" type="new_id" interface="ext_image_capture_source_v1"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+  </interface>
+</protocol>

@@ -1,6 +1,8 @@
 //! Level 2: the real compositor binary on virtual outputs, in the
 //! container. Each scenario starts its own compositor.
 
+mod capture;
+mod capture_client;
 mod client;
 mod controller;
 mod controllers;

@@ -47,6 +47,7 @@ features = [
 ]
 
 [dev-dependencies]
+hearth-capture = { path = "../hearth-capture" }
 hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
 rustix = { version = "1", features = ["event", "fs", "process"] }
 tempfile.workspace = true
