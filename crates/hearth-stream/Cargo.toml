@@ -1,0 +1,30 @@
+[package]
+name = "hearth-stream"
+description = "The session between a console and a screen that shows its game: picture, sound and controllers over WebRTC."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
+rustix = { version = "1", features = ["event", "net"] }
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+openh264 = "0.9"
+openh264-sys2 = "0.9"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
+serde_json.workspace = true
+
+[[test]]
+name = "browser"
+path = "tests/browser/main.rs"
+# Needs node, Playwright and its Chromium: run with `--test browser`.
+test = false
+
+[lints]
+workspace = true

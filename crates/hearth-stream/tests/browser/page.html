@@ -1,0 +1,143 @@
+<!doctype html>
+<!-- The least that a page needs to show a game and to play it, as protocols/remote-play.md
+     says it. The test drives it through `game`. -->
+<meta charset="utf-8">
+<title>A game</title>
+<style>video { width: 640px; height: 360px; }</style>
+<video playsinline muted></video>
+<audio></audio>
+<script type="module">
+const PROTOCOL = "hearth-play-1";
+const PLAYSTATION = 2;
+const DEVICE = 255;
+const [CONNECTED, , HOME, PAUSE, , , , GOODBYE, HERE] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+const video = document.querySelector("video");
+const audio = document.querySelector("audio");
+const connection = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
+const controls = connection.createDataChannel("controls", { protocol: PROTOCOL, ordered: false, maxRetransmits: 0 });
+const words = connection.createDataChannel("words", { protocol: PROTOCOL });
+words.binaryType = "arraybuffer";
+
+const game = { heard: [], opened: null, closed: null, times: [], frames: 0 };
+window.game = game;
+
+for (const kind of ["video", "audio"]) connection.addTransceiver(kind, { direction: "recvonly" });
+
+connection.addEventListener("track", ({ track, receiver }) => {
+  receiver.jitterBufferTarget = 0;
+  // A stream each, so that neither waits for the other.
+  (track.kind === "video" ? video : audio).srcObject = new MediaStream([track]);
+});
+
+// The offer needs no address of the browser: the console learns it from the first datagram.
+// With `candidate`, it has the name that hides it all the same.
+game.offer = async (candidate) => {
+  const offer = await connection.createOffer();
+  // Without it, the browser makes one channel of both.
+  offer.sdp = offer.sdp.replace("useinbandfec=1", "useinbandfec=1;stereo=1");
+  const found = new Promise((resolve) => connection.addEventListener("icecandidate", resolve, { once: true }));
+  await connection.setLocalDescription(offer);
+  if (candidate) await found;
+  return connection.localDescription.sdp;
+};
+game.answer = (sdp) => connection.setRemoteDescription({ type: "answer", sdp });
+
+const say = (...bytes) => { if (words.readyState === "open") words.send(new Uint8Array(bytes)); };
+words.addEventListener("message", ({ data }) => {
+  const message = [...new Uint8Array(data)];
+  if (message[0] !== HERE) game.heard.push(message);
+});
+words.addEventListener("close", () => { game.closed = performance.now(); });
+words.addEventListener("open", () => {
+  game.opened = performance.now();
+  setInterval(() => say(HERE), 1000);
+});
+addEventListener("pagehide", () => say(GOODBYE, 0));
+
+// One controller, and the fingers.
+const states = [
+  { number: 0, write: (view) => { view.setUint16(6, game.buttons ?? 0); view.setInt16(8, game.x ?? 0); return 18; } },
+  { number: 0, write: (view) => {
+    const fingers = game.fingers ?? [];
+    fingers.forEach(([finger, x, y], place) => {
+      view.setUint8(6 + 5 * place, finger);
+      view.setUint16(7 + 5 * place, x);
+      view.setUint16(9 + 5 * place, y);
+    });
+    return 6 + 5 * fingers.length;
+  } },
+];
+const send = (place) => {
+  if (controls.readyState !== "open" || controls.bufferedAmount > 0) return;
+  const state = states[place];
+  const view = new DataView(new ArrayBuffer(64));
+  const length = state.write(view);
+  view.setUint8(0, place + 1);
+  view.setUint8(1, place === 0 ? 0 : (game.fingers ?? []).length);
+  view.setUint32(2, ++state.number);
+  controls.send(new Uint8Array(view.buffer, 0, length));
+};
+game.connect = () => say(CONNECTED, 0, PLAYSTATION, 1);
+game.home = () => { say(HOME, 0, 1); say(HOME, DEVICE, 0); };
+game.pause = () => say(PAUSE);
+const change = (place, values) => {
+  Object.assign(game, values);
+  for (const wait of [0, 20, 40, 60, 80]) setTimeout(() => send(place), wait);
+};
+game.hold = (buttons, x) => change(0, { buttons, x });
+game.touch = (fingers) => change(1, { fingers });
+setInterval(() => { send(0); send(1); }, 250);
+
+// How late each picture is, by the time that is drawn in it.
+const canvas = new OffscreenCanvas(16, 1);
+const context = canvas.getContext("2d", { willReadFrequently: true });
+const look = (now, frame) => {
+  game.frames++;
+  const side = video.videoWidth / 16;
+  context.drawImage(video, 0, side / 4, video.videoWidth, side / 2, 0, 0, 16, 1);
+  const { data } = context.getImageData(0, 0, 16, 1);
+  let drawn = 0;
+  for (let bit = 0; bit < 16; bit++) drawn = drawn * 2 + (data[bit * 4] > 128 ? 1 : 0);
+  const late = (time) => ((performance.timeOrigin + time - drawn) % 65536 + 65536) % 65536;
+  game.times.push({ received: late(frame.receiveTime), presented: late(frame.presentationTime), shown: late(frame.expectedDisplayTime) });
+  video.requestVideoFrameCallback(look);
+};
+video.requestVideoFrameCallback(look);
+
+// The loudest tone of each side.
+let sides;
+game.listen = async () => {
+  video.play();
+  audio.play();
+  const sound = new AudioContext({ sampleRate: 48000 });
+  await sound.resume();
+  const splitter = sound.createChannelSplitter(2);
+  sound.createMediaStreamSource(audio.srcObject).connect(splitter);
+  sides = [0, 1].map((side) => {
+    const analyser = sound.createAnalyser();
+    analyser.fftSize = 8192;
+    splitter.connect(analyser, side);
+    return analyser;
+  });
+};
+game.tones = () => sides.map((analyser) => {
+  const levels = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(levels);
+  return levels.indexOf(Math.max(...levels)) * 48000 / analyser.fftSize;
+});
+game.report = async () => {
+  const report = {};
+  for (const entry of (await connection.getStats()).values()) {
+    if (entry.type === "inbound-rtp") {
+      const { framesDecoded, framesDropped, keyFramesDecoded, jitterBufferDelay, jitterBufferEmittedCount, concealedSamples, decoderImplementation, nackCount, pliCount } = entry;
+      report[entry.kind] = { framesDecoded, framesDropped, keyFramesDecoded, late: jitterBufferDelay / jitterBufferEmittedCount * 1000, concealedSamples, decoderImplementation, nackCount, pliCount };
+    } else if (entry.type === "codec") {
+      report[entry.mimeType] = entry.sdpFmtpLine;
+    } else if (entry.type === "remote-candidate" || entry.type === "local-candidate") {
+      report[entry.type] = `${entry.candidateType} ${entry.address}`;
+    }
+  }
+  return report;
+};
+</script>
