@@ -94,17 +94,13 @@ impl Part {
         self.dir.join(SAVE)
     }
 
-    fn is_to_swap(&self, id: &str) -> io::Result<bool> {
-        let mark = self.save().join(MARK);
-        let found = match fs::symlink_metadata(&mark) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            found => found?,
-        };
-        // Something else is of the game's making, in the replaced one.
-        if !found.is_file() || found.len() != id.len() as u64 {
-            return Ok(false);
+    /// Whether the new save is still here, and not in `save_dir`.
+    fn is_to_swap(&self, id: &str, save_dir: &Path) -> io::Result<bool> {
+        match has_mark(&self.save(), id) {
+            // What a game left of an earlier one cannot be read: the new save has its own.
+            Err(_) if !is_there(save_dir)? || has_mark(save_dir, id)? => Ok(false),
+            found => found,
         }
-        Ok(fs::read(mark).is_ok_and(|mark| mark == id.as_bytes()))
     }
 
     fn swap(&self, save_dir: &Path) -> io::Result<()> {
@@ -177,7 +173,7 @@ impl Decided {
                 let (profile, game) = name.rsplit_once('-')?;
                 Some((profile.parse().ok()?, game.parse().ok()?))
             });
-            let is_part = is_there(&entry.path())?;
+            let is_part = entry.file_type()?.is_dir();
             let Some((profile, game)) = ids.filter(|_| is_part) else {
                 return Ok(None);
             };
@@ -189,19 +185,6 @@ impl Decided {
             is_given_up,
             parts,
         }))
-    }
-
-    /// Whether every save is still to swap.
-    fn is_untouched(&self) -> io::Result<bool> {
-        for part in &self.parts {
-            let replaced = Replaced::read(&part.dir);
-            if !part.is_to_swap(&self.id)?
-                || replaced.is_some_and(|replaced| replaced.games.len() != self.parts.len())
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 }
 
@@ -387,7 +370,7 @@ impl Library {
     /// that knows nothing of it lets a game do.
     fn settle(&self, decided: &Decided) -> io::Result<()> {
         if !decided.is_given_up {
-            if decided.is_untouched()? && self.has_changed(&decided.parts)? {
+            if self.is_untouched(decided)? && self.has_changed(&decided.parts)? {
                 warn!(
                     id = decided.id,
                     "a save has changed: the new ones are given up"
@@ -399,7 +382,7 @@ impl Library {
             }
             for part in &decided.parts {
                 let save_dir = self.save_dir(&part.profile, &part.game);
-                if part.is_to_swap(&decided.id)? && is_there(&save_dir)? {
+                if part.is_to_swap(&decided.id, &save_dir)? && is_there(&save_dir)? {
                     part.swap(&save_dir)?;
                 }
             }
@@ -409,6 +392,20 @@ impl Library {
         }
         fs::remove_dir(&decided.dir)?;
         sync_dir(&self.saves_dir().join(ARRIVING))
+    }
+
+    /// Whether every save is still to swap.
+    fn is_untouched(&self, decided: &Decided) -> io::Result<bool> {
+        for part in &decided.parts {
+            let save_dir = self.save_dir(&part.profile, &part.game);
+            let replaced = Replaced::read(&part.dir);
+            if !part.is_to_swap(&decided.id, &save_dir)?
+                || replaced.is_some_and(|replaced| replaced.games.len() != decided.parts.len())
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Whether one of the saves to replace is not the one that was seen.
@@ -465,6 +462,17 @@ impl Library {
 /// Whether `name` is the id of a replacement.
 fn is_id(name: &str) -> bool {
     Uuid::try_parse(name).is_ok_and(|id| id.simple().to_string() == name)
+}
+
+/// Whether the save directory `dir` is the new one of the replacement `id`.
+fn has_mark(dir: &Path, id: &str) -> io::Result<bool> {
+    let mark = dir.join(MARK);
+    let found = match fs::symlink_metadata(&mark) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        found => found?,
+    };
+    // Anything else is of a game's making.
+    Ok(found.is_file() && found.len() == id.len() as u64 && fs::read(mark)? == id.as_bytes())
 }
 
 /// Whether a directory is there. What cannot be known is an error.
@@ -851,7 +859,9 @@ mod tests {
             part.swap(&bench.library.save_dir(&bench.player, &part.game))?;
             let slot = part.save().join("slot");
             fs::set_permissions(slot, fs::Permissions::from_mode(0o000))?;
-            fs::create_dir(part.save().join(MARK))?;
+            let mark = part.save().join(MARK);
+            fs::write(&mark, "0".repeat(32))?;
+            fs::set_permissions(mark, fs::Permissions::from_mode(0o000))?;
         }
         let bench = bench.reopen()?;
         assert_eq!(bench.arriving()?, 0);
