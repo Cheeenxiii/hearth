@@ -149,6 +149,59 @@ The layout applies at once, to the paused game too, and is kept by game id in th
 
 Hints: Y Reset, unless the layout is Same as Settings and no back button has a choice, which it goes back to; B Back; Adjust on the layout, A Choose on a button. Back: B returns to game options with the row focused.
 
+## Album
+
+The pictures that the player took in their games ([ADR 0086](../adr/0086-pictures-and-clips-of-games.md)). Milestone: Album. The files in `/var/lib/hearth/album/` are the album, one for the console: removing a game or a profile removes no picture. Clips, with the tabs "All", "Pictures" and "Clips", are to build.
+
+### Taking a picture
+
+| With | How |
+|---|---|
+| The capture button of the controller, or Print on a keyboard | Released before 500 ms. Held longer, it does nothing yet |
+| Any controller | R1 while HOME is held, before quick access opens. That HOME is used up: neither quick access nor Home follows |
+| Quick access over a game | "Take a picture". The menu stays open |
+
+The picture is of the game alone, without quick access nor notices. The game goes on, and a [notice](feedback.md#pictures) answers. Over anything else than a game in front, these do nothing. An application that is started as a game counts as one: the library does not tell them apart.
+
+### The page
+
+T2 Grid of [CaptureTiles](design-system.md#components), the newest first, opened by the round button "Album" of [Home](experience.md#home). Beside the title "Album", the number of pictures and their size: "34 · 412 MB". The title of the game of the focused picture is at the bottom left as in the [library](experience.md#library), with its day and time in `textTertiary`. The title is that of the library while the game is there, else the one written in the file.
+
+- **Read each time it opens.** The page follows a picture taken or deleted meanwhile, with the focus on the same picture, or on the next one, or else on the last. Reading that lasts shows a [Spinner](templates.md#states).
+- **Buttons.** A opens the picture. ≡ opens its options. L2 and R2 go up and down by as many rows as show. Y, whose glyph and "Select" are at the right of the title's line, starts a selection. B goes back to Home.
+- **Selection.** The title reads "3 selected". A picks the focused picture or puts it back; ≡ opens the options of those picked, and does nothing while none is; B or Y ends the selection.
+- **Empty.** T4, icon `images`, "No pictures yet", "While you play, press the capture button of the controller, press R1 while holding HOME, or hold HOME and choose “Take a picture”."
+- **Unreadable.** T4, "The album can't be read", with "Try again".
+
+### A picture
+
+T12 Player: the picture fills the screen with its shape kept, on `bgBase`. Left and right show the one before and the next. The title of the game, the day and time and the hints show for 4 s when it opens; up, down or A bring them back, and A sends them away. ≡ opens the options, B goes back to the grid, with the focus on the picture last shown. After a deletion the next one shows, and the page comes back with the last one. A file that cannot be read says "This picture can't be opened".
+
+### Options of pictures
+
+T5 Panel from the left, over the page or a picture. Header: the title of the game with the day and time, or "3 pictures".
+
+| Row | Icon | Action |
+|---|---|---|
+| "Copy to a USB drive" | `usb` | [Below](#copy-to-a-usb-drive). Greyed without a drive, with "Connect a USB drive to copy pictures", and during another [write](navigation.md#system-events), with its notice. While pictures are copied its value is "Copying…", and A shows how far the copy is |
+| "Delete" | `trash` | T6 Dialog "Delete this picture?", "It can't be recovered.", or "Delete 3 pictures?", "They can't be recovered."; buttons "Cancel" (focused) and "Delete" |
+
+### Copy to a USB drive
+
+With several drives, a T6 Dialog "Choose a drive" lists them by name and size. The copy itself is that of [feedback.md](feedback.md#copies-to-a-usb-drive), and counts as a [write in progress](navigation.md#system-events). Its T6 Dialog has the title "Copying 3 pictures", a ProgressBar, "Keep the drive connected." and the button "Stop". B closes it and the copy goes on, as an import does. What was copied before an end that is not a success stays on the drive.
+
+| End | Title | Body |
+|---|---|---|
+| Done | "3 pictures copied" | |
+| Stopped | "Copy stopped" | "The pictures already copied are on the drive." |
+| Busy | "The drive is in use" | "Wait a moment, then try again." |
+| Not writable | "The drive can't be written to" | "It may be locked, or of a kind that the console can't write to." |
+| No room | "Not enough space on the drive" | "The pictures already copied are on the drive." |
+| Pulled out | "The drive was removed" | "The pictures are still in the album. Connect the drive again to copy the rest." |
+| Any other | "The pictures couldn't be copied" | "They are still in the album." |
+
+Every end but the removal adds "You can remove the drive.", or, when it could not be mounted read-only again, "The drive is still in use: turn the console off before you remove it.".
+
 ## Add
 
 T4 Stage. Milestone: Developer mode and polish. Every place a game can come from, in one list ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)). A row shows once something is behind it, so the page grows with the milestones.

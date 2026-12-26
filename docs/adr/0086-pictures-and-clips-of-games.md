@@ -19,7 +19,7 @@ Players of a Switch, a PS5 or a Steam Deck keep a moment of a game with one butt
 | Quick access, over the game | "Take a picture" | "Save the last 30 seconds" |
 
 - **The game goes on**, and never sees these buttons. HOME already takes the controller from the game while it is held ([0011](0011-input-focus-in-the-compositor.md)); a press of R1 or L1 then uses up that HOME, whose release does nothing and which no longer opens quick access.
-- **A picture is taken on the release** of the capture button, since only then is it not a hold. The picture is that of the press.
+- **A picture is taken on the release** of the capture button, since only then is it not a hold. It is that of the release: a picture is saved as soon as it is asked for, and one asked for at the press would have to be thrown away after a hold. With HOME and R1, it is that of the press of R1.
 - **Only of a game in front.** Elsewhere these buttons do nothing: home, Settings and applications are not captured.
 - **The answer is a notice** at the usual place, silent, with the icon of what was saved: "Picture saved", "Last 30 seconds saved". The notice is not in the next picture.
 

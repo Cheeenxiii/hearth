@@ -9,16 +9,16 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `accept` | A | Activate the focused element. The bottom face button, or the right one of a Nintendo controller ([Confirm button](#confirm-button)) |
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)). The other one of these two buttons |
 | `option` | ≡ | Options of what has the focus ([Button grammar](navigation.md#button-grammar)); nothing where it has none |
-| `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
+| `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game), select pictures in the [album](content.md#album); nothing elsewhere |
 | `context`, `select` | | No effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
 | `guide` | ⌂ | HOME. Pressed: goes home ([HOME](navigation.md#home)). Held: opens [quick access](experience.md#quick-access); closes it when open |
 | `quick` | ··· | Opens and closes quick access, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
-| `capture` | | Pressed: takes a picture of the game in front. Held: saves its last 30 seconds. Nothing elsewhere ([ADR 0086](../adr/0086-pictures-and-clips-of-games.md)). To build: the shell receives it and does nothing yet |
+| `capture` | | Released before 500 ms: takes a picture of the game in front ([Taking a picture](content.md#taking-a-picture)). Held: saves its last 30 seconds, to build. Nothing elsewhere ([ADR 0086](../adr/0086-pictures-and-clips-of-games.md)) |
 
-A press acts on press, except `guide` ([Holding HOME](#holding-home)). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide), Print (capture). While a game has keyboard focus, these keys go to the game, except Super and Print, which the compositor always sends to the shell as `guide` and `capture` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+A press acts on press, except `guide` ([Holding HOME](#holding-home)) and `capture`. Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide), Print (capture). While a game has keyboard focus, these keys go to the game, except Super and Print, which the compositor always sends to the shell as `guide` and `capture` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 While text entry shows, the buttons type ([keyboard.md](keyboard.md#controller)), and so do the keys of a connected keyboard.
 

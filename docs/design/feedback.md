@@ -46,7 +46,7 @@ A notice is shown during play when it concerns the play itself; housekeeping is 
 
 | Shown during play (silent) | Deferred to the next time home or quick access appears | Dropped during play |
 |---|---|---|
-| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, display changed, USB drive connected, save failed | Storage almost full, storage full, an update online (until home appears, [lifecycle.md](lifecycle.md#update)) | Charging, battery charged |
+| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, display changed, USB drive connected, save failed, a picture taken or not | Storage almost full, storage full, an update online (until home appears, [lifecycle.md](lifecycle.md#update)) | Charging, battery charged |
 
 A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the quick access slide or the home transition ends.
 
@@ -288,7 +288,34 @@ The one exception to the read-only mounts ([ADR 0086](../adr/0086-pictures-and-c
 | The drive cannot be mounted again | It is safe to remove, and counts as a drive that cannot be read |
 | The shell stops during a copy | The next one mounts the drive read-only again as it finds it |
 
-The texts of the page and of its notices are those of the album.
+The dialog of the [album](content.md#copy-to-a-usb-drive) tells how far the copy is and how it ended. While it is closed, a notice tells the end instead, with the `usb` icon. All of these share one key with the notices of [pictures](#pictures).
+
+| End, or case | Class | String | Duration |
+|---|---|---|---|
+| Copied | Info | "<n> pictures copied, and the drive can be removed" | 6 s |
+| Copied, but the drive could not be mounted read-only again | Info | "<n> pictures copied, but the drive is still in use: turn the console off before you remove it" | 6 s |
+| Not copied, or not all, and the drive is still writable | Failure | "The copy stopped, and the drive is still in use: turn the console off before you remove it" | 6 s |
+| No room | Failure | "Not enough space on the drive for these pictures" | 6 s |
+| Not writable | Failure | "The drive can't be written to" | 6 s |
+| Busy | Failure | "The drive is in use" | 6 s |
+| Pulled out | Failure | "The drive was removed before the copy finished" | 6 s |
+| Any other failure | Failure | "The pictures couldn't be copied" | 6 s |
+| Stopped by the player | None | | |
+| A on "Copy to a USB drive" without a drive | Info | "Connect a USB drive to copy pictures" | 3 s |
+| Sleep, power off, an import from that drive or its update during a copy | Info | "Wait until the copy finishes" | 3 s |
+
+## Pictures
+
+Source: `hearth-album` ([`org.hearth.Album1`](../../protocols/dbus/org.hearth.Album1.xml)), for a [picture](content.md#taking-a-picture) of a game, and the files of the album.
+
+| Event | Class | String | Duration |
+|---|---|---|---|
+| Picture saved | Info, `images` icon | "Picture saved" | 3 s |
+| Not saved for lack of space | Failure, `hard-drive` icon | "The picture couldn't be saved because storage is full" | 6 s |
+| Not saved, other cause, or no answer within 20 s | Failure | "The picture couldn't be saved" | 6 s |
+| Files not deleted | Failure | "Some pictures couldn't be deleted" | 6 s |
+
+Shown during play, silent.
 
 ## Drives for games
 

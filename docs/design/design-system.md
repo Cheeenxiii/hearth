@@ -113,6 +113,8 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
 | `libraryTile`, `libraryGap` | 228, 32 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGap`) / (`libraryTile` + `libraryGap`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGap`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the gap is the same between rows and between columns |
 | `uprightTile`, `uprightCover` | 200, 300 | Width of the cover of a film or a book, in a row and on its own page; its height follows its shape |
+| `captureTile` | 370 | Least width of a [CaptureTile](#components), sized as the library's with `libraryGap` between; its height is 9/16 of its width |
+| `playerFade` | 420 | Height of the fade under the words and the hints of T12 Player |
 | `systemButton`, `systemButtonGap`, `systemButtonIcon` | 96, 40, 52 | System row; the icon in a button |
 | `profileButton` | 52 | Disc of Home's profile button, as high as the status bar (`statusBarHeight`): 38.5 px on a 1280x800 panel, 34.7 px at 1280x720, 52 px at 1080p |
 | `profileTile`, `profileTileGap` | 192, 16 | [ProfileTile](#components): widest column of a profile; gap between two columns |
@@ -125,7 +127,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `iconRow`, `chevronSize`, `iconGap`, `chevronOffset`, `panelValueMaxWidth` | 44, 36, 20, 12, 230 | Leading icon of a Row; chevrons and the check of a Row; gap between that icon and the label; shift of a chevron to align its stroke with the right edge of values; widest value of a row in a panel |
 | `emptyStateIcon` | 96 | Icon above the title of an empty state; drawn so that its visible stroke, not its box, starts at `marginX` |
 | `buttonHeight`, `buttonMinWidth`, `buttonStackWidth`, `buttonPadding` | 80, 280, 440, 40 | Buttons: least height; minimum width; least width of buttons stacked with other buttons; horizontal padding |
-| `overlayPanelWidth`, `dialogWidth` | 640, 800 | The one panel width (quick access, game options, sort and filter) and dialogs |
+| `overlayPanelWidth`, `dialogWidth` | 640, 800 | The one panel width (quick access, game options, album options, sort and filter) and dialogs |
 | `choiceWidth` | 640 | A dialog that holds a list to choose from |
 | `calloutWidth`, `calloutHeight`, `calloutGap` | 400, 72, 96 | T9 Controller: greatest width of a callout, at most 28 % of the width between the margins, and its greatest height, less where the rows would pass `contentBottom` at the right, or the description at the left, but never less than their text and the focus frame: a side still too long scrolls; from a callout to the drawing |
 | `calloutLine`, `calloutLineLit`, `calloutDot` | 2, 4, 14 | Line from a callout to its button, at rest and focused, and the dot at its end |
@@ -174,6 +176,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 |---|---|
 | **GameTile** | Square; art cropped to fill; radius `radiusLarge`; focused, it grows in its slot ([Motion](#motion)) and nothing around it moves. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), `libraryGap` apart, the grid left-aligned at `marginX`; the title of the focused one is on the line of the hints ([Library](experience.md#library)). Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a plain tile, in `stroke`, with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, `space4` from its edges; nothing else is drawn. |
 | **TileMark** | What is told about a tile, one mark at most in a corner so that they never collide: at the top left, its state ("Paused", on this device); at the top right, the rest (seen, how many are left to read, its device is off). `space3` from the edges, `playerDot` high, radius `radiusSmall`, `bgElevated`, with an icon at `chevronSize` or caption text in `textPrimary`; "Paused" alone is in `accent`. What is under way (a download, a film, a book) has a ProgressBar `sliderTrack` high at the bottom, `space3` from the edges. |
+| **CaptureTile** | A picture of the album, 16:9 whatever the shape of the picture, which is cut at its edges; radius `radiusMedium`, plain in `stroke` until it is read or when its small picture is lost. While pictures are being selected, a round mark at the top right, filled in `accent` with a `check` on one that is picked. Focused, it grows in its slot as a GameTile. |
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
 | **FocusRing** | Around tiles, empty slots, system buttons and avatars: `focusGap` in the colour of the surface (`bgBase`; `bgElevated` in a dialog), then `focusRingWidth` in `focusRing`. It grows with what it surrounds. No glow and no breathing: once settled, focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. Greyed ([Unavailable elements](navigation.md#within-a-screen)): its icon in `textDisabled`, and the fill stays `bgElevated` when focused. |
@@ -243,6 +246,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Quick access: Screen | `monitor` |
 | Quick access: Layout | `columns` |
 | Quick access: Swap screens, to build | `swap` |
+| Quick access: Take a picture | `camera` |
 | Quick access: Change disc | `disc` |
 | Quick access: Close game | `x` |
 | Quick access: Sleep | `moon` |
@@ -251,6 +255,8 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
 | Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
+| Album, the subject of an empty one and of a picture saved | `images` |
+| Album options: Copy to a USB drive, Delete | `usb`, `trash` |
 | Avatar of a profile without a known picture | `user` |
 | Add a profile; "My list", among an item's actions | `plus` |
 | A profile's page: Name, Picture, Delete profile | `pencil-simple`, `user`, `trash` |
@@ -376,6 +382,7 @@ Other values in `Tokens`:
 |---|---|---|
 | `idleDimLevel` | 0.3 | Picture level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
 | `spinnerPeriod` | 1000 ms | Spinner turn |
+| `playerFadeLevel` | 0.92 | Opacity of `bgBase` at the bottom of the fade of T12 Player |
 
 ## Sound
 
