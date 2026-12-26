@@ -9,6 +9,7 @@
 # - `branch`: the last commit of a branch;
 # - `days`: how old a dated snapshot may get;
 # - `nothing`: nothing, for the reason given.
+# `test` says what shows that a new version works.
 #
 # Listed elsewhere: the crates, in Cargo.lock, which `cargo deny` watches; the
 # actions of CI, where they are used; and the pictures, sounds and shaders copied
@@ -56,7 +57,19 @@ follow = { releases = "v{}-libretro" }
 name = "swanstation"
 follow = { branch = "main" }
 
-# The other parts. `test` says what shows that a new version works.
+# The libraries of `libraries/`, whose recipes hold the source and the commit too.
+
+[[library]]
+name = "libavcodec"
+follow = { releases = "n{}" }
+test = "The test `sunshine` of `hearth-gamestream`, for H.264 without a graphics card"
+
+[[library]]
+name = "moonlight-common-c"
+follow = { branch = "master" }
+test = "The test `sunshine` of `hearth-gamestream`"
+
+# The other parts.
 
 [[part]]
 name = "InputPlumber"
@@ -299,3 +312,11 @@ name = "OpenBIOS of SwanStation"
 version = { files = ["cores/swanstation/recipe.toml"], text = "PCSX-Redux, SHA-256 # {}." }
 follow = { nothing = "a copy in the source of SwanStation, which records no version of it" }
 test = "The tests of the cores"
+
+[[part]]
+name = "Sunshine, which a test plays with"
+source = "https://github.com/LizardByte/Sunshine"
+version = { files = [".github/workflows/tests.yml"], text = "# {} IMAGE: lizardbyte/sunshine@" }
+digests = { ".github/workflows/tests.yml" = ["lizardbyte/sunshine@sha256:{}"] }
+follow = { releases = "v{}" }
+test = "The test `sunshine` of `hearth-gamestream`"

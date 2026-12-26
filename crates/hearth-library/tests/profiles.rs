@@ -756,7 +756,7 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     assert_eq!(console.names()?, [chosen("Ada")]);
     assert!(console.save_dir(&grace, "a").join("save.0").exists());
 
-    console = console.reopen_after(|database| Ok(set_version(database, 3)?))?;
+    console = console.reopen_after(|database| Ok(set_version(database, 4)?))?;
     assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")]);
     assert_eq!(console.current()?, Some(ada));
     assert_eq!(console.saves()?.len(), 1);

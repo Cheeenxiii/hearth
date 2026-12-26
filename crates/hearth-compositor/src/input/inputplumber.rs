@@ -175,6 +175,8 @@ pub enum Event {
     },
     /// The raw input stream could not be started, or broke.
     InputFailed { stream: u64 },
+    /// InputPlumber did not take the order of [`InputPlumber::set_order`].
+    OrderFailed,
 }
 
 /// Handle to the bridge thread. Dropping it stops the thread.
@@ -1418,6 +1420,7 @@ impl Bridge {
             Completion::OrderWritten { result } => {
                 if let Err(error) = result {
                     tracing::error!(%error, "cannot write the gamepad order");
+                    self.send(Event::OrderFailed);
                 }
             }
             Completion::TargetStopped { target, result } => {

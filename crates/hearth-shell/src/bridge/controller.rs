@@ -250,6 +250,7 @@ pub mod ffi {
         DateAndTimeRow,
         HourCycleRow,
         ReducedMotionRow,
+        ChargeLimitRow,
         SystemUpdateRow,
         LookForUpdatesRow,
         AboutRow,
@@ -614,6 +615,7 @@ pub mod ffi {
         DriveEjected,
         DriveNotEjected,
         DriveNotForgotten,
+        ChargeLimitUnchanged,
         GamesDriveUnreadable,
         WaitForDrive,
         DiscNotChanged,
@@ -653,6 +655,8 @@ pub mod ffi {
         ProfileNotRemoved,
         BatteryLow,
         BatteryAlmostEmpty,
+        StorageAlmostFull,
+        StorageFilled,
         Charging,
         Charged,
         WaitForUpdate,
@@ -899,6 +903,8 @@ pub mod ffi {
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
         #[qproperty(bool, battery_charging, READ = battery_charging, NOTIFY = battery_changed)]
+        #[qproperty(bool, charge_limited, READ = charge_limited, NOTIFY = battery_changed)]
+        #[qproperty(i32, charge_limit, READ = charge_limit, NOTIFY = battery_changed)]
         #[qproperty(Tone, battery_tone, READ = battery_tone, NOTIFY = battery_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
@@ -949,6 +955,7 @@ pub mod ffi {
         #[qproperty(ClockField, edited_field, READ = edited_field, NOTIFY = edited_field_changed)]
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
+        #[qproperty(bool, makes_room, READ = makes_room, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
@@ -982,6 +989,8 @@ pub mod ffi {
         #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
+        #[qproperty(bool, import_manages_storage, READ = import_manages_storage, NOTIFY = import_changed)]
+        #[qproperty(bool, import_storage_focused, READ = import_storage_focused, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
         #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
@@ -1203,6 +1212,10 @@ pub mod ffi {
         /// The charge of the console's battery; -1 on a console without one.
         fn battery_percent(self: &ShellController) -> i32;
         fn battery_charging(self: &ShellController) -> bool;
+        /// Whether the battery stops charging before it is full.
+        fn charge_limited(self: &ShellController) -> bool;
+        /// The charge that it stops at then, in percent; -1 when it is not known.
+        fn charge_limit(self: &ShellController) -> i32;
         /// Warns of a low battery, then of one almost empty.
         fn battery_tone(self: &ShellController) -> Tone;
         /// In percent; -1 while no panel with a backlight is on.
@@ -1326,6 +1339,8 @@ pub mod ffi {
         fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
         /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
+        /// Whether Settings only shows the games of a place, for an import that lacks room.
+        fn makes_room(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
         /// Whether the page "Add" or its list of transfers shows, under quick
         /// access or not.
@@ -1363,6 +1378,9 @@ pub mod ffi {
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;
         fn import_remaining_seconds(self: &ShellController) -> i32;
+        /// Whether the row that makes room for the games shows.
+        fn import_manages_storage(self: &ShellController) -> bool;
+        fn import_storage_focused(self: &ShellController) -> bool;
         fn imports_to_drive(self: &ShellController) -> bool;
         fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;
@@ -2025,6 +2043,10 @@ pub mod ffi {
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
         /// `hearth_shell_v1.confirm_button`.
         fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
+        /// `ext_idle_notification_v1`, of input alone.
+        fn input_idle(self: Pin<&mut ShellController>, idle: bool);
+        /// `hearth_shell_v1.app_plays`.
+        fn app_plays(self: Pin<&mut ShellController>, plays: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.

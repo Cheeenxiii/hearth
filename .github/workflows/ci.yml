@@ -37,7 +37,7 @@ jobs:
       - id: changes
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs/images|tools/navigation|LICENSES)/|\.md$|^REUSE\.toml$
+          unrelated: ^(docs/images|tools/(design|navigation)|LICENSES)/|\.md$|^REUSE\.toml$
 
   reuse:
     name: REUSE compliance and session links
@@ -70,7 +70,7 @@ jobs:
       - uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
 
   navigation:
-    name: Navigation graph
+    name: Navigation graph and design values
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -81,6 +81,8 @@ jobs:
         run: |
           python3 -B tools/navigation/gen.py "$RUNNER_TEMP/navigation.toml"
           diff -u docs/design/navigation.toml "$RUNNER_TEMP/navigation.toml"
+      - name: Check that QML names its colours, sizes and durations
+        run: python3 -B tools/design/check.py crates/*/qml crates/hearth-shell/examples
 
   lint:
     name: Format and lint
@@ -100,11 +102,13 @@ jobs:
           save: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The `cores` targets have `test = false`, which `--all-targets` skips.
+      # These targets have `test = false`, which `--all-targets` skips.
       - run: cargo clippy --package hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
+      - run: cargo clippy --package hearth-gamestream --test sunshine --locked -- -D warnings
       # For the applications without Qt or controllers.
       - run: cargo clippy --package hearth-design --package hearth-controller --no-default-features --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
+      - run: cargo xtask libraries check
       - run: cargo xtask parts check
       # The format of the recipes: those of the community must still be read, at a commit pinned
       # here. A change that refuses one moves it first, then this commit.
@@ -132,6 +136,9 @@ jobs:
     name: x86-64
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/tests.yml
     with:
       runner: ubuntu-24.04
@@ -160,7 +167,8 @@ jobs:
           sudo install -D --mode=0644 image/native/engine.toml /usr/share/hearth/engines/native.toml
       - uses: ./.github/actions/packages
         with:
-          packages: dbus-user-session
+          # The archive tools are those of the image, which unpack downloads.
+          packages: dbus-user-session libarchive-tools squashfs-tools
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.

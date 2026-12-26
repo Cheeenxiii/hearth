@@ -54,14 +54,14 @@ use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::{
-    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver, Milestone, Mode,
-    NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest,
-    ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, Shell,
-    Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, Touch,
-    UpdateStep, Warning,
+    self, AddRow, Battery, ButtonsFocus, ButtonsPage, Charge, ChargeLimit, Configuration, Confirm,
+    Connection, ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent,
+    DisplayName, Edited, Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity,
+    ImportStep, Input, KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver,
+    Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
+    Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section,
+    SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent,
+    TextSubject, Touch, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -84,6 +84,8 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
+    /// Whether the battery is to stop charging before it is full.
+    pub charge_limit: Sender<bool>,
     pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
     pub storage: Sender<storage::Command>,
@@ -436,7 +438,10 @@ impl ShellController {
             ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
-            (before.battery != after.battery, Self::battery_changed),
+            (
+                before.battery != after.battery || before.charge_limit != after.charge_limit,
+                Self::battery_changed,
+            ),
             (
                 before.brightness != after.brightness,
                 Self::brightness_changed,
@@ -553,7 +558,8 @@ impl ShellController {
                 Self::edited_values_changed,
             ),
             (
-                before.settings_open != after.settings_open,
+                before.settings_open != after.settings_open
+                    || before.makes_room != after.makes_room,
                 Self::settings_open_changed,
             ),
             (before.add != after.add, Self::add_changed),
@@ -693,6 +699,12 @@ impl ShellController {
                 }
                 return;
             }
+            Effect::LimitCharge(on) => {
+                if self.services.charge_limit.try_send(on).is_err() {
+                    error!("nothing limits the charge any more");
+                }
+                return;
+            }
             Effect::SetClock(command) => {
                 return self.ask_clock(clock::Request::Change(command));
             }
@@ -711,6 +723,7 @@ impl ShellController {
                 return self.handle_now(Input::Clock { date, time });
             }
             Effect::RecordFirstBoot(step) => Command::RecordFirstBoot(step),
+            Effect::TellController => Command::TellController(self.shell.controller_hints()),
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -1102,6 +1115,14 @@ impl ShellController {
 
     pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
         self.handle_now(Input::Marks(button_marks(labels)));
+    }
+
+    pub(crate) fn input_idle(self: Pin<&mut Self>, idle: bool) {
+        self.handle_now(Input::InputIdle(idle));
+    }
+
+    pub(crate) fn app_plays(self: Pin<&mut Self>, plays: bool) {
+        self.handle_now(Input::AppPlays(plays));
     }
 
     pub(crate) fn set_confirms_right(self: Pin<&mut Self>, right: bool) {
@@ -1617,6 +1638,15 @@ impl ShellController {
             .is_some_and(|battery| battery.charge == Charge::Charging)
     }
 
+    pub(crate) fn charge_limited(&self) -> bool {
+        self.view.charge_limit.is_some_and(|limit| limit.is_on)
+    }
+
+    pub(crate) fn charge_limit(&self) -> i32 {
+        let percent = self.view.charge_limit.and_then(|limit| limit.percent);
+        percent.map_or(-1, i32::from)
+    }
+
     pub(crate) fn battery_tone(&self) -> ffi::Tone {
         match self.view.battery {
             Some(Battery {
@@ -1708,6 +1738,10 @@ impl ShellController {
 
     pub(crate) fn settings_open(&self) -> bool {
         self.view.settings_open
+    }
+
+    pub(crate) fn makes_room(&self) -> bool {
+        self.view.makes_room
     }
 
     pub(crate) fn profiles(&self) -> QList<QVariant> {
@@ -1866,6 +1900,14 @@ impl ShellController {
 
     pub(crate) fn import_remaining_seconds(&self) -> i32 {
         self.view.import.remaining_seconds
+    }
+
+    pub(crate) fn import_manages_storage(&self) -> bool {
+        self.view.import.manages_storage
+    }
+
+    pub(crate) fn import_storage_focused(&self) -> bool {
+        self.view.import.storage_focused
     }
 
     pub(crate) fn imports_to_drive(&self) -> bool {
@@ -2256,6 +2298,7 @@ struct View {
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
+    charge_limit: Option<ChargeLimit>,
     brightness: i32,
     session_seconds: i32,
     played_seconds: i32,
@@ -2279,6 +2322,7 @@ struct View {
     installer: InstallerView,
     settings_open: bool,
     network_sets_clock: bool,
+    makes_room: bool,
     add: AddView,
     import: ImportView,
     profiles: ProfilesView,
@@ -2541,6 +2585,8 @@ struct ImportView {
     first_line: i32,
     /// Whether the games go to a drive.
     to_drive: bool,
+    manages_storage: bool,
+    storage_focused: bool,
     /// Whether that drive was removed.
     lost_drive: bool,
 }
@@ -2593,6 +2639,8 @@ impl ImportView {
             ),
             first_line: index(outcome.map_or(0, Outcome::first_line)),
             to_drive: shell.imports_to_drive(),
+            manages_storage: shell.import_manages_storage(),
+            storage_focused: import.storage_focused(),
             lost_drive: outcome.is_some_and(Outcome::lost_its_place),
         }
     }
@@ -2855,6 +2903,7 @@ impl NoticeView {
                 | NoticeKind::RolledBack(version),
                 _,
             ) => version.clone(),
+            (NoticeKind::StorageAlmostFull(free), _) => free.to_string(),
             (NoticeKind::ConnectDrive(drive), _) => drive.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
@@ -2886,8 +2935,9 @@ impl NoticeView {
                 Subject::UpdateOnline => -8,
                 Subject::Sound => -9,
                 Subject::GamesDrives => -10,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -11),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::Storage => -11,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -13),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -3048,6 +3098,7 @@ impl View {
             volume: percent,
             muted,
             battery: shell.battery(),
+            charge_limit: shell.charge_limit(),
             brightness,
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
@@ -3092,6 +3143,7 @@ impl View {
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
             network_sets_clock: shell.network_sets_clock(),
+            makes_room: shell.makes_room(),
             add: AddView::of(shell),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -3486,6 +3538,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
+        SettingsRow::ChargeLimit => ffi::SettingsRow::ChargeLimitRow,
         SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
         SettingsRow::LookForUpdates => ffi::SettingsRow::LookForUpdatesRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
@@ -3696,6 +3749,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DriveEjected => ffi::NoticeKind::DriveEjected,
         NoticeKind::DriveNotEjected => ffi::NoticeKind::DriveNotEjected,
         NoticeKind::DriveNotForgotten => ffi::NoticeKind::DriveNotForgotten,
+        NoticeKind::ChargeLimitUnchanged => ffi::NoticeKind::ChargeLimitUnchanged,
         NoticeKind::GamesDriveUnreadable => ffi::NoticeKind::GamesDriveUnreadable,
         NoticeKind::WaitForDrive => ffi::NoticeKind::WaitForDrive,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
@@ -3730,6 +3784,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ProfileNotRemoved => ffi::NoticeKind::ProfileNotRemoved,
         NoticeKind::BatteryLow(_) => ffi::NoticeKind::BatteryLow,
         NoticeKind::BatteryAlmostEmpty(_) => ffi::NoticeKind::BatteryAlmostEmpty,
+        NoticeKind::StorageAlmostFull(_) => ffi::NoticeKind::StorageAlmostFull,
+        NoticeKind::StorageFilled => ffi::NoticeKind::StorageFilled,
         NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,

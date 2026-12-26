@@ -33,6 +33,9 @@ pub enum RecipeError {
     Invalid(String),
 }
 
+/// Most downloads of a recipe, and most files that it asks of the player.
+const PARTS_LIMIT: usize = 32;
+
 pub(crate) type Result<T> = std::result::Result<T, RecipeError>;
 
 pub(crate) fn invalid(message: impl Into<String>) -> RecipeError {
@@ -217,6 +220,9 @@ impl Raw {
         let downloads = numbered("download", self.download, RawDownload::check)?;
         need(!downloads.is_empty(), || "there is no download".into())?;
         let files = numbered("file", self.file, RawFile::check)?;
+        need(downloads.len().max(files.len()) <= PARTS_LIMIT, || {
+            format!("there are over {PARTS_LIMIT} downloads or files")
+        })?;
         unique(files.iter().map(|file| &file.id), "two files have the id")?;
         apart(
             files

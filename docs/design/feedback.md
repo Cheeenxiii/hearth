@@ -106,7 +106,7 @@ The kind is the `port.type` of the active route of the sink's card, but for a Bl
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/usr/lib/hearth/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` for everything in this section. It compares the percentage itself only where an update or an installation asks for a charge of its own ([lifecycle.md](lifecycle.md#update)). Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
+Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging or waiting to (`State` charging or pending-charge). A battery held at its [charge limit](content.md#system) with the charger connected is expected to wait, so to keep that icon (unverified: what each driver reports).
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -115,6 +115,7 @@ Status area: battery icon filled in five steps, the nearest quarter of the charg
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged, once per connection of the charger | Notice, success | "Battery charged" | 3 s | yes | dropped |
+| The [charge limit](content.md#system) could not be changed | Notice, danger | "The battery charge limit couldn't be changed" | 6 s | yes | — |
 
 Low and critical each show once per discharge; charging resets them. A shell that starts on a low battery only colours the icon, since it cannot tell a power on from its own restart; from the critical level, it warns. An unknown `State` keeps the one before it. Connecting the charger during a game withdraws a battery warning that still shows. All on the primary output.
 
@@ -161,6 +162,7 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 - **Touch.** ([ADR 0058](../adr/0058-home-by-touch.md)) A touch screen of the primary output counts as a keyboard does on home and the library, during a launch, and, to build, in an app used by touch, while the layer in front [answers a finger](interaction.md#touch). There the state shows in two cases only: a finger taps what needs a controller, or the last gamepad disconnects on home or in the library with no keyboard left, the screen lit and the grace over. Missed then, it does not show later. Automatic pairing runs while it shows. A tap anywhere closes it, with the layers under it that a finger does not use, and the card ends with the line "Tap to close.". In a game, in another app, on the other screens, in the first boot and in the installer, a touch screen does not count, and a touch does nothing to the state.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
 - **During a game.** The loss of the last gamepad pauses the game as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the game resumes.
+- **During a film.** While an [app plays something](lifecycle.md#idle), the loss of a controller, even the last, which may turn itself off when left alone, does not stop it: the notice shows, no dialog opens, and the state shows only once nothing has played for 30 s, the time that the next film or episode may take to start.
 - **Installer.** The installer shows the same state ([lifecycle.md](lifecycle.md#installation)); the automatic pairing is its only way to pair.
 
 ### Controller lost during a game
@@ -174,7 +176,7 @@ When any player's controller disappears while a game is in the foreground, under
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and a hold of 5 s powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 6. If the game ends under the dialog, the dialog closes and Home shows, under quick access when it was open ([End of a game](navigation.md#end-of-a-game)).
 
-With no game in the foreground (home, settings), and, to build, in an app used by touch where [a touch screen counts](#no-controller), a disconnection is a notice only. Sound: `error` with the dialog.
+With no game in the foreground (home, settings), [during a film](#no-controller), and, to build, in an app used by touch where [a touch screen counts](#no-controller), a disconnection is a notice only. Sound: `error` with the dialog.
 
 State: implemented in the shell. Unverified: a real wireless controller out of range.
 
@@ -293,7 +295,7 @@ Source: udisks2, as above, for the partitions of the type that Hearth gives them
 
 ## Storage
 
-Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) every 60 s, after each import and after each failed save. No service is involved.
+Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) when it starts, every 60 s, when Import opens, and after each read of a drive, each import and each removal of a game. No service is involved.
 
 | Threshold | Value |
 |---|---|
@@ -308,6 +310,6 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 | Save failed for lack of space | Notice, danger, `hard-drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
 | Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
-Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
+Almost full and full show each time free space crosses the threshold downward, the start of the shell included. They wait for the end of the first boot, of the installer, of a launch, of a copy from a drive and of the Import screen, which says itself what does not fit. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 
 A failed save leaves the game running: its save is still in memory, and the engine tries again at its next write and every 5 s while the game runs. The failure notice repeats after 5 minutes of play while saves keep failing, and never sooner; a suspended game tries no save, so the 5 minutes start anew when it resumes. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost.", without "because storage is full" for another cause; the [power menu](lifecycle.md#power-menu) says the same in place of its last sentence. The engine reports the failure through `SaveError` ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.

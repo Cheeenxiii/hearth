@@ -53,6 +53,13 @@ jobs:
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
       - if: ${{ matrix.crates == 'all others' }}
+        name: Draw the gallery of the charter
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FATAL_WARNINGS: 1
+          LC_ALL: C.UTF-8
+        run: cargo run --locked --package hearth-shell --example gallery -- --out target/gallery --size 1920x1080 --size 1280x800 --size 640x480
+      - if: ${{ matrix.crates == 'all others' }}
         name: Listen to a virtual controller
         run: |
           sudo modprobe uinput
@@ -64,14 +71,39 @@ jobs:
           cargo test --locked --package hearth-controller --test listen -- --ignored
 
   cores:
-    name: Game host and libretro cores (levels 1 and 2)
+    name: Game host, libretro cores and Sunshine (levels 1 and 2)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Sunshine comes from another registry than the rest, which must not hold up a change that
+      # it does not test. The scheduled runs of main always play with it.
+      - id: remote-play
+        uses: ./.github/actions/changes
+        with:
+          related: |-
+            ^\.github/actions/(changes|packages|workspace)/
+            ^\.github/workflows/tests\.yml$
+            ^Cargo\.(lock|toml)$
+            ^crates/hearth-(decoder|gamestream)/
+            ^libraries/
+            ^rust-toolchain\.toml$
+            ^xtask/src/(cores|licenses)/
       - uses: ./.github/actions/workspace
         with:
-          packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
+          # From the second line on, for Sunshine: what the libraries of its games are built
+          # with, what the tests run it with, and what its package depends on.
+          packages: >-
+            g++ make cmake git python3 bsdextrautils libfreetype-dev
+            ${{ steps.remote-play.outputs.related == 'true' && '
+            libexpat1-dev libdrm-dev libva-dev nasm
+            avahi-daemon xvfb xauth x11-xserver-utils
+            libavahi-client3 libevdev2 libminiupnpc17 libnuma1 libopus0 libpulse0 libqt6svg6 libqt6widgets6
+            libvulkan1 libxtst6 miniupnpc qt6-qpa-plugins
+            ' || '' }}
           qt: false
       - uses: ./.github/actions/rust-cache
         with:
@@ -104,3 +136,36 @@ jobs:
       - name: Run the cores in the game host
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked
+      - name: Restore the built libraries
+        if: ${{ !cancelled() && steps.remote-play.outputs.related == 'true' }}
+        id: kept-libraries
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/libraries-build/built
+          key: libraries-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('libraries/*/recipe.toml', 'libraries/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
+          restore-keys: libraries-${{ runner.arch }}-${{ inputs.runner }}-
+      - name: Build the libraries that changed
+        if: ${{ !cancelled() && steps.remote-play.outputs.related == 'true' }}
+        id: libraries
+        run: cargo xtask libraries build --toolchain ${{ inputs.runner }} --build-dir target/libraries-build --destdir target/libraries
+      - name: Save the built libraries
+        if: ${{ !cancelled() && steps.libraries.outcome == 'success' && github.ref == 'refs/heads/main' && steps.kept-libraries.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/libraries-build/built
+          key: ${{ steps.kept-libraries.outputs.cache-primary-key }}
+      # Its packages are in its image, for both architectures.
+      - name: Install Sunshine
+        if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
+        id: sunshine
+        env:
+          # 2026.1225.24740
+          IMAGE: lizardbyte/sunshine@sha256:df5b67452a2aee530020c964eca1953cde99000562a4a92581b1fac77d92ce7e
+        run: |
+          container=$(docker create "$IMAGE")
+          docker cp "$container:/artifacts" "$RUNNER_TEMP/sunshine"
+          docker rm "$container"
+          sudo dpkg --install "$RUNNER_TEMP"/sunshine/*.deb
+      - name: Play with Sunshine
+        if: ${{ !cancelled() && steps.sunshine.outcome == 'success' }}
+        run: HEARTH_LIBRARIES_DIR=$PWD/target/libraries/usr/lib/hearth xvfb-run -s "-screen 0 1280x720x24 -noreset" cargo test -p hearth-gamestream --test sunshine --locked

@@ -166,7 +166,7 @@ const IMPLEMENTED: [&str; 89] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 10] = [
+const GAPS: [(&str, &str); 8] = [
     (GAME_OPTIONS, "row:toggle"),
     ("Quick access", "row:Layout"),
     (SETTINGS, "row:Button layout"),
@@ -175,8 +175,6 @@ const GAPS: [(&str, &str); 10] = [
     (SETTINGS, "row:Import games"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
-    (IMPORT_CHOOSE, "row:Manage storage"),
-    (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
 const BUTTON_GAPS: [(&str, &str); 15] = [
@@ -2031,9 +2029,10 @@ const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symb
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
 const IMPORT_SUSPENDED: [Symbol; SUSPENDED.len() + IMPORT_COPIES.len()] =
     then(SUSPENDED, IMPORT_COPIES);
-const COPY: [Symbol; 6] = [
+const COPY: [Symbol; 7] = [
     Symbol::Plug,
     Symbol::Scanned(Scanned::Games),
+    Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Down),
     Symbol::A,
     Symbol::Move(Direction::Up),
@@ -2779,6 +2778,7 @@ impl Element {
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
+                    SettingsRow::ChargeLimit => "Charge limit",
                     SettingsRow::SystemUpdate => "System update",
                     SettingsRow::LookForUpdates => "Look for updates",
                     SettingsRow::About => "About",
@@ -2963,7 +2963,7 @@ fn view(shell: &Shell) -> View {
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Add => add_view(shell),
-        Screen::Import { dialog: None } => import_view(shell.import()),
+        Screen::Import { dialog: None } => import_view(shell),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
             let (_, elements, focus) = home_elements(shell);
@@ -3546,7 +3546,10 @@ fn add_view(shell: &Shell) -> View {
     }
 }
 
-fn import_view(import: &Import) -> View {
+fn import_view(shell: &Shell) -> View {
+    let import = shell.import();
+    let manages = shell.import_manages_storage();
+    let manage_storage = || manages.then(|| Element::named("row", "Manage storage"));
     let help = || vec![Element::named("button", "How to prepare the drive")];
     let (node, elements) = match import.step() {
         None | Some(ImportStep::NoDrive) => ("Import: No drive", help()),
@@ -3568,7 +3571,8 @@ fn import_view(import: &Import) -> View {
                 .take(games)
                 .map(|game| Element::listed("toggle", game, false));
             let button = Element::named("button", "Import <k> games");
-            (IMPORT_CHOOSE, std::iter::once(button).chain(rows).collect())
+            let elements = std::iter::once(button).chain(manage_storage()).chain(rows);
+            (IMPORT_CHOOSE, elements.collect())
         }
         Some(ImportStep::Copy) => (
             IMPORT_COPY,
@@ -3579,14 +3583,26 @@ fn import_view(import: &Import) -> View {
             (IMPORT_DRIVE_REMOVED, vec![Element::named("button", "OK")])
         }
         Some(ImportStep::StorageFull) => {
-            (IMPORT_STORAGE_FULL, vec![Element::named("button", "OK")])
+            let ok = Element::named("button", "OK");
+            (
+                IMPORT_STORAGE_FULL,
+                manage_storage().into_iter().chain([ok]).collect(),
+            )
         }
         Some(ImportStep::Help) => (IMPORT_HELP, Vec::new()),
     };
-    let focus = import
-        .focused_drive()
-        .or(import.focused_game().map(|game| game + 1))
-        .unwrap_or(0);
+    let game = import.focused_game();
+    let focus = if import.storage_focused() {
+        elements
+            .iter()
+            .position(|element| element.id == "row:Manage storage")
+    } else if import.step() == Some(ImportStep::StorageFull) {
+        elements.len().checked_sub(1)
+    } else {
+        let game = game.map(|game| game + 1 + usize::from(manages));
+        import.focused_drive().or(game)
+    }
+    .unwrap_or(0);
     View {
         node,
         focus: elements.get(focus).cloned(),
@@ -3721,6 +3737,8 @@ struct GamesDriveConditions {
     connected: bool,
     /// Whether it holds games.
     used: bool,
+    /// Whether the games of Import go to one.
+    import_to_drive: bool,
     /// Whether the drive of the game is not connected.
     away: bool,
     /// Whether one can be prepared.
@@ -3776,6 +3794,8 @@ struct Expect<'a> {
     read_drive: bool,
     /// Whether the update offered comes from the network.
     read_network: bool,
+    /// Whether the drive that Import reads, or copied from, is still there.
+    read_drive_mounted: bool,
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
@@ -3941,13 +3961,14 @@ impl Expect<'_> {
             "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
             "read-network" => self.read_network,
+            "read-drive-mounted" => self.read_drive_mounted,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
-            "no-games" => self.games == 0,
             "orphan-saves" => self.orphan_saves,
             "own-storage-empty" => self.games_drives.own_storage_empty,
             "games-drive-known" => self.games_drives.known,
             "games-drive-connected" => self.games_drives.connected,
+            "games-go-to-drive" => self.games_drives.import_to_drive,
             "games-drive-used" => self.games_drives.used,
             "game-drive-away" => self.games_drives.away,
             "disk-to-prepare" => self.games_drives.disk,
@@ -4641,6 +4662,8 @@ struct World {
     drives: Option<Vec<WalkedDrive>>,
     /// The drive an import copies from.
     copying: Option<DriveId>,
+    /// Whether a game was removed since Import asked for room.
+    room_made: bool,
     /// Whether the walk presses ≡.
     options: bool,
     /// Whether the battery is critical; none on a console whose battery the
@@ -5121,6 +5144,13 @@ impl State {
         world
     }
 
+    /// What the scan of the drive that Import shows gave, once it has ended.
+    fn scanned(&self) -> Option<Scanned> {
+        let read = self.shell.import().drive()?.id;
+        let mut drives = self.world.drives.iter().flatten();
+        drives.find(|drive| drive.id == read)?.scanned
+    }
+
     fn place(&self, drive: DriveId) -> Option<DriveId> {
         let places = (0..).map(DriveId).zip(self.world.drives.iter().flatten());
         places
@@ -5178,6 +5208,8 @@ impl State {
             volume: _,
             brightness: _,
             battery,
+            // Leads nowhere.
+            charge_limit: _,
             indicator: _,
             language,
             session,
@@ -5221,6 +5253,9 @@ impl State {
             new_order,
             controller_batteries: _,
             pressed_by: _,
+            // The library has no app.
+            input_idle: _,
+            app_plays: _,
             network_time,
             // Follows from the networks.
             time_connections: _,
@@ -5384,7 +5419,12 @@ impl State {
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
         (import.step(), read).hash(&mut hasher);
-        (import.focused_drive(), import.focused_game()).hash(&mut hasher);
+        (
+            import.focused_drive(),
+            import.storage_focused(),
+            import.focused_game(),
+        )
+            .hash(&mut hasher);
         for game in 0..self.found.contents.games.len() {
             import.is_included(game).hash(&mut hasher);
         }
@@ -5401,7 +5441,12 @@ impl State {
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
         let import = self.shell.import();
+        let to_drive = match self.shell.import_place() {
+            GamesPlace::Drive(id) => Some(id),
+            GamesPlace::Console => None,
+        };
         let drive = match self.shell.settings_screen().place() {
+            _ if self.shell.import_open() => to_drive,
             Place::GamesDrive { id, .. } => Some(id),
             _ => None,
         };
@@ -5440,6 +5485,7 @@ impl State {
                 known: !self.shell.games_drives().is_empty(),
                 connected: drive.is_some_and(|id| self.shell.drive_connected(id)),
                 used: drive.is_some_and(|id| !self.shell.games_on_drive(id).is_empty()),
+                import_to_drive: to_drive.is_some(),
                 away: game.is_some_and(|game| self.shell.missing_drive(game).is_some()),
                 disk: !self.shell.preparable_disks().is_empty(),
             },
@@ -5454,6 +5500,9 @@ impl State {
             presser: CONTROLLERS[0],
             alone: self.shell.awaits_controller(),
             drives: self.world.drives.as_ref().map_or(0, Vec::len),
+            read_drive_mounted: self
+                .read_drive()
+                .is_some_and(|drive| self.place(drive).is_some()),
             read_drive: self
                 .first_drive()
                 .is_some_and(|drive| Some(drive) == self.read_drive()),
@@ -5619,6 +5668,9 @@ impl State {
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,
+            Some(SettingsRow::ChargeLimit) => {
+                self.shell.charge_limit().is_some_and(|limit| limit.is_on)
+            }
             Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             Some(SettingsRow::AirplaneMode) => self.shell.airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.shell.bluetooth_wanted(),
@@ -5645,7 +5697,10 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::LimitCharge(on) = effect {
+                self.handle(Input::ChargeLimit(Some(charge_limit(*on))));
             } else if let Effect::RemoveGame(game) = effect {
+                self.world.room_made |= self.shell.import().step().is_some();
                 self.handle(Input::Import(Report::Removed {
                     id: *game,
                     kept: None,
@@ -6976,6 +7031,11 @@ impl State {
     }
 }
 
+fn charge_limit(is_on: bool) -> ChargeLimit {
+    let percent = Some(80);
+    ChargeLimit { is_on, percent }
+}
+
 /// The console's battery, critical or on its charger.
 fn battery(critical: bool) -> Battery {
     let (charge, warning) = if critical {
@@ -7248,9 +7308,10 @@ fn walk(
         shell.handle(0, Input::Display(DisplayEvent::Connected(PANEL.display())));
         shell.handle(0, Input::Display(PANEL.enabled_alone()));
     }
-    // All the games of the drive do not fit, one less do.
+    // All the new games of the drive do not fit, one less do.
     let games = found.contents.games.iter();
-    let needed: u64 = games.map(Candidate::size).sum();
+    let new_games = games.filter(|game| !game.already_on_console());
+    let needed: u64 = new_games.map(Candidate::size).sum();
     let free = Report::FreeSpace(vec![(GamesPlace::Console, STORAGE_RESERVE + needed - 1)]);
     shell.handle(0, Input::Import(free));
     if plan.first_boot.is_some() {
@@ -7321,6 +7382,7 @@ fn walk(
     }
     if plan.bluetooth {
         shell.handle(0, Input::Battery(Some(battery(false))));
+        shell.handle(0, Input::ChargeLimit(Some(charge_limit(false))));
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
         let paired = [paired_gamepad(), paired_headphones()].map(|device| bluetooth::Device {
             trusted: true,
@@ -7609,12 +7671,8 @@ fn step(
             .stack
             .iter()
             .any(|entry| entry.node == IMPORT_READING)
-            .then(|| next.shell.import().drive().map(|drive| drive.id))
+            .then(|| next.scanned())
             .flatten()
-            .and_then(|read| {
-                let mut drives = next.world.drives.iter().flatten();
-                drives.find(|drive| drive.id == read)?.scanned
-            })
             .map(|scanned| Happening::Event(scanned.event()))
             .into_iter()
             .collect()
@@ -7639,6 +7697,13 @@ fn step(
     }
     if asks_about_drives(&state.shell) && !asks_about_drives(&next.shell) && !symbol.is_button() {
         later.push(Happening::OpenersGone(&ABOUT_DRIVES));
+    }
+    if !next.shell.makes_room() && std::mem::take(&mut next.world.room_made) {
+        later.push(Happening::Event(&["room-made"]));
+        later.extend(
+            next.scanned()
+                .map(|scanned| Happening::Event(scanned.event())),
+        );
     }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));

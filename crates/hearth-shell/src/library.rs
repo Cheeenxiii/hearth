@@ -242,6 +242,7 @@ pub(crate) mod tests {
                 content_dir: None,
             }),
             installed: false,
+            program: None,
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,

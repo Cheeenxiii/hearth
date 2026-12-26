@@ -7,18 +7,32 @@ use hearth_library::{Place as GamesPlace, STORAGE_RESERVE, Save, Usage};
 
 use super::games_drives::DriveFocus;
 use super::settings::{Place, Section};
-use super::{Confirm, Effect, NoticeKind, Shell, Subject};
+use super::{Confirm, Effect, MenuOver, NoticeKind, Screen, Shell, Subject};
 use crate::storage::{Command, Report};
 
 /// Free space under which the storage is almost full.
 const ALMOST_FULL: u64 = 2_000_000_000;
 
-/// The room left on the console's storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The room left on the console's storage, from the most to the least.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room {
+    #[default]
     Enough,
     AlmostFull,
     Full,
+}
+
+impl Room {
+    /// That of a storage with `free` bytes left.
+    fn left(free: u64) -> Self {
+        if free < STORAGE_RESERVE {
+            Self::Full
+        } else if free < ALMOST_FULL {
+            Self::AlmostFull
+        } else {
+            Self::Enough
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -29,6 +43,8 @@ pub(super) struct Storage {
     /// How many commands have yet to be answered: only the answer to the last one
     /// counts, since those before it may not know of a save deleted since.
     unanswered: u32,
+    /// The least room that the player was told of since there was more.
+    told: Room,
 }
 
 impl Storage {
@@ -64,11 +80,55 @@ impl Shell {
     }
 
     pub fn storage_room(&self) -> Room {
-        match self.storage.usage.as_ref().map(|usage| usage.free) {
-            Some(free) if free < STORAGE_RESERVE => Room::Full,
-            Some(free) if free < ALMOST_FULL => Room::AlmostFull,
-            Some(_) | None => Room::Enough,
+        let usage = self.storage.usage.as_ref();
+        usage.map_or(Room::Enough, |usage| Room::left(usage.free))
+    }
+
+    /// Tells the player that the storage fills up, outside of a game and of Import,
+    /// which says itself what does not fit.
+    pub(super) fn settle_storage_room(&mut self) {
+        let Some(free) = self.drives.free(GamesPlace::Console) else {
+            return;
+        };
+        // The room it leaves is read before its end.
+        if self.import.copying().is_some() {
+            return;
         }
+        let room = Room::left(free);
+        if room <= self.storage.told {
+            self.storage.told = room;
+            return;
+        }
+        let can_tell = match &self.screen {
+            Screen::QuickAccess {
+                over: MenuOver::FirstBoot | MenuOver::Installer { .. },
+                ..
+            } => false,
+            Screen::Home { .. }
+            | Screen::Settings { .. }
+            | Screen::Add
+            | Screen::Profiles { .. }
+            | Screen::QuickAccess { .. } => {
+                self.current_launch().is_none() && !self.import_open() && !self.makes_room()
+            }
+            Screen::Starting
+            | Screen::FirstBoot
+            | Screen::Installer { .. }
+            | Screen::Import { .. }
+            | Screen::Launching(_)
+            | Screen::Playing
+            | Screen::ShuttingDown => false,
+        };
+        if !can_tell {
+            return;
+        }
+        self.storage.told = room;
+        let kind = if room == Room::Full {
+            NoticeKind::StorageFilled
+        } else {
+            NoticeKind::StorageAlmostFull(free)
+        };
+        self.notify(kind, Subject::Storage);
     }
 
     /// The bytes taken by neither games nor saves, once measured. What goes or comes

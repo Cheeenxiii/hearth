@@ -729,7 +729,16 @@ DRIVE_REMOVED = event("drive-removed", "flow-opener", when="read-drive",
                       effect="the drive it reads is gone; notice USB drive removed")
 FINISH = accept("button:OK", "OK", "flow-opener")
 MANAGE_STORAGE = "row:Manage storage"
-MANAGE_WHEN = "not selection-fits, not no-games"
+
+
+def manage_storage(*lacks_room):
+    on_console = ", ".join([*lacks_room, "not own-storage-empty", "not games-go-to-drive"])
+    on_drive = ", ".join([*lacks_room, "games-drive-used", "games-go-to-drive"])
+    return [accept(MANAGE_STORAGE, "Choose", "Storage games", when=on_console),
+            accept(MANAGE_STORAGE, "Choose", "Games drive", when=on_drive),
+            event("room-made", "Import: Reading", when="read-drive-mounted", on_return=True,
+                  effect="return-time: Manage storage closes after a game was removed; the drive is read again, and the "
+                         "games not imported that were chosen stay so")]
 
 
 def import_state(name, *actions, step=None, fresh="primary-action", **kw):
@@ -764,7 +773,7 @@ IMPORT = [
                         effect="greyed: notice Not enough space for these games"),
                  accept("button:Import <k> games", "Import <k> games", when="selection-fits, nothing-selected",
                         effect="greyed: notice Include a game to import it"),
-                 accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
+                 *manage_storage("not selection-fits"),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
@@ -779,11 +788,8 @@ IMPORT = [
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console"),
                  back_hint="OK"),
-    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), FINISH,
+    import_state("Storage full", *manage_storage(), FINISH,
                  event("drive-removed", "Import: Drive removed", when="read-drive"),
-                 event("space-freed", "Import: Choose", when="read-drive-mounted", on_return=True,
-                       effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
-                              "selected"),
                  fresh="first", back_hint="OK"),
     dialog("Stop importing", "content.md#import",
            accept("button:Stop", "Stop", "Import: Done", closes_layers=True,

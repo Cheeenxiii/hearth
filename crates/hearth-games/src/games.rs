@@ -26,7 +26,9 @@ use crate::unit::{
     ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths, UnitName,
     UnitPlan, is_apart,
 };
-use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId};
+use crate::{
+    ControllerHints, Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId,
+};
 
 /// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
@@ -72,6 +74,11 @@ pub enum Error {
     InstallsNothing(String),
     #[error("the installer failed, or asked for something")]
     InstallerRefused,
+    #[error("engine {0} prepares no files")]
+    PreparesNothing(String),
+    /// With the end of what the program said.
+    #[error("the program refused the player's files")]
+    PreparationRefused(String),
     #[error("the installation failed: {0:?}")]
     InstallationFailed(Exit),
     #[error("the game ended before it was ready: {0:?}")]
@@ -118,6 +125,15 @@ pub struct Launch<'a> {
     pub vulkan: Option<bool>,
     /// What a native program can be told besides.
     pub program: &'a ProgramSettings,
+    /// What it can do as an app; none for a game.
+    pub app: Option<App>,
+}
+
+/// What an app can do that no game does.
+#[derive(Clone, Copy, Debug)]
+pub struct App {
+    /// Whether it reads the USB drives that are mounted, in [`DRIVES_DIR`](crate::DRIVES_DIR).
+    pub drives: bool,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -209,6 +225,7 @@ impl Games {
             gpu_power,
             vulkan,
             program,
+            app,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -240,7 +257,7 @@ impl Games {
             let app_id = engine.id().to_owned();
             let instance_id = unit.as_str().to_owned();
             blocking::unblock(move || {
-                SecurityContext::create(Path::new(&socket), &app_id, &instance_id)
+                SecurityContext::create(Path::new(&socket), app.is_some(), &app_id, &instance_id)
             })
             .await?
         };
@@ -266,6 +283,7 @@ impl Games {
             engine: engine.id(),
             files,
             save_dir,
+            drives: app.is_some_and(|app| app.drives),
             paths,
         }
         .properties();
@@ -883,6 +901,7 @@ pub struct GameSettings {
     pub picture: PictureSettings,
     /// Whether the game may make controllers vibrate.
     pub vibration: bool,
+    pub controller: ControllerHints,
     /// Whether the console does work of its own, during which nothing is measured of the game.
     pub console_busy: bool,
 }
@@ -1059,6 +1078,7 @@ impl Game {
         let GameSettings {
             picture,
             vibration,
+            controller,
             console_busy,
         } = settings;
         let control = &self.0.control;
@@ -1067,6 +1087,10 @@ impl Game {
             control.set_surround(picture.surround.as_str()).await?;
             control.set_fill_screen(picture.fill_screen).await?;
             control.set_vibration(vibration).await?;
+            control.set_button_labels(controller.marks.as_str()).await?;
+            control
+                .set_confirm_button(controller.confirm_button())
+                .await?;
             control.set_console_busy(console_busy).await
         };
         let taken = self.0.unit.obeyed("Setting the properties", writes).await?;

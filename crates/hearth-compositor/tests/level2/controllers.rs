@@ -445,6 +445,21 @@ fn no_order_is_written_during_a_game_but_one_when_the_last_game_goes() -> anyhow
 }
 
 #[test]
+fn a_game_that_ends_in_the_order_it_had_leaves_the_controllers_alone() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    rig.plumber.wait_orders_applied(1)?;
+    let mut shell = rig.shell()?;
+    let game = connect_game(&mut shell, "game-a")?;
+    drop(game);
+    rig.compositor.wait_log("game gone")?;
+
+    rig.plug()?;
+    rig.plumber.wait_order(&[0, 1, 2])?;
+    assert_eq!(rig.plumber.order_writes(), [vec![0, 1], vec![0, 1, 2]]);
+    Ok(())
+}
+
+#[test]
 fn a_restarted_shell_sees_the_same_ids_and_numbers() -> anyhow::Result<()> {
     let rig = Rig::start(3)?;
     let mut shell = rig.shell()?;

@@ -10,14 +10,16 @@ use super::VERSION;
 use super::list::{self, CI, List, one_line};
 
 /// Where what a build fetches is pinned, in the pathspecs of Git. The patches of the
-/// cores belong to their recipes, `multitaps.toml` names games by their SHA-1, and
-/// `crates.toml` has the licences of crates, which a Cargo.lock lists.
-const PINNING: [&str; 7] = [
+/// cores and libraries belong to their recipes, `multitaps.toml` names games by their
+/// SHA-1, and `crates.toml` has the licences of crates, which a Cargo.lock lists.
+const PINNING: [&str; 9] = [
     CI,
     "image",
     "tools",
     "cores",
+    "libraries",
     ":!cores/*/patches/*",
+    ":!libraries/*/patches/*",
     ":!cores/*/multitaps.toml",
     ":!*/licenses/crates.toml",
 ];

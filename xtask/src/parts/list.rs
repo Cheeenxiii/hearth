@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use super::{Follow, Image, Part, VERSION};
-use crate::cores::{self, Core};
+use crate::cores::{self, Component, libraries};
 
 /// The actions and workflows of CI.
 pub const CI: &str = ".github";
@@ -17,7 +17,9 @@ pub const CI: &str = ".github";
 #[serde(deny_unknown_fields)]
 pub struct List {
     #[serde(rename = "core")]
-    pub cores: Vec<CoreEntry>,
+    cores: Vec<CoreEntry>,
+    #[serde(rename = "library")]
+    libraries: Vec<RecipeEntry>,
     #[serde(rename = "part")]
     pub parts: Vec<Entry>,
 }
@@ -25,9 +27,21 @@ pub struct List {
 /// A core of `cores/`: its recipe says the rest.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CoreEntry {
-    pub name: String,
+struct CoreEntry {
+    name: String,
     follow: Follow,
+}
+
+/// What is built from a recipe, which says the rest: a library of `libraries/`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecipeEntry {
+    name: String,
+    #[serde(default)]
+    images: Vec<Image>,
+    follow: Follow,
+    /// What shows that a new version works, for whoever updates it.
+    test: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,20 +78,18 @@ impl List {
 
     /// The parts with their versions.
     pub fn parts(self, root: &Path) -> Result<Vec<Part>> {
-        let mut cores: BTreeMap<_, _> = cores::all(root)?
+        let cores = cores::all(root)?.into_iter().map(|core| core.component);
+        let entries = self
+            .cores
             .into_iter()
-            .map(|core| (core.name.clone(), core))
-            .collect();
-        let mut parts = Vec::new();
-        for CoreEntry { name, follow } in self.cores {
-            let core = cores
-                .remove(&name)
-                .with_context(|| format!("parts.toml names {name}, which is no core of cores/"))?;
-            parts.push(core_part(core, follow));
-        }
-        if let Some(name) = cores.keys().next() {
-            bail!("cores/{name} is not in parts.toml");
-        }
+            .map(|CoreEntry { name, follow }| RecipeEntry {
+                name,
+                images: vec![Image::X86_64, Image::Arm64],
+                follow,
+                test: "the tests of the cores".to_owned(),
+            });
+        let mut parts = built("cores", cores, entries)?;
+        parts.extend(built("libraries", libraries::all(root)?, self.libraries)?);
         for entry in self.parts {
             let name = entry.name.clone();
             parts.push(entry.part(root).with_context(|| name)?);
@@ -95,18 +107,45 @@ impl List {
     }
 }
 
-fn core_part(core: Core, follow: Follow) -> Part {
-    Part {
-        name: core.name,
-        source: Some(core.recipe.source),
-        version: core.recipe.commit.clone(),
-        commit: Some(core.recipe.commit),
-        submodules: core.recipe.submodules,
-        images: vec![Image::X86_64, Image::Arm64],
-        patches: core.patches,
+/// The parts built from the recipes of `directory`, each with its entry.
+fn built(
+    directory: &str,
+    components: impl IntoIterator<Item = Component>,
+    entries: impl IntoIterator<Item = RecipeEntry>,
+) -> Result<Vec<Part>> {
+    let mut components: BTreeMap<_, _> = components
+        .into_iter()
+        .map(|component| (component.name.clone(), component))
+        .collect();
+    let mut parts = Vec::new();
+    for RecipeEntry {
+        name,
+        images,
         follow,
-        test: "the tests of the cores".to_owned(),
+        test,
+    } in entries
+    {
+        let Component {
+            recipe, patches, ..
+        } = components
+            .remove(&name)
+            .with_context(|| format!("parts.toml names {name}, which is not in {directory}/"))?;
+        parts.push(Part {
+            name,
+            source: Some(recipe.source),
+            version: recipe.commit.clone(),
+            commit: Some(recipe.commit),
+            submodules: recipe.submodules,
+            images,
+            patches,
+            follow,
+            test,
+        });
     }
+    if let Some(name) = components.keys().next() {
+        bail!("{directory}/{name} is not in parts.toml");
+    }
+    Ok(parts)
 }
 
 impl Entry {
@@ -163,7 +202,8 @@ impl Pin {
 }
 
 /// What stands for [`VERSION`] wherever `pattern` is in `text`, whose lines can end
-/// anywhere: up to what follows it there, or up to a space if nothing does.
+/// anywhere: up to what follows it there, or up to a space if nothing does. A version
+/// has no space.
 fn versions(text: &str, pattern: &str) -> Result<BTreeSet<String>> {
     let (before, after) = pattern
         .split_once(VERSION)
@@ -177,7 +217,7 @@ fn versions(text: &str, pattern: &str) -> Result<BTreeSet<String>> {
             "" => rest.split(' ').next(),
             after => rest.split_once(after).map(|(version, _)| version),
         })
-        .filter(|version| !version.is_empty())
+        .filter(|version| !version.is_empty() && !version.contains(' '))
         .map(str::to_owned)
         .collect())
 }
@@ -288,6 +328,7 @@ mod tests {
         assert_eq!(read("tag=v11.0-native", "tag=v{}-native")?, "11.0");
         assert_eq!(read("x/1/a x/1/b", "x/{}/")?, "1");
         assert_eq!(read("at\ncommit `12`.", "at commit `{}`")?, "12");
+        assert_eq!(read("# a comment\n# 1.2\nIMAGE: x", "# {} IMAGE:")?, "1.2");
         assert!(read("x/1/a x/2/b", "x/{}/").is_err());
         assert!(read("commit=", "commit={}").is_err());
         assert!(read("commit=1", "commit=").is_err());

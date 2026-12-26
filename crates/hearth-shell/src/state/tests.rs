@@ -276,6 +276,7 @@ impl Console {
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
                 | Subject::GamesDrives
+                | Subject::Storage
                 | Subject::Battery => None,
             })
             .collect()
@@ -4881,7 +4882,7 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     assert!(!console.shell.element_pressed());
     console.input(Input::Released(Action::Accept));
     assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
-    console.presses(Action::Down, 2);
+    console.presses(Action::Down, 3);
     console.press(Action::Accept);
     assert!(console.shell.selection_fits());
     console.press(Action::Up);
@@ -5550,6 +5551,155 @@ fn a_full_storage_ends_the_copy() -> ImportResult {
     assert_eq!(console.step(), Some(ImportStep::StorageFull));
     console.drives(&[]);
     assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    Ok(())
+}
+
+/// The bytes that the games of the console leave to others.
+fn free(bytes: u64) -> Report {
+    Report::FreeSpace(vec![(GamesPlace::Console, STORAGE_RESERVE + bytes)])
+}
+
+#[test]
+fn room_is_made_for_the_games_chosen_without_leaving_the_import() -> ImportResult {
+    let shell = ready(Shell::new(attended()), sized(&[5, 30, 20])?, players(1));
+    let mut console = Console::with(shell);
+    let games = found(&[
+        Finding::new("One"),
+        Finding::new("Two"),
+        Finding::new("Three"),
+    ])?;
+    let size = |game: usize| games.contents.games[game].size();
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    console.import(free(size(0)));
+    console.settle();
+    // The last game is left out, and the rest still lacks room.
+    console.press(Action::Down);
+    assert!(console.shell.import().storage_focused());
+    console.presses(Action::Down, 3);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.import().selection().0, 2);
+    console.presses(Action::Up, 3);
+    assert!(console.shell.import().storage_focused());
+
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Storage(storage::Command::Measure)]
+    );
+    assert!(console.shell.makes_room());
+    assert_eq!(console.place().1, Place::StorageGames(1), "the largest");
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::Import { dialog: None });
+    assert!(console.shell.import().storage_focused(), "where it was");
+
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let id = game(1)?.id;
+    assert_eq!(console.press(Action::Accept), [Effect::RemoveGame(id)]);
+    assert!(console.shell.makes_room(), "others may go too");
+    console.press(Action::Back);
+    assert_eq!(console.step(), Some(ImportStep::Reading));
+    console.import(Report::Removed { id, kept: None });
+    console.import(free(size(0) + size(1)));
+    console.scanned(1, Some(&games));
+    let import = console.shell.import();
+    let included: Vec<_> = (0..3).filter(|&game| import.is_included(game)).collect();
+    assert_eq!(included, [0, 1], "as they were chosen");
+    assert!(!console.shell.import_manages_storage());
+    assert_eq!(console.press(Action::Accept), [Effect::StartImport]);
+    Ok(())
+}
+
+#[test]
+fn the_games_left_out_by_a_full_storage_are_chosen_once_there_is_room() -> ImportResult {
+    let mut console = Console::new(1)?;
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let full = || report_of(ImportEnd::StorageFull, 1);
+    console.copy(&games);
+    console.import(Report::Copying { index: 1 });
+    console.import(Report::Finished(full()?));
+    console.scanned(1, Some(&games));
+    console.import(free(1 << 40));
+    assert_eq!(
+        console.step(),
+        Some(ImportStep::StorageFull),
+        "no room was made"
+    );
+
+    console.press(Action::Down);
+    assert!(!console.shell.import().storage_focused());
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.press(Action::Up);
+    console.press(Action::Accept);
+    let id = game(0)?.id;
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::RemoveGame(id)]);
+    assert_eq!(
+        *console.screen(),
+        Screen::Import { dialog: None },
+        "no other game can go"
+    );
+    assert_eq!(console.step(), Some(ImportStep::Reading));
+    console.import(Report::Removed { id, kept: None });
+    console.scanned(1, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    assert!(
+        console.shell.import().is_included(0),
+        "skipped, it is not on the console either"
+    );
+    assert!(console.shell.import().is_included(1));
+    Ok(())
+}
+
+#[test]
+fn the_drive_of_the_import_takes_the_page_that_makes_room_with_it() -> ImportResult {
+    let choosing = |console: &mut Console| -> ImportResult {
+        console.open_import();
+        console.drives(&[1]);
+        console.scanned(1, Some(&three_games()?));
+        console.import(free(0));
+        console.settle();
+        console.press(Action::Down);
+        Ok(())
+    };
+    let mut console = Console::new(3)?;
+    choosing(&mut console)?;
+    console.press(Action::Accept);
+    assert!(console.shell.makes_room());
+    console.drives(&[]);
+    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(
+        console.kinds(),
+        [
+            NoticeKind::StorageAlmostFull(STORAGE_RESERVE),
+            NoticeKind::DriveRemoved
+        ]
+    );
+
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.import(Report::Finished(report_of(ImportEnd::StorageFull, 0)?));
+    console.settle();
+    console.press(Action::Accept);
+    assert!(console.shell.makes_room());
+    console.hold_home();
+    console.drives(&[]);
+    console.hold_home();
+    assert_eq!(*console.screen(), Screen::Import { dialog: None });
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+
+    let mut console = Console::new(3)?;
+    choosing(&mut console)?;
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.step(), None);
     Ok(())
 }
 
@@ -8025,6 +8175,144 @@ fn a_console_left_alone_dims_then_turns_its_screen_off_until_a_button() -> TestR
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     console.press(Action::Right);
     assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+/// A handheld on which an app was just used.
+fn in_an_app() -> Result<Console, InvalidGameId> {
+    let mut games = (0..20).map(game).collect::<Result<Vec<_>, _>>()?;
+    games[0].program = Some(hearth_recipe::Kind::App);
+    let library = Library::new(games, HashMap::new());
+    let shell = ready(Shell::new(attended()), library, players(1));
+    let mut console = Console::with(shell).with_panel().unattended();
+    console.play(0, UNIT);
+    console.wait(20 * MINUTE_MS);
+    assert_eq!(console.lights(), [], "the player uses the app");
+    Ok(console)
+}
+
+/// The same with a film that plays, once the only controller turned itself off.
+fn at_a_film() -> Result<Console, InvalidGameId> {
+    let mut console = in_an_app()?;
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.input(Input::AppPlays(true));
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.disconnect(1), []);
+    Ok(console)
+}
+
+#[test]
+fn an_app_left_on_its_menus_lets_the_console_sleep() -> TestResult {
+    let mut console = in_an_app()?;
+    console.input(Input::InputIdle(true));
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    // The press that lights the picture does nothing else.
+    assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
+    assert_eq!(console.input(Input::InputIdle(false)), []);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.wait(10 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::Request(PowerRequest::Sleep)]);
+    Ok(())
+}
+
+#[test]
+fn a_film_keeps_the_console_awake_without_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.wait(60 * MINUTE_MS);
+    assert_eq!((console.lights(), console.prompt()), (vec![], None));
+    // A touch, or a volume key.
+    console.input(Input::InputIdle(false));
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_film_goes_on_when_one_of_two_controllers_goes() -> TestResult {
+    let mut console = in_an_app()?;
+    console.takes_part(1);
+    console.takes_part(2);
+    console.wait(MINUTE_MS);
+    console.input(Input::AppPlays(true));
+    console.disconnect(2);
+    assert!(!console.shell.lost_dialog_in_front());
+    assert!(!console.shell.game_held());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(2))]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_next_film_has_time_to_start_without_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    console.wait(FILM_GRACE_MS - 1);
+    console.input(Input::AppPlays(true));
+    console.wait(60 * MINUTE_MS);
+    assert_eq!((console.lights(), console.prompt()), (vec![], None));
+
+    console.input(Input::AppPlays(false));
+    console.wait(FILM_GRACE_MS - 1);
+    assert_eq!(console.prompt(), None);
+    console.wait(1);
+    assert!(console.prompt().is_some(), "the last film is over");
+    Ok(())
+}
+
+#[test]
+fn a_film_that_the_console_paused_is_not_watched() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.lights();
+    console.wait(GRACE_MS);
+    assert!(console.prompt().is_some(), "nobody can resume the film");
+    console.wait(3 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+
+    let mut console = at_a_film()?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.prompt(), None, "the dialog is more urgent");
+    console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn the_time_for_the_next_film_ends_with_the_app() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    assert_eq!(console.prompt(), None);
+    console.input(Input::GameExited(Exit::Normal));
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_touch_lights_an_app_that_waits_for_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    console.wait(3 * MINUTE_MS);
+    assert!(console.prompt().is_some());
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.input(Input::InputIdle(false));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     Ok(())
 }
 
@@ -13716,11 +14004,28 @@ fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestR
             language: "fr",
             interface_size: "standard",
             reduced_motion: false,
-            button_marks: ButtonMarks::Nintendo,
-            confirms_right: true,
+            controller: ControllerHints {
+                marks: ButtonMarks::Nintendo,
+                confirms_right: true,
+            },
             player: "Joueur 1".to_owned(),
         }
     );
+    Ok(())
+}
+
+#[test]
+fn a_controller_with_other_buttons_is_told_once() -> TestResult {
+    let mut console = Console::new(1)?;
+    for (input, told) in [
+        (Input::Marks(ButtonMarks::Nintendo), true),
+        (Input::Marks(ButtonMarks::Nintendo), false),
+        (Input::ConfirmsRight(true), true),
+        (Input::ConfirmsRight(true), false),
+    ] {
+        let effects = console.input(input);
+        assert_eq!(effects.contains(&Effect::TellController), told);
+    }
     Ok(())
 }
 
@@ -14790,6 +15095,33 @@ fn a_disk_is_erased_after_a_question_then_takes_the_new_games() -> TestResult {
 }
 
 #[test]
+fn room_is_made_on_the_drive_that_the_games_go_to() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    console.shell.preferences.new_games_drive = Some(DRIVE);
+    console.copy(&three_games()?);
+    console.import(Report::Finished(report_of(ImportEnd::StorageFull, 0)?));
+    console.settle();
+    console.press(Action::Accept);
+    assert!(console.shell.makes_room());
+    assert_eq!(
+        console.place().1,
+        Place::GamesDrive {
+            id: DRIVE,
+            focus: DriveFocus::Game(ON_DRIVE)
+        }
+    );
+
+    console.disconnect_drive();
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::Import { dialog: None });
+    assert_eq!(console.step(), Some(ImportStep::StorageFull));
+    assert!(!console.shell.import_manages_storage());
+    assert!(!console.shell.import().storage_focused());
+    Ok(())
+}
+
+#[test]
 fn a_disk_whose_file_system_never_comes_is_not_prepared() -> TestResult {
     let mut console = Console::new(1)?;
     console.find_drives(vec![partition(OTHER_DRIVE, true)], &["sda"]);
@@ -15100,5 +15432,118 @@ fn the_open_game_stays_when_the_drive_of_the_next_one_goes() -> TestResult {
         console.notices(),
         [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
     );
+    Ok(())
+}
+
+#[test]
+fn the_charge_is_limited_from_the_system_section_where_the_battery_can_be() -> TestResult {
+    let limit = |is_on| {
+        Input::ChargeLimit(Some(ChargeLimit {
+            is_on,
+            percent: Some(80),
+        }))
+    };
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.open_section(Section::System);
+    let rows = |console: &Console| console.shell.settings_rows();
+    assert!(!rows(&console).contains(&SettingsRow::ChargeLimit));
+    console.input(limit(false));
+    assert_eq!(rows(&console)[0], SettingsRow::ChargeLimit);
+    console.press(Action::Up);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ChargeLimit));
+    assert_eq!(console.press(Action::Accept), [Effect::LimitCharge(true)]);
+    console.input(limit(true));
+    assert_eq!(console.press(Action::Accept), [Effect::LimitCharge(false)]);
+    console.input(Input::ChargeLimitUnchanged);
+    assert_eq!(console.kinds(), [NoticeKind::ChargeLimitUnchanged]);
+    assert!(
+        console
+            .shell
+            .charge_limit()
+            .is_some_and(|limit| limit.is_on)
+    );
+
+    // Its battery is gone, and the focus goes to the next row.
+    console.input(Input::ChargeLimit(None));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::SystemUpdate)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_is_told_once_until_there_is_room_again() -> TestResult {
+    let mut console = Console::new(1)?;
+    let mut left = |bytes| {
+        let free = vec![(GamesPlace::Console, bytes)];
+        console.input(Input::Import(Report::FreeSpace(free)));
+        let kinds = console.kinds();
+        console.wait(6_000);
+        kinds
+    };
+    assert_eq!(left(2_000_000_000), []);
+    assert_eq!(
+        left(1_400_000_000),
+        [NoticeKind::StorageAlmostFull(1_400_000_000)]
+    );
+    assert_eq!(left(1_300_000_000), []);
+    assert_eq!(left(STORAGE_RESERVE - 1), [NoticeKind::StorageFilled]);
+    assert_eq!(left(1_300_000_000), []);
+    assert_eq!(left(STORAGE_RESERVE - 1), [NoticeKind::StorageFilled]);
+    assert_eq!(left(2_000_000_000), []);
+    assert_eq!(
+        left(1_999_999_999),
+        [NoticeKind::StorageAlmostFull(1_999_999_999)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_during_a_game_is_told_once_home_shows() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let free = |bytes| Input::Import(Report::FreeSpace(vec![(GamesPlace::Console, bytes)]));
+    console.input(free(0));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Guide);
+    assert_eq!(console.kinds(), [NoticeKind::StorageFilled]);
+
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(free(0));
+    console.input(free(2_000_000_000));
+    console.press(Action::Guide);
+    assert_eq!(console.kinds(), [], "there is room again");
+    Ok(())
+}
+
+#[test]
+fn a_storage_that_fills_up_is_not_told_over_a_launch_the_first_boot_or_import() -> ImportResult {
+    let free = |bytes| Input::Import(Report::FreeSpace(vec![(GamesPlace::Console, bytes)]));
+    let mut console = launching(0)?;
+    console.input(free(0));
+    assert_eq!(console.kinds(), []);
+
+    let mut console = first_boot(Step::Language)?;
+    console.hold_home();
+    assert!(matches!(
+        console.screen(),
+        Screen::QuickAccess {
+            over: MenuOver::FirstBoot,
+            ..
+        }
+    ));
+    console.input(free(0));
+    assert_eq!(console.kinds(), [], "the first boot goes on under the menu");
+
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.input(free(0));
+    console.leave_import();
+    assert_eq!(console.kinds(), [], "the copy goes on");
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
+    assert!(console.kinds().contains(&NoticeKind::StorageFilled));
     Ok(())
 }
