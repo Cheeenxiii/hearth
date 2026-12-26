@@ -8178,6 +8178,144 @@ fn a_console_left_alone_dims_then_turns_its_screen_off_until_a_button() -> TestR
     Ok(())
 }
 
+/// A handheld on which an app was just used.
+fn in_an_app() -> Result<Console, InvalidGameId> {
+    let mut games = (0..20).map(game).collect::<Result<Vec<_>, _>>()?;
+    games[0].program = Some(hearth_recipe::Kind::App);
+    let library = Library::new(games, HashMap::new());
+    let shell = ready(Shell::new(attended()), library, players(1));
+    let mut console = Console::with(shell).with_panel().unattended();
+    console.play(0, UNIT);
+    console.wait(20 * MINUTE_MS);
+    assert_eq!(console.lights(), [], "the player uses the app");
+    Ok(console)
+}
+
+/// The same with a film that plays, once the only controller turned itself off.
+fn at_a_film() -> Result<Console, InvalidGameId> {
+    let mut console = in_an_app()?;
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.input(Input::AppPlays(true));
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.disconnect(1), []);
+    Ok(console)
+}
+
+#[test]
+fn an_app_left_on_its_menus_lets_the_console_sleep() -> TestResult {
+    let mut console = in_an_app()?;
+    console.input(Input::InputIdle(true));
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    // The press that lights the picture does nothing else.
+    assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
+    assert_eq!(console.input(Input::InputIdle(false)), []);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.wait(10 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::Request(PowerRequest::Sleep)]);
+    Ok(())
+}
+
+#[test]
+fn a_film_keeps_the_console_awake_without_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.wait(60 * MINUTE_MS);
+    assert_eq!((console.lights(), console.prompt()), (vec![], None));
+    // A touch, or a volume key.
+    console.input(Input::InputIdle(false));
+    console.input(Input::InputIdle(true));
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_film_goes_on_when_one_of_two_controllers_goes() -> TestResult {
+    let mut console = in_an_app()?;
+    console.takes_part(1);
+    console.takes_part(2);
+    console.wait(MINUTE_MS);
+    console.input(Input::AppPlays(true));
+    console.disconnect(2);
+    assert!(!console.shell.lost_dialog_in_front());
+    assert!(!console.shell.game_held());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(2))]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_next_film_has_time_to_start_without_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    console.wait(FILM_GRACE_MS - 1);
+    console.input(Input::AppPlays(true));
+    console.wait(60 * MINUTE_MS);
+    assert_eq!((console.lights(), console.prompt()), (vec![], None));
+
+    console.input(Input::AppPlays(false));
+    console.wait(FILM_GRACE_MS - 1);
+    assert_eq!(console.prompt(), None);
+    console.wait(1);
+    assert!(console.prompt().is_some(), "the last film is over");
+    Ok(())
+}
+
+#[test]
+fn a_film_that_the_console_paused_is_not_watched() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.lights();
+    console.wait(GRACE_MS);
+    assert!(console.prompt().is_some(), "nobody can resume the film");
+    console.wait(3 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+
+    let mut console = at_a_film()?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.prompt(), None, "the dialog is more urgent");
+    console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn the_time_for_the_next_film_ends_with_the_app() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    assert_eq!(console.prompt(), None);
+    console.input(Input::GameExited(Exit::Normal));
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_touch_lights_an_app_that_waits_for_a_controller() -> TestResult {
+    let mut console = at_a_film()?;
+    console.input(Input::AppPlays(false));
+    console.wait(3 * MINUTE_MS);
+    assert!(console.prompt().is_some());
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.input(Input::InputIdle(false));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
 #[test]
 fn a_level_key_is_activity_and_only_lights_a_dimmed_or_dark_screen() -> TestResult {
     let mut console = left_alone()?;
@@ -13866,11 +14004,28 @@ fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestR
             language: "fr",
             interface_size: "standard",
             reduced_motion: false,
-            button_marks: ButtonMarks::Nintendo,
-            confirms_right: true,
+            controller: ControllerHints {
+                marks: ButtonMarks::Nintendo,
+                confirms_right: true,
+            },
             player: "Joueur 1".to_owned(),
         }
     );
+    Ok(())
+}
+
+#[test]
+fn a_controller_with_other_buttons_is_told_once() -> TestResult {
+    let mut console = Console::new(1)?;
+    for (input, told) in [
+        (Input::Marks(ButtonMarks::Nintendo), true),
+        (Input::Marks(ButtonMarks::Nintendo), false),
+        (Input::ConfirmsRight(true), true),
+        (Input::ConfirmsRight(true), false),
+    ] {
+        let effects = console.input(input);
+        assert_eq!(effects.contains(&Effect::TellController), told);
+    }
     Ok(())
 }
 

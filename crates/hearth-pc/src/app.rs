@@ -12,7 +12,7 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction};
 use hearth_engine::control::{Command, Request};
 use hearth_engine::unit::{cache_directory, extend_timeout, notify_stopping, runtime_directory};
-use hearth_engine::{PictureSettings, SaveError};
+use hearth_engine::{ControllerHints, PictureSettings, SaveError};
 use hearth_program::child::spawn;
 use hearth_program::layers::{Directory, Saves, Scratch};
 use hearth_program::{Exit, Failure, Session, StatusContext as _, namespace};
@@ -119,7 +119,12 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         stage,
         child,
         exit: None,
-        session: Session::new(requests, PictureSettings::default(), run.vibration),
+        session: Session::new(
+            requests,
+            PictureSettings::default(),
+            run.vibration,
+            ControllerHints::default(),
+        ),
         reports,
         signal: event_loop.get_signal(),
         handle: handle.clone(),

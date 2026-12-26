@@ -13,6 +13,10 @@ exec = [
     "--name={player}",
 ]
 
+[prepare]
+exec = ["{program}/bin/quest", "prepare", "{file:original}", "{file:extra}"]
+space = 1000
+
 [environment]
 QUEST_SIZE = "{interface_size}"
 

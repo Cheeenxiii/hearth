@@ -213,7 +213,7 @@ pub(crate) fn is_apart(dir: &str, runtime_dir: &str) -> bool {
 }
 
 /// The sockets a game of `system` may create, in a network of its own that leads nowhere.
-fn address_families(system: SystemId) -> &'static [&'static str] {
+pub(crate) fn address_families(system: SystemId) -> &'static [&'static str] {
     match system {
         // Without netlink, the controllers a Windows program sees have no force feedback, and
         // Proton then sees none at all; Windows programs talk to each other through the local
@@ -237,6 +237,8 @@ pub(crate) struct UnitPlan<'a> {
     /// The game's file, or the directory of its files.
     pub files: &'a str,
     pub save_dir: &'a str,
+    /// Whether the unit has the USB drives.
+    pub drives: bool,
     pub paths: &'a RuntimePaths,
 }
 
@@ -281,7 +283,14 @@ impl UnitPlan<'_> {
                     format!("{ENV_ENGINE}={}", self.engine),
                 ]),
             ),
-            ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
+            (
+                "BindReadOnlyPaths",
+                Variant::from(
+                    std::iter::once(bind(self.files))
+                        .chain(self.drives.then(drives))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
             (
                 "BindPaths",
                 Variant::from(
@@ -310,9 +319,19 @@ impl UnitPlan<'_> {
                 ),
             ),
         ];
-        properties.extend(confinement(self.system, self.paths));
+        properties.extend(confinement(address_families(self.system), self.paths));
         properties
     }
+}
+
+/// Where udisks2 mounts the drives; the image creates it.
+const MOUNTS_DIR: &str = "/run/media";
+
+/// Where a program that reads the USB drives sees them. One plugged in later comes there too.
+pub const DRIVES_DIR: &str = "/run/hearth/drives";
+
+fn drives() -> Bind {
+    (MOUNTS_DIR.to_owned(), DRIVES_DIR.to_owned(), false, MS_REC)
 }
 
 /// An entry of `BindPaths=`: its source, its place in the unit, whether it may be missing,
@@ -342,7 +361,10 @@ fn exec(program: &str, command: &[String]) -> Variant<'static> {
 
 /// The part of the sandbox that every unit has: what it sees of the console is what other
 /// properties bind back.
-fn confinement(system: SystemId, paths: &RuntimePaths) -> Vec<(&'static str, Variant<'static>)> {
+fn confinement(
+    address_families: &[&str],
+    paths: &RuntimePaths,
+) -> Vec<(&'static str, Variant<'static>)> {
     vec![
         ("PrivateUsers", Variant::from(true)),
         ("PrivateIPC", Variant::from(true)),
@@ -358,7 +380,7 @@ fn confinement(system: SystemId, paths: &RuntimePaths) -> Vec<(&'static str, Var
             "RestrictAddressFamilies",
             Variant::from((
                 true,
-                address_families(system)
+                address_families
                     .iter()
                     .map(|&family| family.to_owned())
                     .collect::<Vec<_>>(),
@@ -376,10 +398,10 @@ fn confinement(system: SystemId, paths: &RuntimePaths) -> Vec<(&'static str, Var
     ]
 }
 
-/// Where an installation sees the files of its installer, and nothing else.
+/// Where an installation sees the files it reads, and nothing else.
 const INSTALLER_DIR: &str = "/run/hearth-installer";
 
-/// Where an installation sees the installer's file `path`.
+/// Where an installation sees the file `path`.
 pub(crate) fn installer_path(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     format!("{INSTALLER_DIR}/{name}")
@@ -404,10 +426,16 @@ pub(crate) struct InstallationPlan<'a> {
     pub program: &'a str,
     /// The command line, program first.
     pub command: Vec<String>,
-    pub engine: &'a str,
-    /// The files of the installer.
+    /// The engine that installs, whose cache the unit has.
+    pub engine: Option<&'a str>,
+    /// The files it reads.
     pub files: &'a [&'a str],
+    /// The directory it reads, at its own place, where the one it writes in can be.
+    pub content_dir: Option<&'a str>,
+    /// The directory it writes in.
     pub staging_dir: &'a str,
+    /// The sockets it may create.
+    pub address_families: &'a [&'a str],
     pub paths: &'a RuntimePaths,
 }
 
@@ -419,6 +447,7 @@ impl InstallationPlan<'_> {
             .files
             .iter()
             .map(|file| ((*file).to_owned(), installer_path(file), false, MS_REC))
+            .chain(self.content_dir.map(bind))
             .collect();
         let mut properties = vec![
             ("Description", Variant::from("Hearth installation")),
@@ -436,23 +465,23 @@ impl InstallationPlan<'_> {
                 "RuntimeDirectory",
                 Variant::from(vec![self.unit.as_str().to_owned()]),
             ),
-            (
-                "CacheDirectory",
-                Variant::from(vec![format!("{ENGINES_CACHE}/{}", self.engine)]),
-            ),
             ("BindReadOnlyPaths", Variant::from(files)),
-            (
-                "BindPaths",
-                Variant::from(vec![
-                    bind(self.staging_dir),
-                    bind(&self.paths.notify_socket()),
-                    bind_optional(JOURNAL_SOCKET),
-                    bind(&self.paths.unit_dir(self.unit)),
-                    bind(&self.paths.engine_cache_dir(self.engine)),
-                ]),
-            ),
         ];
-        properties.extend(confinement(SystemId::Pc, self.paths));
+        let mut written = vec![
+            bind(self.staging_dir),
+            bind(&self.paths.notify_socket()),
+            bind_optional(JOURNAL_SOCKET),
+            bind(&self.paths.unit_dir(self.unit)),
+        ];
+        if let Some(engine) = self.engine {
+            properties.push((
+                "CacheDirectory",
+                Variant::from(vec![format!("{ENGINES_CACHE}/{engine}")]),
+            ));
+            written.push(bind(&self.paths.engine_cache_dir(engine)));
+        }
+        properties.push(("BindPaths", Variant::from(written)));
+        properties.extend(confinement(self.address_families, self.paths));
         properties
     }
 }
@@ -596,6 +625,7 @@ mod tests {
         paths: RuntimePaths,
         content: String,
         save_dir: String,
+        drives: bool,
     }
 
     impl Fixture {
@@ -610,6 +640,7 @@ mod tests {
                 ),
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
+                drives: false,
             }
         }
 
@@ -626,6 +657,7 @@ mod tests {
                 engine: "hearth-emu",
                 files: &self.content,
                 save_dir: &self.save_dir,
+                drives: self.drives,
                 paths: &self.paths,
             };
             Ok(plan.properties())
@@ -798,6 +830,23 @@ mod tests {
             [bind("/games/a.gba")]
         );
         assert!(!elements(&properties, "BindPaths")?.contains(&bind("/games/a.gba")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_program_that_reads_the_drives_sees_them_where_recipes_say() -> TestResult {
+        let mut fixture = Fixture::new();
+        fixture.drives = true;
+        let drives = (
+            "/run/media".to_owned(),
+            "/run/hearth/drives".to_owned(),
+            false,
+            MS_REC,
+        );
+        assert_eq!(
+            elements(&fixture.properties()?, "BindReadOnlyPaths")?,
+            [bind("/games/a.gba"), drives.into()]
+        );
         Ok(())
     }
 

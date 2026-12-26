@@ -120,6 +120,7 @@ pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
             content_dir: None,
         }),
         installed: false,
+        program: None,
         cover: None,
         size: 734_003_200 - index as u64,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),

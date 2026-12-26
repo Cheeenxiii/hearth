@@ -2043,6 +2043,10 @@ pub mod ffi {
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
         /// `hearth_shell_v1.confirm_button`.
         fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
+        /// `ext_idle_notification_v1`, of input alone.
+        fn input_idle(self: Pin<&mut ShellController>, idle: bool);
+        /// `hearth_shell_v1.app_plays`.
+        fn app_plays(self: Pin<&mut ShellController>, plays: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.
