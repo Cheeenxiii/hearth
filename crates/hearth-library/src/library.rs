@@ -184,6 +184,8 @@ pub(crate) struct ProgramRecord {
 pub struct Library {
     root: PathBuf,
     saves: PathBuf,
+    /// The earlier saves, which others replaced.
+    pub(crate) history: PathBuf,
     catalog: PathBuf,
     /// The program that reads CHD files.
     pub(crate) disc_reader: PathBuf,
@@ -200,7 +202,7 @@ pub struct Library {
     /// Held while a game directory moves into or out of `games/` with its row, so that an
     /// import and a removal of the same game, or of a save of it, never interleave.
     pub(crate) commit_lock: Mutex<()>,
-    /// Held while save directories are created, measured or deleted, so that none is
+    /// Held while saves are created, read, measured, replaced or deleted, so that none is
     /// created for a profile being removed.
     pub(crate) saves_lock: Mutex<()>,
 }
@@ -210,11 +212,11 @@ impl Library {
     /// `catalog` is the directory of catalog files
     /// ([ADR 0018](../../../docs/adr/0018-game-library.md)), and `disc_reader` the program
     /// that runs [`read_disc`](crate::read_disc). Reconciles the database with
-    /// the game files, completes the removal of profiles and saves, and recovers the
-    /// profiles of saves without a record. What a crash left of an import or a removal
-    /// waits for [`Library::clear_leftovers`]. Needs no free space when the library exists.
-    /// Only one `Library` at a time can have a data directory open. Blocks on file I/O:
-    /// call it off the UI thread.
+    /// the game files, completes the removal of profiles and saves and the replacement of
+    /// saves, and recovers the profiles of saves without a record. What a crash left of an
+    /// import or a removal waits for [`Library::clear_leftovers`]. Needs no free space when
+    /// the library exists. Only one `Library` at a time can have a data directory open.
+    /// Blocks on file I/O: call it off the UI thread.
     pub fn open(data: &Path, catalog: &Path, disc_reader: &Path) -> Result<Self> {
         let root = data.join("library");
         let saves = data.join("saves");
@@ -228,6 +230,7 @@ impl Library {
         let library = Self {
             root,
             saves,
+            history: data.join("history"),
             catalog: catalog.to_owned(),
             disc_reader: disc_reader.to_owned(),
             installers: None,
@@ -244,6 +247,8 @@ impl Library {
         library.empty_removed_saves()?;
         library.complete_profile_removals()?;
         library.recover_profiles()?;
+        library.resume_replacements();
+        library.delete_unowned_history()?;
         library.report_unknown_saves()?;
         Ok(library)
     }

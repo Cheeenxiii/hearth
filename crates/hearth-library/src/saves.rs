@@ -3,12 +3,19 @@
 //! ```text
 //! <data>/saves/<profile id>/<game id>/     the engine's, for one profile and game
 //! <data>/saves/.removed/                   saves being deleted, emptied when the library opens
+//! <data>/saves/.arriving/                  saves that take the place of others
+//! <data>/history/<profile id>/<game id>/   earlier saves, which others replaced
 //! ```
 //!
 //! The library creates, measures and deletes these directories. What is inside belongs to
-//! the engine ([engine manifest](../../../protocols/engine-manifest.md#saves)): only sizes
-//! and dates are read there.
+//! the engine ([engine manifest](../../../protocols/engine-manifest.md#saves)), but for the
+//! names that begin with a point.
 
+mod content;
+mod history;
+mod replacement;
+
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt as _;
@@ -22,6 +29,9 @@ use tracing::{error, warn};
 
 use crate::import::space;
 use crate::library::{IN_LIBRARY, Library, Result, decoded, lock, sync_dir};
+pub use content::SaveState;
+use replacement::ARRIVING;
+pub use replacement::{Cause, NewSave, Replacement};
 
 /// Directory of the saves being deleted, under the saves; no profile id has this form.
 const REMOVED: &str = ".removed";
@@ -36,7 +46,7 @@ pub struct Save {
     pub title: Option<String>,
     /// Whether the game is in the library, on the console or on a drive.
     pub installed: bool,
-    /// Size of the files, in bytes.
+    /// Size of the files, in bytes, those of the earlier saves included.
     pub size: u64,
     /// When a file was last written.
     pub written: SystemTime,
@@ -65,12 +75,14 @@ impl Removed {
 
 impl Library {
     /// The directory where `profile` saves `game`, created durably if needed. `None` when
-    /// the console has no such profile.
+    /// the console has no such profile. It fails while a save that takes the place of this one
+    /// cannot do so: the game would play on with the earlier one.
     pub fn create_save_dir(&self, profile: &ProfileId, game: &GameId) -> Result<Option<PathBuf>> {
         let _saves = lock(&self.saves_lock);
         if !self.profiles()?.iter().any(|known| known.id == *profile) {
             return Ok(None);
         }
+        self.settle_save(profile, game)?;
         let profile_dir = self.profile_saves_dir(profile);
         let save_dir = profile_dir.join(game.to_string());
         fs::create_dir_all(&save_dir)?;
@@ -79,8 +91,9 @@ impl Library {
         Ok(Some(save_dir))
     }
 
-    /// The saves of every profile, in no particular order. A game that was started but
-    /// never wrote a file has no save, and one that cannot be read is logged and left out.
+    /// The saves of every profile, in no particular order, those of which only earlier ones
+    /// are left included. A game that was started but never wrote a file has no save, and one
+    /// that cannot be read is logged and left out.
     pub fn saves(&self) -> Result<Vec<Save>> {
         let _saves = lock(&self.saves_lock);
         let mut saves = Vec::new();
@@ -90,18 +103,34 @@ impl Library {
                 error!(path = %dir.display(), %error, "cannot list the saves of a profile");
                 Vec::new()
             });
-            for entry in games {
-                let Some(game) = game_of(&entry) else {
-                    continue;
-                };
-                let (size, written) = match measure(&entry.path()) {
-                    Ok(Some(measured)) => measured,
-                    Ok(None) => continue,
+            let history = self.profile_history_dir(&profile.id);
+            let earlier = entries(&history).unwrap_or_else(|error| {
+                error!(path = %history.display(), %error, "cannot list earlier saves");
+                Vec::new()
+            });
+            let games: HashSet<GameId> = games.iter().chain(&earlier).filter_map(game_of).collect();
+            for game in games {
+                let save_dir = self.save_dir(&profile.id, &game);
+                let present = match measure(&save_dir) {
+                    Ok(present) => present,
                     Err(error) => {
-                        error!(path = %entry.path().display(), %error, "cannot measure a save");
+                        error!(path = %save_dir.display(), %error, "cannot measure a save");
                         continue;
                     }
                 };
+                let earlier = measure(&self.history_dir(&profile.id, &game));
+                let earlier = earlier.unwrap_or_else(|error| {
+                    error!(profile = %profile.id, %game, %error, "cannot measure earlier saves");
+                    None
+                });
+                let Some((_, written)) = present.or(earlier) else {
+                    continue;
+                };
+                let size = [present, earlier]
+                    .iter()
+                    .flatten()
+                    .map(|(size, _)| size)
+                    .sum();
                 let record: Option<(Option<String>, bool)> = self
                     .db()
                     .query_row(
@@ -145,21 +174,29 @@ impl Library {
             return Ok(false);
         }
         let _saves = lock(&self.saves_lock);
+        if let Err(error) = self.settle_save(profile, game) {
+            warn!(%profile, %game, %error, "a save is deleted before the new one took its place");
+        }
         let profile_dir = self.profile_saves_dir(profile);
         let name = format!("{profile}-{game}");
-        let Some(removed) = self.set_aside(&profile_dir, &game.to_string(), &name)? else {
-            return Ok(false);
-        };
-        if let Err(error) = removed.delete() {
-            error!(%profile, %game, %error, "cannot delete a removed save");
+        let history = self.profile_history_dir(profile);
+        let removed = self.set_aside(&profile_dir, &game.to_string(), &name)?;
+        let earlier = self.set_aside(&history, &game.to_string(), &format!("{name}-history"))?;
+        let is_removed = earlier.is_some() || removed.is_some();
+        for removed in earlier.into_iter().chain(removed) {
+            if let Err(error) = removed.delete() {
+                error!(%profile, %game, %error, "cannot delete a removed save");
+            }
         }
-        Ok(true)
+        Ok(is_removed)
     }
 
-    /// Moves every save of a profile to `.removed/`; `None` when it has none.
-    pub(crate) fn set_aside_profile_saves(&self, profile: &ProfileId) -> Result<Option<Removed>> {
+    /// Moves every save of a profile to `.removed/`, the earlier ones first.
+    pub(crate) fn set_aside_profile_saves(&self, profile: &ProfileId) -> Result<Vec<Removed>> {
         let name = profile.to_string();
-        Ok(self.set_aside(self.saves_dir(), &name, &name)?)
+        let earlier = self.set_aside(&self.history, &name, &format!("{name}-history"))?;
+        let saves = self.set_aside(self.saves_dir(), &name, &name)?;
+        Ok(earlier.into_iter().chain(saves).collect())
     }
 
     /// Moves the directory `name` of `parent` to `.removed/`, as `removed_name`; `None`
@@ -216,7 +253,7 @@ impl Library {
     pub(crate) fn report_unknown_saves(&self) -> Result<()> {
         for profile in entries(self.saves_dir())? {
             let name = profile.file_name();
-            if name == REMOVED {
+            if name == REMOVED || name == ARRIVING {
                 continue;
             }
             if directory_name::<ProfileId>(&profile).is_none() {
@@ -237,6 +274,18 @@ impl Library {
 
     fn profile_saves_dir(&self, profile: &ProfileId) -> PathBuf {
         self.saves_dir().join(profile.to_string())
+    }
+
+    fn save_dir(&self, profile: &ProfileId, game: &GameId) -> PathBuf {
+        self.profile_saves_dir(profile).join(game.to_string())
+    }
+
+    fn profile_history_dir(&self, profile: &ProfileId) -> PathBuf {
+        self.history.join(profile.to_string())
+    }
+
+    fn history_dir(&self, profile: &ProfileId, game: &GameId) -> PathBuf {
+        self.profile_history_dir(profile).join(game.to_string())
     }
 }
 
@@ -291,10 +340,11 @@ fn open_up(dir: &Path) -> io::Result<()> {
 }
 
 /// The size of the files under `dir` and the time the last one was written; `None` without
-/// any file. A running game may replace files meanwhile: one that is gone is not counted.
-fn measure(dir: &Path) -> io::Result<Option<(u64, SystemTime)>> {
+/// any file. A running game may replace files meanwhile: one that is gone is not counted. The
+/// library's own records at the top are not either.
+fn measure(top: &Path) -> io::Result<Option<(u64, SystemTime)>> {
     let mut measured: Option<(u64, SystemTime)> = None;
-    let mut pending = vec![dir.to_owned()];
+    let mut pending = vec![top.to_owned()];
     while let Some(dir) = pending.pop() {
         let listed = match entries(&dir) {
             // Nothing a game saved: see `open_up`.
@@ -302,6 +352,9 @@ fn measure(dir: &Path) -> io::Result<Option<(u64, SystemTime)>> {
             listed => listed?,
         };
         for entry in listed {
+            if content::is_record(top, &entry.path()) {
+                continue;
+            }
             let metadata = match entry.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
