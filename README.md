@@ -44,6 +44,7 @@ Classic games are its first library, and Windows games join them. They start fro
 - **Ten systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PSP, Nintendo DS and Nintendo 3DS. DS and 3DS games can use two displays, one for each screen.
 - **Windows games too,** copied as a folder or installed by their own installer, with nothing to click. Those that ask questions while they install, or need a keyboard, do not work yet.
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
+- **Games that fit your machine.** 3D and Windows games start at a size that the graphics chip should handle, and it follows what they really take as you play. A game that your machine cannot run, or not fast enough, says so in plain words.
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **A profile for each player,** with its own saves, play time and recent games. Names are typed with the controller, or with a finger on a touch screen.
 - **Offline by design.** Everything works without a network, installation and updates included. Wi-Fi or a cable only adds convenience: updates over the network, and a clock that sets itself.
@@ -57,8 +58,8 @@ Hearth comes without games: you bring your own.
 
 | Stage | What |
 |---|---|
-| **Works today,** in automated tests | Installing and updating from a USB drive, updating over the network, first boot, home, library, USB import, settings, player profiles, typing with a controller or by touch, the ten systems above, Windows games, PlayStation games of several discs, saves, several controllers, Wi-Fi, Bluetooth controllers and headphones, a second display |
-| **In progress** | Games that adapt to the power of each PC, managing storage, apps and native Linux games, a developer mode for the engines players bring themselves |
+| **Works today,** in automated tests | Installing and updating from a USB drive, updating over the network, first boot, home, library, USB import, settings, player profiles, typing with a controller or by touch, the ten systems above, Windows games, PlayStation games of several discs, saves, several controllers, Wi-Fi, Bluetooth controllers and headphones, a second display, games sized to the machine |
+| **In progress** | Managing storage, apps and native Linux games, a developer mode for the engines players bring themselves |
 | **Next** | The beta |
 | **Later** | PC game stores, NVIDIA graphics, and more consoles |
 

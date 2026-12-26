@@ -1,0 +1,95 @@
+From 97bd3d5d0474055ab857433e8eb7467a3eb687be Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 15:56:43 +0000
+Subject: [PATCH] Libretro: add the original shape of the pixels
+
+The core drew square pixels, or stretched every picture to 4:3 whatever part
+of the television it fills. The new value "Original" of the aspect ratio
+gives the pixels of a Master System the shape they have on a television of
+the game's region, and the picture of a Game Gear the shape of its screen.
+---
+ platforms/libretro/libretro.cpp            | 21 +++++++++++++++++++++
+ platforms/libretro/libretro_core_options.h |  3 ++-
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/platforms/libretro/libretro.cpp b/platforms/libretro/libretro.cpp
+index eb7a2399..0261a2f2 100644
+--- a/platforms/libretro/libretro.cpp
++++ b/platforms/libretro/libretro.cpp
+@@ -86,6 +86,7 @@ static bool bootrom_gg = false;
+ static bool libretro_supports_bitmasks = false;
+ static bool categories_supported = false;
+ static float aspect_ratio = 0.0f;
++static bool original_aspect_ratio = false;
+ static int current_screen_width = 0;
+ static int current_screen_height = 0;
+ static float current_aspect_ratio = 0;
+@@ -301,6 +302,7 @@ void retro_deinit(void)
+     current_screen_height = 0;
+     current_aspect_ratio = 0.0f;
+     aspect_ratio = 0.0f;
++    original_aspect_ratio = false;
+     libretro_supports_bitmasks = false;
+ 
+     reset_controller_devices();
+@@ -372,6 +374,20 @@ void retro_get_system_info(struct retro_system_info *info)
+     info->valid_extensions = "sms|gg|sg|mv|bin|rom";
+ }
+ 
++// The dot clocks of square pixels on a television, in MHz.
++static const float kSquarePixelClockNTSC = 135.0f / 22.0f;
++static const float kSquarePixelClockPAL = 7.375f;
++
++static float get_original_aspect_ratio(const GS_RuntimeInfo& runtime_info, unsigned width, unsigned height)
++{
++    // The Game Gear reports no dot clock: its picture fills a 4:3 LCD.
++    if (runtime_info.pixel_clock <= 0.0f)
++        return 4.0f / 3.0f;
++
++    float square = (runtime_info.region == Region_PAL) ? kSquarePixelClockPAL : kSquarePixelClockNTSC;
++    return (square / runtime_info.pixel_clock) * (float)width / (float)height;
++}
++
+ void retro_get_system_av_info(struct retro_system_av_info *info)
+ {
+     GS_RuntimeInfo runtime_info = {};
+@@ -388,6 +404,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+ 
+     float ratio = aspect_ratio;
+ 
++    if (original_aspect_ratio)
++        ratio = get_original_aspect_ratio(runtime_info, (runtime_info.side_by_side != SideBySide_Off) ? (width / 2) : width, height);
++
+     if (runtime_info.side_by_side != SideBySide_Off)
+     {
+         if (ratio <= 0.0f)
+@@ -1493,6 +1512,8 @@ static void apply_variables(GearsystemCore* core)
+ 
+     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+     {
++        original_aspect_ratio = strcmp(var.value, "Original") == 0;
++
+         if (strcmp(var.value, "1:1 PAR") == 0)
+             aspect_ratio = 0.0f;
+         else if (strcmp(var.value, "4:3 DAR") == 0)
+diff --git a/platforms/libretro/libretro_core_options.h b/platforms/libretro/libretro_core_options.h
+index 105740fc..f499ddac 100644
+--- a/platforms/libretro/libretro_core_options.h
++++ b/platforms/libretro/libretro_core_options.h
+@@ -188,11 +188,12 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+         "gearsystem_aspect_ratio",
+         "Aspect Ratio",
+         NULL,
+-        "Select which aspect ratio will be presented by the core. '1:1 PAR' selects an aspect ratio that produces square pixels.",
++        "Select which aspect ratio will be presented by the core. '1:1 PAR' selects an aspect ratio that produces square pixels. 'Original' selects the shape of the pixels on a television, or on the screen of the Game Gear.",
+         NULL,
+         "video",
+         {
+             { "1:1 PAR",  NULL },
++            { "Original", NULL },
+             { "4:3 DAR",  NULL },
+             { "16:9 DAR", NULL },
+             { "16:10 DAR", NULL },
+-- 
+2.43.0
+

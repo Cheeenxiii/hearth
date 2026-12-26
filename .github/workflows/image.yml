@@ -87,6 +87,7 @@ jobs:
             ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
             ^crates/hearth-(machine|recovery|system)/src/
+            ^crates/hearth-test-(ps1|psp|sega-8-bit)/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -325,9 +326,12 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
           install -D --mode=0644 --target-directory=out/payload/import out/roms/hearth-test.gba out/roms/hearth-test.png out/roms/packaged.hearth out/roms/damaged.hearth
           install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
+          install -D --mode=0644 out/roms/game-gear.gg "out/payload/several-consoles/Game Gear.gg"
+          install -D --mode=0644 out/roms/master-system.sms "out/payload/several-consoles/Master System.sms"
           for disc in 1 2; do
             install -D --mode=0644 "out/roms/two-discs (Disc $disc).chd" "out/payload/two-discs/hearth-test (Disc $disc).chd"
           done
+          install -D --mode=0644 --target-directory=out/payload/machine-fit out/roms/heavy.cso out/roms/refused.3ds
 
       - name: Build the payload of the wireless scenario
         # The checks are built against the image's Arch snapshot, and the access point's tools
@@ -525,6 +529,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario two-discs --label two-discs --payload out/payload --timeout 600
 
+      - name: Games of a Game Gear and a Master System are imported and played, and find their saves
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario several-consoles --label several-consoles --payload out/payload --timeout 600
+
       - name: A sentence tells that no session can run
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-docked --scenario no-session --label no-session --timeout 300
@@ -535,7 +543,7 @@ jobs:
 
       - name: A Windows game is installed from a USB drive with a gamepad, played, and finds its save after a restart
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario windows-game --label windows-game --payload out/payload --timeout 600
+        run: target/debug/xtask vm --twin tv-4k --scenario windows-game --label windows-game --payload out/payload --memory 3072 --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -581,11 +589,11 @@ jobs:
           retention-days: 14
 
   play:
-    name: "VM: ten minutes of play (${{ matrix.scenario }})"
+    name: "VM: long play (${{ matrix.scenario }})"
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -595,6 +603,13 @@ jobs:
           # On a television and the console's own panel at once.
           - scenario: two-screens
             twin: steam-deck-docked
+          # Its games go down and up in size over several starts of some minutes each. The
+          # processors draw them: two of them miss frames at 1080p, and no size goes up then. A
+          # smaller display and more processors leave a wide margin.
+          - scenario: machine-fit
+            twin: old-processor
+            cpus: 4
+            timeout: 2100
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -602,8 +617,8 @@ jobs:
       - id: setup
         uses: ./.github/actions/vm-setup
 
-      - name: Ten minutes of play with a gamepad, then power off
-        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout 900
+      - name: Play with a gamepad, then power off
+        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout ${{ matrix.timeout || 900 }} --cpus ${{ matrix.cpus || 2 }}
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

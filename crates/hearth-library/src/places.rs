@@ -18,7 +18,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use hearth_games::GameId;
+use hearth_games::{GameId, SystemId};
 use rusqlite::{OptionalExtension, params};
 use tracing::{info, warn};
 
@@ -308,6 +308,14 @@ impl Library {
                 info!(%game, drive = %id, "the files of a game are gone from its drive");
                 self.set_place(&game, None)?;
                 self.delete_cover(&game);
+                continue;
+            }
+            let program = self.game(&game)?;
+            let program = program.filter(|game| game.system == SystemId::Native);
+            if let Some(program) = program
+                && let Err(error) = self.record_version(&program, root)
+            {
+                warn!(%game, %error, "cannot complete an interrupted update");
             }
         }
         for entry in fs::read_dir(root.games_dir())? {

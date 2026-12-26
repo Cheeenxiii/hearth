@@ -84,6 +84,9 @@ pub struct Registry {
     games: usize,
     streaming: bool,
     deferred: Option<Write>,
+    /// The order written last: that of the virtual gamepads, but for those of the controllers
+    /// that connected since.
+    written: Vec<ControllerId>,
     active: Option<ControllerId>,
 }
 
@@ -197,7 +200,9 @@ impl Registry {
     }
 
     /// The number of games connected changed. When the last game goes, the
-    /// numbers are closed up and the order is written again.
+    /// numbers are closed up, and the order is written if the virtual gamepads
+    /// are in another one: a write makes them vanish for a moment, and home
+    /// misses what is pressed meanwhile.
     pub fn games_changed(&mut self, games: usize) -> Vec<Delta> {
         let last_went = self.games > 0 && games == 0;
         self.games = games;
@@ -216,10 +221,15 @@ impl Registry {
         if !deltas.is_empty() {
             deltas.push(Delta::Done);
         }
-        if self.controllers.len() >= 2 {
+        if self.controllers.len() >= 2 && !self.is_written() {
             deltas.extend(self.write(Write::Membership));
         }
         deltas
+    }
+
+    /// The order was not written: it is after the next game.
+    pub fn order_failed(&mut self) {
+        self.written.clear();
     }
 
     /// A raw input stream began: writes of the order wait for its end,
@@ -235,7 +245,7 @@ impl Registry {
         self.streaming = false;
         match self.deferred.take() {
             Some(Write::Membership) if self.controllers.len() < 2 => None,
-            Some(_) => Some(Delta::WriteOrder(self.order())),
+            Some(_) => Some(self.write_now()),
             None => None,
         }
         .into_iter()
@@ -291,13 +301,13 @@ impl Registry {
         self.listing().collect()
     }
 
-    /// The composite device paths in player order.
-    fn order(&self) -> Vec<String> {
+    /// Whether the order written last is that of the players.
+    fn is_written(&self) -> bool {
+        let connected = |id: &&ControllerId| self.controllers.contains_key(id);
         self.slots
             .iter()
             .flatten()
-            .map(|id| self.controllers[id].path.clone())
-            .collect()
+            .eq(self.written.iter().filter(connected))
     }
 
     fn player_changes(&self, before: &HashMap<ControllerId, u32>) -> Vec<Delta> {
@@ -386,8 +396,18 @@ impl Registry {
             self.deferred = self.deferred.max(Some(reason));
             None
         } else {
-            Some(Delta::WriteOrder(self.order()))
+            Some(self.write_now())
         }
+    }
+
+    fn write_now(&mut self) -> Delta {
+        self.written = self.slots.iter().flatten().copied().collect();
+        let paths = self
+            .written
+            .iter()
+            .map(|id| self.controllers[id].path.clone())
+            .collect();
+        Delta::WriteOrder(paths)
     }
 }
 
@@ -637,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn the_numbers_close_up_and_the_order_is_written_when_the_last_game_goes() {
+    fn the_numbers_close_up_when_the_last_game_goes() {
         let mut registry = Registry::default();
         connect(&mut registry, &["a", "b", "c"]);
         registry.games_changed(2);
@@ -645,15 +665,65 @@ mod tests {
         assert_eq!(registry.games_changed(1), []);
         assert_eq!(
             registry.games_changed(0),
-            [player(1, 1), player(2, 2), Delta::Done, write(&["b", "c"])]
+            [player(1, 1), player(2, 2), Delta::Done]
         );
     }
 
     #[test]
-    fn the_last_game_going_writes_the_order_even_when_nothing_closes_up() {
+    fn the_last_game_going_writes_no_order_that_is_written_already() {
         let mut registry = Registry::default();
         connect(&mut registry, &["a", "b"]);
         registry.games_changed(1);
+        assert_eq!(registry.games_changed(0), []);
+    }
+
+    #[test]
+    fn a_controller_that_joined_a_game_has_the_order_written_after_it() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a"]);
+        registry.games_changed(1);
+        connect(&mut registry, &["b"]);
+        assert_eq!(registry.games_changed(0), [write(&["a", "b"])]);
+        registry.games_changed(1);
+        assert_eq!(registry.games_changed(0), []);
+    }
+
+    #[test]
+    fn an_order_chosen_in_a_game_is_written_after_it_if_the_built_in_controller_moves() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a"]);
+        connect_built_in(&mut registry, "deck");
+        registry.games_changed(1);
+        connect(&mut registry, &["b"]);
+        registry.set_order(&[0]);
+        assert_eq!(
+            registry.games_changed(0),
+            [
+                player(2, 2),
+                player(1, 3),
+                Delta::Done,
+                write(&["a", "b", "deck"])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_write_that_failed_is_made_after_the_next_game() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a", "b"]);
+        registry.order_failed();
+        registry.games_changed(1);
+        assert_eq!(registry.games_changed(0), [write(&["a", "b"])]);
+    }
+
+    #[test]
+    fn a_write_dropped_for_a_game_is_made_after_it() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a"]);
+        registry.stream_started();
+        connect(&mut registry, &["b"]);
+        registry.games_changed(1);
+        registry.stream_ended();
         assert_eq!(registry.games_changed(0), [write(&["a", "b"])]);
     }
 

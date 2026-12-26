@@ -214,7 +214,7 @@ impl GlobalDispatch<ZxdgOutputManagerV1, ()> for State {
     fn can_view(client: Client, (): &()) -> bool {
         !client
             .get_data::<ClientState>()
-            .is_some_and(|data| matches!(data.kind, ClientKind::Game(_)))
+            .is_some_and(|data| matches!(data.kind, ClientKind::Game { .. }))
     }
 }
 

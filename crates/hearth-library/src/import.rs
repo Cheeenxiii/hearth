@@ -438,26 +438,52 @@ impl Library {
             } else {
                 &[]
             },
+            program: None,
         };
-        let source = (source_name.as_str(), source_size);
+        let source = Some((source_name.as_str(), source_size));
+        if recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.place == root.place)
+        {
+            info!(game = %id, "a set of discs completes a game");
+            // Staged under the same names, the old content must not pass for this copy.
+            self.forget_kept()?;
+        }
+        Ok(Some(self.put_in_place(
+            &game,
+            source,
+            root,
+            staging,
+            recorded.as_ref(),
+        )?))
+    }
+
+    /// Moves a game staged under `root` into the library and records it, with the file it
+    /// came from. It takes the place of `recorded`, the game as the library has it. The
+    /// caller holds `commit_lock`.
+    pub(crate) fn put_in_place(
+        &self,
+        game: &Installed<'_>,
+        source: Option<(&str, u64)>,
+        root: &Root,
+        staging: Staging,
+        recorded: Option<&Game>,
+    ) -> Result<Game> {
+        let id = game.id;
         let dir = root.game_dir(&id);
         let old = match recorded {
             Some(recorded) if recorded.place == root.place => {
-                info!(game = %id, "a set of discs completes a game");
-                // Staged under the same names, the old content must not pass for this copy.
-                self.forget_kept()?;
                 staging.sync()?;
-                let replaced = self.replace(&game, source, root, || staging.exchange(&dir));
-                return Ok(Some(replaced?));
+                return self.replace(game, source, root, || staging.exchange(&dir));
             }
             Some(recorded) => self.root_of(recorded.place),
             None => {
-                self.record(&game)?;
+                self.record(game)?;
                 None
             }
         };
         staging.commit(&dir, &root.incoming_dir())?;
-        let installed = self.install_at(&game, root.place, source)?;
+        let installed = self.install_at(game, root.place, source)?;
         if let Some(old) = old
             && let Err(error) = self.delete_game_dir(&id, &old)
         {
@@ -466,7 +492,7 @@ impl Library {
         if root.place == Place::Console {
             self.delete_cover(&id);
         }
-        Ok(Some(installed))
+        Ok(installed)
     }
 
     /// The game on discs that a set whose data files are `data` completes, one whose data
@@ -534,6 +560,11 @@ impl Staging {
         sync_dir(&self.path)
     }
 
+    /// Makes everything in the staging directory durable, with the rest of its file system.
+    pub(crate) fn sync_all(&self) -> io::Result<()> {
+        Ok(rustix::fs::syncfs(File::open(&self.path)?)?)
+    }
+
     /// Copies `kept`, the cover of the game that this one completes, in place of `cover`,
     /// the one staged. One that cannot be opened leaves the game with the other.
     pub(crate) fn keep_cover(
@@ -571,7 +602,7 @@ impl Staging {
     }
 
     /// Swaps the staging directory with `place`, in one step.
-    fn exchange(&self, place: &Path) -> io::Result<()> {
+    pub(crate) fn exchange(&self, place: &Path) -> io::Result<()> {
         Ok(renameat_with(
             CWD,
             &self.path,
@@ -741,6 +772,8 @@ pub(crate) struct Space {
     /// The bytes used, and those available to the session user.
     pub total: u64,
     block: u64,
+    /// Files that can still be created, where the file system has a limit.
+    pub files: Option<u64>,
 }
 
 impl Space {
@@ -760,6 +793,7 @@ pub(crate) fn space(path: &Path) -> io::Result<Space> {
             .saturating_add(stats.f_bavail)
             .saturating_mul(stats.f_frsize),
         block: stats.f_frsize.max(1),
+        files: (stats.f_files > 0).then_some(stats.f_favail),
     })
 }
 
@@ -787,8 +821,9 @@ mod tests {
             size: 1,
             added: SystemTime::UNIX_EPOCH,
             disc_files: &[],
+            program: None,
         };
-        let old = library.install_at(&game("Old"), Place::Console, ("old.chd", 1))?;
+        let old = library.install_at(&game("Old"), Place::Console, Some(("old.chd", 1)))?;
 
         // Without its directory, `games/` cannot be synced.
         let (games, aside) = (library.root().join("games"), dir.path().join("aside"));
@@ -800,7 +835,8 @@ mod tests {
                 fs::rename(&games, &aside)
             }
         };
-        let replaced = library.replace(&game("New"), ("new.chd", 2), &library.console(), exchange);
+        let new = Some(("new.chd", 2));
+        let replaced = library.replace(&game("New"), new, &library.console(), exchange);
         assert!(replaced.is_err());
         assert!(!swapped.get());
         assert_eq!(library.game(&old.id)?, Some(old));

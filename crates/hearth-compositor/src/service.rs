@@ -2,9 +2,11 @@
 //!
 //! The compositor runs as `hearth-compositor.service` (`Type=notify`). It
 //! reports readiness once every output shows its first frame and the
-//! Wayland socket listens, and pings the watchdog only while the main loop
-//! runs and every submitted frame reaches its output in time, so a stalled
-//! loop or a stuck display gets the compositor restarted.
+//! Wayland socket listens, and pings the watchdog while the main loop runs and
+//! no output is stalled, so a stalled loop or a stuck display gets the
+//! compositor restarted. A ping due during a stall goes out as soon as the
+//! stall ends, so that a display that works again, or one unplugged in the
+//! middle of a frame, does not.
 
 use sd_notify::NotifyState;
 use smithay::reexports::calloop::LoopHandle;
@@ -15,6 +17,8 @@ use crate::state::State;
 #[derive(Debug, Default)]
 pub struct Service {
     ready: bool,
+    /// Whether a watchdog ping is due.
+    ping_due: bool,
 }
 
 impl Service {
@@ -24,14 +28,7 @@ impl Service {
             let interval = timeout / 2;
             loop_handle
                 .insert_source(Timer::from_duration(interval), move |_, _, state| {
-                    if let Some(output) = state.hearth.stalled_output() {
-                        tracing::error!(
-                            output = output.name(),
-                            "a frame has not reached its output; withholding the watchdog ping"
-                        );
-                    } else {
-                        notify(NotifyState::Watchdog);
-                    }
+                    state.hearth.watchdog_ping_due();
                     TimeoutAction::ToDuration(interval)
                 })
                 .map_err(|e| e.error)?;
@@ -49,6 +46,22 @@ impl Service {
         }
     }
 
+    /// Records that a watchdog ping is due.
+    pub fn ping_due(&mut self) {
+        self.ping_due = true;
+    }
+
+    /// Pings the watchdog if a ping is due, unless an output is `stalled`.
+    pub fn ping_if_due(&mut self, stalled: bool) {
+        if self.take_ping(stalled) {
+            notify(NotifyState::Watchdog);
+        }
+    }
+
+    fn take_ping(&mut self, stalled: bool) -> bool {
+        !stalled && std::mem::take(&mut self.ping_due)
+    }
+
     pub fn is_ready(&self) -> bool {
         self.ready
     }
@@ -62,5 +75,22 @@ impl Service {
 fn notify(state: NotifyState) {
     if let Err(error) = sd_notify::notify(&[state]) {
         tracing::error!(%error, "cannot notify the service manager");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ping_due_during_a_stall_goes_out_once_when_it_ends() {
+        let mut service = Service::default();
+        assert!(!service.take_ping(false), "no ping is due yet");
+        service.ping_due();
+        assert!(!service.take_ping(true));
+        service.ping_due();
+        assert!(!service.take_ping(true));
+        assert!(service.take_ping(false));
+        assert!(!service.take_ping(false), "the ping went out");
     }
 }

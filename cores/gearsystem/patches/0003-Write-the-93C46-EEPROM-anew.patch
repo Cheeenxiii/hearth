@@ -1,0 +1,581 @@
+From d378de963ec015abc81640133d9a423b6ee1d4f1 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 16:12:40 +0000
+Subject: [PATCH] Write the 93C46 EEPROM anew
+
+The chip and its place in memory (src/Eeprom93C46MemoryRule) are a port of
+MEKA, which the files do not say, and MEKA has a licence of its own that
+every modification must keep. The class that takes their place is written
+from the behaviour of the chip: its commands, their protection against
+writes and its reads of one word after the other are the same. As on the
+chip, a new command only starts once the select line has gone low.
+---
+ platforms/libretro/Makefile.common |   2 +-
+ src/GearsystemCore.cpp             |  14 +-
+ src/GearsystemCore.h               |   4 +-
+ src/SerialEepromMemoryRule.cpp     | 351 +++++++++++++++++++++++++++++
+ src/SerialEepromMemoryRule.h       |  92 ++++++++
+ 5 files changed, 453 insertions(+), 10 deletions(-)
+ create mode 100644 src/SerialEepromMemoryRule.cpp
+ create mode 100644 src/SerialEepromMemoryRule.h
+
+diff --git a/platforms/libretro/Makefile.common b/platforms/libretro/Makefile.common
+index 22f8b7ba..97d7de16 100644
+--- a/platforms/libretro/Makefile.common
++++ b/platforms/libretro/Makefile.common
+@@ -25,7 +25,7 @@ SOURCES_CXX := $(CORE_DIR)/libretro.cpp \
+                $(SOURCE_DIR)/Multi4PAKAllActionMemoryRule.cpp \
+                $(SOURCE_DIR)/IratahackMemoryRule.cpp \
+                $(SOURCE_DIR)/JumboDahjeeMemoryRule.cpp \
+-               $(SOURCE_DIR)/Eeprom93C46MemoryRule.cpp \
++               $(SOURCE_DIR)/SerialEepromMemoryRule.cpp \
+                $(SOURCE_DIR)/Memory.cpp \
+                $(SOURCE_DIR)/MemoryRule.cpp \
+                $(SOURCE_DIR)/MSXMemoryRule.cpp \
+diff --git a/src/GearsystemCore.cpp b/src/GearsystemCore.cpp
+index a7fa97a9..aab98f94 100644
+--- a/src/GearsystemCore.cpp
++++ b/src/GearsystemCore.cpp
+@@ -47,7 +47,7 @@
+ #include "Multi4PAKAllActionMemoryRule.h"
+ #include "JumboDahjeeMemoryRule.h"
+ #include "IratahackMemoryRule.h"
+-#include "Eeprom93C46MemoryRule.h"
++#include "SerialEepromMemoryRule.h"
+ #include "SG1000MemoryRule.h"
+ #include "SmsIOPorts.h"
+ #include "GameGearIOPorts.h"
+@@ -86,7 +86,7 @@ GearsystemCore::GearsystemCore()
+     InitPointer(m_pJanggunMemoryRule);
+     InitPointer(m_pMulti4PAKAllActionMemoryRule);
+     InitPointer(m_pJumboDahjeeMemoryRule);
+-    InitPointer(m_pEeprom93C46MemoryRule);
++    InitPointer(m_pSerialEepromMemoryRule);
+     InitPointer(m_pSmsIOPorts);
+     InitPointer(m_pGameGearIOPorts);
+     InitPointer(m_pBootromMemoryRule);
+@@ -138,7 +138,7 @@ GearsystemCore::~GearsystemCore()
+     SafeDelete(m_pMulti4PAKAllActionMemoryRule);
+     SafeDelete(m_pJumboDahjeeMemoryRule);
+     SafeDelete(m_pIratahackMemoryRule);
+-    SafeDelete(m_pEeprom93C46MemoryRule);
++    SafeDelete(m_pSerialEepromMemoryRule);
+     SafeDelete(m_pCartridge);
+     SafeDelete(m_pInput);
+     SafeDelete(m_pVideo);
+@@ -1500,7 +1500,7 @@ void GearsystemCore::InitMemoryRules()
+     m_pJanggunMemoryRule = new JanggunMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+     m_pMulti4PAKAllActionMemoryRule = new Multi4PAKAllActionMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+     m_pJumboDahjeeMemoryRule = new JumboDahjeeMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+-    m_pEeprom93C46MemoryRule = new Eeprom93C46MemoryRule(m_pMemory, m_pCartridge, m_pInput);
++    m_pSerialEepromMemoryRule = new SerialEepromMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+     m_pBootromMemoryRule = new BootromMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+     m_pIratahackMemoryRule = new IratahackMemoryRule(m_pMemory, m_pCartridge, m_pInput);
+     m_pMemory->SetCurrentRule(m_pRomOnlyMemoryRule);
+@@ -1510,7 +1510,7 @@ void GearsystemCore::InitMemoryRules()
+     m_pSegaMemoryRule->SetTraceLogger(m_trace_logger);
+     m_pCodemastersMemoryRule->SetTraceLogger(m_trace_logger);
+     m_pBootromMemoryRule->SetTraceLogger(m_trace_logger);
+-    m_pEeprom93C46MemoryRule->SetTraceLogger(m_trace_logger);
++    m_pSerialEepromMemoryRule->SetTraceLogger(m_trace_logger);
+     m_pJanggunMemoryRule->SetTraceLogger(m_trace_logger);
+     m_pMulti4PAKAllActionMemoryRule->SetTraceLogger(m_trace_logger);
+     m_pMSXMemoryRule->SetTraceLogger(m_trace_logger);
+@@ -1605,7 +1605,7 @@ bool GearsystemCore::AddMemoryRules()
+             m_pMemory->SetCurrentRule(m_pIratahackMemoryRule);
+             break;
+         case Cartridge::CartridgeEeprom93C46Mapper:
+-            m_pMemory->SetCurrentRule(m_pEeprom93C46MemoryRule);
++            m_pMemory->SetCurrentRule(m_pSerialEepromMemoryRule);
+             break;
+         case Cartridge::CartridgeNotSupported:
+             notSupported = true;
+@@ -1657,7 +1657,7 @@ void GearsystemCore::Reset()
+     m_pIratahackMemoryRule->Reset();
+     m_pMulti4PAKAllActionMemoryRule->Reset();
+     m_pJumboDahjeeMemoryRule->Reset();
+-    m_pEeprom93C46MemoryRule->Reset();
++    m_pSerialEepromMemoryRule->Reset();
+     m_pBootromMemoryRule->Reset();
+     m_pGameGearIOPorts->Reset();
+     m_pGameGearIOPorts->RebaseGearToGear(m_link_cable_cycles);
+diff --git a/src/GearsystemCore.h b/src/GearsystemCore.h
+index 480d2b7c..3315ca7b 100644
+--- a/src/GearsystemCore.h
++++ b/src/GearsystemCore.h
+@@ -52,7 +52,7 @@ class JanggunMemoryRule;
+ class Multi4PAKAllActionMemoryRule;
+ class JumboDahjeeMemoryRule;
+ class IratahackMemoryRule;
+-class Eeprom93C46MemoryRule;
++class SerialEepromMemoryRule;
+ class MemoryRule;
+ class SmsIOPorts;
+ class GameGearIOPorts;
+@@ -192,7 +192,7 @@ private:
+     JanggunMemoryRule* m_pJanggunMemoryRule;
+     Multi4PAKAllActionMemoryRule* m_pMulti4PAKAllActionMemoryRule;
+     JumboDahjeeMemoryRule* m_pJumboDahjeeMemoryRule;
+-    Eeprom93C46MemoryRule* m_pEeprom93C46MemoryRule;
++    SerialEepromMemoryRule* m_pSerialEepromMemoryRule;
+     SmsIOPorts* m_pSmsIOPorts;
+     GameGearIOPorts* m_pGameGearIOPorts;
+     BootromMemoryRule* m_pBootromMemoryRule;
+diff --git a/src/SerialEepromMemoryRule.cpp b/src/SerialEepromMemoryRule.cpp
+new file mode 100644
+index 00000000..bd32336a
+--- /dev/null
++++ b/src/SerialEepromMemoryRule.cpp
+@@ -0,0 +1,351 @@
++/*
++ * Gearsystem - Sega Master System / Game Gear Emulator
++ * Copyright (C) 2013  Ignacio Sanchez
++
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * any later version.
++
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU General Public License for more details.
++
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see http://www.gnu.org/licenses/ 
++ * 
++ */
++
++#include "SerialEepromMemoryRule.h"
++#include "Memory.h"
++#include "Cartridge.h"
++#include <cstring>
++
++SerialEepromMemoryRule::SerialEepromMemoryRule(Memory* pMemory, Cartridge* pCartridge, Input* pInput) 
++    : MemoryRule(pMemory, pCartridge, pInput)
++{
++    Reset();
++}
++
++SerialEepromMemoryRule::~SerialEepromMemoryRule()
++{
++}
++
++u8 SerialEepromMemoryRule::PerformRead(u16 address)
++{
++    // The first 1 KB of the ROM is never paged out.
++    if ((address < 0x400) || (address >= 0xC000))
++        return m_pMemory->Retrieve(address);
++
++    if (m_Chip.Enabled)
++    {
++        if (address == kLinesAddress)
++            return ReadLines();
++        if (IsDataAddress(address))
++            return m_Chip.Data[address - kDataAddress];
++    }
++
++    return m_pCartridge->GetROM()[m_iMapperSlotAddress[address >> 14] + (address & 0x3FFF)];
++}
++
++void SerialEepromMemoryRule::PerformWrite(u16 address, u8 value)
++{
++    if (address >= 0xC000)
++    {
++        m_pMemory->Load(address, value);
++        m_pMemory->Load(address ^ 0x2000, value);
++
++        if (address == kControlAddress)
++        {
++            if (IsSetBit(value, 7))
++                ResetChip();
++            else
++                m_Chip.Enabled = IsSetBit(value, 3);
++            TraceEEPROMEvent(address, value, m_Chip.Command);
++        }
++        else if (address > kControlAddress)
++        {
++            int slot = address - kControlAddress - 1;
++            m_iMapperSlot[slot] = value & (m_pCartridge->GetROMBankCount() - 1);
++            m_iMapperSlotAddress[slot] = m_iMapperSlot[slot] * 0x4000;
++            TraceBankSwitchEvent(address, value);
++        }
++    }
++    else if (m_Chip.Enabled && (address == kLinesAddress))
++    {
++        WriteLines(value);
++        TraceEEPROMEvent(address, value, m_Chip.Command);
++    }
++    else if (m_Chip.Enabled && IsDataAddress(address))
++    {
++        m_Chip.Data[address - kDataAddress] = value;
++        TraceEEPROMEvent(address, value, address - kDataAddress);
++    }
++    else
++    {
++        Debug("--> ** Attempting to write on ROM address $%X %X", address, value);
++    }
++}
++
++void SerialEepromMemoryRule::LogEEPROMEvent(u16 address, u8 value, u16 auxiliary)
++{
++#if !defined(GS_DISABLE_DISASSEMBLER)
++    // The state is 0 before a start bit, 1 in a command, 2 in a read and 3 in any
++    // other command.
++    u8 state = 0;
++    if (m_Chip.Clocks >= kCommandClocks)
++        state = ((m_Chip.Command >> 6) == 2) ? 2 : 3;
++    else if (m_Chip.Clocks > 0)
++        state = 1;
++    u8 lines = (m_Chip.Selected ? kLineSelect : 0) | (m_Chip.Clock ? kLineClock : 0) |
++        (m_Chip.Input ? kLineData : 0) | (m_Chip.Output ? 0x08 : 0);
++    u8 flags = (m_Chip.Enabled ? 0x01 : 0) | (m_Chip.Writable ? 0 : 0x02) | (state << 2) | (lines << 4);
++    GS_Trace_Entry e = {};
++    PopulateMapperTraceEntry(e, TRACE_MAPPER_EEPROM, address, value, flags, auxiliary);
++    m_pTraceLogger->TraceLog(e);
++#else
++    UNUSED(address);
++    UNUSED(value);
++    UNUSED(auxiliary);
++#endif
++}
++
++void SerialEepromMemoryRule::Reset()
++{
++    int bankCount = m_pCartridge->GetROMBankCount();
++    int mask = (bankCount > 0) ? (bankCount - 1) : 0;
++
++    for (int i = 0; i < 3; i++)
++    {
++        m_iMapperSlot[i] = i & mask;
++        m_iMapperSlotAddress[i] = m_iMapperSlot[i] * 0x4000;
++    }
++
++    memset(m_Chip.Data, 0xFF, sizeof(m_Chip.Data));
++    ResetChip();
++}
++
++void SerialEepromMemoryRule::SaveRam(std::ostream& file)
++{
++    Debug("SerialEepromMemoryRule save EEPROM...");
++
++    file.write(reinterpret_cast<const char*>(m_Chip.Data), sizeof(m_Chip.Data));
++
++    Debug("SerialEepromMemoryRule save EEPROM done");
++}
++
++bool SerialEepromMemoryRule::LoadRam(std::istream& file, s32 fileSize)
++{
++    Debug("SerialEepromMemoryRule load EEPROM...");
++
++    if ((fileSize > 0) && (fileSize != kDataSize))
++    {
++        Log("SerialEepromMemoryRule incorrect size. Expected: %d Found: %d", kDataSize, fileSize);
++        return false;
++    }
++
++    file.read(reinterpret_cast<char*>(m_Chip.Data), sizeof(m_Chip.Data));
++
++    Debug("SerialEepromMemoryRule load EEPROM done");
++
++    return true;
++}
++
++bool SerialEepromMemoryRule::PersistedRAM()
++{
++    return true;
++}
++
++size_t SerialEepromMemoryRule::GetRamSize()
++{
++    return kDataSize;
++}
++
++u8* SerialEepromMemoryRule::GetRamBanks()
++{
++    return m_Chip.Data;
++}
++
++u8* SerialEepromMemoryRule::GetPage(int index)
++{
++    switch (index)
++    {
++        case 0:
++        case 1:
++        case 2:
++            return m_pCartridge->GetROM() + m_iMapperSlotAddress[index];
++        default:
++            return NULL;
++    }
++}
++
++int SerialEepromMemoryRule::GetBank(int index)
++{
++    switch (index)
++    {
++        case 0:
++        case 1:
++        case 2:
++            return m_iMapperSlot[index];
++        default:
++            return 0;
++    }
++}
++
++void SerialEepromMemoryRule::SaveState(std::ostream& stream)
++{
++    stream.write(reinterpret_cast<const char*>(m_iMapperSlot), sizeof(m_iMapperSlot));
++    stream.write(reinterpret_cast<const char*>(m_iMapperSlotAddress), sizeof(m_iMapperSlotAddress));
++    stream.write(reinterpret_cast<const char*>(&m_Chip), sizeof(m_Chip));
++}
++
++void SerialEepromMemoryRule::LoadState(std::istream& stream, int)
++{
++    using namespace std;
++
++    stream.read(reinterpret_cast<char*>(m_iMapperSlot), sizeof(m_iMapperSlot));
++    stream.read(reinterpret_cast<char*>(m_iMapperSlotAddress), sizeof(m_iMapperSlotAddress));
++    stream.read(reinterpret_cast<char*>(&m_Chip), sizeof(m_Chip));
++
++    int bank_count = m_pCartridge->GetROMBankCount();
++
++    for (int i = 0; i < 3; i++)
++    {
++        if (!IsValidPageAddress(m_iMapperSlotAddress[i], 0x4000, bank_count))
++        {
++            m_iMapperSlot[i] &= (bank_count - 1);
++            m_iMapperSlotAddress[i] = m_iMapperSlot[i] * 0x4000;
++        }
++    }
++}
++
++// The 93C46 as its data sheet describes it: 64 words of 16 bits, behind a chip
++// select, a clock and one data line in each direction. A command is a start
++// bit, two bits of operation and six of address, then the word to write if any.
++
++void SerialEepromMemoryRule::ResetChip()
++{
++    m_Chip.Enabled = false;
++    m_Chip.Writable = false;
++    m_Chip.Selected = false;
++    m_Chip.Clock = false;
++    m_Chip.Input = false;
++    m_Chip.Output = true;
++    m_Chip.Clocks = 0;
++    m_Chip.Shift = 0;
++    m_Chip.Command = 0;
++}
++
++bool SerialEepromMemoryRule::IsDataAddress(u16 address)
++{
++    return (address >= kDataAddress) && (address < (kDataAddress + kDataSize));
++}
++
++u8 SerialEepromMemoryRule::ReadLines()
++{
++    return (m_Chip.Selected ? kLineSelect : 0) | kLineClock | (m_Chip.Output ? kLineData : 0);
++}
++
++void SerialEepromMemoryRule::WriteLines(u8 lines)
++{
++    bool clock = (lines & kLineClock) != 0;
++    bool rising = clock && !m_Chip.Clock;
++
++    m_Chip.Clock = clock;
++    m_Chip.Selected = (lines & kLineSelect) != 0;
++    m_Chip.Input = (lines & kLineData) != 0;
++
++    if (!m_Chip.Selected)
++    {
++        m_Chip.Clocks = 0;
++        m_Chip.Output = true;
++    }
++    else if (rising)
++    {
++        ClockChip(m_Chip.Input);
++    }
++}
++
++void SerialEepromMemoryRule::ClockChip(bool input)
++{
++    if ((m_Chip.Clocks == 0) && !input)
++        return;
++
++    m_Chip.Clocks++;
++    m_Chip.Shift = (m_Chip.Shift << 1) | (input ? 1 : 0);
++
++    if (m_Chip.Clocks < kCommandClocks)
++        return;
++
++    if (m_Chip.Clocks == kCommandClocks)
++        m_Chip.Command = m_Chip.Shift & 0xFF;
++
++    int address = m_Chip.Command & 0x3F;
++    int data_clocks = m_Chip.Clocks - kCommandClocks;
++
++    switch (m_Chip.Command >> 6)
++    {
++        case 0:
++            ClockExtendedCommand(address >> 4, data_clocks);
++            break;
++        case 1:
++            if (data_clocks == 16)
++                WriteWords(address, 1, m_Chip.Shift & 0xFFFF);
++            break;
++        case 2:
++            // A zero comes before the word, and the next words follow it.
++            if (data_clocks == 0)
++            {
++                m_Chip.Output = false;
++            }
++            else
++            {
++                int bit = data_clocks - 1;
++                int word = (address + (bit / 16)) % kWords;
++                u16 value = m_Chip.Data[word * 2] | (m_Chip.Data[word * 2 + 1] << 8);
++                m_Chip.Output = ((value >> (15 - (bit % 16))) & 1) != 0;
++
++                if (data_clocks == 16 * kWords)
++                    m_Chip.Clocks = kCommandClocks;
++            }
++            break;
++        case 3:
++            if (data_clocks == 0)
++                WriteWords(address, 1, 0xFFFF);
++            break;
++    }
++}
++
++void SerialEepromMemoryRule::ClockExtendedCommand(int operation, int data_clocks)
++{
++    switch (operation)
++    {
++        case 0:
++            m_Chip.Writable = false;
++            break;
++        case 1:
++            if (data_clocks == 16)
++                WriteWords(0, kWords, m_Chip.Shift & 0xFFFF);
++            break;
++        case 2:
++            if (data_clocks == 0)
++                WriteWords(0, kWords, 0xFFFF);
++            break;
++        case 3:
++            m_Chip.Writable = true;
++            break;
++    }
++}
++
++void SerialEepromMemoryRule::WriteWords(int first, int count, u16 value)
++{
++    if (!m_Chip.Writable)
++        return;
++
++    for (int word = first; word < (first + count); word++)
++    {
++        m_Chip.Data[word * 2] = value & 0xFF;
++        m_Chip.Data[word * 2 + 1] = value >> 8;
++    }
++}
+diff --git a/src/SerialEepromMemoryRule.h b/src/SerialEepromMemoryRule.h
+new file mode 100644
+index 00000000..89e5bf6d
+--- /dev/null
++++ b/src/SerialEepromMemoryRule.h
+@@ -0,0 +1,92 @@
++/*
++ * Gearsystem - Sega Master System / Game Gear Emulator
++ * Copyright (C) 2013  Ignacio Sanchez
++
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * any later version.
++
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU General Public License for more details.
++
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see http://www.gnu.org/licenses/ 
++ * 
++ */
++
++#ifndef SERIALEEPROMMEMORYRULE_H
++#define SERIALEEPROMMEMORYRULE_H
++
++#include "MemoryRule.h"
++
++class SerialEepromMemoryRule : public MemoryRule
++{
++public:
++    SerialEepromMemoryRule(Memory* pMemory, Cartridge* pCartridge, Input* pInput);
++    virtual ~SerialEepromMemoryRule();
++    virtual u8 PerformRead(u16 address);
++    virtual void PerformWrite(u16 address, u8 value);
++    virtual void Reset();
++    virtual void SaveRam(std::ostream &file);
++    virtual bool LoadRam(std::istream &file, s32 fileSize);
++    virtual bool PersistedRAM();
++    virtual size_t GetRamSize();
++    virtual u8* GetRamBanks();
++    virtual u8* GetPage(int index);
++    virtual int GetBank(int index);
++    virtual void SaveState(std::ostream& stream);
++    virtual void LoadState(std::istream& stream, int version);
++
++private:
++    static const int kWords = 64;
++    static const int kDataSize = kWords * 2;
++    static const int kCommandClocks = 9;
++
++    static const u16 kLinesAddress = 0x8000;
++    static const u16 kDataAddress = 0x8008;
++    static const u16 kControlAddress = 0xFFFC;
++
++    static const u8 kLineData = 0x01;
++    static const u8 kLineClock = 0x02;
++    static const u8 kLineSelect = 0x04;
++
++    struct Chip
++    {
++        bool Enabled;
++        bool Writable;
++        bool Selected;
++        bool Clock;
++        bool Input;
++        bool Output;
++        int Clocks;
++        u32 Shift;
++        u8 Command;
++        u8 Data[kDataSize];
++    };
++
++    void ResetChip();
++    bool IsDataAddress(u16 address);
++    u8 ReadLines();
++    void WriteLines(u8 lines);
++    void ClockChip(bool input);
++    void ClockExtendedCommand(int operation, int data_clocks);
++    void WriteWords(int first, int count, u16 value);
++    INLINE void TraceEEPROMEvent(u16 address, u8 value, u16 auxiliary = 0);
++    void LogEEPROMEvent(u16 address, u8 value, u16 auxiliary);
++
++private:
++    int m_iMapperSlot[3];
++    int m_iMapperSlotAddress[3];
++    Chip m_Chip;
++};
++
++INLINE void SerialEepromMemoryRule::TraceEEPROMEvent(u16 address, u8 value, u16 auxiliary)
++{
++    if (m_pTraceLogger->IsEventEnabled(TRACE_MAPPER, TRACE_MAPPER_EEPROM))
++        LogEEPROMEvent(address, value, auxiliary);
++}
++
++#endif	/* SERIALEEPROMMEMORYRULE_H */
+-- 
+2.43.0
+

@@ -1,5 +1,5 @@
-//! `cargo xtask cores build`: fetches each core at its commit, applies its
-//! patches, builds it and installs it as the image does. A core already built
+//! `cargo xtask cores build` and `cargo xtask libraries build`: fetch each component at its
+//! commit, apply its patches, build it and install it as the image does. One already built
 //! from the same inputs is only installed.
 
 use std::ffi::{OsStr, OsString};
@@ -9,7 +9,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Core, DATA_DIR, LIBRARY_DIR, MULTITAPS_DIR, Recipe, compiled, linked};
+use super::{Component, Core, DATA_DIR, LIBRARY_DIR, MULTITAPS_DIR, Recipe, compiled, linked};
 use crate::licenses::files::copy;
 use crate::licenses::notice;
 use crate::{recreate_dir, repo_root, run_command};
@@ -34,31 +34,38 @@ pub struct Args {
 }
 
 pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
-    let selected = select(cores, &args.cores)?;
-    let build_dir = args
-        .build_dir
-        .clone()
-        .unwrap_or_else(|| repo_root().join("target/cores-build"));
-    let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    for core in selected {
-        let built = build_dir.join("built").join(&core.name);
-        let inputs = inputs(&args.toolchain, &core.recipe_text, &core.patches)?;
-        if is_built(&built, &inputs) {
-            println!("== {}, already built", core.name);
-        } else {
-            println!("== {}", core.name);
-            let source = build_dir.join("sources").join(&core.name);
-            fetch(&core.recipe, &source, "https")?;
-            apply(&core.patches, &source)?;
-            build(&core.recipe, &source, jobs)?;
-            check_files(&core.recipe, &source)?;
-            keep(&core.recipe, &source, &built, &inputs)?;
-            fs::remove_dir_all(&source)
-                .with_context(|| format!("failed to remove {}", source.display()))?;
-        }
+    for core in select(cores, &args.cores, |core| &core.component.name)? {
+        let built = make(&core.component, &args.toolchain, args.build_dir.as_deref())?;
         install(core, &built, &args.destdir)?;
     }
     Ok(())
+}
+
+/// Builds `component` unless it already is, and returns the directory it is kept in.
+pub(super) fn make(
+    component: &Component,
+    toolchain: &str,
+    build_dir: Option<&Path>,
+) -> Result<PathBuf> {
+    let build_dir =
+        build_dir.map_or_else(|| repo_root().join("target/cores-build"), Path::to_path_buf);
+    let built = build_dir.join("built").join(&component.name);
+    let inputs = inputs(toolchain, &component.recipe_text, &component.patches)?;
+    if is_built(&built, &inputs) {
+        println!("== {}, already built", component.name);
+        return Ok(built);
+    }
+    println!("== {}", component.name);
+    let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let source = build_dir.join("sources").join(&component.name);
+    fetch(&component.recipe, &source, "https")?;
+    apply(&component.patches, &source)?;
+    build(&component.recipe, &source, jobs)?;
+    check_files(&component.recipe, &source)?;
+    keep(&component.recipe, &source, &built, &inputs)?;
+    fs::remove_dir_all(&source)
+        .with_context(|| format!("failed to remove {}", source.display()))?;
+    Ok(built)
 }
 
 /// Everything a built core depends on: what builds it and how, its recipe and
@@ -123,20 +130,24 @@ const DATA: &str = "data";
 /// The file of [`LICENSES`] with the notices found in the core's sources.
 const NOTICES: &str = "NOTICES";
 
-/// The cores named, or all of them when none is.
-fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
+/// The items named, or all of them when none is.
+pub(super) fn select<'a, T>(
+    items: &'a [T],
+    names: &[String],
+    name_of: impl Fn(&T) -> &str,
+) -> Result<Vec<&'a T>> {
     if names.is_empty() {
-        return Ok(cores.iter().collect());
+        return Ok(items.iter().collect());
     }
     names
         .iter()
         .map(|name| {
-            cores
+            items
                 .iter()
-                .find(|core| core.name == *name)
+                .find(|item| name_of(item) == name)
                 .with_context(|| {
-                    let known: Vec<_> = cores.iter().map(|core| core.name.as_str()).collect();
-                    format!("no core named {name}; the cores are {}", known.join(", "))
+                    let known: Vec<_> = items.iter().map(&name_of).collect();
+                    format!("nothing is named {name}; there are {}", known.join(", "))
                 })
         })
         .collect()
@@ -251,21 +262,20 @@ fn step_command(
     Ok(command)
 }
 
-/// Copies the library and the licence files kept in `built`, the engine
-/// manifest and the list of multitap games, if there is one, of `core` under
+/// Copies the library kept in `built` to `to`, and its licence files and notices under
 /// `destdir`.
-fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
+pub(super) fn install_library(
+    component: &Component,
+    built: &Path,
+    to: &Path,
+    destdir: &Path,
+) -> Result<()> {
     let library = built.join(LIBRARY);
-    linked::check(&library)?;
-    let root = destdir.join(LIBRARY_DIR.trim_start_matches('/'));
-    copy(
-        &library,
-        &root.join(format!("{}_libretro.so", core.name)),
-        0o755,
-    )?;
-    let licenses = destdir.join("usr/share/licenses").join(&core.name);
+    linked::check(&library, &component.recipe.links)?;
+    copy(&library, to, 0o755)?;
+    let licenses = destdir.join("usr/share/licenses").join(&component.name);
     let notices = Path::new(NOTICES);
-    for file in core
+    for file in component
         .recipe
         .license_files
         .iter()
@@ -278,26 +288,31 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
             0o644,
         )?;
     }
-    for file in &core.licenses {
+    for file in &component.licenses {
         let name = file.file_name().context("a licence file has no name")?;
         copy(file, &licenses.join(name), 0o644)?;
     }
+    Ok(())
+}
+
+/// Installs the core kept in `built` under `destdir`, with its engine manifest and its
+/// list of multitap games, if there is one.
+fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
+    let name = &core.component.name;
+    let library = destdir
+        .join(LIBRARY_DIR.trim_start_matches('/'))
+        .join(format!("{name}_libretro.so"));
+    install_library(&core.component, built, &library, destdir)?;
     let (manifest, _) = &core.engine;
     let engines = destdir.join("usr/share/hearth/engines");
-    copy(
-        manifest,
-        &engines.join(format!("{}.toml", core.name)),
-        0o644,
-    )?;
-    let data = destdir
-        .join(DATA_DIR.trim_start_matches('/'))
-        .join(&core.name);
-    for file in core.recipe.data.values() {
+    copy(manifest, &engines.join(format!("{name}.toml")), 0o644)?;
+    let data = destdir.join(DATA_DIR.trim_start_matches('/')).join(name);
+    for file in core.component.recipe.data.values() {
         copy(&built.join(DATA).join(file), &data.join(file), 0o644)?;
     }
     if let Some(multitaps) = &core.multitaps {
         let to = destdir.join(MULTITAPS_DIR.trim_start_matches('/'));
-        copy(multitaps, &to.join(format!("{}.toml", core.name)), 0o644)?;
+        copy(multitaps, &to.join(format!("{name}.toml")), 0o644)?;
     }
     Ok(())
 }

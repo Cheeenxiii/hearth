@@ -1,8 +1,13 @@
 //! The program of a recipe, as a child process.
 
-use std::process::Command;
+use std::fs;
+use std::path::Path;
+use std::process::{Child, Command};
 
-use hearth_recipe::{HOME, PROGRAM};
+use anyhow::Context as _;
+use hearth_program::{Exit, Failure, child};
+use hearth_recipe::{HOME, PROGRAM, Recipe};
+use rustix::io::Errno;
 
 use crate::layers::CACHE;
 
@@ -16,6 +21,23 @@ const INHERITED: [&str; 6] = [
     "WAYLAND_DISPLAY",
     "XDG_RUNTIME_DIR",
 ];
+
+pub fn read_recipe(path: &Path) -> anyhow::Result<Recipe> {
+    let read = || anyhow::Ok(Recipe::parse(&fs::read_to_string(path)?)?);
+    read().with_context(|| format!("cannot read {}", path.display()))
+}
+
+/// Starts a program. When it cannot, what is installed is wrong, unless the
+/// console lacks something.
+pub fn spawn(process: &mut Command) -> Result<Child, Failure> {
+    child::spawn(process).map_err(|error| Failure {
+        status: match error.downcast_ref().and_then(Errno::from_io_error) {
+            Some(Errno::NOENT | Errno::ACCESS) => Exit::CONTENT,
+            _ => Exit::FAILURE,
+        },
+        error,
+    })
+}
 
 /// The process of `command`, which runs in the directory of the program.
 /// `None` for a command line without a program, which no recipe gives.

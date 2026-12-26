@@ -8,6 +8,7 @@ Hearth is young and changes quickly. Before you start on anything larger than a 
 |---|---|
 | `crates/` | The compositor, the shell, the game host and the game library, in Rust, with the interface in QML |
 | `cores/` | The libretro cores: where each comes from, how it is built and how Hearth runs it |
+| `libraries/` | The libraries that Hearth builds itself, from recipes like those of the cores |
 | `protocols/` | The interfaces between the components |
 | `image/` | The definition of the system image |
 | `tests/` | Hardware twins, virtual controllers and a test game for the virtual machines |

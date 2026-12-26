@@ -124,7 +124,8 @@ jobs:
 
   report:
     name: Report a failed night
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    # A build that runs out of time ends as cancelled, not as failed.
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.build.result != 'success' }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5

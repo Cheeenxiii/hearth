@@ -1,0 +1,36 @@
+Add a function that sets the device that decodes
+
+A caller has to write it in AVCodecContext otherwise, so to declare the hundred fields
+before it. The other settings are options, which are set by their names.
+
+diff --git a/libavcodec/avcodec.h b/libavcodec/avcodec.h
+index 3590896..363e27f 100644
+--- a/libavcodec/avcodec.h
++++ b/libavcodec/avcodec.h
+@@ -2131,4 +2131,12 @@ const char *avcodec_license(void);
+ AVCodecContext *avcodec_alloc_context3(const AVCodec *codec);
+ 
++/**
++ * Set the device that decodes, before the codec is opened: a reference of its own is
++ * kept as hw_device_ctx.
++ *
++ * @return 0 on success, a negative AVERROR code otherwise
++ */
++int avcodec_set_hw_device(AVCodecContext *avctx, const AVBufferRef *device);
++
+ /**
+  * Free the codec context and everything associated with it and write NULL to
+diff --git a/libavcodec/options.c b/libavcodec/options.c
+index 834beb5..a7a1768 100644
+--- a/libavcodec/options.c
++++ b/libavcodec/options.c
+@@ -162,4 +162,9 @@ AVCodecContext *avcodec_alloc_context3(const AVCodec *codec)
+ }
+ 
++int avcodec_set_hw_device(AVCodecContext *avctx, const AVBufferRef *device)
++{
++    return av_buffer_replace(&avctx->hw_device_ctx, device);
++}
++
+ void avcodec_free_context(AVCodecContext **pavctx)
+ {

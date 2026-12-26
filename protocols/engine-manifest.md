@@ -72,8 +72,8 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc`, `gba` and
-`nds` (an LCD), and draws `soft` for the others. It settles that rendering from
+systems `nes`, `snes`, `md`, `sms`, `ps1` (a television), `gb`, `gbc`, `gba`,
+`gg` and `nds` (an LCD), and draws `soft` for the others. It settles that rendering from
 the output the compositor says the game is on and from a short measurement of
 the GPU, before it reports ready if the launch value is `original`, and at the
 first write of `original` otherwise. It settles it again when what it depends on
@@ -249,6 +249,8 @@ and reads controllers as described in [engine input](engine-input.md).
 | `nes` | NES | 1 | Library and import |
 | `snes` | Super NES | 1 | Library and import |
 | `md` | Mega Drive / Genesis | 1 | Library and import |
+| `sms` | Master System | 1 | More consoles |
+| `gg` | Game Gear | 1 | More consoles |
 | `ps1` | PlayStation | 1 | Breadth and dual screen |
 | `nds` | Nintendo DS | 2 | Breadth and dual screen |
 | `3ds` | Nintendo 3DS | 2 | Breadth and dual screen |
@@ -287,8 +289,9 @@ z = "l1"
 | `original` | The position at which the engine reads each button, as `exec` places it. |
 | `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
 
-Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
-`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
+Buttons: `1`, `2`, `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `pause`,
+`cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`,
+`select`, `start`.
 Positions are those of `--button`. Two buttons at one position, in the original
 layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
@@ -330,7 +333,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Master System, Game Gear, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES, Game Gear and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 Each profile has its own save directory for a game,
@@ -428,6 +431,28 @@ installer are the only ones of their directory that it sees, read-only, in
 The library then keeps `setup/` in the directory of the game, whose
 `{content_dir}` it is.
 
+What a recipe downloads is unpacked in such a unit too, without an engine: it
+sees the archive and an empty directory, and may create no socket but
+`AF_UNIX` ones. `bsdtar` or `unsquashfs` reads the archive.
+
+An engine whose manifest has `prepare` has the programs of its systems prepare
+the player's files, when a recipe says so:
+
+```toml
+prepare = [
+    "/usr/bin/hearth-native", "prepare",
+    "--content-dir", "{content_dir}",
+    "{content}",
+]
+```
+
+Both placeholders are those of `exec`, for what is about to be installed. It
+runs in such a unit too, without the engine's cache. It sees `{content_dir}`
+read-only but for `setup/`, empty at first, and says how far it is as an
+installer does. It exits with status 0 once the files are prepared, 2 if the
+recipe or what it installs cannot be used, and 3 if the program refused the
+files: `setup/output` then has the end of what it said.
+
 ## Exit statuses
 
 | Status | Meaning |
@@ -445,7 +470,8 @@ Any other status, or a signal, is a crash.
 The shell drives game units through the `hearth-games` library.
 
 1. The shell creates a Wayland security context (`wp_security_context_v1`)
-   with sandbox engine `org.hearth`, app id the engine id, and instance id
+   with sandbox engine `org.hearth`, or `org.hearth.app` for an app
+   ([recipe](recipe.md)), app id the engine id, and instance id
    the unit name, listening on `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
    It keeps the context's `close_fd` open until the unit has ended, or until
    it stops tracking the game, then deletes the socket.
@@ -534,6 +560,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/media` | empty (`TemporaryFileSystem=`): the drives for games are mounted there, with the files of other games ([ADR 0057](../docs/adr/0057-games-on-a-second-drive.md)) |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
+| `/run/media`, the mounted USB drives | none, but for an app whose recipe has `drives`: read-only, in `/run/hearth/drives` (`BindReadOnlyPaths=`). A drive plugged in later comes there too, with the options of its mount, which are read-only |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |

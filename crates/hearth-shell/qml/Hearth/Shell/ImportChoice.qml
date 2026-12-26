@@ -79,7 +79,7 @@ Item {
             id: header
 
             width: list.width
-            height: button.height + (reason.visible ? reason.height : 0) + root.metrics.space4 + section.height + root.metrics.space2
+            height: button.height + (reason.visible ? reason.height : 0) + (manage.visible ? root.metrics.space2 + manage.height : 0) + root.metrics.space4 + section.height + root.metrics.space2
 
             PillButton {
                 id: button
@@ -88,7 +88,7 @@ Item {
                 width: Math.min(implicitWidth, parent.width)
                 metrics: root.metrics
                 held: root.refusal !== ""
-                focused: root.showsFocus && root.shell.importFocus < 0
+                focused: root.showsFocus && root.shell.importFocus < 0 && !root.shell.importStorageFocused
                 //: %1 is the size of the games, such as "1.3 GB".
                 text: root.shell.importSelected > 0 ? qsTr("Import %Ln games · %1", "", root.shell.importSelected).arg(Strings.size(root.shell.importSelectedBytes)) : qsTr("Import games")
             }
@@ -103,6 +103,19 @@ Item {
                 textStyle: UiText.Label
                 color: Tokens.textSecondary
                 text: root.refusal
+            }
+
+            MenuRow {
+                id: manage
+
+                anchors.top: reason.bottom
+                anchors.topMargin: root.metrics.space2
+                width: parent.width
+                visible: root.shell.importManagesStorage
+                metrics: root.metrics
+                text: Strings.manageStorage
+                opensPage: true
+                focused: root.showsFocus && root.shell.importStorageFocused
             }
 
             UiText {

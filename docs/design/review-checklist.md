@@ -62,6 +62,7 @@ Language models converge on the most frequent choices in their training data, so
 37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen, and A reads the label of the focused element's role ([Hints by role](navigation.md#hints-by-role)).
 38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 -B tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
 39. Does the screen, or its specification, take the Steam Deck's interface as its model? It is never a design reference ([Models](design-system.md#models)).
+40. Is the mockup drawn otherwise than with the real components, or does it, or the pull request, not name its template ([charter](charter.md))?
 
 ## Limits of this list
 

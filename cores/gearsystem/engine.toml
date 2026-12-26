@@ -1,0 +1,39 @@
+systems = ["sms", "gg"]
+# Gearsystem puts 1 and 2 on the RetroPad's B and A, and on its Start the button
+# that pauses, which is on the console itself for the Master System. Its Select is
+# the Reset button of that console, which few games read.
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/gearsystem_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "--dpad-stick", "left",
+    "--button", "select=none",
+    "--option", "gearsystem_aspect_ratio=Original",
+    "{content}",
+]
+
+[requires]
+opengl-es = "3.0"
+
+[saves.sms]
+media = ["battery-ram"]
+resume_points = false
+
+[saves.gg]
+media = ["battery-ram", "command-chip"]
+resume_points = false
+
+[buttons.sms.original]
+1 = "south"
+2 = "east"
+pause = "start"
+
+[buttons.gg.original]
+1 = "south"
+2 = "east"
+start = "start"

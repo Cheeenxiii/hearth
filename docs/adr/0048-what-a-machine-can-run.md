@@ -97,7 +97,7 @@ Made with the Proton of the image, on the headless compositor with a 4K output a
 - A first start is often plainer than it could be, and the next ones are finer. A game far heavier than most can still be late for a few seconds.
 - A Windows game that saves the size of its first start keeps it, even when Hearth later offers a larger one. The player can then choose it in the game.
 - A new kernel driver needs its reading before its GPUs start above the lightest level.
-- A machine with two GPUs needs a choice that this record does not make. A core draws on the host's GPU ([0043](0043-cores-that-draw-with-vulkan.md)).
+- Which GPU a game takes on a machine with two is decided by [0081](0081-a-machine-with-two-gpus.md).
 - Limits on the frame rate and on power, to make less heat, belong to [#225](https://github.com/hearth-console/hearth/issues/225), which can use the same measurements.
 
 ## What would change it

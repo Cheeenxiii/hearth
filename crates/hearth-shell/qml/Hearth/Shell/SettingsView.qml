@@ -45,7 +45,8 @@ Item {
     readonly property var pageDrive: shell.gamesDrives[shell.pageDrive] ?? null
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
-    readonly property real contentX: divider.x + metrics.space5
+    // Without the sections, for an import that lacks room.
+    readonly property real contentX: shell.makesRoom ? sections.x : divider.x + metrics.space5
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -286,6 +287,8 @@ Item {
             return qsTr("Time format");
         case Shell.ReducedMotionRow:
             return qsTr("Reduced motion");
+        case Shell.ChargeLimitRow:
+            return qsTr("Charge limit");
         case Shell.SystemUpdateRow:
             return qsTr("System update");
         case Shell.LookForUpdatesRow:
@@ -364,6 +367,11 @@ Item {
             return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
+        case Shell.ChargeLimitRow:
+            if (shell.chargeLimit < 0)
+                return qsTr("Stops charging before the battery is full, so that it stays in good condition for longer.");
+            //: %1 is a charge in percent, such as "80 %".
+            return qsTr("Stops charging at %1, so that the battery stays in good condition for longer.").arg(Strings.percent(shell.chargeLimit));
         case Shell.SystemUpdateRow:
             return qsTr("Update online or from a USB drive.");
         case Shell.LookForUpdatesRow:
@@ -407,6 +415,8 @@ Item {
         switch (row) {
         case Shell.PictureRow:
             return qsTr("Game picture");
+        case Shell.ChargeLimitRow:
+            return qsTr("Battery");
         case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
@@ -528,7 +538,7 @@ Item {
 
     function toggles(row) {
         return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
-            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow].includes(row);
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow, Shell.ChargeLimitRow].includes(row);
     }
 
     function isOn(row) {
@@ -551,6 +561,8 @@ Item {
             return shell.reducedMotion;
         case Shell.LookForUpdatesRow:
             return shell.lookForUpdates;
+        case Shell.ChargeLimitRow:
+            return shell.chargeLimited;
         default:
             return false;
         }
@@ -568,6 +580,7 @@ Item {
     Column {
         id: sections
 
+        visible: !root.shell.makesRoom
         x: root.metrics.marginX - root.metrics.rowPadding
         y: root.metrics.contentTop
         width: root.metrics.settingsNavWidth
@@ -597,6 +610,7 @@ Item {
     Rectangle {
         id: divider
 
+        visible: sections.visible
         x: sections.x + sections.width + root.metrics.rowPadding
         y: root.metrics.contentTop
         width: 1
