@@ -39,6 +39,8 @@ pub struct Recipe {
     pub cover: Option<String>,
     pub network: bool,
     pub drives: bool,
+    /// Whether the program can be used, and quit, by touch alone.
+    pub touch: bool,
     /// Whether the program opens the on-screen keyboard itself.
     pub keyboard_on_request: bool,
     pub licence: Licence,

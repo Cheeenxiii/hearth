@@ -19,6 +19,8 @@ DialogTemplate {
             return "moon";
         case Shell.Restart:
             return "arrow-clockwise";
+        case Shell.HomeRow:
+            return "house";
         default:
             return "power";
         }
@@ -31,14 +33,30 @@ DialogTemplate {
             return qsTr("Sleep");
         case Shell.Restart:
             return qsTr("Restart");
+        case Shell.HomeRow:
+            //: Goes back to the home screen.
+            return qsTr("Home");
         default:
             return qsTr("Power off");
         }
     }
 
+    // Of what the open game loses. Short, since four rows leave it two lines at the
+    // largest interface size.
+    function warning() {
+        switch (shell.saveError) {
+        case Shell.StorageFull:
+            return qsTr("Storage is full: restarting or powering off loses what the game couldn't save.");
+        case Shell.OtherSaveError:
+            return qsTr("Restarting or powering off closes the game and loses what it couldn't save.");
+        default:
+            return qsTr("Restarting or powering off closes the game. Progress since its last save will be lost.");
+        }
+    }
+
     shown: here && shell.powerFocus >= 0
     active: shown && !shell.criticalInFront && !shell.lostDialogOverPowerMenu
-    takesTouch: !shell.layersOverGame
+    takesTouch: shell.systemLayersTakeTouch
     hints: shell.requestPending ? [] : [
         {
             button: HintBar.Back,
@@ -98,7 +116,6 @@ DialogTemplate {
         textStyle: UiText.Label
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        //: %1 is the title of the open game.
-        text: root.game >= 0 ? qsTr("Restarting or powering off closes %1.").arg(root.shell.titleName(root.game)) + " " + Strings.lostByClosing(root.shell.saveError, root.shell.titleName(root.game)) : ""
+        text: root.warning()
     }
 }

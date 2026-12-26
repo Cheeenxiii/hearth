@@ -59,7 +59,7 @@ fn a_recipe_that_hearth_refuses_is_not_packed() -> TestResult {
     let output = dir.path().join("out");
     let wrong = [
         ("another-name", APP.to_owned()),
-        ("example-films", APP.replace("format = 1", "format = 2")),
+        ("example-films", APP.replace("format = 1", "format = 3")),
         ("hearth-films", APP.replace("example-films", "hearth-films")),
     ];
     for (name, text) in wrong {

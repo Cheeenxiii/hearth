@@ -3,19 +3,51 @@
 use std::sync::PoisonError;
 
 use smithay::backend::input::KeyState;
-use smithay::input::keyboard::{FilterResult, Keycode};
+use smithay::input::keyboard::{FilterResult, Keycode, Keysym};
 use smithay::utils::SERIAL_COUNTER;
 
 use crate::input::{ShellInput, SystemKey, UiAction, is_super};
 use crate::state::State;
 
 impl State {
+    /// Follows a key of the input device `device`. The keys of a keyboard that
+    /// is folded back are dropped, but for those of the buttons on the side of
+    /// the machine, which may be wired as part of it.
+    pub fn keyboard_key(
+        &mut self,
+        device: &str,
+        keycode: Keycode,
+        key_state: KeyState,
+        time_ms: u32,
+    ) {
+        let on_the_side = self
+            .key_syms(keycode)
+            .into_iter()
+            .filter_map(SystemKey::from_keysym)
+            .any(SystemKey::is_on_the_side);
+        if on_the_side || self.hearth.keyboards.takes(device, keycode, key_state) {
+            self.type_key(keycode, key_state, time_ms);
+        }
+    }
+
+    /// The keysyms of a key at the first level of the active layout.
+    fn key_syms(&mut self, keycode: Keycode) -> Vec<Keysym> {
+        let Some(keyboard) = self.hearth.seat.get_keyboard() else {
+            return Vec::new();
+        };
+        keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap_or_else(PoisonError::into_inner);
+            xkb.raw_syms_for_key_in_layout(keycode, xkb.active_layout())
+                .to_vec()
+        })
+    }
+
     /// Super goes to the shell as Guide and system keys go to the shell; other
     /// keys go to the focused client. Super is recognised before the keyboard
     /// state takes the key, so that its modifier never reaches a client. Every
     /// key is activity but the power key, which must not light a screen it is
     /// about to turn off.
-    pub fn keyboard_key(&mut self, keycode: Keycode, key_state: KeyState, time_ms: u32) {
+    pub(super) fn type_key(&mut self, keycode: Keycode, key_state: KeyState, time_ms: u32) {
         if self.send_key(keycode, key_state, time_ms) != Some(SystemKey::Power) {
             self.hearth.player_active();
         }
@@ -30,11 +62,7 @@ impl State {
     ) -> Option<SystemKey> {
         let keyboard = self.hearth.seat.get_keyboard()?;
         let pressed = key_state == KeyState::Pressed;
-        let is_super = keyboard.with_xkb_state(self, |context| {
-            let xkb = context.xkb().lock().unwrap_or_else(PoisonError::into_inner);
-            is_super(xkb.raw_syms_for_key_in_layout(keycode, xkb.active_layout()))
-        });
-        if is_super {
+        if is_super(&self.key_syms(keycode)) {
             let guide = ShellInput::Action {
                 action: UiAction::Guide,
                 pressed,

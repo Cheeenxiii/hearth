@@ -89,8 +89,14 @@ struct Failed {
 #[derive(Debug, Clone, Copy)]
 struct Keyboard {
     connection: Connection,
-    /// Whether it drives the interface.
+    /// Whether it drives the interface while it is on.
     drives: bool,
+}
+
+impl Keyboard {
+    fn is_built_in(&self) -> bool {
+        self.connection == Connection::BuiltIn
+    }
 }
 
 /// A controller that drives the interface.
@@ -112,6 +118,7 @@ pub(super) struct NoController {
     /// Those that do not before their first press.
     strangers: BTreeSet<u32>,
     keyboards: BTreeMap<u32, Keyboard>,
+    built_in_keyboards_off: bool,
     /// Whether automatic pairing was asked for.
     listening: bool,
     open: bool,
@@ -161,9 +168,37 @@ impl NoController {
         !self.started || self.grace_until_ms.is_some() || self.film_grace_until_ms.is_some()
     }
 
+    /// Whether a controller drives the interface.
+    pub(super) fn has_controller(&self) -> bool {
+        !self.drivers.is_empty()
+    }
+
     /// Whether a controller or a keyboard drives the interface.
     pub(super) fn is_driven(&self) -> bool {
-        !self.drivers.is_empty() || self.keyboards.values().any(|keyboard| keyboard.drives)
+        self.has_controller() || self.driving_keyboards().next().is_some()
+    }
+
+    /// The keyboards that drive the interface.
+    fn driving_keyboards(&self) -> impl Iterator<Item = &Keyboard> {
+        self.keyboards
+            .values()
+            .filter(|keyboard| self.is_driving(keyboard))
+    }
+
+    fn is_driving(&self, keyboard: &Keyboard) -> bool {
+        keyboard.drives && !(keyboard.is_built_in() && self.built_in_keyboards_off)
+    }
+
+    pub(super) fn has_built_in_keyboard(&self) -> bool {
+        self.keyboards.values().any(Keyboard::is_built_in)
+    }
+
+    pub(super) fn turn_off_built_in_keyboards(&mut self, off: bool) {
+        self.built_in_keyboards_off = off;
+    }
+
+    pub(super) fn built_in_keyboards_off(&self) -> bool {
+        self.built_in_keyboards_off
     }
 
     /// Whether turning Bluetooth off would take away the controller `active`,
@@ -173,9 +208,8 @@ impl NoController {
             return driver.connection == Connection::Bluetooth;
         }
         let drivers = self.drivers.values().map(|driver| driver.connection);
-        let keyboards = self.keyboards.values().filter(|keyboard| keyboard.drives);
         drivers
-            .chain(keyboards.map(|keyboard| keyboard.connection))
+            .chain(self.driving_keyboards().map(|keyboard| keyboard.connection))
             .all(|connection| connection == Connection::Bluetooth)
     }
 
@@ -343,8 +377,9 @@ impl NoController {
             } => {
                 let drives = self.is_known(connection, address.as_deref());
                 let keyboard = Keyboard { connection, drives };
+                let is_driving = self.is_driving(&keyboard);
                 self.keyboards.insert(id, keyboard);
-                drives
+                is_driving
             }
             KeyboardEvent::Removed { id } => {
                 self.keyboards.remove(&id);

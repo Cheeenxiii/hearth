@@ -2753,6 +2753,7 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::FoldedKeyboard => "Turn off the keyboard when folded",
                     SettingsRow::PairHeadphones => "Pair headphones",
                     SettingsRow::Headphones(_) => "audio-device",
                     SettingsRow::PairController => "Pair a controller",
@@ -2879,9 +2880,10 @@ fn view(shell: &Shell) -> View {
     }
     if shell.power_menu().is_some() {
         let row = |row| match row {
-            PowerRequest::Sleep => Element::named("row", "Sleep"),
-            PowerRequest::Restart => Element::named("row", "Restart"),
-            PowerRequest::PowerOff => Element::named("row", "Power off"),
+            PowerRow::Request(PowerRequest::Sleep) => Element::named("row", "Sleep"),
+            PowerRow::Request(PowerRequest::Restart) => Element::named("row", "Restart"),
+            PowerRow::Request(PowerRequest::PowerOff) => Element::named("row", "Power off"),
+            PowerRow::Home => Element::named("row", "Home"),
         };
         return View {
             node: POWER_MENU,
@@ -3988,6 +3990,8 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "several-discs" => self.discs,
+            // The walks open no app used by touch.
+            "leaves-app" => false,
             "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
             "toggled-on" => self.toggled,
             "focused-row-confirmed" => self.confirmed,
@@ -5228,6 +5232,8 @@ impl State {
             no_controller,
             // The walks have no touch screen.
             touch: _,
+            // Nor a keyboard that folds.
+            folded: _,
             displays,
             held,
             held_level_key: _,
@@ -5665,6 +5671,7 @@ impl State {
             Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
             Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
+            Some(SettingsRow::FoldedKeyboard) => preferences.turn_off_folded_keyboard,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::LookForUpdates) => preferences.look_for_updates,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,

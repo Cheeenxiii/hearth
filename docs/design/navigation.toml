@@ -1048,6 +1048,13 @@ effect = "request power off"
 request = "power-off"
 hint = "Choose"
 [[node.action]]
+button = "A"
+on = "row:Home"
+when = "leaves-app, not request-pending"
+target = "Home Recent"
+hint = "Choose"
+clears_stack = true
+[[node.action]]
 button = "event:sleep-timer"
 when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind, after 10 s without a press"

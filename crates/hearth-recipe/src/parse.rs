@@ -14,8 +14,10 @@ use crate::{
     Offered, Place, PlayerFile, Publisher, RECIPE, Recipe, Shared, Text, Words,
 };
 
-/// The format this version reads, of a recipe and of an index.
-const FORMAT: i64 = 1;
+/// The newest format of a recipe this version reads, with every one before it.
+const FORMAT: i64 = 2;
+/// The first format with `touch`.
+const TOUCH_FORMAT: i64 = 2;
 
 const ID_LIMIT: usize = 64;
 
@@ -64,6 +66,8 @@ struct Raw {
     network: bool,
     #[serde(default)]
     drives: bool,
+    #[serde(default)]
+    touch: bool,
     keyboard: Option<RawKeyboard>,
     licence: String,
     sources: String,
@@ -188,20 +192,25 @@ struct RawSaves {
 impl Recipe {
     /// Reads the text of a `recipe.toml`.
     pub fn parse(text: &str) -> Result<Self> {
-        Raw::deserialize(table(RECIPE, text)?)
+        let (format, table) = table(RECIPE, FORMAT, text)?;
+        need(
+            format >= TOUCH_FORMAT || !table.contains_key("touch"),
+            || format!("touch needs format {TOUCH_FORMAT}"),
+        )?;
+        Raw::deserialize(table)
             .map_err(|error| RecipeError::Syntax(RECIPE, error.to_string()))?
             .check()
     }
 }
 
-/// What the text of the file `name` says beside its format, which this version reads.
-pub(crate) fn table(name: &'static str, text: &str) -> Result<toml::Table> {
+/// The format of the file `name`, at most `newest`, and what its text says beside it.
+pub(crate) fn table(name: &'static str, newest: i64, text: &str) -> Result<(i64, toml::Table)> {
     let mut table: toml::Table =
         toml::from_str(text).map_err(|error| RecipeError::Syntax(name, error.to_string()))?;
     match table.remove("format").and_then(|value| value.as_integer()) {
-        Some(FORMAT) => Ok(table),
-        Some(format) if format > FORMAT => Err(RecipeError::NewerFormat(format)),
-        _ => Err(invalid(format!("the format is not {FORMAT}"))),
+        Some(format) if format > newest => Err(RecipeError::NewerFormat(format)),
+        Some(format @ 1..) => Ok((format, table)),
+        _ => Err(invalid("the format is not a number from 1")),
     }
 }
 
@@ -210,6 +219,7 @@ impl Raw {
         let kind = self.kind.into();
         let is_app = kind == Kind::App;
         need(is_app || !self.drives, || "drives is for apps".into())?;
+        need(is_app || !self.touch, || "touch is for apps".into())?;
         need(is_app || self.keyboard.is_none(), || {
             "keyboard is for apps".into()
         })?;
@@ -280,6 +290,7 @@ impl Raw {
             cover: self.cover.map(|name| path("cover", name)).transpose()?,
             network: self.network,
             drives: self.drives,
+            touch: self.touch,
             keyboard_on_request: self.keyboard.is_some(),
             licence: licence("licence", &self.licence)?,
             sources: https("sources", self.sources)?,

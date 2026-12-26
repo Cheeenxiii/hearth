@@ -220,6 +220,7 @@ pub mod ffi {
         /// One for each of `headphones`.
         HeadphonesRow,
         VibrationRow,
+        FoldedKeyboardRow,
         /// One for each of `unpaired_controllers`.
         ControllerRow,
         PlayerOrderRow,
@@ -507,6 +508,7 @@ pub mod ffi {
         Sleep,
         Restart,
         PowerOff,
+        HomeRow,
     }
 
     /// Which screens are on beside an external display.
@@ -899,6 +901,7 @@ pub mod ffi {
         #[qproperty(bool, lost_dialog_over_power_menu, READ = lost_dialog_over_power_menu, NOTIFY = lost_dialog_over_power_menu_changed)]
         #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
+        #[qproperty(bool, system_layers_take_touch, READ = system_layers_take_touch, NOTIFY = system_layers_take_touch_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
@@ -1033,6 +1036,8 @@ pub mod ffi {
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
+        #[qproperty(bool, turn_off_folded_keyboard, READ = turn_off_folded_keyboard, NOTIFY = turn_off_folded_keyboard_changed)]
+        #[qproperty(bool, built_in_keyboards_off, READ = built_in_keyboards_off, NOTIFY = built_in_keyboards_off_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(bool, look_for_updates, READ = look_for_updates, NOTIFY = look_for_updates_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, NOTIFY = settings_sections_changed)]
@@ -1206,6 +1211,9 @@ pub mod ffi {
         /// Whether the power menu or a dialog of the system is over the game
         /// without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
+        /// Whether the power menu and the dialog of a critical battery answer
+        /// a finger.
+        fn system_layers_take_touch(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
         fn muted(self: &ShellController) -> bool;
@@ -1483,6 +1491,11 @@ pub mod ffi {
         fn keyboard_layout(self: &ShellController) -> QString;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
+        /// Whether the player wants the built-in keyboard off while it is
+        /// folded back.
+        fn turn_off_folded_keyboard(self: &ShellController) -> bool;
+        /// Whether the built-in keyboards are off.
+        fn built_in_keyboards_off(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
         fn reduced_motion(self: &ShellController) -> bool;
         /// Whether the console looks for updates online by itself.
@@ -1693,6 +1706,8 @@ pub mod ffi {
         #[qsignal]
         fn layers_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn system_layers_take_touch_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn volume_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn muted_changed(self: Pin<&mut ShellController>);
@@ -1835,6 +1850,10 @@ pub mod ffi {
         fn keyboard_layout_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn turn_off_folded_keyboard_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn built_in_keyboards_off_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -2081,9 +2100,17 @@ pub mod ffi {
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.keyboard`.
-        fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
+        fn keyboard_connected(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            syspath: &QString,
+            built_in: bool,
+        );
         /// `hearth_shell_v1.keyboard_removed`.
         fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.posture`; `folded` means nothing unless it is
+        /// `known`.
+        fn posture_changed(self: Pin<&mut ShellController>, known: bool, folded: bool);
         /// `hearth_shell_v1.primary_touch`.
         fn primary_touch(self: Pin<&mut ShellController>, present: bool);
         /// `hearth_shell_v1.display`, with the events of its object.

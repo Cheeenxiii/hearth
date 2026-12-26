@@ -3423,7 +3423,10 @@ fn power_menu_over_home() -> Result<Console, InvalidGameId> {
     console.press(Action::Quick);
     console.presses(Action::Down, 2);
     assert_eq!(console.press(Action::Accept), []);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Sleep))
+    );
     Ok(console)
 }
 
@@ -3433,17 +3436,23 @@ fn sleep_goes_from_the_menus_when_the_console_cannot_sleep() -> TestResult {
     assert_eq!(
         console.shell.power_rows(),
         [
-            PowerRequest::Sleep,
-            PowerRequest::Restart,
-            PowerRequest::PowerOff
+            PowerRow::Request(PowerRequest::Sleep),
+            PowerRow::Request(PowerRequest::Restart),
+            PowerRow::Request(PowerRequest::PowerOff)
         ]
     );
     console.input(Input::SleepAvailable(false));
     assert_eq!(
         console.shell.power_rows(),
-        [PowerRequest::Restart, PowerRequest::PowerOff]
+        [
+            PowerRow::Request(PowerRequest::Restart),
+            PowerRow::Request(PowerRequest::PowerOff)
+        ]
     );
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(
         console.press(Action::Accept),
         [],
@@ -3481,7 +3490,10 @@ fn a_menu_waits_for_logind_and_acts_again_after_a_refusal() -> TestResult {
     }
     assert_eq!(console.hold_home(), []);
     assert_eq!(short_power_press(&mut console), []);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
 
     assert_eq!(
         console.input(Input::RequestRefused(PowerRequest::Restart)),
@@ -3555,7 +3567,10 @@ fn the_power_key_opens_the_power_menu_where_the_console_cannot_sleep() -> TestRe
     let mut console = Console::new(20)?;
     console.input(Input::SleepAvailable(false));
     assert_eq!(short_power_press(&mut console), [Effect::ReadConsole]);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(console.screen(), &home());
     assert_eq!(console.press(Action::Quick), [Effect::MapMenu]);
     assert_eq!(console.shell.power_menu(), None);
@@ -3567,7 +3582,10 @@ fn the_power_key_opens_the_power_menu_where_the_console_cannot_sleep() -> TestRe
         [Effect::MapMenu, Effect::ReadConsole, Effect::ReadSession]
     );
     assert_eq!(console.screen(), &menu_over_game());
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     console.press(Action::Back);
     assert_eq!(console.screen(), &menu_over_game());
     Ok(())
@@ -3585,7 +3603,10 @@ fn a_game_that_starts_under_the_power_menu_shows_under_the_menu() -> TestResult 
     console.input(Input::GameMapped(UNIT.into()));
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(console.screen(), &menu_over_game());
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     Ok(())
 }
 
@@ -3808,7 +3829,10 @@ fn a_game_found_in_front_under_the_power_menu_shows_under_the_menu() -> TestResu
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
     shell.handle(0, Input::PowerKey { pressed: true });
     shell.handle(0, Input::PowerKey { pressed: false });
-    assert_eq!(shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert!(
         shell
             .handle(0, recovered(true))
@@ -6292,7 +6316,10 @@ fn whatever_opens_over_an_edited_field_drops_its_value() -> TestResult {
     })?;
     dropped(|console| {
         short_power_press(console);
-        assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+        assert_eq!(
+            console.shell.power_menu(),
+            Some(PowerRow::Request(PowerRequest::Restart))
+        );
         console.press(Action::Back);
     })?;
     dropped(|console| {
@@ -6546,9 +6573,15 @@ fn the_menus_over_the_first_boot_lead_neither_home_nor_to_sleep() -> TestResult 
     console.press(Action::Accept);
     assert_eq!(
         console.shell.power_rows(),
-        [PowerRequest::Restart, PowerRequest::PowerOff]
+        [
+            PowerRow::Request(PowerRequest::Restart),
+            PowerRow::Request(PowerRequest::PowerOff)
+        ]
     );
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::FirstBoot);
     assert_eq!(console.focused_controller(), Some((2, true)));
@@ -6558,7 +6591,10 @@ fn the_menus_over_the_first_boot_lead_neither_home_nor_to_sleep() -> TestResult 
         [Effect::ReadConsole],
         "the power key asks for no sleep"
     );
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(
         console.press(Action::Accept),
         [Effect::Request(PowerRequest::Restart)]
@@ -8440,7 +8476,10 @@ fn the_power_key_does_not_light_the_screen_unless_it_opens_its_menu() -> TestRes
     console.input(Input::SleepAvailable(false));
     console.input(Input::PowerKey { pressed: true });
     console.input(Input::PowerKey { pressed: false });
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     Ok(())
 }
@@ -8482,14 +8521,20 @@ fn the_power_key_held_opens_the_power_menu() -> TestResult {
     console.wait(POWER_HOLD_MS - 1);
     assert_eq!(console.shell.power_menu(), None);
     console.wait(1);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Sleep))
+    );
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     assert_eq!(
         console.input(Input::PowerKey { pressed: false }),
         [],
         "the hold has acted"
     );
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Sleep))
+    );
     Ok(())
 }
 
@@ -8506,13 +8551,19 @@ fn the_power_menu_left_alone_puts_the_console_to_sleep() -> TestResult {
     assert_eq!(console.wait(POWER_MENU_SLEEP_MS - 1), []);
     assert_eq!(console.wait(1), sleep, "over a game too");
     console.input(Input::RequestRefused(PowerRequest::Sleep));
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert!(!console.wait(60_000).contains(&sleep[0]), "asked only once");
 
     let mut console = Console::new(3)?;
     console.input(Input::SleepAvailable(false));
     short_power_press(&mut console);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Restart))
+    );
     assert_eq!(console.wait(60 * MINUTE_MS), []);
     Ok(())
 }
@@ -8567,7 +8618,10 @@ fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
     console.press(Action::Down);
     console.presses(Action::Right, 2);
     console.press(Action::Accept);
-    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRow::Request(PowerRequest::Sleep))
+    );
     console.press(Action::Back);
     assert_eq!(console.shell.power_menu(), None);
     assert_eq!(console.shell.home().system_focus, Some(SystemButton::Power));
@@ -8987,7 +9041,7 @@ fn home_over_the_power_menu_of_a_launch_keeps_the_game_behind_home() -> TestResu
     assert_eq!(console.screen(), &home());
     assert_eq!(
         console.shell.power_menu(),
-        Some(PowerRequest::Restart),
+        Some(PowerRow::Request(PowerRequest::Restart)),
         "the power menu stays over home"
     );
     Ok(())
@@ -11895,6 +11949,28 @@ fn what_comes_back_by_itself_leaves_the_screen_off() -> TestResult {
 }
 
 #[test]
+fn a_folded_keyboard_that_comes_back_leaves_the_screen_off() -> TestResult {
+    let mut console = left_alone()?;
+    let built_in = Input::Keyboard(KeyboardEvent::Connected {
+        id: 1,
+        connection: Connection::BuiltIn,
+        address: None,
+    });
+    console.unplug_keyboard();
+    console.input(built_in.clone());
+    console.input(Input::TouchScreen(true));
+    console.input(Input::Folded(Some(true)));
+    assert!(console.shell.built_in_keyboards_off());
+    console.wait(3 * MINUTE_MS);
+    assert!(!console.lights().is_empty());
+    console.input(Input::ControllersInterrupted);
+    console.input(Input::Keyboard(KeyboardEvent::Removed { id: 1 }));
+    console.input(built_in);
+    assert_eq!(console.lights(), []);
+    Ok(())
+}
+
+#[test]
 fn a_game_that_comes_to_the_front_without_a_controller_is_paused() -> TestResult {
     let mut console = Console::starting(20)?;
     console.connect(1, None);
@@ -12152,7 +12228,10 @@ fn the_installer_never_sleeps() -> TestResult {
     console.input(Input::PowerKey { pressed: false });
     assert_eq!(
         console.shell.power_rows(),
-        [PowerRequest::Restart, PowerRequest::PowerOff]
+        [
+            PowerRow::Request(PowerRequest::Restart),
+            PowerRow::Request(PowerRequest::PowerOff)
+        ]
     );
     Ok(())
 }
@@ -15545,5 +15624,457 @@ fn a_storage_that_fills_up_is_not_told_over_a_launch_the_first_boot_or_import() 
     assert_eq!(console.kinds(), [], "the copy goes on");
     console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
     assert!(console.kinds().contains(&NoticeKind::StorageFilled));
+    Ok(())
+}
+
+/// Home, on a machine folded back over the keyboard that it has built in.
+fn folded(len: usize) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(len)?;
+    console.unplug_keyboard();
+    console.input(Input::Keyboard(KeyboardEvent::Connected {
+        id: 1,
+        connection: Connection::BuiltIn,
+        address: None,
+    }));
+    console.input(Input::Folded(Some(true)));
+    Ok(console)
+}
+
+#[test]
+fn a_folded_keyboard_is_off_only_with_something_else_to_use() -> TestResult {
+    let mut console = folded(1)?;
+    let is_off = |console: &Console| console.shell.built_in_keyboards_off();
+    assert!(!is_off(&console), "the keyboard is the only way in");
+    assert_eq!(console.prompt(), None);
+    console.input(Input::TouchScreen(true));
+    assert!(is_off(&console));
+    console.input(Input::TouchScreen(false));
+    assert!(!is_off(&console));
+    console.connect(1, None);
+    assert!(is_off(&console));
+    for open in [Some(false), None] {
+        console.input(Input::Folded(open));
+        assert!(!is_off(&console));
+        console.input(Input::Folded(Some(true)));
+        assert!(is_off(&console));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_comes_back_as_the_last_controller_goes() -> TestResult {
+    let mut console = folded(1)?;
+    console.connect(1, None);
+    console.open_settings();
+    assert!(console.shell.built_in_keyboards_off());
+    let effects = console.disconnect(1);
+    assert!(!console.shell.built_in_keyboards_off());
+    assert!(!effects.contains(&LISTEN), "{effects:?}");
+    assert!(!effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_does_not_stand_for_a_controller() -> TestResult {
+    let mut console = folded(1)?;
+    console.input(Input::TouchScreen(true));
+    assert_eq!(console.prompt(), None, "a finger is enough on home");
+    console.tap(List::HomeButtons, 2);
+    assert!(console.prompt().is_some());
+    console.input(Input::Folded(Some(false)));
+    assert_eq!(console.prompt(), None, "opened, the keyboard drives");
+    Ok(())
+}
+
+#[test]
+fn folding_the_machine_pauses_a_game_played_on_its_keyboard() -> TestResult {
+    let mut console = folded(20)?;
+    console.input(Input::Folded(Some(false)));
+    console.input(Input::TouchScreen(true));
+    console.play(0, UNIT);
+    assert_eq!(
+        console.input(Input::Folded(Some(true))),
+        [LISTEN, Effect::MapNoController, Effect::PauseGame]
+    );
+    assert_eq!(
+        console.input(Input::Folded(Some(false))),
+        [
+            STOP_LISTENING,
+            Effect::UnmapNoController,
+            Effect::ResumeGame
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn folding_the_machine_does_not_touch_a_game_played_with_a_controller() -> TestResult {
+    let mut console = folded(20)?;
+    console.connect(1, None);
+    console.play(0, UNIT);
+    for folded in [false, true] {
+        assert_eq!(console.input(Input::Folded(Some(folded))), []);
+        assert_eq!(console.shell.built_in_keyboards_off(), folded);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_machine_that_wakes_waits_for_a_controller_only_with_a_touch_screen() -> TestResult {
+    for touch in [false, true] {
+        let mut console = folded(1)?;
+        console.open_settings();
+        console.input(Input::GoingToSleep);
+        console.input(Input::TouchScreen(touch));
+        console.input(Input::Woke);
+        assert_eq!(console.prompt(), None, "in the grace");
+        console.wait(GRACE_MS);
+        assert_eq!(console.prompt().is_some(), touch, "touch: {touch}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_stays_on_in_the_installer() -> TestResult {
+    let mut console = started_from_medium(installation::Found::Nothing)?;
+    console.connect(1, None);
+    console.input(Input::Folded(Some(true)));
+    assert!(matches!(console.screen(), Screen::Installer { .. }));
+    assert!(!console.shell.built_in_keyboards_off());
+    Ok(())
+}
+
+#[test]
+fn a_folded_keyboard_stays_on_until_the_first_boot_is_over() -> TestResult {
+    let mut starting = Shell::new(attended());
+    starting.handle(0, Input::TouchScreen(true));
+    starting.handle(0, Input::Folded(Some(true)));
+    assert!(!starting.built_in_keyboards_off(), "the boot scene");
+    let mut console = first_boot(Step::Language)?;
+    console.input(Input::Folded(Some(true)));
+    assert!(!console.shell.built_in_keyboards_off());
+    Ok(())
+}
+
+#[test]
+fn the_setting_of_the_folded_keyboard_shows_where_it_can_turn_off() -> TestResult {
+    let mut console = folded(1)?;
+    console.connect(1, None);
+    console.open_settings();
+    console.open_section(Section::Controllers);
+    let row = SettingsRow::FoldedKeyboard;
+    console.input(Input::Folded(None));
+    assert!(!console.shell.settings_rows().contains(&row));
+    console.input(Input::Folded(Some(true)));
+    console.focus_setting(row);
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    assert!(!console.shell.built_in_keyboards_off());
+    console.press(Action::Accept);
+    assert!(console.shell.built_in_keyboards_off());
+
+    console.input(Input::Keyboard(KeyboardEvent::Removed { id: 1 }));
+    assert!(!console.shell.settings_rows().contains(&row));
+    Ok(())
+}
+
+/// Home by touch alone, with an app that can be used so first in the library,
+/// and a game after it.
+fn with_a_touch_app(profiles: usize) -> Result<Console, InvalidGameId> {
+    let mut games = (0..20).map(game).collect::<Result<Vec<_>, _>>()?;
+    games[0].program = Some(hearth_recipe::Kind::App);
+    games[0].touch = true;
+    let library = Library::new(games, HashMap::new());
+    let shell = ready(Shell::new(attended()), library, players(profiles));
+    let mut console = Console::with(shell);
+    console.input(Input::TouchScreen(true));
+    console.unplug_keyboard();
+    Ok(console)
+}
+
+/// The same, in the app.
+fn in_a_touch_app() -> Result<Console, InvalidGameId> {
+    let mut console = with_a_touch_app(1)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    assert_eq!(
+        console.tap(List::Library, 0),
+        [Effect::StartGame { game: 0 }]
+    );
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(console)
+}
+
+/// The power key held over what shows.
+fn hold_power(console: &mut Console) -> Vec<Effect> {
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false })
+}
+
+#[test]
+fn an_app_used_by_touch_opens_and_plays_without_a_controller() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    assert_eq!(console.wait(60_000), []);
+    assert_eq!(console.prompt(), None);
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.prompt(), None);
+
+    let mut console = with_a_touch_app(1)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 1);
+    assert!(console.prompt().is_some(), "a game asks for one");
+    Ok(())
+}
+
+#[test]
+fn the_loss_of_the_controller_leaves_an_app_used_by_touch_alone() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.takes_part(1);
+    console.wait(GRACE_MS);
+    let effects = console.disconnect(1);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.prompt(), None);
+    assert_eq!(
+        console
+            .notice_kinds()
+            .last()
+            .map(|(kind, _)| (*kind).clone()),
+        Some(NoticeKind::ControllerDisconnected)
+    );
+    assert_eq!(console.shell.lost_players().count(), 0);
+
+    // Without a touch screen, the loss asks as over a game.
+    console.takes_part(1);
+    console.takes_part(2);
+    console.input(Input::TouchScreen(false));
+    console.wait(GRACE_MS);
+    assert!(console.disconnect(1).contains(&Effect::PauseGame));
+    assert_eq!(console.shell.lost_players().count(), 1);
+    Ok(())
+}
+
+#[test]
+fn an_app_used_by_touch_goes_on_as_the_console_wakes() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.input(Input::GoingToSleep);
+    assert!(console.input(Input::Woke).contains(&Effect::ResumeGame));
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_leads_home_from_an_app_used_by_touch() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    hold_power(&mut console);
+    let rows = console.shell.power_rows();
+    assert_eq!(rows.last(), Some(&PowerRow::Home));
+    assert_eq!(console.prompt(), None);
+    let effects = console.tap(List::PowerRows, rows.len() - 1);
+    assert!(effects.contains(&Effect::ShowHome), "{effects:?}");
+    console.input(Input::Foreground(None));
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.power_menu(), None);
+
+    console.tap(List::HomeButtons, 3);
+    assert!(!console.shell.power_rows().contains(&PowerRow::Home));
+    Ok(())
+}
+
+#[test]
+fn a_tap_on_back_in_the_power_menu_returns_to_the_app() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    hold_power(&mut console);
+    console.tap_back();
+    assert_eq!(console.shell.power_menu(), None);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn no_finger_uses_the_system_layers_over_another_app() -> TestResult {
+    let mut console = in_an_app()?;
+    console.input(Input::TouchScreen(true));
+    hold_power(&mut console);
+    let rows = console.shell.power_rows();
+    assert!(!rows.contains(&PowerRow::Home));
+    let focus = console.shell.power_menu();
+    assert!(focus.is_some());
+    assert_eq!(console.tap(List::PowerRows, rows.len() - 1), []);
+    assert_eq!(console.tap_back(), []);
+    assert_eq!(console.shell.power_menu(), focus);
+    Ok(())
+}
+
+#[test]
+fn a_tap_closes_the_no_controller_state_and_quick_access_over_an_app() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.press(Action::Quick);
+    console.disconnect(1);
+    assert!(console.prompt().is_some(), "no finger uses quick access");
+    console.tap_no_controller();
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_keeps_a_focus_as_the_app_it_leaves_ends() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    hold_power(&mut console);
+    console.connect(1, None);
+    let rows = console.shell.power_rows();
+    for _ in 1..rows.len() {
+        console.press(Action::Down);
+    }
+    assert_eq!(console.shell.power_menu(), Some(PowerRow::Home));
+    console.exit(Exit::Normal, UNIT);
+    let rows = console.shell.power_rows();
+    assert!(!rows.contains(&PowerRow::Home));
+    assert_eq!(console.shell.power_menu(), rows.first().copied());
+    Ok(())
+}
+
+#[test]
+fn a_finger_keeps_the_power_menu_as_the_app_under_it_ends() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    hold_power(&mut console);
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.wait(1), []);
+    assert_eq!(console.prompt(), None);
+    assert!(!console.shell.power_rows().contains(&PowerRow::Home));
+    console.tap_back();
+    assert_eq!(console.shell.power_menu(), None);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn an_app_that_comes_under_the_power_menu_can_be_left_from_it() -> TestResult {
+    let mut console = with_a_touch_app(1)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 0);
+    hold_power(&mut console);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    let effects = console.input(Input::GameMapped(UNIT.into()));
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.prompt(), None);
+    let rows = console.shell.power_rows();
+    assert_eq!(rows.last(), Some(&PowerRow::Home));
+    console.tap(List::PowerRows, rows.len() - 1);
+    console.input(Input::Foreground(None));
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn a_finger_answers_a_critical_battery_over_an_app_used_by_touch() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.input(battery(2, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    let effects = console.tap_back();
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn a_finger_chooses_who_uses_an_app_used_by_touch() -> TestResult {
+    let mut console = with_a_touch_app(2)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 0);
+    assert!(console.shell.who_plays().is_some());
+    console.tap(List::WhoPlays, 0);
+    assert_eq!(console.prompt(), None);
+    assert!(is_launching(0)(console.screen()));
+    Ok(())
+}
+
+#[test]
+fn a_finger_closes_a_game_for_an_app_used_by_touch() -> TestResult {
+    let mut console = with_a_touch_app(1)?;
+    console.connect(1, None);
+    console.suspend(1, UNIT);
+    console.wait(GRACE_MS);
+    console.disconnect(1);
+    console.tap_no_controller();
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 0);
+    assert_eq!(
+        console.tap(List::DialogButtons, 1),
+        [Effect::StopGame],
+        "{:?}",
+        console.screen()
+    );
+    assert_eq!(console.prompt(), None);
+    Ok(())
+}
+
+#[test]
+fn no_dialog_about_a_lost_controller_waits_for_an_app_used_by_touch() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.takes_part(1);
+    console.takes_part(2);
+    console.wait(GRACE_MS);
+    console.press(Action::Quick);
+    console.input(battery(2, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    let keep_playing = console
+        .shell
+        .critical_dialog()
+        .and_then(|dialog| {
+            dialog
+                .buttons()
+                .position(|button| button == CriticalButton::Dismiss)
+        })
+        .unwrap_or_default();
+    console.tap(List::CriticalButtons, keep_playing);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.shell.lost_players().count(), 0);
+    assert_eq!(
+        console
+            .notice_kinds()
+            .last()
+            .map(|(kind, _)| (*kind).clone()),
+        Some(NoticeKind::ControllerDisconnected)
+    );
+
+    console.press(Action::Quick);
+    console.takes_part(2);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.press(Action::Quick);
+    console.disconnect(2);
+    console.press(Action::Back);
+    console.wait(GRACE_MS);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.shell.lost_players().count(), 0);
+    Ok(())
+}
+
+#[test]
+fn no_finger_answers_for_a_lost_controller_under_quick_access() -> TestResult {
+    let mut console = in_a_touch_app()?;
+    console.takes_part(1);
+    console.takes_part(2);
+    console.wait(GRACE_MS);
+    console.press(Action::Quick);
+    console.disconnect(2);
+    assert_eq!(console.shell.lost_players().count(), 1);
+    console.tap_back();
+    console.tap_no_controller();
+    assert_eq!(console.shell.lost_players().count(), 1);
     Ok(())
 }

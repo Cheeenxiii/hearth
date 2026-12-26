@@ -86,10 +86,10 @@ fn a_file_that_is_no_recipe_is_refused() -> TestResult {
         Err(RecipeFileError::Content(_))
     ));
 
-    let path = drive.file(|archive| add(archive, "recipe.toml", b"format = 2"))?;
+    let path = drive.file(|archive| add(archive, "recipe.toml", b"format = 1000"))?;
     assert!(matches!(
         read_recipe(&path),
-        Err(RecipeFileError::Recipe(RecipeError::NewerFormat(2)))
+        Err(RecipeFileError::Recipe(RecipeError::NewerFormat(1000)))
     ));
     Ok(())
 }

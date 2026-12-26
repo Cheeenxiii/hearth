@@ -155,7 +155,7 @@ impl Place {
     /// Puts on the drive a recipe with `parts`, the text `more` and its own `files`.
     fn write(&self, parts: &[Part<'_>], more: &str, files: &[(&str, u32)]) -> TestResult {
         let mut recipe = format!(
-            "format = 1\nid = \"example-quest\"\nrevision = 1\ntitle = \"Example Quest\"\n\
+            "format = 2\nid = \"example-quest\"\nrevision = 1\ntitle = \"Example Quest\"\n\
              version = \"1.0\"\nlicence = \"MIT\"\nsources = \"https://example.org/quest\"\n\
              build = \"official\"\nexec = [\"{{program}}/bin/quest\"]\n{more}\n"
         );
@@ -365,6 +365,7 @@ optional = true
     assert_eq!(game.id, GameId::of_recipe("example-quest"));
     assert_eq!(game.system, SystemId::Native);
     assert_eq!(game.program, Some(Kind::App));
+    assert!(!game.touch);
     assert_eq!(game.title, "Example Quest");
     let content = content_of(&game)?;
     assert_eq!(recipe_of(&game)?, content.join("recipe.toml"));
@@ -825,6 +826,30 @@ fn a_program_on_a_drive_is_updated_there() -> TestResult {
 }
 
 #[test]
+fn an_app_is_used_by_touch_as_its_recipe_says() -> TestResult {
+    let place = Place::new()?;
+    let mut last = None;
+    for touch in [true, false, true] {
+        place.write(
+            &[quest()?],
+            &format!("type = \"app\"\ntouch = {touch}"),
+            &[],
+        )?;
+        let game = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
+        assert_eq!(game.touch, touch);
+        last = Some(game.id);
+    }
+    let id = last.ok_or("no app")?;
+    let Place { dir, library } = place;
+    drop(library);
+    rusqlite::Connection::open(dir.path().join("library/library.sqlite"))?
+        .execute_batch("DELETE FROM touch_apps")?;
+    let repaired = open(dir.path(), Tar)?.game(&id)?.ok_or("no app")?;
+    assert!(repaired.touch);
+    Ok(())
+}
+
+#[test]
 fn an_app_image_is_unpacked_even_inside_an_archive() -> TestResult {
     let place = Place::new()?;
     let image = app_image(|root| put(root, "usr/bin/quest", 0o755))?;
@@ -928,13 +953,15 @@ fn a_stop_at_the_end_leaves_the_other_version() -> TestResult {
 #[test]
 fn a_program_without_a_record_is_recorded_again() -> TestResult {
     let place = Place::new()?;
-    place.write(&[quest()?], "type = \"app\"", &[])?;
+    place.write(&[quest()?], "type = \"app\"\ntouch = true", &[])?;
     let game = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
+    assert!(game.touch);
     let Place { dir, library } = place;
     drop(library);
     fs::remove_file(dir.path().join("library/library.sqlite"))?;
     let again = open(dir.path(), Tar)?.game(&game.id)?.ok_or("no program")?;
     assert_eq!(again.program, Some(Kind::App));
+    assert!(again.touch);
     assert_eq!(again.title, game.title);
     assert_eq!(again.size, game.size);
     Ok(())

@@ -148,6 +148,15 @@ impl SystemKey {
             _ => None,
         }
     }
+
+    /// Whether a machine has it as a button on its side, in reach once the
+    /// keyboard is folded back.
+    pub fn is_on_the_side(self) -> bool {
+        matches!(
+            self,
+            SystemKey::VolumeUp | SystemKey::VolumeDown | SystemKey::Mute | SystemKey::Power
+        )
+    }
 }
 
 /// An input event for the shell.

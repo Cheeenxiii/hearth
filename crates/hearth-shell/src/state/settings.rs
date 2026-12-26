@@ -40,6 +40,9 @@ pub(super) struct Conditions {
     pub(super) airplane_mode: bool,
     /// How many controllers are connected otherwise than as a paired device.
     pub(super) controllers: usize,
+    /// Whether the machine has a built-in keyboard and tells when it is
+    /// folded back.
+    pub(super) foldable_keyboard: bool,
     /// Whether there are players to put in order.
     pub(super) players: bool,
     /// How many controllers and keyboards are listed as paired.
@@ -117,6 +120,7 @@ impl Section {
                 SettingsRow::SleepAfter => conditions.can_sleep && conditions.panel,
                 SettingsRow::SleepAfterOnTv => conditions.can_sleep,
                 SettingsRow::Surround => !conditions.screen_filled,
+                SettingsRow::FoldedKeyboard => conditions.foldable_keyboard,
                 SettingsRow::PlayerOrder => conditions.players,
                 SettingsRow::PairHeadphones | SettingsRow::PairController => conditions.bluetooth,
                 SettingsRow::AirplaneMode => conditions.radio,
@@ -174,6 +178,8 @@ pub enum SettingsRow {
     ConfirmButton,
     ButtonsInGames,
     Vibration,
+    /// Shows with a built-in keyboard that tells when it is folded back.
+    FoldedKeyboard,
     /// Shows with two controllers.
     PlayerOrder,
     /// Shows with a Bluetooth adapter.
@@ -271,7 +277,7 @@ pub enum Page {
 impl SettingsRow {
     /// But for the networks, the controllers, the devices, the headphones, the drives and the
     /// disks.
-    const ALL: [Self; 38] = [
+    const ALL: [Self; 39] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -287,6 +293,7 @@ impl SettingsRow {
         Self::ConfirmButton,
         Self::ButtonsInGames,
         Self::Vibration,
+        Self::FoldedKeyboard,
         Self::PlayerOrder,
         Self::PairController,
         Self::AirplaneMode,
@@ -330,6 +337,7 @@ impl SettingsRow {
             | Self::ConfirmButton
             | Self::ButtonsInGames
             | Self::Vibration
+            | Self::FoldedKeyboard
             | Self::PlayerOrder
             | Self::PairController
             | Self::Device(_) => Section::Controllers,
@@ -378,6 +386,7 @@ impl SettingsRow {
             Self::FillScreen
             | Self::InterfaceSounds
             | Self::Vibration
+            | Self::FoldedKeyboard
             | Self::AirplaneMode
             | Self::Bluetooth
             | Self::WiredConnection
@@ -443,6 +452,9 @@ impl Preferences {
             ),
             SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
+            SettingsRow::FoldedKeyboard => {
+                self.turn_off_folded_keyboard = !self.turn_off_folded_keyboard;
+            }
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::LookForUpdates => self.look_for_updates = !self.look_for_updates,
             SettingsRow::Screen
@@ -777,6 +789,7 @@ mod tests {
         bluetooth: true,
         airplane_mode: true,
         controllers: 0,
+        foldable_keyboard: true,
         players: true,
         devices: 0,
         headphones: 0,
@@ -800,6 +813,7 @@ mod tests {
         bluetooth: false,
         airplane_mode: false,
         controllers: 0,
+        foldable_keyboard: false,
         players: false,
         devices: 0,
         headphones: 0,
@@ -853,6 +867,9 @@ mod tests {
         }
         preferences.change(SettingsRow::Vibration, true);
         assert!(!preferences.vibration);
+        preferences.change(SettingsRow::FoldedKeyboard, true);
+        assert!(!preferences.turn_off_folded_keyboard);
+        preferences.change(SettingsRow::FoldedKeyboard, false);
         preferences.change(SettingsRow::Vibration, true);
         assert_eq!(preferences, Preferences::default());
     }

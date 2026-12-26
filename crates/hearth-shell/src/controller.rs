@@ -59,9 +59,9 @@ use crate::state::{
     DisplayName, Edited, Effect, Element, GameButtons, GameOption, GamePage, HomeView, Identity,
     ImportStep, Input, KeyboardEvent, Level, Light, LightChange, List, MenuEntry, MenuOver,
     Milestone, Mode, NetworkRow, Notice, NoticeKind, NoticeTone, OnlineSearch, Origin, Outcome,
-    Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section,
-    SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton, TestEvent,
-    TextSubject, Touch, UpdateStep, Warning,
+    Place, PowerRequest, PowerRow, ProfileRow, ProfilesPlace, Progress, Prompt, ResetButton,
+    Screen, Section, SettingsRow, Shell, Side, SoundOutput, Step, Stop, Subject, SystemButton,
+    TestEvent, TextSubject, Touch, UpdateStep, Warning,
 };
 use crate::storage;
 use crate::storage_view::StorageView;
@@ -425,6 +425,10 @@ impl ShellController {
                 Self::layers_over_game_changed,
             ),
             (
+                before.system_layers_take_touch != after.system_layers_take_touch,
+                Self::system_layers_take_touch_changed,
+            ),
+            (
                 before.no_controller_open != after.no_controller_open,
                 Self::no_controller_open_changed,
             ),
@@ -631,6 +635,14 @@ impl ShellController {
                 Self::keyboard_layout_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
+            (
+                before.turn_off_folded_keyboard != after.turn_off_folded_keyboard,
+                Self::turn_off_folded_keyboard_changed,
+            ),
+            (
+                before.built_in_keyboards_off != after.built_in_keyboards_off,
+                Self::built_in_keyboards_off_changed,
+            ),
             (
                 before.reduced_motion != after.reduced_motion,
                 Self::reduced_motion_changed,
@@ -1222,9 +1234,15 @@ impl ShellController {
         self.handle_now(Input::Controller(ControllerEvent::Done));
     }
 
-    pub(crate) fn keyboard_connected(self: Pin<&mut Self>, id: u32, syspath: &QString) {
+    pub(crate) fn keyboard_connected(
+        self: Pin<&mut Self>,
+        id: u32,
+        syspath: &QString,
+        built_in: bool,
+    ) {
         let (connection, address) = match Link::of(Path::new(&syspath.to_string())) {
             Link::Bluetooth { address } => (Connection::Bluetooth, address),
+            Link::Other if built_in => (Connection::BuiltIn, None),
             Link::Other => (Connection::Unknown, None),
         };
         self.handle_now(Input::Keyboard(KeyboardEvent::Connected {
@@ -1240,6 +1258,10 @@ impl ShellController {
 
     pub(crate) fn primary_touch(self: Pin<&mut Self>, present: bool) {
         self.handle_now(Input::TouchScreen(present));
+    }
+
+    pub(crate) fn posture_changed(self: Pin<&mut Self>, known: bool, folded: bool) {
+        self.handle_now(Input::Folded(known.then_some(folded)));
     }
 
     pub(crate) fn display_connected(self: Pin<&mut Self>, display: &DisplayInfo) {
@@ -1616,6 +1638,10 @@ impl ShellController {
 
     pub(crate) fn layers_over_game(&self) -> bool {
         self.view.layers_over_game
+    }
+
+    pub(crate) fn system_layers_take_touch(&self) -> bool {
+        self.view.system_layers_take_touch
     }
 
     pub(crate) fn volume(&self) -> i32 {
@@ -2152,6 +2178,14 @@ impl ShellController {
         self.view.vibration
     }
 
+    pub(crate) fn turn_off_folded_keyboard(&self) -> bool {
+        self.view.turn_off_folded_keyboard
+    }
+
+    pub(crate) fn built_in_keyboards_off(&self) -> bool {
+        self.view.built_in_keyboards_off
+    }
+
     pub(crate) fn reduced_motion(&self) -> bool {
         self.view.reduced_motion
     }
@@ -2295,6 +2329,7 @@ struct View {
     lost_dialog_over_power_menu: bool,
     lost_players: Vec<u32>,
     layers_over_game: bool,
+    system_layers_take_touch: bool,
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
@@ -2355,6 +2390,8 @@ struct View {
     interface_sounds: bool,
     keyboard_layout: &'static str,
     vibration: bool,
+    turn_off_folded_keyboard: bool,
+    built_in_keyboards_off: bool,
     reduced_motion: bool,
     look_for_updates: bool,
     /// What the open game, or the last one, sees for each button; none before
@@ -3086,7 +3123,7 @@ impl View {
             critical_in_front: shell.critical_dialog_in_front(),
             critical_request: critical
                 .and_then(|dialog| dialog.request)
-                .map_or(-1, |request| power_row(request).repr),
+                .map_or(-1, |request| power_row(PowerRow::Request(request)).repr),
             critical_seconds: shell
                 .critical_seconds()
                 .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
@@ -3095,6 +3132,7 @@ impl View {
             lost_dialog_over_power_menu: shell.lost_dialog_over_power_menu(),
             lost_players: shell.lost_players().collect(),
             layers_over_game: shell.layers_over_game(),
+            system_layers_take_touch: shell.system_layers_take_touch(),
             volume: percent,
             muted,
             battery: shell.battery(),
@@ -3170,6 +3208,8 @@ impl View {
             interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
+            turn_off_folded_keyboard: preferences.turn_off_folded_keyboard,
+            built_in_keyboards_off: shell.built_in_keyboards_off(),
             reduced_motion: preferences.reduced_motion,
             look_for_updates: preferences.look_for_updates,
             settings_sections: shell
@@ -3398,11 +3438,12 @@ fn system(system: SystemId) -> ffi::System {
     }
 }
 
-fn power_row(row: PowerRequest) -> ffi::PowerRow {
+fn power_row(row: PowerRow) -> ffi::PowerRow {
     match row {
-        PowerRequest::Sleep => ffi::PowerRow::Sleep,
-        PowerRequest::Restart => ffi::PowerRow::Restart,
-        PowerRequest::PowerOff => ffi::PowerRow::PowerOff,
+        PowerRow::Request(PowerRequest::Sleep) => ffi::PowerRow::Sleep,
+        PowerRow::Request(PowerRequest::Restart) => ffi::PowerRow::Restart,
+        PowerRow::Request(PowerRequest::PowerOff) => ffi::PowerRow::PowerOff,
+        PowerRow::Home => ffi::PowerRow::HomeRow,
     }
 }
 
@@ -3512,6 +3553,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::FoldedKeyboard => ffi::SettingsRow::FoldedKeyboardRow,
         SettingsRow::Controller(_) => ffi::SettingsRow::ControllerRow,
         SettingsRow::PlayerOrder => ffi::SettingsRow::PlayerOrderRow,
         SettingsRow::PairHeadphones => ffi::SettingsRow::PairHeadphonesRow,
