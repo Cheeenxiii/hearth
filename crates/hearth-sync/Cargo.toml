@@ -1,0 +1,39 @@
+[package]
+name = "hearth-sync"
+description = "The program that alone faces the network of the home, and the link that joins it to the shell."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-channel = "2"
+async-io = "2"
+base64.workspace = true
+futures-lite = "2"
+hearth-peer = { path = "../hearth-peer" }
+hearth-save = { path = "../hearth-save" }
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "net"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+hearth-id = { path = "../hearth-id" }
+tempfile.workspace = true
+
+# Needs a systemd user manager: see the file's documentation.
+[[test]]
+name = "systemd"
+path = "tests/systemd.rs"
+harness = false
+test = false
+
+[lints]
+workspace = true

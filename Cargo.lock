@@ -1777,6 +1777,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-sync"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "base64",
+ "futures-lite",
+ "hearth-id",
+ "hearth-peer",
+ "hearth-save",
+ "libc",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "hearth-system"
 version = "0.0.0"
 dependencies = [
