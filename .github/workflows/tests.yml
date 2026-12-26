@@ -58,7 +58,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_FATAL_WARNINGS: 1
           LC_ALL: C.UTF-8
-        run: cargo run --locked --package hearth-shell --example gallery -- --out target/gallery --size 1920x1080 --size 1280x800 --size 640x480
+        # The tests have built it.
+        run: target/debug/examples/gallery --out target/gallery --size 1920x1080 --size 1280x800 --size 640x480
       - if: ${{ matrix.crates == 'all others' }}
         name: Listen to a virtual controller
         run: |
