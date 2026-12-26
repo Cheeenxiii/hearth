@@ -35,7 +35,7 @@ jobs:
             save-cache: ${{ inputs.save-cache }}
             test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/workspace
         with:
           packages: fontconfig mtools
@@ -78,7 +78,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Sunshine comes from another registry than the rest, which must not hold up a change that
       # it does not test. The scheduled runs of main always play with it.
       - id: remote-play
@@ -117,7 +117,7 @@ jobs:
       - name: Restore the built cores
         if: ${{ !cancelled() }}
         id: cores
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/cores-build/built
           key: cores-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
@@ -129,7 +129,7 @@ jobs:
       # Saved on main only, where every branch finds it.
       - name: Save the built cores
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/cores-build/built
           key: ${{ steps.cores.outputs.cache-primary-key }}
@@ -139,7 +139,7 @@ jobs:
       - name: Restore the built libraries
         if: ${{ !cancelled() && steps.remote-play.outputs.related == 'true' }}
         id: kept-libraries
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/libraries-build/built
           key: libraries-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('libraries/*/recipe.toml', 'libraries/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
@@ -150,7 +150,7 @@ jobs:
         run: cargo xtask libraries build --toolchain ${{ inputs.runner }} --build-dir target/libraries-build --destdir target/libraries
       - name: Save the built libraries
         if: ${{ !cancelled() && steps.libraries.outcome == 'success' && github.ref == 'refs/heads/main' && steps.kept-libraries.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/libraries-build/built
           key: ${{ steps.kept-libraries.outputs.cache-primary-key }}
