@@ -80,11 +80,18 @@ impl Album {
         })
     }
 
+    /// The album in `dir`, for a program that adds no file: it is empty until one is there.
+    pub fn at(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_owned(),
+        }
+    }
+
     /// Every picture and clip, the newest first. A file with another name, unfinished or not
     /// Hearth's, is left out.
     pub fn entries(&self) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
-        for file in fs::read_dir(&self.dir)? {
+        for file in files(&self.dir)? {
             let file = file?;
             if let Some(Ok(entry)) = file.file_name().to_str().map(str::parse::<Entry>)
                 && file.file_type()?.is_file()
@@ -127,7 +134,7 @@ impl Album {
     pub fn size(&self) -> io::Result<u64> {
         let mut size = 0u64;
         for dir in [self.dir.clone(), self.dir.join(THUMBNAILS)] {
-            for file in fs::read_dir(dir)? {
+            for file in files(&dir)? {
                 match file?.metadata() {
                     Ok(metadata) if metadata.is_file() => {
                         size = size.saturating_add(metadata.len());
@@ -243,6 +250,16 @@ impl Album {
         file.persist(self.thumbnail(entry))?;
         Ok(())
     }
+}
+
+/// The files of a directory; none when it is not there.
+fn files(dir: &Path) -> io::Result<impl Iterator<Item = io::Result<fs::DirEntry>>> {
+    let files = match fs::read_dir(dir) {
+        Ok(files) => Some(files),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    Ok(files.into_iter().flatten())
 }
 
 fn unfinished(dir: &Path) -> io::Result<NamedTempFile> {
