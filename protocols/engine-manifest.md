@@ -437,6 +437,15 @@ What a recipe downloads is unpacked in such a unit too, without an engine: it
 sees the archive and an empty directory, and may create no socket but
 `AF_UNIX` ones. `bsdtar` or `unsquashfs` reads the archive.
 
+`curl` downloads each file in such a unit, without an engine either. It is the
+one unit with the network of the console: it may create `AF_INET`, `AF_INET6`
+and `AF_NETLINK` sockets, and sees the resolver file of the network service. Of
+the player's files, it sees the directory it writes in, and nothing else.
+`LimitFSIZE` stops it at the most bytes that the file may have. What came of the
+file stays when the download fails or is stopped, and the next one goes on with
+it, unless the server does not give the rest alone: the file is then asked for
+anew.
+
 An engine whose manifest has `prepare` has the programs of its systems prepare
 the player's files, when a recipe says so:
 

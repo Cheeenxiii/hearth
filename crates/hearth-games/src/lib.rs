@@ -9,6 +9,7 @@
 
 mod buttons;
 mod control;
+mod fetch;
 mod games;
 mod id;
 mod installation;
@@ -25,6 +26,7 @@ pub use buttons::{
     GameButton, Position, SeenButtons,
 };
 pub use control::{DiscDrive, SaveError, Speed};
+pub use fetch::Fetch;
 pub use games::{
     App, Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered,
     Result,

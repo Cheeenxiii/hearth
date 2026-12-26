@@ -10,7 +10,9 @@ use futures_util::future::{self, Either};
 
 use crate::games::{AbandonedUnit, Error, Games, Result, absolute_utf8};
 use crate::manifest::InstallerKind;
-use crate::unit::{InstallationPlan, Termination, UnitName, address_families, installer_path};
+use crate::unit::{
+    InstallationPlan, Network, Termination, UnitName, address_families, installer_path,
+};
 use crate::{Engine, Exit, SystemId};
 
 /// Exit status of an engine whose installer failed or waits for an answer, or whose program
@@ -135,7 +137,7 @@ impl Games {
         let (program, command) = engine
             .install_command(kind, &installer, staging_dir)
             .ok_or_else(|| Error::InstallsNothing(engine.id().to_owned()))?;
-        let exit = self
+        let termination = self
             .run_installation(
                 InstallationPlan {
                     unit: &UnitName::generate_installation(),
@@ -145,14 +147,15 @@ impl Games {
                     files: &files,
                     content_dir: None,
                     staging_dir,
-                    address_families: address_families(SystemId::Pc),
+                    network: Network::Apart(address_families(SystemId::Pc)),
+                    file_limit: None,
                     paths: self.paths(),
                 },
                 |text| tell(text, &mut progress),
                 cancelled,
             )
             .await?;
-        match exit {
+        match Exit::from(termination) {
             Exit::Normal => Ok(()),
             Exit::Crashed(Termination::Status(REFUSED)) => Err(Error::InstallerRefused),
             exit => Err(Error::InstallationFailed(exit)),
@@ -178,7 +181,7 @@ impl Games {
         let (program, command) = engine
             .prepare_command(absolute_utf8(content)?, content_dir)
             .ok_or_else(|| Error::PreparesNothing(engine.id().to_owned()))?;
-        let exit = self
+        let termination = self
             .run_installation(
                 InstallationPlan {
                     unit: &UnitName::generate_installation(),
@@ -188,14 +191,15 @@ impl Games {
                     files: &[],
                     content_dir: Some(content_dir),
                     staging_dir: absolute_utf8(&setup)?,
-                    address_families: address_families(SystemId::Native),
+                    network: Network::Apart(address_families(SystemId::Native)),
+                    file_limit: None,
                     paths: self.paths(),
                 },
                 |text| tell(text, &mut progress),
                 cancelled,
             )
             .await?;
-        match exit {
+        match Exit::from(termination) {
             Exit::Normal => Ok(()),
             Exit::Crashed(Termination::Status(REFUSED)) => {
                 let mut output = Vec::new();
@@ -224,7 +228,7 @@ impl Games {
         let archive = absolute_utf8(archive)?;
         let directory = absolute_utf8(directory)?;
         let command = format.command(installer_path(archive), directory.to_owned());
-        let exit = self
+        let termination = self
             .run_installation(
                 InstallationPlan {
                     unit: &UnitName::generate_installation(),
@@ -234,43 +238,44 @@ impl Games {
                     files: &[archive],
                     content_dir: None,
                     staging_dir: directory,
-                    address_families: &["AF_UNIX"],
+                    network: Network::Apart(&["AF_UNIX"]),
+                    file_limit: None,
                     paths: self.paths(),
                 },
                 |_| {},
                 cancelled,
             )
             .await?;
-        match exit {
+        match Exit::from(termination) {
             Exit::Normal => Ok(()),
             exit => Err(Error::InstallationFailed(exit)),
         }
     }
 
     /// Runs an installation unit to its end, and calls `status` with each text it reports.
-    async fn run_installation(
+    pub(crate) async fn run_installation(
         &self,
         plan: InstallationPlan<'_>,
         mut status: impl FnMut(&str),
         cancelled: impl Future<Output = ()>,
-    ) -> Result<Exit> {
+    ) -> Result<Termination> {
         let unit = plan.unit;
         let properties = plan.properties();
         let mut abandoned = AbandonedUnit::new(self, unit);
         let run = async {
             let handle = self.start_unit(unit, &properties, None).await?;
             let mut texts = pin!(handle.status_texts().await?);
-            let mut ended = pin!(handle.ended());
+            let mut terminated = pin!(handle.terminated());
             loop {
-                match future::select(texts.next(), ended.as_mut()).await {
+                match future::select(texts.next(), terminated.as_mut()).await {
                     Either::Left((Some(text), _)) => status(&text),
                     Either::Left((None, _)) => return Err(Error::ManagerGone),
-                    Either::Right((exit, _)) => return exit,
+                    Either::Right((termination, _)) => return termination,
                 }
             }
         };
         let outcome = match future::select(pin!(run), pin!(cancelled)).await {
-            Either::Left((exit, _)) => exit,
+            Either::Left((termination, _)) => termination,
             Either::Right(_) => Err(Error::Cancelled),
         };
         if outcome.is_err() {

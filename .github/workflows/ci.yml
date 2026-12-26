@@ -155,6 +155,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the toolchain pinned in rust-toolchain.toml
         uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/packages
+        with:
+          # The archive tools are those of the image, which unpack downloads.
+          packages: libssl-dev dbus-user-session libarchive-tools squashfs-tools
       - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
       - name: Build the checks
         run: |
@@ -165,10 +169,6 @@ jobs:
           cargo build --package hearth-native --locked
           sudo install -D --mode=0755 --target-directory=/usr/bin target/debug/hearth-native
           sudo install -D --mode=0644 image/native/engine.toml /usr/share/hearth/engines/native.toml
-      - uses: ./.github/actions/packages
-        with:
-          # The archive tools are those of the image, which unpack downloads.
-          packages: dbus-user-session libarchive-tools squashfs-tools
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
@@ -189,7 +189,7 @@ jobs:
         if: failure()
         run: |
           systemctl --version
-          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*' --unit='hearth-install-*'
 
   dependencies:
     name: Dependency policy

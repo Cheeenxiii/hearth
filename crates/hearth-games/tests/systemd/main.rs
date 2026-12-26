@@ -13,6 +13,7 @@ mod compositor;
 mod engine;
 mod installer;
 mod runner;
+mod server;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
