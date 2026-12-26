@@ -2441,9 +2441,7 @@ impl Shell {
                 .filter(|_| self.sleep != Sleep::Asleep),
             self.update_deadline_ms(),
             self.pairing_deadline_ms(),
-            self.saves
-                .due_ms()
-                .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
+            self.saves.due_ms().filter(|_| self.tells_save_errors()),
             self.no_controller
                 .next_deadline_ms()
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -4264,8 +4262,11 @@ impl Shell {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
         self.scene_due_ms.take_if(|due| now_ms >= *due);
-        if self.sleep_flame.tick(now_ms) {
-            self.idle.sleep();
+        match self.sleep_flame.tick(now_ms) {
+            Some(FlamePhase::Embers) => self.idle.sleep(),
+            // What opened under the flame shows only now.
+            Some(FlamePhase::Out) if self.accept_from_ms.is_some() => self.swallow_accept(),
+            _ => {}
         }
         self.indicator
             .take_if(|indicator| now_ms >= indicator.until_ms);
@@ -4289,7 +4290,7 @@ impl Shell {
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
-        if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
+        if self.tells_save_errors() {
             self.tell_save_error();
         }
         if self.sleep != Sleep::Asleep
@@ -6523,6 +6524,12 @@ impl Shell {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) | None => self.change_profile(),
         }
+    }
+
+    /// Whether the open game plays: the time until the next notice of a failed
+    /// save starts anew as it resumes.
+    fn tells_save_errors(&self) -> bool {
+        self.screen.shows_the_game() && self.sleep != Sleep::Asleep && !self.resume_due
     }
 
     /// Tells the player that the open game could not save, unless they were

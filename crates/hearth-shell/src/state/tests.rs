@@ -1644,6 +1644,22 @@ fn a_save_that_fails_as_the_game_is_suspended_is_told_over_home_once() -> TestRe
 }
 
 #[test]
+fn failing_saves_are_not_told_as_the_flame_rises() -> TestResult {
+    let mut console = playing_by_the_flame()?;
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.input(Input::GoingToSleep);
+    console.wait(SAVE_ERROR_EVERY_MS - 1);
+    console.input(Input::Woke);
+    console.wait(FLAME_MS);
+    assert_eq!(console.notices(), []);
+    console.wait(SAVE_ERROR_EVERY_MS - 1);
+    assert_eq!(console.notices(), [], "the time starts anew");
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 1)]);
+    Ok(())
+}
+
+#[test]
 fn a_game_closed_without_its_save_written_says_so() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
@@ -2234,6 +2250,49 @@ fn nothing_acts_under_the_flame() -> TestResult {
     console.wait(FLAME_MS);
     console.press(Action::Right);
     assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_finger_that_lands_under_the_flame_does_nothing() -> TestResult {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    console.input(Input::GoingToSleep);
+    console.wait(FLAME_MS);
+    console.input(Input::Woke);
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.wait(FLAME_MS);
+    let element = Element {
+        list: List::RecentRow,
+        index: 1,
+    };
+    let tapped = Touch::Tapped {
+        finger: FINGER,
+        element,
+    };
+    assert_eq!(console.input(Input::Touch(tapped)), []);
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn a_dialog_opened_under_the_flame_takes_no_accept_as_it_appears() -> TestResult {
+    let mut console = handheld(20)?;
+    console.shell.preferences.reduced_motion = false;
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.input(Input::GoingToSleep);
+    console.wait(FLAME_MS);
+    console.input(Input::Woke);
+    assert!(console.shell.critical_dialog_in_front());
+    console.wait(FLAME_MS);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::Sleep)]
+    );
     Ok(())
 }
 

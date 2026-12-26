@@ -323,4 +323,4 @@ The wordmark moves up by half the text block's height so wordmark and text toget
 
 The screens here use the Wordmark, ProgressBar and StepDots components ([design-system.md](design-system.md#components)). Their sizes (`wordmarkSize`, `bootMessageWidth`, `meterHeight`, `stepDot`, `stepDotActive`) are in [Sizes](design-system.md#sizes); `idleDimLevel` is a `Tokens` value. This document adds no token.
 
-The 500 ms wake swallow, the 30 s dim lead and the 120 s trial limit are constants of the Rust state, like the other input timings.
+The 500 ms wake swallow, the 500 ms of the flame around a sleep, the 30 s dim lead and the 120 s trial limit are constants of the Rust state, like the other input timings.

@@ -64,9 +64,9 @@ Rectangle {
         };
     }
 
-    // The H alone, once the name that showed has left. The screen goes dark about 0.8 s after the console begins
-    // to stop, sooner on some machines: the flame is out before, and a cut
-    // shows only a lower flame.
+    // The H alone, once the name that showed has left. The screen goes dark
+    // about 0.8 s after the console begins to stop, sooner on some machines:
+    // the flame is out before, and a cut shows only a lower flame.
     function goesOut(time: real): var {
         const falls = smooth(part(time, 0.1, 0.45));
         // One last leap before it is out.

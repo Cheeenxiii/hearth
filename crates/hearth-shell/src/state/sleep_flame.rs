@@ -67,17 +67,14 @@ impl SleepFlame {
         *self = Self::default();
     }
 
-    /// Returns whether it has just calmed down: the displays turn off.
-    pub(super) fn tick(&mut self, now_ms: u64) -> bool {
-        if self.due_ms.take_if(|due| now_ms >= *due).is_none() {
-            return false;
-        }
-        let calmed = self.phase == FlamePhase::Calms;
-        self.phase = if calmed {
+    /// Returns the phase that it reaches once it has calmed down or risen.
+    pub(super) fn tick(&mut self, now_ms: u64) -> Option<FlamePhase> {
+        self.due_ms.take_if(|due| now_ms >= *due)?;
+        self.phase = if self.phase == FlamePhase::Calms {
             FlamePhase::Embers
         } else {
             FlamePhase::Out
         };
-        calmed
+        Some(self.phase)
     }
 }
