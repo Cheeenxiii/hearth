@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use crate::controller::{Controller, Press};
-use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
+use crate::drive::{Driver, INPUT_PLUMBER, SceneEnd, systemctl};
 use crate::recording::Recording;
 
 /// Made by systemd in the boot that carried out a factory reset.
@@ -90,9 +90,22 @@ enum Mode {
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
     /// starts it again from home and plays it.
     WindowsGame { recording: PathBuf },
+    /// Imports the games of the USB drive into the empty console, which refuses to start the second,
+    /// plays the first for as long as its picture takes to become larger, starts it again at that
+    /// size, and restarts the console. Then starts it once more, still at that size, has it draw
+    /// far more than the machine can, until its picture is smaller, and again, until the console
+    /// says that it does not keep up.
+    MachineFit,
     /// Imports the game of two discs of the USB drive into the empty console, starts it and
     /// changes to its second disc.
     TwoDiscs,
+    /// Imports the games of the USB drive into the empty console, then starts each, closes it,
+    /// and starts it again, with a picture of each start.
+    SeveralConsoles {
+        /// The names of the pictures of the games' first starts, in the order of home.
+        #[arg(required = true)]
+        names: Vec<String>,
+    },
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
         /// Downloads the update instead, without a USB drive.
@@ -267,6 +280,34 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
                 driver
             }
         }
+        Mode::MachineFit => {
+            if Driver::is_set_up() {
+                let mut driver = Driver::start(handheld)?;
+                driver.launch_at_second_size()?;
+                driver.play_too_heavy_a_scene(SceneEnd::Smaller)?;
+                driver.close_game()?;
+                driver.launch_at_first_size()?;
+                driver.play_too_heavy_a_scene(SceneEnd::Late)?;
+                driver.close_game()?;
+                driver.launch_at_first_size()?;
+                driver.play_too_heavy_a_scene(SceneEnd::SaidSlow)?;
+                driver.close_game()?;
+                driver.capture_details("too-slow")?;
+                driver.launch_at_first_size()?;
+                driver
+            } else {
+                let mut driver = Driver::start_with_drive(handheld)?;
+                driver.import_with_a_refused_game()?;
+                driver.refuse_second_game()?;
+                driver.launch_at_first_size()?;
+                driver.play_a_light_scene();
+                driver.close_game()?;
+                driver.launch_at_second_size()?;
+                driver.close_game()?;
+                driver.restart()?;
+                driver
+            }
+        }
         Mode::TwoDiscs => {
             let mut driver = Driver::start_with_drive(handheld)?;
             driver.import_games()?;
@@ -274,6 +315,21 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
             driver.capture_disc("first-disc")?;
             driver.change_to_second_disc()?;
             driver.capture_disc("second-disc")?;
+            driver
+        }
+        Mode::SeveralConsoles { names } => {
+            let mut driver = Driver::start_with_drive(handheld)?;
+            driver.import_games()?;
+            for (played, name) in names.iter().enumerate() {
+                if played > 0 {
+                    driver.close_game()?;
+                }
+                driver.launch_game_after(played)?;
+                driver.capture(name)?;
+                driver.close_game()?;
+                driver.launch_game_after(0)?;
+                driver.capture(&format!("{name}-again"))?;
+            }
             driver
         }
         Mode::Update { online, pictured } => {

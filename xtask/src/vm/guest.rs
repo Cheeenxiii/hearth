@@ -10,7 +10,7 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::release;
 use super::scenario::{
-    COMPOSITOR_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
+    COMPOSITOR_UNIT, CONSOLES, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
     FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT,
     MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
     VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
@@ -51,6 +51,29 @@ RequiresMountsFor=/run/hearthvm /var/lib/systemd/coredump
 Type=oneshot
 RemainAfterExit=yes
 ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
+";
+
+/// Guest unit that writes the state of the kernel to the journal each time the compositor
+/// reports a frame that did not reach its output: the interrupts and the time of each CPU, its
+/// timers and what it runs, and the blocked tasks. The interrupts are read again a second after
+/// the rest: next to the timers due, they tell whether a CPU still takes its timer interrupt.
+pub const LATE_FRAMES_SERVICE: &str = "hearth-vm-late-frames.service";
+
+const LATE_FRAMES_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Report the state of the kernel when a frame is late
+# systemd.wants= on the kernel command line also applies in the initrd.
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+ExecStart=/usr/bin/sh -c '\
+journalctl --follow --lines=0 --output=cat _COMM=hearth-composit | \
+while read -r line; do \
+case \"$$line\" in *\"has not reached its output\"*) \
+cat /proc/interrupts /proc/stat; \
+for key in q w l; do echo $$key > /proc/sysrq-trigger; done; \
+sleep 1; cat /proc/interrupts;; \
+esac; done'
 ";
 
 /// User unit of the scenarios that break the compositor from outside.
@@ -148,13 +171,19 @@ const DAMAGED_PACKAGE: &str = "import/damaged.hearth";
 const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
 const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
+const GAME_GEAR_ROM: &str = "several-consoles/Game Gear.gg";
+const MASTER_SYSTEM_ROM: &str = "several-consoles/Master System.sms";
+const HEAVY_GAME: &str = "machine-fit/heavy.cso";
+const REFUSED_GAME: &str = "machine-fit/refused.3ds";
 
 /// Folders of the payload that hold the games to import, and those of the import, two
-/// screens, two discs and Windows game scenarios.
+/// screens, two discs, several consoles, machine fit and Windows game scenarios.
 const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_IMPORT: &str = "import";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
+const PAYLOAD_SEVERAL_CONSOLES: &str = "several-consoles";
+const PAYLOAD_MACHINE_FIT: &str = "machine-fit";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
@@ -221,6 +250,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             VULKAN_DRIVER,
         ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
+        Scenario::SeveralConsoles => &[GAMEPAD_BINARY, GAME_GEAR_ROM, MASTER_SYSTEM_ROM],
+        Scenario::MachineFit => &[GAMEPAD_BINARY, HEAVY_GAME, REFUSED_GAME],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -241,6 +272,8 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
     match scenario {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
+        Scenario::SeveralConsoles => PAYLOAD_SEVERAL_CONSOLES,
+        Scenario::MachineFit => PAYLOAD_MACHINE_FIT,
         Scenario::WindowsGame => PAYLOAD_WINDOWS_INSTALLER,
         Scenario::Import => PAYLOAD_IMPORT,
         _ => PAYLOAD_GAMES,
@@ -382,6 +415,11 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
+        Scenario::SeveralConsoles => {
+            let names = CONSOLES.map(|console| console.first_picture);
+            format!("several-consoles {}", names.join(" "))
+        }
+        Scenario::MachineFit => "machine-fit".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         Scenario::OnlineUpdate => "update --online --pictured".to_owned(),
@@ -880,6 +918,10 @@ pub fn credentials(
             format!("systemd.extra-unit.{RESULTS_SERVICE}"),
             RESULTS_SERVICE_UNIT,
         ),
+        Credential::new(
+            format!("systemd.extra-unit.{LATE_FRAMES_SERVICE}"),
+            LATE_FRAMES_SERVICE_UNIT,
+        ),
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
@@ -1025,7 +1067,10 @@ pub fn credentials(
                 session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
             ),
         ]),
-        Scenario::Controller | Scenario::TwoDiscs => credentials.extend([
+        Scenario::Controller
+        | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles
+        | Scenario::MachineFit => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
@@ -1140,7 +1185,9 @@ pub fn release_credentials(certificate: &str) -> [Credential; 2] {
 /// Extra kernel command line arguments, handed to systemd-stub. `serial_port` takes the
 /// kernel's messages.
 pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output]) -> String {
-    let mut cmdline = format!("console={serial_port} systemd.wants={RESULTS_SERVICE}");
+    let mut cmdline = format!(
+        "console={serial_port} systemd.wants={RESULTS_SERVICE} systemd.wants={LATE_FRAMES_SERVICE}"
+    );
     match scenario {
         // The initrd reads only `rd.` options for its own units.
         Scenario::InitrdFailure => {
@@ -1183,7 +1230,11 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                 " systemd.wants={PAYLOAD_SERVICE} systemd.wants={VULKAN_SERVICE}"
             );
         }
-        Scenario::Controller | Scenario::Install | Scenario::TwoDiscs => {
+        Scenario::Controller
+        | Scenario::Install
+        | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles
+        | Scenario::MachineFit => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Wireless => {
@@ -1303,6 +1354,7 @@ mod tests {
         assert_eq!(
             kernel_cmdline("ttyS0", Scenario::Boot, &outputs),
             "console=ttyS0 systemd.wants=hearth-vm-results.service \
+             systemd.wants=hearth-vm-late-frames.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline("ttyS0", Scenario::Boot, &outputs[1..]).contains("video="));
@@ -1430,6 +1482,7 @@ mod tests {
                 "journal.forward_to_socket",
                 "systemd.extra-unit.run-hearthvm.mount",
                 "systemd.extra-unit.hearth-vm-results.service",
+                "systemd.extra-unit.hearth-vm-late-frames.service",
             ]
         );
         assert_eq!(
@@ -1437,7 +1490,7 @@ mod tests {
             Some("tmpfiles.extra")
         );
         assert_eq!(
-            names(Scenario::Games)[3..],
+            names(Scenario::Games)[4..],
             [
                 "systemd.extra-unit.run-payload.mount",
                 "systemd.extra-unit.hearth-vm-payload.service",
@@ -1472,6 +1525,10 @@ mod tests {
             (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
+            (Scenario::SeveralConsoles, GAME_GEAR_ROM),
+            (Scenario::SeveralConsoles, MASTER_SYSTEM_ROM),
+            (Scenario::MachineFit, HEAVY_GAME),
+            (Scenario::MachineFit, REFUSED_GAME),
             (Scenario::WindowsGame, WINDOWS_INSTALLER),
         ] {
             assert!(payload_files(scenario).contains(&game));

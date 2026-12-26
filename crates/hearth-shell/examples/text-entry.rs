@@ -110,6 +110,7 @@ fn main() -> anyhow::Result<()> {
     let (sounds, _sounds) = pipewire::channel::channel();
     let (brightness, _brightnesses) = async_channel::unbounded();
     let (language, _languages) = async_channel::unbounded();
+    let (charge_limit, _charge_limits) = async_channel::unbounded();
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (storage, _storage_commands) = async_channel::unbounded();
@@ -124,6 +125,7 @@ fn main() -> anyhow::Result<()> {
         sounds,
         brightness,
         language,
+        charge_limit,
         clock,
         importer,
         storage,

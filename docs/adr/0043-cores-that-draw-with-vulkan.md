@@ -1,6 +1,6 @@
 # 0043: Cores may draw with Vulkan, and the host copies their picture into its own texture
 
-Status: accepted (2026-12-23), amends [0040](0040-cores-that-draw-with-the-gpu.md)
+Status: accepted (2026-12-23), amends [0040](0040-cores-that-draw-with-the-gpu.md). Amended by [0081](0081-a-machine-with-two-gpus.md): on a machine with two GPUs, the host's is the one chosen for the game.
 
 ## Context
 [0040](0040-cores-that-draw-with-the-gpu.md) gives a core that draws with the GPU a context of OpenGL ES, and left Vulkan to the consoles that need it (More consoles). The sources of the cores, read on 2026-12-23, show that OpenGL ES costs something before that:

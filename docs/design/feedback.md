@@ -106,7 +106,7 @@ The kind is the `port.type` of the active route of the sink's card, but for a Bl
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/usr/lib/hearth/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` for everything in this section. It compares the percentage itself only where an update or an installation asks for a charge of its own ([lifecycle.md](lifecycle.md#update)). Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
+Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging or waiting to (`State` charging or pending-charge). A battery held at its [charge limit](content.md#system) with the charger connected is expected to wait, so to keep that icon (unverified: what each driver reports).
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -115,6 +115,7 @@ Status area: battery icon filled in five steps, the nearest quarter of the charg
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged, once per connection of the charger | Notice, success | "Battery charged" | 3 s | yes | dropped |
+| The [charge limit](content.md#system) could not be changed | Notice, danger | "The battery charge limit couldn't be changed" | 6 s | yes | — |
 
 Low and critical each show once per discharge; charging resets them. A shell that starts on a low battery only colours the icon, since it cannot tell a power on from its own restart; from the critical level, it warns. An unknown `State` keeps the one before it. Connecting the charger during a game withdraws a battery warning that still shows. All on the primary output.
 
@@ -293,7 +294,7 @@ Source: udisks2, as above, for the partitions of the type that Hearth gives them
 
 ## Storage
 
-Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) every 60 s, after each import and after each failed save. No service is involved.
+Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) when it starts, every 60 s, when Import opens, and after each read of a drive, each import and each removal of a game. No service is involved.
 
 | Threshold | Value |
 |---|---|
@@ -308,6 +309,6 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 | Save failed for lack of space | Notice, danger, `hard-drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
 | Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
-Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
+Almost full and full show each time free space crosses the threshold downward, the start of the shell included. They wait for the end of the first boot, of the installer, of a launch, of a copy from a drive and of the Import screen, which says itself what does not fit. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 
 A failed save leaves the game running: its save is still in memory, and the engine tries again at its next write and every 5 s while the game runs. The failure notice repeats after 5 minutes of play while saves keep failing, and never sooner; a suspended game tries no save, so the 5 minutes start anew when it resumes. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost.", without "because storage is full" for another cause; the [power menu](lifecycle.md#power-menu) says the same in place of its last sentence. The engine reports the failure through `SaveError` ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.

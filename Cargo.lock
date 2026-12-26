@@ -1386,7 +1386,9 @@ dependencies = [
  "hearth-games",
  "hearth-test-pipewire",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "inotify",
  "khronos-egl",
  "libc",
@@ -1813,6 +1815,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-psp"
+version = "0.0.0"
+
+[[package]]
 name = "hearth-test-radios"
 version = "0.0.0"
 dependencies = [
@@ -1827,6 +1833,10 @@ dependencies = [
 
 [[package]]
 name = "hearth-test-save"
+version = "0.0.0"
+
+[[package]]
+name = "hearth-test-sega-8-bit"
 version = "0.0.0"
 
 [[package]]
@@ -4129,7 +4139,9 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-networkmanager",
  "hearth-test-ps1",
+ "hearth-test-psp",
  "hearth-test-save",
+ "hearth-test-sega-8-bit",
  "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",

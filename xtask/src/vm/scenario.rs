@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
+use hearth_test_sega_8_bit::System;
 use serde::{Serialize, Serializer};
 
 use super::budget::Usage;
@@ -168,6 +169,41 @@ const TWO_DISCS_PICTURES: [&str; 4] = [
     SECOND_DISC_PICTURE,
 ];
 
+/// A console of the several consoles scenario, whose game is played, closed, then played again.
+/// Its game fills the picture with a colour, and with another once it finds its save.
+pub struct Console {
+    /// Names of the pictures of the game, of which the gamepad's drive is given the first.
+    pub first_picture: &'static str,
+    pub again_picture: &'static str,
+    pub colours: [[u8; 3]; 2],
+}
+
+/// The consoles, in the order of the titles of their games, which is that of home.
+pub const CONSOLES: [Console; 2] = [
+    Console {
+        first_picture: "game-gear",
+        again_picture: "game-gear-again",
+        colours: System::GameGear.colours(),
+    },
+    Console {
+        first_picture: "master-system",
+        again_picture: "master-system-again",
+        colours: System::MasterSystem.colours(),
+    },
+];
+const SEVERAL_CONSOLES_PICTURES: [&str; 5] = [
+    "import",
+    CONSOLES[0].first_picture,
+    CONSOLES[0].again_picture,
+    CONSOLES[1].first_picture,
+    CONSOLES[1].again_picture,
+];
+
+/// The pictures it asks for in the scenario of a game that fits the machine: the games to choose
+/// from, home once the console refused to start one, then the details of the game it does not keep
+/// up with.
+const MACHINE_FIT_PICTURES: [&str; 3] = ["import", "refused", "too-slow"];
+
 /// The pictures it asks for in the profiles scenario that show each another screen.
 const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
 
@@ -324,6 +360,15 @@ pub enum Scenario {
     /// quick access, the player changes to the second, and the same game carries on with it.
     /// The game has no sound and keeps no save.
     TwoDiscs,
+    /// As `import`, with a game for each of several consoles: the player plays each, closes it,
+    /// then plays it again, and it finds its save. The games have no sound.
+    SeveralConsoles,
+    /// As `import`, on a machine whose processor lacks what one of the games asks for: that game is
+    /// not chosen, and does not start once imported all the same. The other, a PSP game, starts at
+    /// its console's size. Played for some minutes, it is drawn larger at its next start, and still
+    /// is after the restart. The player then makes its scene far too heavy, three times: it is
+    /// drawn smaller, and its page says that it runs slower than it should.
+    MachineFit,
     /// With a gamepad, the player gives the profile of the console a name, then adds another
     /// one, whose name a finger types on the touch screen. The first plays the game of the
     /// library, then the second, then the first again, until the power key is held. Each profile
@@ -355,15 +400,29 @@ impl Scenario {
                 | Self::GamesDrive
                 | Self::WindowsGame
                 | Self::TwoDiscs
+                | Self::SeveralConsoles
+                | Self::MachineFit
                 | Self::Profiles
                 | Self::InputPlumberKilled
         )
     }
 
-    /// Times the game is started; every start but the last ends as the player closes the game.
+    /// Times the game is started, in the last boot of a scenario that restarts the console; every
+    /// start but the last ends as the player closes the game.
     pub fn game_starts(self) -> usize {
         match self {
             Self::Profiles => 3,
+            Self::SeveralConsoles => 2 * CONSOLES.len(),
+            Self::MachineFit => 4,
+            _ => 1,
+        }
+    }
+
+    /// Times the game is started before the scenario restarts the console; every one ends as the
+    /// player closes the game.
+    fn starts_before_restart(self) -> usize {
+        match self {
+            Self::MachineFit => 2,
             _ => 1,
         }
     }
@@ -376,14 +435,23 @@ impl Scenario {
     /// Whether the game it plays is given a recording, and keeps in its save and in its sound
     /// what it saw of it.
     pub fn plays_recording(self) -> bool {
-        self.plays() && self != Self::TwoDiscs
+        self.plays()
+            && !matches!(
+                self,
+                Self::TwoDiscs | Self::SeveralConsoles | Self::MachineFit
+            )
     }
 
     /// Whether the player imports the games of a USB drive.
     pub fn imports(self) -> bool {
         matches!(
             self,
-            Self::Import | Self::GamesDrive | Self::TwoDiscs | Self::WindowsGame
+            Self::Import
+                | Self::GamesDrive
+                | Self::TwoDiscs
+                | Self::SeveralConsoles
+                | Self::MachineFit
+                | Self::WindowsGame
         )
     }
 
@@ -395,6 +463,8 @@ impl Scenario {
             Self::GamesDrive => &GAMES_DRIVE_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
             Self::TwoDiscs => &TWO_DISCS_PICTURES,
+            Self::SeveralConsoles => &SEVERAL_CONSOLES_PICTURES,
+            Self::MachineFit => &MACHINE_FIT_PICTURES,
             Self::Profiles => &PROFILES_PICTURES,
             _ => &[],
         }
@@ -437,7 +507,10 @@ impl Scenario {
 
     /// Whether it plays a game, restarts the console and plays that game again.
     pub fn plays_after_restart(self) -> bool {
-        matches!(self, Self::Import | Self::GamesDrive | Self::WindowsGame)
+        matches!(
+            self,
+            Self::Import | Self::GamesDrive | Self::MachineFit | Self::WindowsGame
+        )
     }
 
     /// Whether the guest restarts by itself.
@@ -1057,11 +1130,13 @@ fn boot_and_unit(
 ///   drive is done and the game was resumed as often as the scenario goes home; the shell
 ///   starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
-///   Profiles passes the same way, with three starts of the game and an exit after each of the
-///   first two.
-/// - Import and Windows game pass once the gamepad's drive closed the game and restarted the
-///   guest, and the second boot passes as Play does. They fail in the first boot if a game
-///   unit fails, the game is launched twice, or the session fails as in Play.
+///   Profiles and several consoles pass the same way, with more starts of a game and an exit
+///   after each but the last.
+/// - Import, machine fit and Windows game pass once the gamepad's drive closed the game and
+///   restarted the guest, and the second boot passes as Play does. They fail in the first boot if
+///   a game unit fails, the game is launched more often than the scenario starts it, or the
+///   session fails as in Play. Machine fit starts the game twice in the first boot, and four
+///   times in the second, with an exit after each of the first three.
 /// - No session passes once the sentence shows, after the restarts that the session is
 ///   allowed.
 ///
@@ -1203,6 +1278,8 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::GamesDrive
         | Scenario::WindowsGame
         | Scenario::TwoDiscs
+        | Scenario::SeveralConsoles
+        | Scenario::MachineFit
         | Scenario::Profiles
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
@@ -1211,7 +1288,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             let play = &observations.play;
             if scenario.plays_after_restart() {
                 match observations.boot_ids.len() {
-                    0 | 1 => return closed_before_restart(machine, observations, &complete),
+                    0 | 1 => {
+                        let starts = scenario.starts_before_restart();
+                        return closed_before_restart(machine, observations, &complete, starts);
+                    }
                     2 => {}
                     boots => {
                         return Verdict::Failed(format!(
@@ -1531,13 +1611,17 @@ fn closed_before_restart(
     machine: Machine<'_>,
     observations: &Observations,
     complete: &[u32],
+    starts: usize,
 ) -> Verdict {
     let play = &observations.play;
     if play.game_unit_failed {
         return Verdict::Failed("a game unit failed".to_owned());
     }
-    if play.games_launched > 1 || play.engines.len() > 1 {
-        return Verdict::Failed("the game was launched more than once".to_owned());
+    if play.games_launched > starts || play.engines.len() > starts {
+        return Verdict::Failed(format!(
+            "the game was launched more than {}",
+            times(starts as u32)
+        ));
     }
     match session(machine, observations, complete, 1) {
         Verdict::Passed => Verdict::Pending,
@@ -2034,6 +2118,23 @@ mod tests {
         let mut booted = vec![frame_1(P1), frame_2(P1), started(), shell_started()];
         booted.extend(entries);
         booted
+    }
+
+    #[test]
+    fn the_gamepad_s_drive_asks_for_every_picture_of_the_consoles() {
+        let asked: Vec<String> = CONSOLES
+            .iter()
+            .flat_map(|console| {
+                let first = console.first_picture;
+                [first.to_owned(), format!("{first}-again")]
+            })
+            .collect();
+        let named: Vec<_> = CONSOLES
+            .iter()
+            .flat_map(|console| [console.first_picture, console.again_picture])
+            .collect();
+        assert_eq!(named, asked);
+        assert_eq!(SEVERAL_CONSOLES_PICTURES[1..], asked);
     }
 
     #[test]
@@ -3433,6 +3534,45 @@ mod tests {
             entries.extend([long_press(), engine(exiting)]);
             assert_eq!(observe(&entries).play.check_power_off(1), None);
         }
+    }
+
+    #[test]
+    fn a_game_fits_the_machine_after_two_starts_a_restart_and_four_more() {
+        let host = |pid, message| logged(GAME_UNIT, ENGINE_IDENTIFIER, pid, message);
+        let boot = |id| entry(&[("_BOOT_ID", id), ("MESSAGE", "Linux version")]);
+        let closed = |pid| {
+            [
+                launched(),
+                host(pid, ENGINE_STARTING),
+                host(pid, ENGINE_EXITING),
+            ]
+        };
+        let too_many = |entries: &[Entry], reason: &str| {
+            let mut entries = entries.to_vec();
+            entries.push(launched());
+            matches!(
+                verdict(Scenario::MachineFit, &entries),
+                Verdict::Failed(failure) if failure.contains(reason)
+            )
+        };
+        let mut entries = vec![boot("a")];
+        entries.extend(after_boot(
+            ["1200", "1300"].into_iter().flat_map(closed).collect(),
+        ));
+        assert_eq!(verdict(Scenario::MachineFit, &entries), Verdict::Pending);
+        assert!(too_many(&entries, "launched more than twice"));
+        entries.push(boot("b"));
+        entries.extend(after_boot(
+            ["1200", "1300", "1400"]
+                .into_iter()
+                .flat_map(closed)
+                .collect(),
+        ));
+        entries.push(gamepad_done());
+        assert_eq!(verdict(Scenario::MachineFit, &entries), Verdict::Pending);
+        entries.extend([launched(), host("1500", ENGINE_STARTING)]);
+        assert_eq!(verdict(Scenario::MachineFit, &entries), Verdict::Passed);
+        assert!(too_many(&entries, "launched more than 4 times"));
     }
 
     #[test]

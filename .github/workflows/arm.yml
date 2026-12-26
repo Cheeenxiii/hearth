@@ -1,17 +1,11 @@
-# The tests of CI on a 64-bit ARM machine. No merge waits for them yet: `Checks`
-# takes them in once they have proven stable. A draft does not run them, because
-# the runners are shared with the checks that a merge does wait for. For the same
-# reason it saves only packages, Qt and the built cores: all the caches of the
-# repository share 10 GB, and the tests take a quarter of an hour without
-# compiled dependencies.
+# The tests of CI on a 64-bit ARM machine, once a night. No merge waits for them:
+# they hardly ever fail where those on x86-64 pass, and pull requests share the
+# runners with the checks that a merge does wait for. For the same reason they save
+# only packages, Qt and the built cores: all the caches of the repository share
+# 10 GB, and the tests take a quarter of an hour without compiled dependencies.
 name: ARM
 
 on:
-  pull_request:
-    # Not at each push: the night's run on main covers what is pushed after, once merged.
-    types: [opened, reopened, ready_for_review]
-    paths-ignore: [docs/images/**, tools/navigation/**, LICENSES/**, "**.md", REUSE.toml]
-  # On main, where the caches that every branch finds are saved.
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
@@ -21,15 +15,36 @@ permissions:
 
 concurrency:
   group: arm-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tests:
     name: ARM
-    if: ${{ !github.event.pull_request.draft }}
     permissions:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/tests.yml
     with:
       runner: ubuntu-24.04-arm
+
+  report:
+    name: Report a failed night
+    # A job that runs out of time ends as cancelled, not as failed.
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.tests.result != 'success' }}
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The tests fail on ARM
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue, unless one is open
+        run: |
+          open=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' \
+            --jq 'any(.[]; .title == env.TITLE)')
+          if [ "$open" = false ]; then
+            gh issue create --title "$TITLE" --body "$RUN fails at $GITHUB_SHA. It holds no merge."
+          fi

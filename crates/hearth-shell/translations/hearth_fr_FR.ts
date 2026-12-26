@@ -1060,6 +1060,15 @@
         <source>You can unplug the USB drive.</source>
         <translation>Vous pouvez débrancher la clé.</translation>
     </message>
+    <message>
+        <source>Remove games to make room.</source>
+        <translation>Supprimez des jeux pour faire de la place.</translation>
+    </message>
+    <message>
+        <source>Not enough space: %1 needed, %2 free. Exclude some games, or remove others to make room.</source>
+        <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Excluez des jeux, ou supprimez-en d’autres pour faire de la place.</translation>
+    </message>
 </context>
 <context>
     <name>InstallDialog</name>
@@ -2100,6 +2109,23 @@
         <source>This drive can&apos;t be read. To use it again, forget it, then erase it.</source>
         <translation>Ce disque est illisible. Pour le réutiliser, oubliez-le, puis effacez-le.</translation>
     </message>
+    <message>
+        <source>Stops charging before the battery is full, so that it stays in good condition for longer.</source>
+        <translation>Arrête la charge avant que la batterie soit pleine, pour qu’elle reste en bon état plus longtemps.</translation>
+    </message>
+    <message>
+        <source>Stops charging at %1, so that the battery stays in good condition for longer.</source>
+        <extracomment>%1 is a charge in percent, such as &quot;80 %&quot;.</extracomment>
+        <translation>Arrête la charge à %1, pour que la batterie reste en bon état plus longtemps.</translation>
+    </message>
+    <message>
+        <source>Battery</source>
+        <translation>Batterie</translation>
+    </message>
+    <message>
+        <source>Charge limit</source>
+        <translation>Limite de charge</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -2967,6 +2993,14 @@
         <translation>Impossible de supprimer la sauvegarde</translation>
     </message>
     <message>
+        <source>Master System</source>
+        <translation>Master System</translation>
+    </message>
+    <message>
+        <source>Game Gear</source>
+        <translation>Game Gear</translation>
+    </message>
+    <message>
         <source>Unnamed drive</source>
         <extracomment>A disk that does not say its name.</extracomment>
         <translation>Disque sans nom</translation>
@@ -3016,6 +3050,23 @@
     <message>
         <source>Not enough space for these games</source>
         <translation>Pas assez d’espace pour ces jeux</translation>
+    </message>
+    <message>
+        <source>The battery charge limit couldn&apos;t be changed</source>
+        <translation>Impossible de changer la limite de charge de la batterie</translation>
+    </message>
+    <message>
+        <source>Manage storage</source>
+        <translation>Gérer le stockage</translation>
+    </message>
+    <message>
+        <source>Storage almost full: %1 left</source>
+        <extracomment>%1 is a size, such as &quot;1.4 GB&quot;.</extracomment>
+        <translation>Stockage presque plein&#xa0;: il reste %1</translation>
+    </message>
+    <message>
+        <source>Storage full: remove games in Settings to free space</source>
+        <translation>Stockage plein&#xa0;: supprimez des jeux dans Paramètres pour libérer de l’espace</translation>
     </message>
 </context>
 <context>

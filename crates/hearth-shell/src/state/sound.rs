@@ -49,6 +49,7 @@ struct ImportScene {
     step: Option<ImportStep>,
     drive: Option<usize>,
     game: Option<usize>,
+    storage: bool,
     /// The first line shown of the games not imported.
     line: Option<usize>,
 }
@@ -148,6 +149,7 @@ impl Shell {
                 step: self.import.step(),
                 drive: self.import.focused_drive(),
                 game: self.import.focused_game(),
+                storage: self.import.storage_focused(),
                 line: self.import.outcome().map(Outcome::first_line),
             },
             profiles: ProfilesScene {

@@ -35,8 +35,8 @@ use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
-    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
+    Action, Battery, Charge, ChargeLimit, Connection, ControllerEvent, Discs, Input, Level,
+    LevelKey, PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
 use hearth_shell::storage::{self, DriveReport};
 use hearth_shell::updates;
@@ -281,13 +281,17 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.input(Input::ChargeLimit(Some(ChargeLimit {
+        is_on: true,
+        percent: Some(80),
+    })));
     let sections = [
         ("Display", 9),
         ("Sound", 2),
         ("Controllers", 6),
         ("Storage", 1),
         ("Language and region", 5),
-        ("System", 3),
+        ("System", 4),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -1288,6 +1292,12 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     }
     console.import(Report::FreeSpace(vec![(Place::Console, STORAGE_RESERVE)]));
     check.home(&mut console, "ImportChoice", "import without room");
+    for _ in &found.contents.games {
+        console.press(Action::Up);
+    }
+    check.home(&mut console, "ImportChoice", "import, manage storage");
+    console.press(Action::Accept);
+    check.home(&mut console, "SettingsView", "import making room");
 
     // Every game, as the scan chose them, or one of them; then what became of them.
     let copy = |only: Option<&str>| -> Result<Console> {
@@ -1711,6 +1721,22 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.input(Input::ResetRefused);
     notice(&mut console, "notice of a refused factory reset");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::ChargeLimitUnchanged);
+    notice(
+        &mut console,
+        "notice of a charge limit that stays as it was",
+    );
+    for (free, scene) in [(1_400_000_000, "almost full"), (0, "full")] {
+        let mut console = Console::new(3, scale)?;
+        let free = vec![(Place::Console, free)];
+        console.input(Input::Import(Report::FreeSpace(free)));
+        notice(
+            &mut console,
+            &format!("notice of a storage that is {scene}"),
+        );
+    }
 
     let mut console = Console::new(3, scale)?;
     console.connect_display();

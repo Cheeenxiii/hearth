@@ -36,7 +36,7 @@ fi
 # The game titles.
 catalogs="$BUILDDIR/catalogs"
 image/fetch-catalogs.sh "$catalogs"
-for system in gba gb gbc nes snes md nds; do
+for system in gba gb gbc nes snes md sms gg nds; do
     install -D --mode=0644 "$catalogs/$system.dat" "$DESTDIR/usr/share/hearth/catalog/$system.dat"
 done
 install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro-database/LICENSE"
