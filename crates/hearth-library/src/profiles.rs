@@ -170,7 +170,7 @@ impl Library {
     fn delete_removed_profile(&self, id: &ProfileId) -> Result<()> {
         let removed = self.set_aside_profile_saves(id)?;
         self.delete_profile_rows(id)?;
-        if let Some(removed) = removed {
+        for removed in removed {
             removed.delete()?;
         }
         Ok(())

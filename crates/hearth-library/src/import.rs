@@ -758,7 +758,7 @@ pub(crate) fn install_cover(
     Ok(Some(cover.art))
 }
 
-fn is_storage_full(error: &io::Error) -> bool {
+pub(crate) fn is_storage_full(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded

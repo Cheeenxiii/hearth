@@ -282,7 +282,7 @@ mod tests {
             fs::write(&content, list)?;
             assert_eq!(numbers(&content)?, expected, "{list:?}");
         }
-        assert_eq!(numbers(&directory.path().join("game.chd"))?, []);
+        assert!(numbers(&directory.path().join("game.chd"))?.is_empty());
         Ok(())
     }
 }

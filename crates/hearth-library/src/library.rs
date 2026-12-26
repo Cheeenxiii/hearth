@@ -184,6 +184,8 @@ pub(crate) struct ProgramRecord {
 pub struct Library {
     root: PathBuf,
     saves: PathBuf,
+    /// The earlier saves, which others replaced.
+    pub(crate) history: PathBuf,
     catalog: PathBuf,
     /// The program that reads CHD files.
     pub(crate) disc_reader: PathBuf,
@@ -228,6 +230,7 @@ impl Library {
         let library = Self {
             root,
             saves,
+            history: data.join("history"),
             catalog: catalog.to_owned(),
             disc_reader: disc_reader.to_owned(),
             installers: None,
@@ -244,6 +247,8 @@ impl Library {
         library.empty_removed_saves()?;
         library.complete_profile_removals()?;
         library.recover_profiles()?;
+        library.resume_replacements()?;
+        library.delete_unowned_history()?;
         library.report_unknown_saves()?;
         Ok(library)
     }
