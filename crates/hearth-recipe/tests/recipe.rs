@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use hearth_games::Position;
 use hearth_recipe::{
     ArchiveFormat, Build, Content, Kind, Layer, LayerPath, Marks, Offered, Place, Recipe,
-    RecipeError, SettingValues,
+    RecipeError, SettingValues, read_toml,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -187,6 +187,24 @@ fn an_app_reads_the_drives_and_follows_the_buttons() -> TestResult {
     );
     assert_eq!(recipe.claim_to_be_hearths(), None);
     Ok(())
+}
+
+#[test]
+fn tables_too_deep_for_the_stack_are_refused() {
+    let key = ["a"; 79].join(".");
+    let nested = |depth: usize| {
+        let open = format!("{{ {key} = ").repeat(depth);
+        let (arrays, end) = ("[".repeat(78 - depth), "]".repeat(78 - depth));
+        let close = "}".repeat(depth);
+        format!("format = 1\n[{key}]\n{key} = {open}{arrays}1{end}{close}")
+    };
+    for (depth, is_read) in [(0, true), (2, true), (3, false), (78, false)] {
+        assert_eq!(read_toml(&nested(depth)).is_ok(), is_read, "{depth}");
+    }
+    // The parser goes on after a bracket that closes nothing, with the tables still open.
+    for open in [format!("{{ {key} = [ }}, "), format!("{{ [ }} ] {key} = ")] {
+        assert!(read_toml(&format!("a = {}", open.repeat(39))).is_err());
+    }
 }
 
 #[test]

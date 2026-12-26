@@ -60,6 +60,8 @@ A key that is not below is an error, so a key added later raises `format`.
 - An **id** is 1 to 64 of `a` to `z`, `0` to `9` and `-`. Those that start
   with `hearth-`, and the word "Hearth" in `builder` or `from`, are for
   Hearth's own apps ([ADR 0052](../docs/adr/0052-hearths-own-apps.md)).
+- Not more than two **inline tables** are in one another, whatever the format:
+  this is checked before the format is read.
 
 ## The program
 

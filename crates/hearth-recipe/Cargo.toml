@@ -12,6 +12,7 @@ hearth-games = { path = "../hearth-games" }
 serde.workspace = true
 thiserror.workspace = true
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+toml_parser = { version = "1", default-features = false }
 
 [lints]
 workspace = true
