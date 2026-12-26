@@ -12283,6 +12283,69 @@ fn the_last_controller_lost_leads_to_the_no_controller_layer_alone() -> TestResu
     Ok(())
 }
 
+impl Console {
+    /// The controller `id` of another device connects as player `number`.
+    fn joins(&mut self, id: u32, number: u32, connection: Connection) -> Vec<Effect> {
+        self.controller(ControllerEvent::Connected { id });
+        self.controller(ControllerEvent::Connection { id, connection });
+        self.controller(ControllerEvent::Player { id, number });
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+}
+
+#[test]
+fn a_guest_comes_and_goes_without_a_word() -> TestResult {
+    let mut console = playing_with(1)?;
+    for effects in [
+        console.joins(7, 2, Connection::Guest),
+        console.disconnect(7),
+    ] {
+        assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    }
+    assert!(!console.shell.game_held());
+    assert_eq!(console.notice_kinds(), []);
+
+    // Nor does one stand in for the player whose controller went.
+    console.disconnect(1);
+    assert_eq!(console.lost_players(), [1]);
+    console.joins(8, 1, Connection::Guest);
+    assert_eq!(console.lost_players(), [1]);
+    Ok(())
+}
+
+#[test]
+fn a_game_played_elsewhere_waits_for_the_controller_there() -> TestResult {
+    let mut console = playing_with(1)?;
+    console.joins(7, 2, Connection::Remote);
+    let effects = console.disconnect(7);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    let effects = console.joins(8, 2, Connection::Remote);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_game_played_elsewhere_needs_no_controller_here() -> TestResult {
+    let mut console = playing_with(1)?;
+    console.unplug_keyboard();
+    console.joins(7, 2, Connection::Remote);
+    let effects = console.disconnect(1);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(!effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(!console.shell.game_held());
+
+    // The one there goes too: nobody is left.
+    let effects = console.disconnect(7);
+    assert!(effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    let effects = console.joins(8, 1, Connection::Remote);
+    assert!(effects.contains(&Effect::UnmapNoController), "{effects:?}");
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
 #[test]
 fn a_critical_battery_comes_before_a_lost_controller() -> TestResult {
     let mut console = playing_with(2)?;

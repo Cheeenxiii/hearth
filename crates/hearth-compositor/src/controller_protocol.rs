@@ -72,6 +72,7 @@ impl Hearth {
                 }
             }
             Event::Input(event) => self.shell_input(event.input, event.source),
+            Event::RemoteHome { device } => self.remote_home(&device),
             Event::Raw {
                 stream,
                 event,
@@ -218,7 +219,11 @@ impl Hearth {
             return;
         }
         let (device, labels) = match self.controllers.info(id) {
-            Some(info) if self.shell.is_some() && self.games.is_empty() => {
+            Some(info)
+                if self.shell.is_some()
+                    && self.games.is_empty()
+                    && !info.connection.is_of_another_device() =>
+            {
                 (info.path.clone(), info.labels)
             }
             _ => {
@@ -342,6 +347,8 @@ fn protocol_connection(connection: ConnectionType) -> hearth_controller_v1::Conn
         ConnectionType::BuiltIn => hearth_controller_v1::ConnectionType::BuiltIn,
         ConnectionType::Usb => hearth_controller_v1::ConnectionType::Usb,
         ConnectionType::Bluetooth => hearth_controller_v1::ConnectionType::Bluetooth,
+        ConnectionType::Remote => hearth_controller_v1::ConnectionType::Remote,
+        ConnectionType::Guest => hearth_controller_v1::ConnectionType::Guest,
     }
 }
 

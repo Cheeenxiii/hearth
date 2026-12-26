@@ -391,6 +391,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario input-plumber-killed --label input-plumber-killed --payload out/payload --timeout 600
 
+      - name: The controllers of other devices play a game and use nothing else
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario other-devices --label other-devices --payload out/payload --timeout 600
+
       - name: Fifty trips from the game to home and back
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900

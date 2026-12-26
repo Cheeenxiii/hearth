@@ -538,6 +538,10 @@
         controller is the one whose button it is, and null for a keyboard's
         key, or for a release that comes from focus leaving the shell.
 
+        A controller of another device sends none of them, but for the guide
+        of a remote one while a game has focus: its release comes at once
+        after the press, however long it is held, and it is not active.
+
         The shell tells a press of guide from a hold by the times of its
         two events, so the compositor sends each when the button moves and
         makes up no release while the button is held, unless the action
@@ -628,9 +632,12 @@
       it does in running games. While no game is connected, numbers are
       closed up, order kept, and the built-in controllers are the last
       players unless the last set_player_order put one before another
-      controller. The compositor keeps InputPlumber's virtual gamepads in
-      player order, so that a game that numbers gamepads by order of
-      appearance agrees with these numbers (protocols/engine-input.md).
+      controller. A remote controller becomes player 1 when it connects, also
+      during a game, and the others are numbered anew without it when it
+      goes; guests are the last players while no game is connected. The
+      compositor keeps InputPlumber's virtual gamepads in player order, so
+      that a game that numbers gamepads by order of appearance agrees with
+      these numbers (protocols/engine-input.md).
     </description>
 
     <enum name="error">
@@ -659,11 +666,22 @@
       <entry name="built_in" value="1" summary="part of the console, as a handheld's controls"/>
       <entry name="usb" value="2"/>
       <entry name="bluetooth" value="3"/>
+      <entry name="remote" value="4"
+             summary="of a device on which the player of this console plays"/>
+      <entry name="guest" value="5"
+             summary="of the console of a player who joined the game"/>
     </enum>
 
     <event name="connection">
       <description summary="how the controller is connected">
         Sent once, before the first controllers_done.
+
+        remote and guest are controllers of other devices, which
+        hearth-remote-pad makes gamepads of (protocols/remote-pad.md). They
+        play the game that has focus and cannot use the shell. A remote one
+        is of the player of this console, who plays elsewhere: when it is
+        removed, the game waits for it as for any other. A guest leaves
+        without a word, as the others play on.
       </description>
       <arg name="connection" type="uint" enum="connection_type"/>
     </event>
@@ -673,7 +691,8 @@
         Sent once, before the first controllers_done. The sysfs path of the
         device the controller's kernel driver is bound to: the nearest
         ancestor of its first source device outside the input and hidraw
-        subsystems. Empty when unknown. A UPower device whose NativePath
+        subsystems. That of its input device for a controller of another
+        device, which hearth-remote-pad knows too. Empty when unknown. A UPower device whose NativePath
         lies directly under this path is the controller's battery.
       </description>
       <arg name="syspath" type="string"/>
@@ -723,7 +742,8 @@
         controllers are unchanged. The first event of the stream is
         confirm_button. The stream is granted only while no game
         is connected, because the controller's input also reaches its
-        virtual gamepad meanwhile; otherwise ended is sent at once. One
+        virtual gamepad meanwhile, and never for a controller of another
+        device; otherwise ended is sent at once. One
         stream exists at a time: a second one is the input_active error.
         The shell destroys the stream when it leaves the page or covers
         it, which it does on guide and quick.

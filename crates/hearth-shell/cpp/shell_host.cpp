@@ -70,6 +70,8 @@ static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::UnknownCon
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::BuiltIn) == ControllerProtocol::connection_type_built_in);
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Usb) == ControllerProtocol::connection_type_usb);
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Bluetooth) == ControllerProtocol::connection_type_bluetooth);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Remote) == ControllerProtocol::connection_type_remote);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Guest) == ControllerProtocol::connection_type_guest);
 static_assert(static_cast<std::uint32_t>(GameButton::South) == Protocol::game_button_south);
 static_assert(static_cast<std::uint32_t>(GameButton::East) == Protocol::game_button_east);
 static_assert(static_cast<std::uint32_t>(GameButton::North) == Protocol::game_button_north);

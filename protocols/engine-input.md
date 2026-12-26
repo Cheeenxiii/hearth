@@ -12,7 +12,8 @@ Windows gives every program a keyboard.
   each composite device presents one virtual gamepad as an evdev node, of the
   kind InputPlumber's configuration gives the controller: Xbox for most, a
   DualSense for Sony's, one of its own for a few others (whose codes are
-  unverified).
+  unverified). The controllers of other devices are among them
+  ([remote-pad.md](remote-pad.md)).
 - **Codes**: engines rely on the Linux gamepad specification
   (`Documentation/input/gamepad.rst` in the kernel tree): `BTN_SOUTH`,
   `BTN_EAST`, `BTN_NORTH`, `BTN_WEST`, `BTN_TL`, `BTN_TR`, `BTN_SELECT`,

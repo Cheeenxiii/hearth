@@ -1138,6 +1138,8 @@ impl ShellController {
             ffi::ControllerConnection::BuiltIn => Connection::BuiltIn,
             ffi::ControllerConnection::Usb => Connection::Usb,
             ffi::ControllerConnection::Bluetooth => Connection::Bluetooth,
+            ffi::ControllerConnection::Remote => Connection::Remote,
+            ffi::ControllerConnection::Guest => Connection::Guest,
             // A later protocol version may know more.
             _ => Connection::Unknown,
         };

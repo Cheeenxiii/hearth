@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::ensure;
 use tempfile::TempDir;
 
+use crate::client::WindowSpec;
 use crate::client::{
     Action, Axis, Button, ButtonLabels, Client, ConfirmPlace, ConnectionType, ControllerEvent,
     InputEvent, ShellEvent,
@@ -15,13 +16,23 @@ use crate::client::{
 use crate::debug_report::report;
 use crate::harness::Compositor;
 use crate::protocols::hearth_shell::hearth_controller_v1;
-use crate::scenario::{GAME_ENGINE, connect_game, show_home, start_shell};
+use crate::scenario::{
+    GAME_A, GAME_ENGINE, connect_game, foreground_game, return_home, show_home, show_overlay,
+    start_shell,
+};
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus, capabilities};
 
 /// `InterceptMode` while the shell has focus, and for the controller whose
 /// raw input is read.
 const SHELL_MODE: u32 = 3;
 const TESTED_MODE: u32 = 1;
+/// `InterceptMode` while a game has focus.
+const GAME_MODE: u32 = 1;
+
+/// The names of the devices that the image's configurations of InputPlumber
+/// make of the controllers of other devices.
+const REMOTE: &str = "Hearth remote controller";
+const GUEST: &str = "Hearth guest controller";
 
 /// What a stream carries that is granted and ends before its controller moves.
 const CUT_SHORT: [InputEvent; 2] = [
@@ -1290,4 +1301,144 @@ fn the_shell_is_told_of_the_keyboards_as_they_come_and_go() -> anyhow::Result<()
         ]
     );
     Ok(())
+}
+
+#[test]
+fn a_game_taken_along_sees_its_player_first_until_they_are_back() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let _game = connect_game(&mut shell, "game-a")?;
+    let remote = rig.plumber.add_named_device(REMOTE)?;
+    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
+    rig.plumber.wait_order(&[1, 0])?;
+    rig.plumber.remove_device(remote)?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    rig.plumber.wait_order(&[0])
+}
+
+/// Presses and releases every button that navigates, and the two that reach the
+/// shell in every state, on a controller of another device.
+fn press_everything(rig: &Rig, controller: u32) -> anyhow::Result<()> {
+    for event in ["ui_up", "ui_accept", "ui_back", "ui_quick", "ui_guide"] {
+        rig.plumber.emit_intercepted(controller, event, 1.0)?;
+        rig.plumber.emit_intercepted(controller, event, 0.0)?;
+    }
+    Ok(())
+}
+
+/// The actions the shell was told, with the controllers they came from.
+fn actions(shell: &Client) -> Vec<(ShellEvent, Option<u32>)> {
+    let events = shell.state.shell_events.iter();
+    events
+        .filter(|event| matches!(event, ShellEvent::Action { .. }))
+        .cloned()
+        .zip(shell.state.action_sources.iter().copied())
+        .collect()
+}
+
+#[test]
+fn controllers_of_other_devices_are_told_apart_and_have_their_places() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    assert_eq!(rig.plumber.add_named_device(GUEST)?, 1);
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    assert_eq!(rig.plumber.add_named_device(REMOTE)?, 2);
+    wait_players(&mut shell, &[(2, 1), (0, 2), (1, 3)])?;
+    for (id, connection) in [
+        (0, ConnectionType::Unknown),
+        (1, ConnectionType::Guest),
+        (2, ConnectionType::Remote),
+    ] {
+        let told = controller(id, ControllerEvent::Connection(connection));
+        assert!(shell.state.shell_events.contains(&told), "{told:?}");
+    }
+    rig.plug()?;
+    wait_players(&mut shell, &[(2, 1), (0, 2), (3, 3), (1, 4)])?;
+    rig.plumber.wait_order(&[2, 0, 3, 1])
+}
+
+#[test]
+fn controllers_of_other_devices_never_use_the_shell() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let guest = rig.plumber.add_named_device(GUEST)?;
+    let remote = rig.plumber.add_named_device(REMOTE)?;
+    for controller in [0, guest, remote] {
+        rig.plumber.wait_mode(controller, SHELL_MODE)?;
+    }
+    press_everything(&rig, guest)?;
+    press_everything(&rig, remote)?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+
+    // Nor what is over a game.
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.plumber.wait_mode(remote, GAME_MODE)?;
+    let _overlay = show_overlay(&mut shell)?;
+    for controller in [0, guest, remote] {
+        rig.plumber.wait_mode(controller, SHELL_MODE)?;
+    }
+    press_everything(&rig, guest)?;
+    press_everything(&rig, remote)?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+
+    let accept = |pressed| (action(Action::Accept, pressed), Some(0));
+    assert_eq!(
+        actions(&shell),
+        [accept(true), accept(false), accept(true), accept(false)]
+    );
+    Ok(())
+}
+
+#[test]
+fn home_of_a_remote_controller_only_leaves_the_game() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let guest = rig.plumber.add_named_device(GUEST)?;
+    let remote = rig.plumber.add_named_device(REMOTE)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    for controller in [guest, remote] {
+        rig.plumber.wait_mode(controller, GAME_MODE)?;
+        rig.plumber.emit_intercepted(controller, "ui_quick", 1.0)?;
+        rig.plumber.emit_intercepted(controller, "ui_quick", 0.0)?;
+    }
+    rig.plumber.emit_intercepted(guest, "ui_guide", 1.0)?;
+
+    // It is held, and the shell already has its release: no quick access.
+    rig.plumber.emit_intercepted(remote, "ui_guide", 1.0)?;
+    let home = [true, false].map(|pressed| (action(Action::Guide, pressed), Some(2)));
+    shell.wait_for("HOME of the remote controller", |state| {
+        state.action_sources.len() >= 2
+    })?;
+    assert_eq!(actions(&shell), home);
+    // Its game goes on if the shell stays where it is.
+    rig.plumber.wait_mode(remote, GAME_MODE)?;
+    rig.plumber.emit(remote, "ui_guide", 0.0)?;
+
+    return_home(&mut shell, "game-a")?;
+    rig.plumber.wait_mode(remote, SHELL_MODE)?;
+    rig.plumber.wait_mode(0, SHELL_MODE)?;
+    press_everything(&rig, remote)?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+    assert_eq!(actions(&shell)[..2], home);
+    assert_eq!(actions(&shell).len(), 4);
+    let active = |id| controller(id, ControllerEvent::Active);
+    assert!(shell.state.shell_events.contains(&active(0)));
+    assert!(!shell.state.shell_events.contains(&active(2)));
+    Ok(())
+}
+
+#[test]
+fn the_raw_input_of_a_remote_controller_is_refused() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.add_named_device(REMOTE)?;
+    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
+    shell.start_input(1)?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })
 }

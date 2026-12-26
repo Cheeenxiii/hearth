@@ -93,7 +93,7 @@ use installer::Installer;
 use levels::Indicator;
 use lost_controllers::LostControllers;
 use network::{Connections, Networks};
-use no_controller::NoController;
+use no_controller::{NoController, PlayerChange};
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
@@ -2088,6 +2088,12 @@ impl Shell {
         self.sleep != Sleep::Asleep && !self.no_controller.in_grace()
     }
 
+    /// Whether the player of the game in front plays it on another device: it
+    /// then needs no controller here.
+    fn played_elsewhere(&self) -> bool {
+        self.no_controller.is_away() && self.game_in_front()
+    }
+
     /// Whether a game is in front, under quick access or not.
     fn game_in_front(&self) -> bool {
         self.screen.shows_the_game() && self.shown_instance().is_some()
@@ -2622,6 +2628,7 @@ impl Shell {
     /// controller is missed. The layer does not light a screen that
     /// idle has dimmed: a controller that turns itself off is not a player. It
     /// waits for the critical battery dialog to close, which is more urgent.
+    /// Nobody is there to miss a controller while the game is played elsewhere.
     fn follow_controllers(&mut self) -> Vec<Effect> {
         if self.no_controller.is_driven() {
             self.touch.misses_controller = false;
@@ -2632,6 +2639,7 @@ impl Shell {
             self.no_controller.is_alone()
         };
         let listening = missed
+            && !self.played_elsewhere()
             && !self.recovering
             && self.sleep != Sleep::Asleep
             && !self.screen.is_boot_scene();
@@ -2652,21 +2660,25 @@ impl Shell {
 
     /// Announces the controllers that came and went, but for those that come
     /// back by themselves. One that goes during a game has a dialog instead,
-    /// unless another takes its place. A player turned on one that comes, which
-    /// lights the screen.
+    /// unless another takes its place, or the game is played elsewhere: it then
+    /// waits for the controllers there only. A player here turned on one that
+    /// comes, which lights the screen.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
         let in_game = self.game_in_front();
-        if in_game {
-            for &number in &changes.disconnected {
-                self.lost_controllers.went(number);
-                self.notices.remove(Subject::Controller(number));
-            }
+        let elsewhere = self.played_elsewhere();
+        let (lost, gone): (Vec<PlayerChange>, Vec<PlayerChange>) = changes
+            .disconnected
+            .into_iter()
+            .partition(|change| in_game && (change.away || !elsewhere));
+        for change in lost {
+            self.lost_controllers.went(change.player);
+            self.notices.remove(Subject::Controller(change.player));
         }
-        for &number in &changes.connected {
-            if self.lost_controllers.came(number) {
+        for change in &changes.connected {
+            if self.lost_controllers.came(change.player) {
                 self.uncover_game();
                 self.swallow_accept();
             }
@@ -2674,7 +2686,7 @@ impl Shell {
         if !self.misses_controllers() {
             return;
         }
-        if !changes.disconnected.is_empty()
+        if gone.iter().any(|change| !change.away)
             && self.no_controller.is_alone()
             && !self.idle.is_idle()
             && matches!(self.screen, Screen::Home { .. })
@@ -2682,16 +2694,14 @@ impl Shell {
         {
             self.touch.misses_controller = true;
         }
-        if !in_game {
-            for number in changes.disconnected {
-                self.controller_notice(NoticeKind::ControllerDisconnected, number);
-            }
+        for change in gone {
+            self.controller_notice(NoticeKind::ControllerDisconnected, change.player);
         }
-        if !changes.connected.is_empty() {
+        if changes.connected.iter().any(|change| !change.away) {
             self.idle.activity(self.now_ms);
         }
-        for number in changes.connected {
-            self.controller_notice(NoticeKind::ControllerConnected, number);
+        for change in changes.connected {
+            self.controller_notice(NoticeKind::ControllerConnected, change.player);
         }
     }
 
@@ -5579,11 +5589,11 @@ impl Shell {
 
     /// The paused game that a sleep, a restart of the shell, the end of a
     /// controller or a critical battery left in front resumes once the
-    /// console is awake, something drives it and no dialog holds it, unless
-    /// what happened meanwhile took it away.
+    /// console is awake, something drives it or it is played elsewhere, and no
+    /// dialog holds it, unless what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
-            || !self.no_controller.is_driven()
+            || !self.no_controller.is_driven() && !self.played_elsewhere()
             || self.dialog_holds_game()
             || !std::mem::take(&mut self.resume_due)
         {

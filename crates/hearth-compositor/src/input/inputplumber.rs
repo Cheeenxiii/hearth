@@ -51,7 +51,7 @@ use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
 
 use crate::input::actions::{Decoder, GUIDE_EVENT};
 use crate::input::buttons::{self, GameButtons, Profile};
-use crate::input::controllers::ControllerInfo;
+use crate::input::controllers::{ConnectionType, ControllerInfo};
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
 use crate::input::{
@@ -76,6 +76,12 @@ const GAMEPAD_ORDER: &str = "GamepadOrder";
 const NAME: &str = "Name";
 const PROFILE_NAME: &str = "ProfileName";
 const CAPABILITY_REPORT: &str = "InputCapabilityReport";
+
+/// The names that the image's configurations of InputPlumber give the composite
+/// devices of the gamepads that `hearth-remote-pad` makes, and only those
+/// (`protocols/remote-pad.md`).
+const REMOTE_CONTROLLER: &str = "Hearth remote controller";
+const GUEST_CONTROLLER: &str = "Hearth guest controller";
 
 /// The properties of one interface of an object, by name.
 type Properties = HashMap<String, OwnedValue>;
@@ -167,6 +173,9 @@ pub enum Event {
     },
     /// An input of a controller or of a system key.
     Input(ControllerEvent),
+    /// HOME was pressed on this composite device, which is a controller of
+    /// another device. It is the only input of theirs that leaves the bridge.
+    RemoteHome { device: String },
     /// A change in the raw input of the controller under test.
     Raw {
         stream: u64,
@@ -410,6 +419,19 @@ struct Device {
     /// while the manager keeps it in its own list, so the device stays a
     /// controller until it goes.
     controller: bool,
+}
+
+impl Device {
+    /// How the controller is connected. InputPlumber names a device from its
+    /// first announcement, so none of another device passes for one of here
+    /// even for a moment.
+    fn connection(&self) -> ConnectionType {
+        match self.name.as_deref() {
+            Some(REMOTE_CONTROLLER) => ConnectionType::Remote,
+            Some(GUEST_CONTROLLER) => ConnectionType::Guest,
+            _ => self.facts.connection,
+        }
+    }
 }
 
 /// A change of a device that failed.
@@ -1998,23 +2020,34 @@ impl Bridge {
         if event == GUIDE_EVENT && target_mode == MODE_PASS {
             self.reassert_at = Some(Instant::now() + REASSERT_DELAY);
         }
-        let owner = self
+        // An input of nobody known could be of another device.
+        let Some((path, device)) = self
             .devices
             .iter()
-            .find(|(_, device)| device.targets.contains(&target));
-        let source = owner.map(|(path, device)| InputSource {
+            .find(|(_, device)| device.targets.contains(&target))
+        else {
+            return;
+        };
+        let connection = device.connection();
+        if connection.is_of_another_device() {
+            if connection == ConnectionType::Remote && event == GUIDE_EVENT && value != 0.0 {
+                self.send(Event::RemoteHome {
+                    device: path.to_string(),
+                });
+            }
+            return;
+        }
+        let labels = device.facts.labels;
+        let source = InputSource {
             device: path.to_string(),
-            labels: device.facts.labels,
-        });
-        let labels = source
-            .as_ref()
-            .map_or_else(ButtonLabels::default, |source| source.labels);
+            labels,
+        };
         let confirm = self.confirm.place(labels);
         if let Some(input) = self
             .decoder
             .decode(target.as_str(), &event, value, confirm, time_ms)
         {
-            self.send_input(input, source);
+            self.send_input(input, Some(source));
         }
     }
 
@@ -2252,7 +2285,7 @@ fn controller_info(path: &OwnedObjectPath, device: &Device) -> ControllerInfo {
             .clone()
             .or_else(|| device.name.clone())
             .unwrap_or_default(),
-        connection: device.facts.connection,
+        connection: device.connection(),
         labels: device.facts.labels,
         syspath: device.facts.syspath.clone(),
     }
@@ -2377,6 +2410,35 @@ fn bytes(value: &OwnedValue) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A configuration of InputPlumber in the image.
+    macro_rules! configuration {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../../image/mkosi.extra/usr/share/inputplumber/devices/",
+                $name
+            ))
+        };
+    }
+
+    #[test]
+    fn the_image_names_the_controllers_of_other_devices() {
+        for (configuration, name) in [
+            (configuration!("40-hearth-remote.yaml"), REMOTE_CONTROLLER),
+            (
+                configuration!("40-hearth-remote-playstation.yaml"),
+                REMOTE_CONTROLLER,
+            ),
+            (configuration!("40-hearth-guest.yaml"), GUEST_CONTROLLER),
+            (
+                configuration!("40-hearth-guest-playstation.yaml"),
+                GUEST_CONTROLLER,
+            ),
+        ] {
+            let named = format!("name: {name}");
+            assert!(configuration.lines().any(|line| line == named), "{name}");
+        }
+    }
 
     #[test]
     fn the_focus_decides_the_mode_of_a_controller_not_under_test() {

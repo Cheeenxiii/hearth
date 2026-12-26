@@ -18,6 +18,7 @@ is `remote-play.md`, whose two ends can be of different releases.
 | [`recipe-index.md`](recipe-index.md) | publishers of recipes | `hearth-recipe` | `index.toml` files | Developer mode and polish |
 | [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image; `hearth-compositor` for touch | engines | evdev, Wayland (`wl_touch`) | One game |
 | [`remote-play.md`](remote-play.md) | `hearth-stream`, in the console that runs the game | the page of a browser, another Hearth | WebRTC on the local network | Play on another screen |
+| [`remote-pad.md`](remote-pad.md) | `hearth-remote-pad` | the service that receives the controllers of other devices | `AF_UNIX`, `SOCK_SEQPACKET` | Play on another screen |
 
 Standard interfaces used instead of private ones:
 

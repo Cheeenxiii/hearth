@@ -16,7 +16,7 @@ use crate::xpad::Pad;
 
 /// How long a press is held, and the pause after it, so that each report
 /// travels through InputPlumber before the next.
-const PRESS_TIME: Duration = Duration::from_millis(100);
+pub const PRESS_TIME: Duration = Duration::from_millis(100);
 /// How long a hold lasts: more than the 500 ms after which the shell opens the menu.
 const HOLD_TIME: Duration = Duration::from_secs(1);
 
@@ -78,6 +78,34 @@ fn udevadm(arguments: &[&str]) -> Result<String> {
     String::from_utf8(output.stdout).context("reading udevadm's answer")
 }
 
+/// Fails if udev gives the player's session one of `nodes`, those of a gamepad whose input
+/// games must get from InputPlumber alone.
+pub fn check_out_of_reach(nodes: &[String]) -> Result<()> {
+    udevadm(&["settle"])?;
+    for node in nodes {
+        let properties = udevadm(&["info", "--query=property", node])?;
+        let property = |name: &str| {
+            properties
+                .lines()
+                .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+        };
+        ensure!(
+            property("ID_INPUT_JOYSTICK") == Some("1"),
+            "udev has not recognised {node}"
+        );
+        let mode = fs::metadata(node)
+            .with_context(|| format!("reading the mode of {node}"))?
+            .mode();
+        let is_given = property("CURRENT_TAGS")
+            .is_some_and(|tags| tags.split(':').any(|tag| tag == "uaccess"));
+        ensure!(
+            !is_given && mode & EVERYONE == 0,
+            "the player's session can read {node}, a gamepad that is InputPlumber's"
+        );
+    }
+    Ok(())
+}
+
 pub struct Controller {
     gadget: Gadget,
     pad: Pad,
@@ -101,33 +129,10 @@ impl Controller {
             .context("plugging the USB gamepad in again")
     }
 
-    /// Fails if udev gives the player's session the gamepad itself, whose input games must get
-    /// from InputPlumber alone.
+    /// Fails if udev gives the player's session the gamepad itself.
     pub fn check_out_of_reach(&self) -> Result<()> {
         self.gadget.wait_driver()?;
-        udevadm(&["settle"])?;
-        for node in self.gadget.nodes()? {
-            let properties = udevadm(&["info", "--query=property", &node])?;
-            let property = |name: &str| {
-                properties
-                    .lines()
-                    .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            };
-            ensure!(
-                property("ID_INPUT_JOYSTICK") == Some("1"),
-                "udev has not recognised {node}"
-            );
-            let mode = fs::metadata(&node)
-                .with_context(|| format!("reading the mode of {node}"))?
-                .mode();
-            let is_given = property("CURRENT_TAGS")
-                .is_some_and(|tags| tags.split(':').any(|tag| tag == "uaccess"));
-            ensure!(
-                !is_given && mode & EVERYONE == 0,
-                "the player's session can read {node}, the physical gamepad"
-            );
-        }
-        Ok(())
+        check_out_of_reach(&self.gadget.nodes()?)
     }
 
     /// Replays `recording` from now, keeping its timing.

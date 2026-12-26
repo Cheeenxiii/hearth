@@ -161,6 +161,7 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 - **Touch.** ([ADR 0058](../adr/0058-home-by-touch.md)) A touch screen of the primary output counts as a keyboard does on home and the library, during a launch, and, to build, in an app used by touch, while the layer in front [answers a finger](interaction.md#touch). There the state shows in two cases only: a finger taps what needs a controller, or the last gamepad disconnects on home or in the library with no keyboard left, the screen lit and the grace over. Missed then, it does not show later. Automatic pairing runs while it shows. A tap anywhere closes it, with the layers under it that a finger does not use, and the card ends with the line "Tap to close.". In a game, in another app, on the other screens, in the first boot and in the installer, a touch screen does not count, and a touch does nothing to the state.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
 - **During a game.** The loss of the last gamepad pauses the game as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the game resumes.
+- **A game played elsewhere.** ([ADR 0092](../adr/0092-play-on-another-screen.md)) While the player has taken the game in front along to another device, the state does not show: nobody is there to miss a controller. The controllers of other devices never drive the interface, so they never close it over another screen.
 - **Installer.** The installer shows the same state ([lifecycle.md](lifecycle.md#installation)); the automatic pairing is its only way to pair.
 
 ### Controller lost during a game
@@ -176,7 +177,12 @@ When any player's controller disappears while a game is in the foreground, under
 
 With no game in the foreground (home, settings), and, to build, in an app used by touch where [a touch screen counts](#no-controller), a disconnection is a notice only. Sound: `error` with the dialog.
 
-State: implemented in the shell. Unverified: a real wireless controller out of range.
+Controllers of other devices ([ADR 0092](../adr/0092-play-on-another-screen.md), [remote-pad.md](../../protocols/remote-pad.md)):
+
+- The player took the game along: the loss of that device's controller pauses the game as above, and the game goes on when it comes back. Meanwhile the loss of a controller of the console is a notice only. These controllers do not light the screen.
+- A guest who joined the game comes and goes without a dialog, a pause or a notice of the controller.
+
+State: implemented in the shell. Unverified: a real wireless controller out of range, and the controllers of other devices on a console.
 
 ## Bluetooth pairing
 

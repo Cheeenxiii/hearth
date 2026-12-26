@@ -196,9 +196,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Profiles
-        | Scenario::InputPlumberKilled => {
-            &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
-        }
+        | Scenario::InputPlumberKilled
+        | Scenario::OtherDevices => &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM],
         Scenario::TwoScreens => &[
             GAMEPAD_BINARY,
             PLAY_RECORDING,
@@ -393,6 +392,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::InputPlumberKilled => {
             format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
         }
+        Scenario::OtherDevices => format!("other-devices /run/payload/{PLAY_RECORDING}"),
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     let (condition, before) = match scenario {
@@ -1037,7 +1037,8 @@ pub fn credentials(
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Profiles
-        | Scenario::InputPlumberKilled => credentials.extend([
+        | Scenario::InputPlumberKilled
+        | Scenario::OtherDevices => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
@@ -1198,7 +1199,8 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Profiles
-        | Scenario::InputPlumberKilled => {
+        | Scenario::InputPlumberKilled
+        | Scenario::OtherDevices => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \

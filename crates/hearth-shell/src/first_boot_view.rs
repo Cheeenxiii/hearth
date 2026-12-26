@@ -165,6 +165,8 @@ fn connection(connection: Connection) -> ffi::ControllerConnection {
         Connection::BuiltIn => ffi::ControllerConnection::BuiltIn,
         Connection::Usb => ffi::ControllerConnection::Usb,
         Connection::Bluetooth => ffi::ControllerConnection::Bluetooth,
+        Connection::Remote => ffi::ControllerConnection::Remote,
+        Connection::Guest => ffi::ControllerConnection::Guest,
     }
 }
 

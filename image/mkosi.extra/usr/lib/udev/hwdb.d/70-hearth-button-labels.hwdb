@@ -34,3 +34,15 @@ hid:b*g*v0000057Ep00002066*
 hid:b*g*v0000057Ep00002067*
 hid:b*g*v0000057Ep00002069*
  HEARTH_BUTTON_LABELS=nintendo
+
+# The gamepads that hearth-remote-pad makes of the controllers of other devices, on
+# no real bus and of no vendor: the product tells the labels
+# (protocols/remote-pad.md).
+input:b0006v0000p0001*
+ HEARTH_BUTTON_LABELS=xbox
+
+input:b0006v0000p0002*
+ HEARTH_BUTTON_LABELS=playstation
+
+input:b0006v0000p0003*
+ HEARTH_BUTTON_LABELS=nintendo

@@ -7,7 +7,8 @@
 //! property. Its name, connection and driver device are those of its first
 //! source. The connection follows the bus the kernel reports for that source:
 //! the `id/bustype` attribute of its input device, or the bus of the
-//! `HID_ID` of its HID device.
+//! `HID_ID` of its HID device. A controller that a program created has no
+//! driver device: its input device stands for it.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -184,11 +185,16 @@ fn name<N: Node>(chain: &[N]) -> Option<String> {
 }
 
 /// The sysfs path of the nearest ancestor outside the `input` and `hidraw`
-/// subsystems, the device the kernel driver is bound to.
+/// subsystems, the device the kernel driver is bound to; or of the input device
+/// that a program created, which no driver is.
 fn driver_device<N: Node>(chain: &[N]) -> String {
+    let created = chain
+        .last()
+        .filter(|node| node.syspath().parent() == Some(Path::new(CREATED_BY_PROGRAMS)));
     chain
         .iter()
         .find(|node| !is_subsystem(*node, INPUT) && !is_subsystem(*node, HIDRAW))
+        .or(created)
         .map(|node| node.syspath().to_string_lossy().into_owned())
         .unwrap_or_default()
 }
@@ -446,6 +452,14 @@ mod tests {
         );
         let all_input = vec![TestNode::new("input", "/sys/test/event0")];
         assert_eq!(describe(&[all_input]).syspath, "");
+        let created = vec![
+            TestNode::new("input", "/sys/devices/virtual/input/input9/event4"),
+            TestNode::new("input", "/sys/devices/virtual/input/input9"),
+        ];
+        assert_eq!(
+            describe(&[created]).syspath,
+            "/sys/devices/virtual/input/input9"
+        );
     }
 
     #[test]
