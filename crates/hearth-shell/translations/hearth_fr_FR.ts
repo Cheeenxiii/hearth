@@ -75,6 +75,83 @@
     </message>
 </context>
 <context>
+    <name>AlbumOptions</name>
+    <message>
+        <source>Copy to a USB drive</source>
+        <translation>Copier sur une clé USB</translation>
+    </message>
+    <message>
+        <source>Copying…</source>
+        <extracomment>Beside what a row of a menu does: it is being done.</extracomment>
+        <translation>Copie en cours…</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Supprimer</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumPlayer</name>
+    <message>
+        <source>Options</source>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <extracomment>What a button does: the name of the picture and the buttons leave the screen.</extracomment>
+        <translation>Masquer</translation>
+    </message>
+    <message>
+        <source>This picture can&apos;t be opened</source>
+        <translation>Impossible d’ouvrir cette image</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Unselect</source>
+        <translation>Désélectionner</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <extracomment>What a button does: starts choosing several pictures.</extracomment>
+        <translation>Sélectionner</translation>
+    </message>
+    <message>
+        <source>The album can&apos;t be read</source>
+        <translation>L’album est illisible</translation>
+    </message>
+    <message>
+        <source>No pictures yet</source>
+        <translation>Aucune image pour le moment</translation>
+    </message>
+    <message>
+        <source>While you play, press the capture button of the controller, press R1 while holding HOME, or hold HOME and choose “Take a picture”.</source>
+        <extracomment>R1 is the button above the right trigger of a controller.</extracomment>
+        <translation>Pendant une partie, appuyez sur le bouton de capture de la manette, appuyez sur R1 en maintenant HOME, ou maintenez HOME et choisissez «&#xa0;Prendre une image&#xa0;».</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+</context>
+<context>
     <name>AvatarGrid</name>
     <message>
         <source>Cubes</source>
@@ -255,6 +332,109 @@
     </message>
 </context>
 <context>
+    <name>CopyDriveDialog</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Choose a drive</source>
+        <extracomment>The title of the list of the USB drives that pictures can be copied to.</extracomment>
+        <translation>Choisissez une clé USB</translation>
+    </message>
+</context>
+<context>
+    <name>CopyPicturesDialog</name>
+    <message>
+        <source>Stopping…</source>
+        <translation>Arrêt…</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <extracomment>A button: stops the copy.</extracomment>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message numerus="yes">
+        <source>Copying %Ln pictures</source>
+        <translation>
+            <numerusform>Copie de %Ln image</numerusform>
+            <numerusform>Copie de %Ln images</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Copy stopped</source>
+        <translation>Copie arrêtée</translation>
+    </message>
+    <message>
+        <source>The drive is in use</source>
+        <translation>La clé est en cours d’utilisation</translation>
+    </message>
+    <message>
+        <source>The drive can&apos;t be written to</source>
+        <translation>Impossible d’écrire sur la clé</translation>
+    </message>
+    <message>
+        <source>Not enough space on the drive</source>
+        <translation>Pas assez d’espace sur la clé</translation>
+    </message>
+    <message>
+        <source>The drive was removed</source>
+        <translation>La clé a été retirée</translation>
+    </message>
+    <message>
+        <source>The pictures couldn&apos;t be copied</source>
+        <translation>Impossible de copier les images</translation>
+    </message>
+    <message>
+        <source>Keep the drive connected.</source>
+        <translation>Laissez la clé branchée.</translation>
+    </message>
+    <message>
+        <source>Wait a moment, then try again.</source>
+        <translation>Attendez un instant, puis réessayez.</translation>
+    </message>
+    <message>
+        <source>It may be locked, or of a kind that the console can&apos;t write to.</source>
+        <translation>Elle est peut-être verrouillée, ou d’un format que la console ne sait pas écrire.</translation>
+    </message>
+    <message>
+        <source>The pictures are still in the album. Connect the drive again to copy the rest.</source>
+        <translation>Les images sont toujours dans l’album. Rebranchez la clé pour copier le reste.</translation>
+    </message>
+    <message>
+        <source>The pictures already copied are on the drive.</source>
+        <translation>Les images déjà copiées sont sur la clé.</translation>
+    </message>
+    <message>
+        <source>They are still in the album.</source>
+        <translation>Elles sont toujours dans l’album.</translation>
+    </message>
+    <message>
+        <source>The drive is still in use: turn the console off before you remove it.</source>
+        <translation>La clé est encore utilisée&#xa0;: éteignez la console avant de la retirer.</translation>
+    </message>
+    <message>
+        <source>You can remove the drive.</source>
+        <translation>Vous pouvez retirer la clé.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Getting the drive ready</source>
+        <translation>Préparation de la clé</translation>
+    </message>
+</context>
+<context>
     <name>CriticalBattery</name>
     <message>
         <source>OK</source>
@@ -308,6 +488,33 @@
     <message>
         <source>Date</source>
         <translation>Date</translation>
+    </message>
+</context>
+<context>
+    <name>DeletePicturesDialog</name>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the pictures.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete this picture?</source>
+        <translation>Supprimer cette image&#xa0;?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %Ln pictures?</source>
+        <translation>
+            <numerusform>Supprimer %Ln image&#xa0;?</numerusform>
+            <numerusform>Supprimer %Ln images&#xa0;?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>It can&apos;t be recovered.</source>
+        <translation>Elle ne pourra pas être récupérée.</translation>
+    </message>
+    <message>
+        <source>They can&apos;t be recovered.</source>
+        <translation>Elles ne pourront pas être récupérées.</translation>
     </message>
 </context>
 <context>
@@ -651,11 +858,6 @@
         <translation>Dernière partie</translation>
     </message>
     <message>
-        <source>%1, %2</source>
-        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
         <source>Added</source>
         <extracomment>Above the day a game was added to the console.</extracomment>
         <translation>Date d’ajout</translation>
@@ -715,17 +917,9 @@
         <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
     </message>
     <message>
         <source>Can&apos;t run on this console</source>
@@ -753,9 +947,26 @@
         <source>Play</source>
         <translation>Jouer</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln selected</source>
+        <extracomment>The title of the album while the player chooses pictures.</extracomment>
+        <translation>
+            <numerusform>%Ln sélectionnée</numerusform>
+            <numerusform>%Ln sélectionnées</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Album</source>
+        <translation>Album</translation>
+    </message>
     <message>
         <source>Library</source>
         <translation>Bibliothèque</translation>
+    </message>
+    <message>
+        <source>%L1 · %2</source>
+        <extracomment>How much the album holds: %L1 pictures, which weigh %2: &quot;34 · 412 MB&quot;.</extracomment>
+        <translation>%L1 · %2</translation>
     </message>
     <message>
         <source>Open</source>
@@ -993,18 +1204,9 @@
         </translation>
     </message>
     <message>
-        <source>USB drive</source>
-        <translation>Clé USB</translation>
-    </message>
-    <message>
         <source>Game %L1 of %L2</source>
         <extracomment>Which game is being copied: %L1 is its place among the %L2 games.</extracomment>
         <translation>Jeu %L1 sur %L2</translation>
-    </message>
-    <message>
-        <source>%L1 % · %2 of %3</source>
-        <extracomment>Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.</extracomment>
-        <translation>%L1&#xa0;% · %2 sur %3</translation>
     </message>
     <message>
         <source>Already on the console</source>
@@ -1376,6 +1578,17 @@
     </message>
 </context>
 <context>
+    <name>PanelTemplate</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+</context>
+<context>
     <name>PlayerOrderStage</name>
     <message>
         <source>Back</source>
@@ -1514,6 +1727,10 @@
 <context>
     <name>QuickAccess</name>
     <message>
+        <source>Take a picture</source>
+        <translation>Prendre une image</translation>
+    </message>
+    <message>
         <source>Change disc</source>
         <extracomment>Opens the list of the discs of a game that comes on several.</extracomment>
         <translation>Changer de disque</translation>
@@ -1566,6 +1783,11 @@
     <message>
         <source>Library</source>
         <translation>Bibliothèque</translation>
+    </message>
+    <message>
+        <source>Album</source>
+        <extracomment>The pictures that the player took of games.</extracomment>
+        <translation>Album</translation>
     </message>
     <message>
         <source>Settings</source>
@@ -2427,6 +2649,25 @@
         <extracomment>A size in kilobytes, of 1000 bytes: &quot;384 KB&quot;.</extracomment>
         <translation>%1&#xa0;ko</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln pictures</source>
+        <translation>
+            <numerusform>%Ln image</numerusform>
+            <numerusform>%Ln images</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied</source>
+        <translation>
+            <numerusform>%Ln image copiée</numerusform>
+            <numerusform>%Ln images copiées</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
+        <translation>%1, %2</translation>
+    </message>
     <message>
         <source>%1 MB</source>
         <extracomment>A size in megabytes: &quot;36 MB&quot;.</extracomment>
@@ -2441,6 +2682,11 @@
         <source>%1 TB</source>
         <extracomment>A size in terabytes: &quot;1.8 TB&quot;.</extracomment>
         <translation>%1&#xa0;To</translation>
+    </message>
+    <message>
+        <source>%L1 % · %2 of %3</source>
+        <extracomment>Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.</extracomment>
+        <translation>%L1&#xa0;% · %2 sur %3</translation>
     </message>
     <message>
         <source>Damaged file</source>
@@ -2473,6 +2719,11 @@
     <message>
         <source>Not a recognised game</source>
         <translation>Jeu non reconnu</translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <extracomment>A USB drive that does not say its name.</extracomment>
+        <translation>Clé USB</translation>
     </message>
     <message numerus="yes">
         <source>USB drive connected · %Ln games to import</source>
@@ -2540,9 +2791,72 @@
         <translation>Attendez la fin de l’importation</translation>
     </message>
     <message>
+        <source>Wait until the copy finishes</source>
+        <translation>Attendez la fin de la copie</translation>
+    </message>
+    <message>
         <source>The disc couldn&apos;t be changed</source>
         <extracomment>The player chose another disc of the open game, which could not be read.</extracomment>
         <translation>Le disque n’a pas pu être changé</translation>
+    </message>
+    <message>
+        <source>Picture saved</source>
+        <extracomment>A picture of the game was taken.</extracomment>
+        <translation>Image enregistrée</translation>
+    </message>
+    <message>
+        <source>The picture couldn&apos;t be saved</source>
+        <translation>Impossible d’enregistrer l’image</translation>
+    </message>
+    <message>
+        <source>The picture couldn&apos;t be saved because storage is full</source>
+        <translation>Impossible d’enregistrer l’image, car le stockage est plein</translation>
+    </message>
+    <message>
+        <source>Some pictures couldn&apos;t be deleted</source>
+        <translation>Des images n’ont pas pu être supprimées</translation>
+    </message>
+    <message>
+        <source>Connect a USB drive to copy pictures</source>
+        <translation>Branchez une clé USB pour copier des images</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied, and the drive can be removed</source>
+        <translation>
+            <numerusform>%Ln image copiée, vous pouvez retirer la clé</numerusform>
+            <numerusform>%Ln images copiées, vous pouvez retirer la clé</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied, but the drive is still in use: turn the console off before you remove it</source>
+        <translation>
+            <numerusform>%Ln image copiée, mais la clé est encore utilisée&#xa0;: éteignez la console avant de la retirer</numerusform>
+            <numerusform>%Ln images copiées, mais la clé est encore utilisée&#xa0;: éteignez la console avant de la retirer</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The pictures couldn&apos;t be copied</source>
+        <translation>Impossible de copier les images</translation>
+    </message>
+    <message>
+        <source>The copy stopped, and the drive is still in use: turn the console off before you remove it</source>
+        <translation>La copie s’est arrêtée, et la clé est encore utilisée&#xa0;: éteignez la console avant de la retirer</translation>
+    </message>
+    <message>
+        <source>Not enough space on the drive for these pictures</source>
+        <translation>Pas assez d’espace sur la clé pour ces images</translation>
+    </message>
+    <message>
+        <source>The drive can&apos;t be written to</source>
+        <translation>Impossible d’écrire sur la clé</translation>
+    </message>
+    <message>
+        <source>The drive is in use</source>
+        <translation>La clé est en cours d’utilisation</translation>
+    </message>
+    <message>
+        <source>The drive was removed before the copy finished</source>
+        <translation>La clé a été retirée avant la fin de la copie</translation>
     </message>
     <message>
         <source>The profile couldn&apos;t be added</source>

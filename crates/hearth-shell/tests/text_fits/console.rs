@@ -1,6 +1,7 @@
 //! A console without a screen: the real state and its controller, driven by the
 //! inputs of a player and of the system.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,11 +13,13 @@ use cxx::UniquePtr;
 use cxx_qt::QObject;
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::QObjectMutPtr;
+use hearth_album::{Album, Entry, Kind};
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, SystemId};
 use hearth_library::{
     DriveContents, Game, GameFiles, Interrupt, Place, Play, Profile, ProfileName, Save, Usage,
 };
+use hearth_shell::album::{self, Contents};
 use hearth_shell::audio;
 use hearth_shell::bridge::controller::ffi::QAbstractListModel;
 use hearth_shell::clock::{self, Date, Time};
@@ -132,6 +135,26 @@ pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
     })
 }
 
+/// `count` pictures of the games of the console, then one of a game that is gone.
+pub fn pictures(count: usize) -> Result<Contents, Box<dyn Error>> {
+    let gone = game(GONE)?;
+    let entries = (0..count).map(|index| {
+        let game = if index + 1 == count { GONE } else { index % 2 };
+        Ok(Entry {
+            // Late in the year, whose month has the longest name.
+            taken_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000 - index as u64),
+            game: self::game(game)?.id,
+            kind: Kind::Picture,
+            ordinal: 0,
+        })
+    });
+    Ok(Contents {
+        entries: entries.collect::<Result<_, Box<dyn Error>>>()?,
+        titles: BTreeMap::from([(gone.id, GAME.to_owned())]),
+        size: 412_345_678,
+    })
+}
+
 /// The history of game `index`: the first two were played.
 fn play(index: usize) -> Play {
     Play {
@@ -178,6 +201,11 @@ const AVATARS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../hearth-design/assets/avatars"
 );
+
+/// Where the pictures would be: none is there.
+const ALBUM: &str = "/album";
+/// The game of a picture that is not on the console any more.
+const GONE: usize = 99;
 
 /// The device in sysfs of the controller `id`.
 fn device(id: u32) -> PathBuf {
@@ -308,9 +336,17 @@ impl Console {
             installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
             network: async_channel::unbounded().0,
+            shots: async_channel::unbounded().0,
+            album: async_channel::unbounded().0,
+            album_copies: async_channel::unbounded().0,
         };
         let mut console = Self {
-            controller: ShellController::create(shell, services, AVATARS.into()),
+            controller: ShellController::create(
+                shell,
+                services,
+                AVATARS.into(),
+                Album::at(Path::new(ALBUM)),
+            ),
             now: 10_000,
         };
         // The controllers are no longer waited for.
@@ -409,9 +445,26 @@ impl Console {
         self.input(Input::Foreground(None));
     }
 
+    /// Opens Settings, after Add and Album.
+    pub fn open_settings(&mut self) {
+        self.press(Action::Down);
+        self.presses(&[Action::Right; 2]);
+        self.press(Action::Accept);
+    }
+
+    /// Opens the album, which holds these pictures.
+    pub fn open_album(&mut self, contents: Option<Contents>) {
+        self.input(Input::AlbumLayout {
+            columns: 4,
+            rows: 3,
+        });
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.input(Input::Album(album::Report::Read(contents)));
+    }
+
     /// Opens the section of what fills the storage, which holds `saves`.
     pub fn open_storage(&mut self, saves: Vec<Save>, free: u64) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.open_settings();
         self.presses(&[Action::Down; 3]);
         self.input(Input::Storage(storage::Report::Measured(Some(Usage {
             saves,
@@ -441,7 +494,7 @@ impl Console {
 
     /// Opens the rows of Settings > Network, on the first network.
     pub fn open_networks(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.open_settings();
         self.presses(&[Action::Down; 3]);
         self.press(Action::Right);
         // Past Airplane mode, Wired connection and Wi-Fi.
@@ -460,7 +513,7 @@ impl Console {
 
     /// Opens the rows of Settings > Controllers, on the first controller.
     pub fn open_controllers(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.open_settings();
         self.presses(&[Action::Down; 2]);
         self.press(Action::Right);
     }
@@ -481,7 +534,7 @@ impl Console {
 
     /// Opens the rows of Settings > Sound, on Pair headphones.
     pub fn open_headphones_row(&mut self) {
-        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.open_settings();
         self.press(Action::Down);
         self.press(Action::Right);
         // Past Volume and Interface sounds.

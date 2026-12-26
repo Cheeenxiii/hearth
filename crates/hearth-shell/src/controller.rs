@@ -22,6 +22,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
 };
+use hearth_album::Album;
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
 use hearth_design::text_entry::{self, HardwareKey, TextEntryView};
@@ -34,6 +35,9 @@ use hearth_wireless::{bluetooth, network};
 use tracing::{debug, error, info};
 
 use crate::about::About;
+use crate::album::{self, Shot};
+use crate::album_copy;
+use crate::album_view::AlbumView;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, time_zones};
@@ -88,6 +92,9 @@ pub struct Services {
     pub importer: Sender<importer::Command>,
     pub storage: Sender<storage::Command>,
     pub updates: Sender<updates::Command>,
+    pub shots: Sender<Shot>,
+    pub album: Sender<album::Command>,
+    pub album_copies: Sender<album_copy::Command>,
     /// The name of the disk to install the system on.
     pub installer: Sender<String>,
     pub bluetooth: Sender<bluetooth::Command>,
@@ -105,6 +112,7 @@ pub struct ShellControllerRust {
     about: About,
     /// Where the files of the pictures of profiles are.
     avatars: PathBuf,
+    album: Album,
     text_entry: UniquePtr<TextEntryView>,
 }
 
@@ -138,7 +146,12 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 
 impl ShellController {
     /// `avatars` is the directory of the pictures of profiles.
-    pub fn create(shell: Shell, services: Services, avatars: PathBuf) -> UniquePtr<Self> {
+    pub fn create(
+        shell: Shell,
+        services: Services,
+        avatars: PathBuf,
+        album: Album,
+    ) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
@@ -148,6 +161,7 @@ impl ShellController {
                 about: About::read(),
                 text_entry: TextEntryView::create(),
                 avatars,
+                album,
             }),
         })
     }
@@ -575,6 +589,7 @@ impl ShellController {
             (before.devices != after.devices, Self::devices_changed),
             (before.storage != after.storage, Self::storage_changed),
             (before.drives != after.drives, Self::drives_changed),
+            (before.album != after.album, Self::album_changed),
             (before.connected != after.connected, Self::connected_changed),
             (before.test != after.test, Self::test_changed),
             (
@@ -761,6 +776,24 @@ impl ShellController {
             }
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
+            }
+            Effect::TakePicture(shot) => {
+                if self.services.shots.try_send(shot).is_err() {
+                    error!("nothing takes pictures any more");
+                }
+                return;
+            }
+            Effect::Album(command) => {
+                if self.services.album.try_send(command).is_err() {
+                    error!("nothing reads the album any more");
+                }
+                return;
+            }
+            Effect::AlbumCopy(command) => {
+                if self.services.album_copies.try_send(command).is_err() {
+                    error!("nothing copies the album any more");
+                }
+                return;
             }
             Effect::Storage(command) => {
                 if self.services.storage.try_send(command).is_err() {
@@ -2143,6 +2176,18 @@ impl ShellController {
         &self.view.drives
     }
 
+    pub(crate) fn album_view(&self) -> &AlbumView {
+        &self.view.album
+    }
+
+    pub(crate) fn album_files(&self) -> &Album {
+        &self.album
+    }
+
+    pub(crate) fn library(&self) -> &Library {
+        self.shell.library()
+    }
+
     pub(crate) fn storage_view(&self) -> &StorageView {
         &self.view.storage
     }
@@ -2289,6 +2334,7 @@ struct View {
     network: NetworkView,
     storage: StorageView,
     drives: DrivesView,
+    album: AlbumView,
     devices: DevicesView,
     connected: ControllersView,
     /// None while no controller is tested.
@@ -2828,7 +2874,7 @@ struct NoticeView {
     tone: ffi::Tone,
     subject: i32,
     name: String,
-    /// The games the notice counts, or the number of a player, and the games
+    /// The games or the pictures the notice counts, or the number of a player, and the games
     /// it sets against them.
     count: i32,
     others: i32,
@@ -2864,6 +2910,8 @@ impl NoticeView {
         };
         let (count, others) = match notice.kind {
             NoticeKind::GamesToImport(games) => (games, 0),
+            NoticeKind::PicturesCopied(pictures)
+            | NoticeKind::PicturesCopiedDriveInUse(pictures) => (pictures, 0),
             NoticeKind::RemovedDuringImport { imported, games } => (imported, games),
             NoticeKind::ImportFinished {
                 imported,
@@ -2886,8 +2934,9 @@ impl NoticeView {
                 Subject::UpdateOnline => -8,
                 Subject::Sound => -9,
                 Subject::GamesDrives => -10,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -11),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::Album => -11,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -12),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -13),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2910,14 +2959,16 @@ impl View {
             | Screen::Settings { dialog }
             | Screen::Installer { dialog }
             | Screen::Import { dialog }
-            | Screen::Profiles { dialog } => (dialog, None),
+            | Screen::Profiles { dialog }
+            | Screen::Album { dialog } => (dialog, None),
             Screen::QuickAccess {
                 over:
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
                     | MenuOver::Installer { dialog: under }
                     | MenuOver::Import { dialog: under }
-                    | MenuOver::Profiles { dialog: under },
+                    | MenuOver::Profiles { dialog: under }
+                    | MenuOver::Album { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::QuickAccess {
@@ -2959,6 +3010,7 @@ impl View {
                 Screen::Add => ffi::Screen::AddScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
+                Screen::Album { .. } => ffi::Screen::AlbumScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::QuickAccess { .. } => ffi::Screen::QuickAccess,
@@ -3128,6 +3180,7 @@ impl View {
             network: NetworkView::of(shell),
             storage: StorageView::of(shell),
             drives: DrivesView::of(shell),
+            album: AlbumView::of(shell),
             devices: DevicesView::of(shell),
             connected: ControllersView::of(shell),
             test: shell.controller_test().cloned(),
@@ -3137,7 +3190,7 @@ impl View {
     }
 
     /// This view as it follows `before`: what a menu, an options panel, a
-    /// dialog, a profile's page, the page "Add", the Import screen, the critical
+    /// dialog, a profile's page, the page "Add", the Import screen, the album, the critical
     /// battery dialog, the no-controller layer or the level indicator shows
     /// stands from its end until the next one, since it is still fading out; and
     /// so does what text entry asks for.
@@ -3172,6 +3225,7 @@ impl View {
         }
         self.storage = self.storage.after(&before.storage);
         self.drives = self.drives.after(&before.drives);
+        self.album = self.album.after(&before.album);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -3282,6 +3336,8 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::ForgetDrive { .. }) => ffi::Dialog::ForgetDriveDialog,
         Some(Confirm::PrepareDrive) => ffi::Dialog::PrepareDriveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::DeletePictures) => ffi::Dialog::DeletePicturesDialog,
+        Some(Confirm::CopyPictures) => ffi::Dialog::CopyPicturesDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
         Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
@@ -3310,6 +3366,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
         MenuEntry::AirplaneMode => ffi::MenuEntry::AirplaneEntry,
+        MenuEntry::TakePicture => ffi::MenuEntry::TakePicture,
         MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
@@ -3370,6 +3427,7 @@ fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
         None => ffi::SystemButton::NoButton,
         Some(SystemButton::Profile) => ffi::SystemButton::ProfileButton,
         Some(SystemButton::Add) => ffi::SystemButton::AddButton,
+        Some(SystemButton::Album) => ffi::SystemButton::AlbumButton,
         Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
         Some(SystemButton::Power) => ffi::SystemButton::PowerButton,
     }
@@ -3667,7 +3725,7 @@ fn tone(tone: NoticeTone) -> ffi::Tone {
     }
 }
 
-fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
+pub fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
@@ -3693,6 +3751,20 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DriveNotForgotten => ffi::NoticeKind::DriveNotForgotten,
         NoticeKind::GamesDriveUnreadable => ffi::NoticeKind::GamesDriveUnreadable,
         NoticeKind::WaitForDrive => ffi::NoticeKind::WaitForDrive,
+        NoticeKind::WaitForCopy => ffi::NoticeKind::WaitForCopy,
+        NoticeKind::PictureSaved => ffi::NoticeKind::PictureSaved,
+        NoticeKind::PictureNotSaved => ffi::NoticeKind::PictureNotSaved,
+        NoticeKind::PictureNotSavedStorageFull => ffi::NoticeKind::PictureNotSavedStorageFull,
+        NoticeKind::PicturesNotDeleted => ffi::NoticeKind::PicturesNotDeleted,
+        NoticeKind::ConnectUsbDrive => ffi::NoticeKind::ConnectUsbDrive,
+        NoticeKind::PicturesCopied(_) => ffi::NoticeKind::PicturesCopied,
+        NoticeKind::PicturesCopiedDriveInUse(_) => ffi::NoticeKind::PicturesCopiedDriveInUse,
+        NoticeKind::PicturesNotCopied => ffi::NoticeKind::PicturesNotCopied,
+        NoticeKind::PicturesNotCopiedDriveInUse => ffi::NoticeKind::PicturesNotCopiedDriveInUse,
+        NoticeKind::NoRoomToCopy => ffi::NoticeKind::NoRoomToCopy,
+        NoticeKind::DriveReadOnly => ffi::NoticeKind::DriveReadOnly,
+        NoticeKind::DriveBusy => ffi::NoticeKind::DriveBusy,
+        NoticeKind::DriveRemovedDuringCopy => ffi::NoticeKind::DriveRemovedDuringCopy,
         NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
@@ -3802,7 +3874,7 @@ fn ffi_direction(direction: Option<state::Direction>) -> ffi::Direction {
 
 /// Milliseconds since the Unix epoch, as `QDateTime` counts them; 0 for a
 /// time before it.
-fn unix_ms(time: SystemTime) -> i64 {
+pub(crate) fn unix_ms(time: SystemTime) -> i64 {
     time.duration_since(SystemTime::UNIX_EPOCH)
         .ok()
         .and_then(|since| i64::try_from(since.as_millis()).ok())
@@ -3881,6 +3953,7 @@ mod tests {
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
         assert!(View::of(&shell).system_focus == ffi::SystemButton::AddButton);
+        press(&mut shell, Action::Right);
         press(&mut shell, Action::Right);
         let button = View::of(&shell);
         assert!(button.system_focus == ffi::SystemButton::SettingsButton);
@@ -4039,6 +4112,7 @@ mod tests {
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
         press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::QuickAccess);
@@ -4048,11 +4122,12 @@ mod tests {
             menu.menu_entries
                 == [
                     ffi::MenuEntry::VolumeRow,
+                    ffi::MenuEntry::TakePicture,
                     ffi::MenuEntry::CloseGame,
                     ffi::MenuEntry::PowerEntry,
                 ]
         );
-        assert_eq!((menu.menu_focus, menu.session_game), (1, 6));
+        assert_eq!((menu.menu_focus, menu.session_game), (2, 6));
         assert_eq!(menu.recent_games[..2], [6, 0]);
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));

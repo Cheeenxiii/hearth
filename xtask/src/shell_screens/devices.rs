@@ -72,7 +72,7 @@ pub fn capture_all(
 
     bluez.wait_for_agent()?;
     take("home", STILL, &|layout, frame| layout.shows_home(frame))?;
-    presses(&["ui_down", "ui_right", "ui_accept"])?;
+    presses(&["ui_down", "ui_right", "ui_right", "ui_accept"])?;
     for _ in 0..CONTROLLERS_SECTION {
         press(plumber, "ui_down")?;
     }

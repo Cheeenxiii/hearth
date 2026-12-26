@@ -2,9 +2,11 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::slice;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
+use hearth_album::Entry;
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_INTERVAL_MS};
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
@@ -23,6 +25,7 @@ use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
 use super::update::RETRY_MS;
 use super::*;
+use crate::album::{Contents, TakeError};
 use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
@@ -267,6 +270,7 @@ impl Console {
                 Subject::Console
                 | Subject::Displays
                 | Subject::Sound
+                | Subject::Album
                 | Subject::Import
                 | Subject::Profiles
                 | Subject::Drive(_)
@@ -905,10 +909,8 @@ fn buttons_pressed_while_home_is_held_leave_the_game_alone() -> TestResult {
         Action::Left,
         Action::Right,
         Action::L1,
-        Action::R1,
         Action::L2,
         Action::R2,
-        Action::Capture,
     ] {
         assert_eq!(console.input(Input::Pressed(action)), [], "{action:?}");
         assert_eq!(console.shell.sound(), None, "{action:?}");
@@ -949,12 +951,13 @@ fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
         console.shell.menu_entries(),
         [
             MenuEntry::Volume,
+            MenuEntry::TakePicture,
             MenuEntry::CloseGame,
             MenuEntry::Sleep,
             MenuEntry::Power,
         ]
     );
-    console.presses(Action::Down, 3);
+    console.presses(Action::Down, 4);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Power));
     assert_eq!(
         console.press(Action::Down),
@@ -3389,8 +3392,8 @@ fn the_menu_focuses_the_row_after_a_screen_row_that_goes() -> TestResult {
 
     console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
     console.configured(0, &[PANEL], PANEL);
-    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::CloseGame));
-    console.press(Action::Accept);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::TakePicture));
+    assert_eq!(console.press(Action::Accept), []);
     assert_eq!(
         *console.screen(),
         Screen::MENU_OVER_GAME,
@@ -4295,7 +4298,7 @@ impl Console {
     /// Opens Settings from home's system row.
     fn open_settings(&mut self) {
         self.press(Action::Down);
-        self.press(Action::Right);
+        self.presses(Action::Right, 2);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
         assert_eq!(*self.screen(), Screen::SETTINGS);
@@ -8307,7 +8310,7 @@ fn a_choice_refused_in_the_power_menu_does_not_become_a_sleep() -> TestResult {
 fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
     let mut console = Console::new(3)?;
     console.press(Action::Down);
-    console.presses(Action::Right, 2);
+    console.presses(Action::Right, 3);
     console.press(Action::Accept);
     assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
     console.press(Action::Back);
@@ -8317,7 +8320,7 @@ fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
     console.leave_import();
-    console.presses(Action::Right, 2);
+    console.presses(Action::Right, 3);
     console.press(Action::Accept);
     assert_eq!(console.shell.power_menu(), None);
     assert!(console.kinds().contains(&NoticeKind::WaitForImport));
@@ -10476,6 +10479,7 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
     console.input(Input::Volume(Some(heard(50))));
     console.hears(&[
         (Action::Down, Some(Sound::Move)),
+        (Action::Right, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
         (Action::Left, Some(Sound::Boundary)),
@@ -14211,14 +14215,15 @@ fn a_tap_opens_the_screens_of_the_buttons_of_home() -> TestResult {
         let mut console = Console::new(3)?;
         console.input(Input::TouchScreen(true));
         console.tap(List::HomeButtons, index);
-        assert_eq!(console.shell.power_menu().is_some(), index == 3);
+        assert_eq!(console.shell.power_menu().is_some(), index == 4);
         Ok(*console.screen())
     };
     assert_eq!(opens(0)?, Screen::Profiles { dialog: None });
     assert_eq!(opens(1)?, Screen::Add);
-    assert_eq!(opens(2)?, Screen::SETTINGS);
-    assert_eq!(opens(3)?, Screen::HOME);
-    assert_eq!(opens(4)?, Screen::HOME, "no such button");
+    assert_eq!(opens(2)?, Screen::ALBUM);
+    assert_eq!(opens(3)?, Screen::SETTINGS);
+    assert_eq!(opens(4)?, Screen::HOME);
+    assert_eq!(opens(5)?, Screen::HOME, "no such button");
     Ok(())
 }
 
@@ -14472,7 +14477,7 @@ fn a_touch_screen_does_not_replace_a_controller_in_a_game_nor_in_settings() -> T
     let mut playing = Console::new(20)?;
     playing.play(0, UNIT);
     let mut settings = Console::new(20)?;
-    settings.tap(List::HomeButtons, 2);
+    settings.tap(List::HomeButtons, 3);
     assert_eq!(settings.screen(), &Screen::SETTINGS);
     for mut console in [playing, settings] {
         let screen = *console.screen();
@@ -15130,5 +15135,533 @@ fn the_open_game_stays_when_the_drive_of_the_next_one_goes() -> TestResult {
         console.notices(),
         [(NoticeKind::ConnectDrive("Backup".into()), ON_DRIVE)]
     );
+    Ok(())
+}
+
+const TAKEN: usize = 12;
+
+/// The pictures of the album, the newest first.
+fn taken(count: usize) -> Vec<Entry> {
+    let picture = |second: usize| Entry {
+        kind: hearth_album::Kind::Picture,
+        game: hearth_games::GameId::from_digest([0; 32]),
+        taken_at: SystemTime::UNIX_EPOCH + Duration::from_secs(second as u64),
+        ordinal: 1,
+    };
+    (0..count).rev().map(picture).collect()
+}
+
+fn copied(can_be_removed: bool) -> album_copy::Finished {
+    album_copy::Finished {
+        result: Ok(hearth_album::Copied::default()),
+        can_be_removed,
+    }
+}
+
+impl Console {
+    /// Opens the album from home's system row: it shows `entries` in 4 columns and 2 rows.
+    fn open_album(&mut self, entries: &[Entry]) {
+        self.input(Input::AlbumLayout {
+            columns: 4,
+            rows: 2,
+        });
+        self.press(Action::Down);
+        self.press(Action::Right);
+        assert_eq!(self.accept(), [Effect::Album(AlbumCommand::Read)]);
+        assert_eq!(*self.screen(), Screen::ALBUM);
+        self.album_read(entries);
+    }
+
+    fn album_read(&mut self, entries: &[Entry]) {
+        let contents = Contents {
+            entries: entries.to_vec(),
+            ..Contents::default()
+        };
+        assert_eq!(
+            self.input(Input::Album(AlbumReport::Read(Some(contents)))),
+            []
+        );
+    }
+
+    /// A, once it acts.
+    fn accept(&mut self) -> Vec<Effect> {
+        self.settle();
+        self.press(Action::Accept)
+    }
+
+    fn picture(&self) -> usize {
+        self.shell.album().focus()
+    }
+
+    /// Asks to copy the focused picture, or those picked.
+    fn copy_pictures(&mut self) -> Vec<Effect> {
+        self.press(Action::Option);
+        assert_eq!(self.shell.album().options(), Some(AlbumOption::Copy));
+        self.accept()
+    }
+
+    fn copy_ends(&mut self, finished: album_copy::Finished) -> Vec<Effect> {
+        self.input(Input::AlbumCopy(album_copy::Report::Finished(finished)))
+    }
+}
+
+fn copy_dialog() -> Screen {
+    Screen::Album {
+        dialog: Some(Dialog::new(Confirm::CopyPictures)),
+    }
+}
+
+#[test]
+fn the_capture_button_takes_a_picture_of_the_game_unless_it_is_held() -> TestResult {
+    let mut console = Console::new(20)?;
+    assert_eq!(console.press(Action::Capture), [], "no game is in front");
+    console.play(0, UNIT);
+    let shot = Effect::TakePicture(Shot {
+        game: game(0)?.id,
+        title: game(0)?.title,
+    });
+    assert_eq!(console.input(Input::Pressed(Action::Capture)), []);
+    console.now += CAPTURE_HOLD_MS - 1;
+    assert_eq!(
+        console.input(Input::Released(Action::Capture)),
+        slice::from_ref(&shot)
+    );
+    assert_eq!(console.shell.sound(), None);
+
+    assert_eq!(console.input(Input::Pressed(Action::Capture)), []);
+    assert_eq!(console.wait(CAPTURE_HOLD_MS), []);
+    assert_eq!(console.input(Input::Released(Action::Capture)), []);
+
+    console.press(Action::Quick);
+    assert_eq!(console.press(Action::Capture), slice::from_ref(&shot));
+    assert_eq!(console.choose(MenuEntry::TakePicture), [shot]);
+    assert_eq!(*console.screen(), Screen::MENU_OVER_GAME);
+    Ok(())
+}
+
+#[test]
+fn home_held_with_r1_takes_a_picture_and_is_used_up() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
+    assert_eq!(console.wait(HOME_HOLD_MS - 1), []);
+    let effects = console.input(Input::Pressed(Action::R1));
+    assert!(matches!(effects[..], [Effect::TakePicture(_)]));
+    assert_eq!(console.input(Input::Released(Action::R1)), []);
+    assert_eq!(console.wait(2 * HOME_HOLD_MS), []);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(*console.screen(), Screen::Playing);
+
+    assert_eq!(console.press(Action::R1), [], "HOME is not held any more");
+    let home = [Effect::PauseGame, Effect::ShowHome];
+    assert_eq!(console.press(Action::Guide), home);
+    Ok(())
+}
+
+#[test]
+fn a_notice_answers_a_picture_in_silence() -> TestResult {
+    for (result, kind) in [
+        (Ok(()), NoticeKind::PictureSaved),
+        (Err(TakeError::Failed), NoticeKind::PictureNotSaved),
+        (
+            Err(TakeError::NoRoom),
+            NoticeKind::PictureNotSavedStorageFull,
+        ),
+    ] {
+        let mut console = Console::new(20)?;
+        console.play(0, UNIT);
+        console.input(Input::Album(AlbumReport::Taken(result)));
+        assert_eq!(console.kinds(), [kind]);
+        assert_eq!(console.shell.sound(), None);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_album_is_read_each_time_it_opens() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_album(&taken(TAKEN));
+    console.presses(Action::Right, 2);
+    assert_eq!(console.picture(), 2);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.accept(), [Effect::Album(AlbumCommand::Read)]);
+    assert_eq!(console.picture(), 0);
+    assert_eq!(
+        console.shell.album().files(),
+        Some(&AlbumFiles::Reading { spinner: false })
+    );
+
+    console.input(Input::Album(AlbumReport::Read(None)));
+    assert_eq!(console.shell.album().files(), Some(&AlbumFiles::Unreadable));
+    assert_eq!(console.accept(), [Effect::Album(AlbumCommand::Read)]);
+    assert_eq!(
+        console.shell.album().files(),
+        Some(&AlbumFiles::Reading { spinner: false })
+    );
+    Ok(())
+}
+
+#[test]
+fn an_album_that_takes_long_to_read_shows_a_spinner() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.press(Action::Down);
+    console.press(Action::Right);
+    console.accept();
+    console.wait(500);
+    let slow = AlbumFiles::Reading { spinner: true };
+    assert_eq!(console.shell.album().files(), Some(&slow));
+    console.wait(SPINNER_MINIMUM_MS - 1);
+    console.album_read(&taken(3));
+    assert_eq!(console.shell.album().files(), Some(&slow), "it is seen");
+    console.wait(1);
+    assert_eq!(console.shell.album().entries(), taken(3));
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    Ok(())
+}
+
+#[test]
+fn the_focus_stays_on_its_picture_as_others_come_and_go() -> TestResult {
+    let mut console = Console::new(3)?;
+    let pictures = taken(TAKEN);
+    console.open_album(&pictures[1..]);
+    console.presses(Action::Right, 2);
+    assert_eq!(
+        console.input(Input::Album(AlbumReport::Taken(Ok(())))),
+        [Effect::Album(AlbumCommand::Read), Effect::MapNotices]
+    );
+    console.album_read(&pictures);
+    assert_eq!(console.picture(), 3);
+    console.album_read(&[&pictures[..3], &pictures[4..]].concat());
+    assert_eq!(console.picture(), 3, "the next one");
+    console.album_read(&pictures[..3]);
+    assert_eq!(console.picture(), 2, "the last one");
+    Ok(())
+}
+
+#[test]
+fn l2_and_r2_page_through_the_album_and_repeat() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_album(&taken(22));
+    console.press(Action::Right);
+    assert_eq!(console.sound(Action::R2), Some(Sound::Move));
+    assert_eq!(console.picture(), 9);
+    console.input(Input::Pressed(Action::R2));
+    assert_eq!(console.picture(), 17);
+    console.wait(REPEAT_DELAY_MS);
+    assert_eq!(console.picture(), 21);
+    assert_eq!(console.input(Input::Released(Action::R2)), []);
+    assert_eq!(
+        console.press(Action::R2),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.presses(Action::L2, 3);
+    assert_eq!(console.picture(), 1);
+    assert_eq!(console.sound(Action::L2), Some(Sound::Boundary));
+    Ok(())
+}
+
+#[test]
+fn pictures_are_selected_then_deleted_together() -> TestResult {
+    let mut console = Console::new(3)?;
+    let pictures = taken(TAKEN);
+    console.open_album(&pictures);
+    console.press(Action::Action);
+    console.press(Action::Option);
+    assert_eq!(console.shell.album().options(), None, "none is picked");
+    console.accept();
+    console.press(Action::Right);
+    console.accept();
+    console.accept();
+    console.press(Action::Right);
+    console.accept();
+    let gone = vec![pictures[0], pictures[2]];
+    assert_eq!(console.shell.album().targets(), gone);
+
+    console.press(Action::Back);
+    assert_eq!(console.shell.album().picked(), None);
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    console.accept();
+    assert!(console.shell.album().player_open(), "A shows the picture");
+    console.press(Action::Back);
+
+    console.press(Action::Action);
+    console.accept();
+    console.presses(Action::Left, 2);
+    console.accept();
+    assert_eq!(console.shell.album().targets(), gone);
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.accept();
+    let question = Dialog::new(Confirm::DeletePictures);
+    let dialog = Some(question);
+    assert_eq!(*console.screen(), Screen::Album { dialog });
+    assert_eq!(question.focus, DialogButton::Cancel);
+    console.press(Action::Right);
+    assert_eq!(
+        console.accept(),
+        [Effect::Album(AlbumCommand::Delete(gone.clone()))]
+    );
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert_eq!(console.shell.album().picked(), None);
+    assert_eq!(console.shell.album().entries().len(), TAKEN - 2);
+    assert_eq!(console.picture(), 0);
+    console.album_read(&pictures);
+    assert_eq!(
+        console.shell.album().entries().len(),
+        TAKEN - 2,
+        "their files are still being deleted"
+    );
+    console.input(Input::Album(AlbumReport::Deleted {
+        entries: gone,
+        whole: false,
+    }));
+    assert_eq!(console.kinds(), [NoticeKind::PicturesNotDeleted]);
+    console.album_read(&pictures);
+    assert_eq!(console.shell.album().entries().len(), TAKEN);
+    Ok(())
+}
+
+#[test]
+fn the_player_goes_from_a_picture_to_the_next() -> TestResult {
+    let mut console = Console::new(3)?;
+    let pictures = taken(3);
+    console.open_album(&pictures);
+    console.accept();
+    assert!(console.shell.album().shows_controls());
+    console.wait(CONTROLS_MS - 1);
+    console.press(Action::Right);
+    console.wait(CONTROLS_MS - 1);
+    assert!(console.shell.album().shows_controls());
+    console.wait(1);
+    assert!(!console.shell.album().shows_controls());
+    console.press(Action::Right);
+    assert!(!console.shell.album().shows_controls());
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    console.press(Action::Up);
+    assert!(console.shell.album().shows_controls());
+    console.accept();
+    assert!(!console.shell.album().shows_controls());
+
+    console.press(Action::Left);
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.accept();
+    console.press(Action::Right);
+    let gone = AlbumCommand::Delete(vec![pictures[1]]);
+    assert_eq!(console.accept(), [Effect::Album(gone)]);
+    assert!(console.shell.album().player_open());
+    assert_eq!(
+        console.shell.album().targets(),
+        [pictures[2]],
+        "the next one"
+    );
+    console.press(Action::Back);
+    assert!(!console.shell.album().player_open());
+    assert_eq!(console.picture(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_player_closes_with_the_last_picture() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_album(&taken(1));
+    console.accept();
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.accept();
+    console.press(Action::Right);
+    console.accept();
+    assert!(!console.shell.album().player_open());
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert_eq!(console.shell.album().entries(), []);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn quick_access_gives_the_album_back_and_sleep_closes_its_layers() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_album(&taken(3));
+    console.press(Action::Right);
+    console.accept();
+    console.press(Action::Quick);
+    assert!(
+        !console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::TakePicture)
+    );
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert!(console.shell.album().player_open());
+    console.press(Action::Option);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.wait(WAKE_SWALLOW_MS);
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert_eq!(console.shell.album().options(), None);
+    assert!(console.shell.album().player_open());
+    console.press(Action::Guide);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.album().files(), None);
+    Ok(())
+}
+
+#[test]
+fn pictures_are_copied_to_the_only_drive() -> TestResult {
+    let mut console = Console::new(3)?;
+    let pictures = taken(TAKEN);
+    console.open_album(&pictures);
+    console.copy_pictures();
+    assert_eq!(console.shell.album().copy(), None, "no drive is connected");
+    assert_eq!(console.kinds(), [NoticeKind::ConnectUsbDrive]);
+    console.press(Action::Back);
+    console.drives(&[1]);
+
+    let [Effect::AlbumCopy(album_copy::Command::Copy { drive, entries, .. })] =
+        &console.copy_pictures()[..]
+    else {
+        panic!("no copy");
+    };
+    assert_eq!((*drive, &entries[..]), (DriveId(1), &pictures[..1]));
+    assert_eq!(*console.screen(), copy_dialog());
+    console.input(Input::AlbumCopy(album_copy::Report::Progress {
+        copied: 1,
+        total: 2,
+    }));
+    let progress = |console: &Console| console.shell.album().copy().map(|copy| copy.progress);
+    assert_eq!(progress(&console), Some(Some((1, 2))));
+    assert_eq!(console.copy_ends(copied(true)), []);
+    assert_eq!(*console.screen(), copy_dialog());
+    console.accept();
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert_eq!(console.shell.album().copy(), None);
+    Ok(())
+}
+
+#[test]
+fn a_copy_goes_on_without_its_dialog_and_its_end_is_told() -> TestResult {
+    for (finished, kind) in [
+        (copied(true), Some(NoticeKind::PicturesCopied(1))),
+        (copied(false), Some(NoticeKind::PicturesCopiedDriveInUse(1))),
+        (
+            album_copy::Finished {
+                result: Err(album_copy::Failure::NoRoom),
+                can_be_removed: true,
+            },
+            Some(NoticeKind::NoRoomToCopy),
+        ),
+        (
+            album_copy::Finished {
+                result: Err(album_copy::Failure::Interrupted(Interruption::Stopped)),
+                can_be_removed: true,
+            },
+            None,
+        ),
+    ] {
+        let mut console = Console::new(3)?;
+        console.drives(&[1]);
+        console.open_album(&taken(3));
+        console.copy_pictures();
+        console.press(Action::Back);
+        assert_eq!(*console.screen(), Screen::ALBUM);
+        assert_eq!(
+            console.copy_pictures(),
+            [],
+            "the copy that runs shows again"
+        );
+        assert_eq!(*console.screen(), copy_dialog());
+        console.press(Action::Guide);
+        assert_eq!(*console.screen(), home());
+        console.copy_ends(finished);
+        assert_eq!(console.shell.album().copy(), None);
+        assert_eq!(console.kinds(), Vec::from_iter(kind));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_copy_is_stopped_and_its_dialog_shows_the_end() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.open_album(&taken(3));
+    console.copy_pictures();
+    assert_eq!(
+        console.accept(),
+        [Effect::AlbumCopy(album_copy::Command::Stop)]
+    );
+    assert_eq!(console.accept(), [], "it is stopping");
+    assert_eq!(*console.screen(), copy_dialog());
+    let finished = album_copy::Finished {
+        result: Err(album_copy::Failure::Interrupted(Interruption::Stopped)),
+        can_be_removed: true,
+    };
+    console.copy_ends(finished);
+    let copy = console.shell.album().copy();
+    assert_eq!(copy.and_then(|copy| copy.end), Some(finished));
+    assert_eq!(console.accept(), []);
+    assert_eq!(*console.screen(), Screen::ALBUM);
+    assert_eq!(console.shell.album().copy(), None);
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_player_chooses_among_several_drives() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1, 2, 3]);
+    console.open_album(&taken(3));
+    let choice = |console: &Console| console.shell.album().drive_choice();
+    assert_eq!(console.copy_pictures(), []);
+    assert_eq!(choice(&console), Some(DriveId(1)));
+    console.press(Action::Down);
+    console.drives(&[1, 3]);
+    assert_eq!(choice(&console), Some(DriveId(3)), "the neighbour");
+    console.press(Action::Back);
+    assert_eq!(choice(&console), None);
+    assert_eq!(console.shell.album().options(), Some(AlbumOption::Copy));
+    console.accept();
+    console.press(Action::Down);
+    let effects = console.accept();
+    let to = |effect: &Effect| match effect {
+        Effect::AlbumCopy(album_copy::Command::Copy { drive, .. }) => Some(*drive),
+        _ => None,
+    };
+    assert_eq!(effects.iter().find_map(to), Some(DriveId(3)));
+    Ok(())
+}
+
+#[test]
+fn nothing_reads_a_drive_nor_sleeps_during_a_copy_of_pictures() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&three_games()?));
+    console.open_album(&taken(3));
+    console.copy_pictures();
+    console.press(Action::Guide);
+
+    console.press(Action::Quick);
+    assert!(!console.shell.menu_entries().contains(&MenuEntry::Sleep));
+    console.press(Action::Back);
+    assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
+    assert_eq!(console.input(Input::PowerKey { pressed: false }), []);
+    assert!(console.kinds().contains(&NoticeKind::WaitForCopy));
+
+    // The drive is mounted anew: its scan waits for the end of the copy.
+    let mut remounted = usb(1);
+    remounted.mounts.push("/run/media/other".into());
+    let scans = |effects: &[Effect]| {
+        let scan = |effect: &&Effect| matches!(effect, Effect::ScanDrive { .. });
+        effects.iter().filter(scan).count()
+    };
+    let effects = console.input(Input::Drives(vec![remounted]));
+    assert_eq!(scans(&effects), 0);
+    let effects = console.copy_ends(copied(true));
+    assert_eq!(scans(&effects), 1);
     Ok(())
 }

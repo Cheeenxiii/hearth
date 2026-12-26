@@ -729,6 +729,10 @@ impl Shell {
                 self.notify(NoticeKind::ConnectToUpdate, Subject::Battery);
                 Vec::new()
             }
+            UpdateStep::Found(Origin::Drive(drive)) if self.import.holds(drive) => {
+                self.notify(NoticeKind::WaitForCopy, Subject::Album);
+                Vec::new()
+            }
             UpdateStep::Found(origin) => {
                 let update = match origin {
                     Origin::Drive(drive) => self.update.on(drive).cloned(),
@@ -764,7 +768,10 @@ impl Shell {
     pub(super) fn update_accepts(&self, step: UpdateStep, focus: UpdateButton) -> Accepts {
         let refused = focus == UpdateButton::Main
             && match step {
-                UpdateStep::Found(_) => self.update_needs_charger(),
+                UpdateStep::Found(origin) => {
+                    self.update_needs_charger()
+                        || matches!(origin, Origin::Drive(drive) if self.import.holds(drive))
+                }
                 UpdateStep::Ready => self.writing(),
                 UpdateStep::Waiting | UpdateStep::Applying | UpdateStep::Stopped => false,
             };

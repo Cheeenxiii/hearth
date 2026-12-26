@@ -49,6 +49,7 @@ QtObject {
     readonly property real libraryTile: 228 * unit
     readonly property real libraryGap: 32 * unit
     readonly property real captureTile: 370 * unit
+    readonly property real playerFade: 420 * unit
     readonly property real systemButton: 96 * unit
     readonly property real systemButtonGap: 40 * unit
     readonly property real systemButtonIcon: 52 * unit

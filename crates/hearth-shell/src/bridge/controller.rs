@@ -111,6 +111,36 @@ pub mod ffi {
         InstallerScreen,
         ProfilesScreen,
         AddScreen,
+        AlbumScreen,
+    }
+
+    /// What the page of the album knows of its files.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum AlbumState {
+        AlbumReading,
+        /// The same, for long enough that a spinner shows.
+        AlbumReadingSlowly,
+        AlbumUnreadable,
+        AlbumRead,
+    }
+
+    /// How far a copy of pictures is, or how it ended.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum AlbumCopyState {
+        NoAlbumCopy,
+        CopyRunning,
+        /// The player asked to stop it.
+        CopyStopping,
+        CopyDone,
+        CopyStopped,
+        /// Something else reads the drive.
+        CopyDriveBusy,
+        CopyDriveReadOnly,
+        CopyDriveFull,
+        CopyDriveRemoved,
+        CopyFailed,
     }
 
     /// A row of the page "Add".
@@ -128,6 +158,7 @@ pub mod ffi {
     enum SystemButton {
         NoButton,
         AddButton,
+        AlbumButton,
         SettingsButton,
         PowerButton,
         ProfileButton,
@@ -409,6 +440,7 @@ pub mod ffi {
         ScreenRow,
         BrightnessRow,
         AirplaneEntry,
+        TakePicture,
         ChangeDisc,
         CloseGame,
         SleepEntry,
@@ -528,6 +560,8 @@ pub mod ffi {
         ForgetDriveDialog,
         PrepareDriveDialog,
         StopImportDialog,
+        DeletePicturesDialog,
+        CopyPicturesDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
         EraseDialog,
@@ -611,6 +645,21 @@ pub mod ffi {
         DriveNotForgotten,
         GamesDriveUnreadable,
         WaitForDrive,
+        WaitForCopy,
+        PictureSaved,
+        PictureNotSaved,
+        PictureNotSavedStorageFull,
+        PicturesNotDeleted,
+        ConnectUsbDrive,
+        PicturesCopied,
+        /// The drive could not be made safe to remove.
+        PicturesCopiedDriveInUse,
+        PicturesNotCopied,
+        PicturesNotCopiedDriveInUse,
+        NoRoomToCopy,
+        DriveReadOnly,
+        DriveBusy,
+        DriveRemovedDuringCopy,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -1048,6 +1097,26 @@ pub mod ffi {
         #[qproperty(QList_QVariant, disks, READ = disks, NOTIFY = drives_changed)]
         #[qproperty(QMap_QString_QVariant, forgotten_drive, READ = forgotten_drive, NOTIFY = drives_changed)]
         #[qproperty(QMap_QString_QVariant, asked_disk, READ = asked_disk, NOTIFY = drives_changed)]
+        #[qproperty(bool, album_open, READ = album_open, NOTIFY = album_changed)]
+        #[qproperty(AlbumState, album_state, READ = album_state, NOTIFY = album_changed)]
+        #[qproperty(i32, album_pictures, READ = album_pictures, NOTIFY = album_changed)]
+        #[qproperty(f64, album_bytes, READ = album_bytes, NOTIFY = album_changed)]
+        #[qproperty(i32, album_revision, READ = album_revision, NOTIFY = album_changed)]
+        #[qproperty(i32, album_focus, READ = album_focus, NOTIFY = album_changed)]
+        #[qproperty(bool, album_selecting, READ = album_selecting, NOTIFY = album_changed)]
+        #[qproperty(QList_bool, album_picked, READ = album_picked, NOTIFY = album_changed)]
+        #[qproperty(i32, album_targets, READ = album_targets, NOTIFY = album_changed)]
+        #[qproperty(i32, album_option_focus, READ = album_option_focus, NOTIFY = album_changed)]
+        #[qproperty(i32, album_copy_refusal, READ = album_copy_refusal, NOTIFY = album_changed)]
+        #[qproperty(QList_QVariant, album_drives, READ = album_drives, NOTIFY = album_changed)]
+        #[qproperty(i32, album_drive_focus, READ = album_drive_focus, NOTIFY = album_changed)]
+        #[qproperty(bool, picture_open, READ = picture_open, NOTIFY = album_changed)]
+        #[qproperty(bool, picture_controls, READ = picture_controls, NOTIFY = album_changed)]
+        #[qproperty(AlbumCopyState, album_copy_state, READ = album_copy_state, NOTIFY = album_changed)]
+        #[qproperty(i32, album_copy_pictures, READ = album_copy_pictures, NOTIFY = album_changed)]
+        #[qproperty(f64, album_copied_bytes, READ = album_copied_bytes, NOTIFY = album_changed)]
+        #[qproperty(f64, album_copy_bytes, READ = album_copy_bytes, NOTIFY = album_changed)]
+        #[qproperty(bool, album_drive_in_use, READ = album_drive_in_use, NOTIFY = album_changed)]
         #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
@@ -1523,6 +1592,46 @@ pub mod ffi {
         /// `name` and `size` of the drive that `ForgetDriveDialog` is about, which
         /// stands likewise.
         fn forgotten_drive(self: &ShellController) -> QMap_QString_QVariant;
+        /// Whether the album or its player shows, under quick access or not.
+        fn album_open(self: &ShellController) -> bool;
+        fn album_state(self: &ShellController) -> AlbumState;
+        /// How many pictures the album holds.
+        fn album_pictures(self: &ShellController) -> i32;
+        fn album_bytes(self: &ShellController) -> f64;
+        /// Another number each time the pictures change: what the functions below return
+        /// for a picture may then differ.
+        fn album_revision(self: &ShellController) -> i32;
+        /// The focused picture, which the player shows.
+        fn album_focus(self: &ShellController) -> i32;
+        /// Whether the player selects pictures.
+        fn album_selecting(self: &ShellController) -> bool;
+        /// For each picture, whether it is picked; empty unless the player selects.
+        fn album_picked(self: &ShellController) -> QList_bool;
+        /// How many pictures the options and the dialogs are about.
+        fn album_targets(self: &ShellController) -> i32;
+        /// The focused row of the options, "Copy" then "Delete"; -1 while they are
+        /// closed.
+        fn album_option_focus(self: &ShellController) -> i32;
+        /// Why no picture can be copied, as the `NoticeKind` that says it; -1 when
+        /// some can.
+        fn album_copy_refusal(self: &ShellController) -> i32;
+        /// The USB drives to copy to, as maps: `label`, which may be empty, and
+        /// `bytes`.
+        fn album_drives(self: &ShellController) -> QList_QVariant;
+        /// The focused one of the list of drives; -1 while it is closed.
+        fn album_drive_focus(self: &ShellController) -> i32;
+        /// Whether the player shows a picture.
+        fn picture_open(self: &ShellController) -> bool;
+        /// Whether it shows the name of the picture and the hints.
+        fn picture_controls(self: &ShellController) -> bool;
+        /// The copy, whose end stands while its dialog fades out.
+        fn album_copy_state(self: &ShellController) -> AlbumCopyState;
+        fn album_copy_pictures(self: &ShellController) -> i32;
+        fn album_copied_bytes(self: &ShellController) -> f64;
+        /// The bytes to copy; 0 until the drive is ready.
+        fn album_copy_bytes(self: &ShellController) -> f64;
+        /// Whether the drive of a copy that ended cannot be removed yet.
+        fn album_drive_in_use(self: &ShellController) -> bool;
         fn airplane_mode(self: &ShellController) -> bool;
         /// Whether Bluetooth is to be on, which only airplane mode changes.
         fn bluetooth_on(self: &ShellController) -> bool;
@@ -1783,6 +1892,8 @@ pub mod ffi {
         #[qsignal]
         fn drives_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn album_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
@@ -1915,6 +2026,21 @@ pub mod ffi {
         /// The number of columns the view lays out in the grid of pictures.
         #[qinvokable]
         fn set_avatar_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// The columns of the grid of the album, and the rows it shows whole.
+        #[qinvokable]
+        fn set_album_layout(self: Pin<&mut ShellController>, columns: i32, rows: i32);
+        /// The title of the game of a picture; empty when nothing tells it.
+        #[qinvokable]
+        fn album_title(self: &ShellController, picture: i32) -> QString;
+        /// When a picture was taken, in milliseconds since 1970.
+        #[qinvokable]
+        fn album_moment(self: &ShellController, picture: i32) -> f64;
+        /// The file of the small version of a picture, which may be missing.
+        #[qinvokable]
+        fn album_thumbnail(self: &ShellController, picture: i32) -> QUrl;
+        /// The file of a picture.
+        #[qinvokable]
+        fn album_picture(self: &ShellController, picture: i32) -> QUrl;
         /// How the view words the name of a player who chose none, `%1` its
         /// number.
         #[qinvokable]

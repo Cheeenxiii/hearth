@@ -14,8 +14,10 @@ use clap::Parser;
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
 use futures_util::future::{self, Either};
+use hearth_album::Album;
 use hearth_games::{Engines, Games, ProfileId};
 use hearth_library::Profile;
+use hearth_shell::album_copy::AlbumCopier;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
@@ -31,8 +33,8 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{
-    audio, backlight, clock, drives, first_boot, installation, logind, machine, sounds, storage,
-    updates, upower,
+    album, audio, backlight, clock, drives, first_boot, installation, logind, machine, sounds,
+    storage, updates, upower,
 };
 use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
@@ -104,6 +106,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         paths.first_boot = installation::first_boot_record(&cli.installation);
     }
     let avatars = paths.avatars.clone();
+    let pictures = Album::at(&paths.album);
+    let copied_album = pictures.clone();
+    let album_dir = paths.album.clone();
     let settings = Settings::load(&paths.settings);
 
     // The supervisor thread opens the library and connects to systemd while
@@ -119,6 +124,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (importer, imports) = async_channel::unbounded();
     let (storage, storage_commands) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
+    let (shots, asked_shots) = async_channel::unbounded();
+    let (album, album_commands) = async_channel::unbounded();
+    let (album_copies, album_copy_commands) = async_channel::unbounded();
     let (installer, disks) = async_channel::unbounded();
     let under_way = installer.clone();
     let finds = Finds::default();
@@ -235,6 +243,19 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let network_time_report = report.clone();
                 let storage_report = report.clone();
                 let (holds, held) = async_channel::unbounded();
+                let album_report = report.clone();
+                let shot_report = report.clone();
+                let copy_report = report.clone();
+                let album_copier = AlbumCopier::new(
+                    copied_album,
+                    holds.clone(),
+                    move |report| copy_report(Input::AlbumCopy(report)),
+                    || {
+                        async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
+                            |error| warn!(%error, "the console may sleep during a copy"),
+                        )
+                    },
+                );
                 let storage = storage::Storage {
                     library: Arc::clone(&store),
                     systems: library.systems().into(),
@@ -268,7 +289,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                     ),
                     future::join4(
-                        future::join(
+                        future::join5(
                             async {
                                 // An installation of a shell before this one may still write.
                                 let _ = recovery.recv().await;
@@ -277,6 +298,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                             storage::serve(storage, storage_commands, move |report| {
                                 storage_report(Input::Storage(report))
                             }),
+                            album::take(asked_shots, move |report| {
+                                shot_report(Input::Album(report));
+                            }),
+                            album::serve(album_dir, album_commands, move |report| {
+                                album_report(Input::Album(report));
+                            }),
+                            album_copier.serve(album_copy_commands),
                         ),
                         future::join(
                             installation::serve(cli.installation, disks, move |report| {
@@ -323,11 +351,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         importer,
         storage,
         updates,
+        shots,
+        album,
+        album_copies,
         installer,
         bluetooth,
         network,
     };
-    let controller = ShellController::create(shell, services, avatars);
+    let controller = ShellController::create(shell, services, avatars, pictures);
     let mut host = Host::bind(controller, finds)?;
     let qt_thread = host
         .qt_thread()

@@ -70,7 +70,7 @@ pub fn capture_all(
     let shows_dialog = |layout: &Home, frame: &Frame| layout.check_dialog(frame, 0).is_empty();
 
     take("home", STILL, &|layout, frame| layout.shows_home(frame))?;
-    presses(&["ui_down", "ui_right", "ui_accept"])?;
+    presses(&["ui_down", "ui_right", "ui_right", "ui_accept"])?;
     for _ in 0..NETWORK_SECTION {
         press(plumber, "ui_down")?;
     }

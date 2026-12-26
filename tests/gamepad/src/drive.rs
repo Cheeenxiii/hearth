@@ -499,9 +499,10 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[GAMES_DRIVE_CONNECTED])?;
         self.capture("drive-ready")?;
-        // Add is left of Settings, which has the focus again under the recent row, and its page
-        // has the focus on the USB drive.
-        self.press_all(&[Press::Home, Press::Down, Press::Left, Press::A, Press::A])
+        // Album, then Add, are left of Settings, which has the focus again under the recent row,
+        // and the page "Add" has the focus on the USB drive.
+        self.press_all(&[Press::Home, Press::Down, Press::Left, Press::Left])?;
+        self.press_all(&[Press::A, Press::A])
     }
 
     /// The drive for games is mounted apart from the drives that an app may read, and is the only
@@ -622,12 +623,12 @@ impl Driver {
     }
 
     /// From the game of two discs on its first one, puts the second in the drive, from
-    /// Change disc of quick access, which is under the volume.
+    /// Change disc of quick access, which is under the volume and Take a picture.
     pub fn change_to_second_disc(&mut self) -> Result<()> {
         self.controller.hold(Press::Home)?;
         self.wait(&[INPUT_TO_SHELL])?;
         // The disc in the drive has the focus.
-        self.press_all(&[Press::Down, Press::A, Press::Down])?;
+        self.press_all(&[Press::Down, Press::Down, Press::A, Press::Down])?;
         self.capture("disc-menu")?;
         self.controller.press(Press::A)?;
         self.wait(&[INPUT_TO_GAME, DISC_CHANGED])
@@ -775,8 +776,8 @@ impl Driver {
 
     /// From home: Settings, on its last section.
     fn open_settings(&mut self) -> Result<()> {
-        // Settings is under the recent row, right of Add.
-        self.press_all(&[Press::Down, Press::Right, Press::A])?;
+        // Settings is under the recent row, right of Add and Album.
+        self.press_all(&[Press::Down, Press::Right, Press::Right, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])
     }
 

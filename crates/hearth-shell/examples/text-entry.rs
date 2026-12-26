@@ -4,11 +4,13 @@
 //! or system services.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
 use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
+use hearth_album::Album;
 use hearth_design::avatars;
 use hearth_design::text_entry::{Charset, Kind, Limit, Request};
 use hearth_games::ProfileId;
@@ -117,6 +119,9 @@ fn main() -> anyhow::Result<()> {
     let (installer, _disks) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
     let (network, _network_commands) = async_channel::unbounded();
+    let (shots, _shots) = async_channel::unbounded();
+    let (album, _album_commands) = async_channel::unbounded();
+    let (album_copies, _copies) = async_channel::unbounded();
     let services = Services {
         supervisor,
         power,
@@ -131,11 +136,19 @@ fn main() -> anyhow::Result<()> {
         installer,
         bluetooth,
         network,
+        shots,
+        album,
+        album_copies,
     };
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, AVATARS.into());
+    let controller = ShellController::create(
+        shell,
+        services,
+        AVATARS.into(),
+        Album::at(Path::new(hearth_album::DIRECTORY)),
+    );
     let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to

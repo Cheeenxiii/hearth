@@ -24,7 +24,7 @@ use crate::drives::{self, DriveId, Hold, WriteError};
 use crate::importer::Throttle;
 use crate::io_priority;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Copies `entries` to the folder [`hearth_album::DRIVE_FOLDER`] of the
     /// drive. [`Report::Finished`] answers it, always. Until then, nothing may

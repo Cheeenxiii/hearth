@@ -21,6 +21,7 @@ pub enum SystemButton {
     Profile,
     #[default]
     Add,
+    Album,
     Settings,
     /// Opens the power menu.
     Power,
@@ -28,9 +29,15 @@ pub enum SystemButton {
 
 impl SystemButton {
     /// The system row.
-    const ROW: [Self; 3] = [Self::Add, Self::Settings, Self::Power];
+    const ROW: [Self; 4] = [Self::Add, Self::Album, Self::Settings, Self::Power];
     /// All of them, from the top of home.
-    const ALL: [Self; 4] = [Self::Profile, Self::Add, Self::Settings, Self::Power];
+    const ALL: [Self; 5] = [
+        Self::Profile,
+        Self::Add,
+        Self::Album,
+        Self::Settings,
+        Self::Power,
+    ];
 }
 
 /// An element of the recent row.
@@ -283,6 +290,8 @@ mod tests {
         for direction in [Direction::Down, Direction::Left] {
             assert!(!home.move_recent(direction, ROW_SLOTS));
         }
+        assert!(home.move_recent(Direction::Right, ROW_SLOTS));
+        assert_eq!(home.system_focus, Some(SystemButton::Album));
         assert!(home.move_recent(Direction::Right, ROW_SLOTS));
         assert_eq!(home.system_focus, Some(SystemButton::Settings));
         assert!(home.move_recent(Direction::Right, ROW_SLOTS));

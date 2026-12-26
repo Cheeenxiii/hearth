@@ -85,6 +85,28 @@ pub enum NoticeKind {
     GamesDriveUnreadable,
     /// The console cannot sleep or power off while a drive is prepared.
     WaitForDrive,
+    /// Nor while pictures are copied to a drive.
+    WaitForCopy,
+    PictureSaved,
+    PictureNotSaved,
+    PictureNotSavedStorageFull,
+    /// Some pictures could not be deleted.
+    PicturesNotDeleted,
+    /// Pictures are copied to a USB drive, and none is connected.
+    ConnectUsbDrive,
+    /// This many pictures are on the drive, which can be removed.
+    PicturesCopied(usize),
+    /// They are on it, but it could not be mounted read-only again.
+    PicturesCopiedDriveInUse(usize),
+    PicturesNotCopied,
+    /// The same, and the drive could not be mounted read-only again either.
+    PicturesNotCopiedDriveInUse,
+    /// The pictures do not fit on the drive.
+    NoRoomToCopy,
+    DriveReadOnly,
+    /// Something else reads the drive that pictures were to go to.
+    DriveBusy,
+    DriveRemovedDuringCopy,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -246,9 +268,14 @@ impl NoticeKind {
             | Self::DriveReady
             | Self::DriveEjected
             | Self::WaitForDrive
+            | Self::WaitForCopy
+            | Self::PictureSaved
+            | Self::ConnectUsbDrive
+            | Self::PicturesCopied(_)
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
+            | Self::PicturesCopiedDriveInUse(_)
             | Self::GamesDriveUnreadable
             | Self::UpdateDamaged
             | Self::RolledBack(_)
@@ -268,6 +295,15 @@ impl NoticeKind {
             | Self::CloseFailed
             | Self::NotRemoved
             | Self::SaveNotDeleted
+            | Self::PictureNotSaved
+            | Self::PictureNotSavedStorageFull
+            | Self::PicturesNotDeleted
+            | Self::PicturesNotCopied
+            | Self::PicturesNotCopiedDriveInUse
+            | Self::NoRoomToCopy
+            | Self::DriveReadOnly
+            | Self::DriveBusy
+            | Self::DriveRemovedDuringCopy
             | Self::DriveRemovedInGame
             | Self::DriveNotPrepared
             | Self::DriveNotEjected
@@ -324,6 +360,9 @@ impl NoticeKind {
             | Self::CloseFirst
             | Self::GameClosing
             | Self::WaitForDrive
+            | Self::WaitForCopy
+            | Self::PictureSaved
+            | Self::ConnectUsbDrive
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
@@ -364,6 +403,8 @@ pub enum Subject {
     Sound,
     /// The import of games.
     Import,
+    /// The pictures of games.
+    Album,
     /// The drives that keep games.
     GamesDrives,
     /// The players.

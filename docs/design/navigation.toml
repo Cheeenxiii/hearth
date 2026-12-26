@@ -8,7 +8,7 @@ root = "Home Recent"
 start = "Boot"
 quick_access = "Quick access"
 playing = "Playing"
-writes = ["Installer: Installing", "Update (applying)", "Import: Copy"]
+writes = ["Installer: Installing", "Update (applying)", "Import: Copy", "Copying pictures"]
 sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region", "System"]
 
 [[global_event]]
@@ -407,6 +407,11 @@ hint = "Open"
 button = "A"
 on = "button:Add"
 target = "Add"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Album"
+target = "Album"
 hint = "Open"
 [[node.action]]
 button = "A"
@@ -932,6 +937,12 @@ request = "sleep"
 hint = "Choose"
 [[node.action]]
 button = "A"
+on = "entry:Take a picture"
+when = "game-in-front, not request-pending"
+effect = "save the picture of the game alone; the menu stays, and a notice answers"
+hint = "Choose"
+[[node.action]]
+button = "A"
 on = "entry:Change disc"
 when = "game-in-front, several-discs, not request-pending"
 target = "Change disc"
@@ -1152,6 +1163,250 @@ target = "Asleep"
 effect = "Asleep replaces Idle, after the layers close as for any sleep"
 hint = ""
 closes_layers = true
+
+[[node]]
+id = "Album"
+kind = "screen"
+template = "T2"
+spec = "content.md#album"
+entry.fresh = "first"
+entry.return = "stable-id"
+back = "pop"
+back_inner = "While pictures are being selected, B ends the selection, with the hint Cancel."
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "tile"
+target = "Album picture"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+when = "selecting, not toggled-on"
+effect = "pick the picture, or not"
+hint = "Select"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+when = "selecting, toggled-on"
+effect = "pick the picture, or not"
+hint = "Unselect"
+[[node.action]]
+button = "A"
+on = "button:Try again"
+when = "album-unreadable"
+effect = "read the album again"
+hint = "Try again"
+[[node.action]]
+button = "Y"
+on = "tile"
+effect = "select pictures: A picks them, and the options are about those picked; Y again ends the selection, as B does"
+hint = "Select"
+hint_in = "header"
+[[node.action]]
+button = "option"
+on = "tile"
+target = "Album options"
+hint = "Options"
+[[node.action]]
+button = "option"
+on = "row:toggle"
+when = "not nothing-selected"
+target = "Album options"
+hint = "Options"
+[[node.action]]
+button = "L2"
+effect = "previous page"
+hint = ""
+[[node.action]]
+button = "R2"
+effect = "next page"
+hint = ""
+
+[[node]]
+id = "Album picture"
+kind = "screen"
+template = "T12"
+spec = "content.md#album"
+entry.fresh = "none"
+entry.return = "fresh"
+back = "pop"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+effect = "hide the name and the hints, or show them"
+hint = "Hide"
+[[node.action]]
+button = "left-right"
+effect = "the picture before or after, on which the album's focus goes"
+hint = ""
+[[node.action]]
+button = "up-down"
+effect = "show the name and the hints"
+hint = ""
+[[node.action]]
+button = "option"
+target = "Album options"
+hint = "Options"
+
+[[node]]
+id = "Album options"
+kind = "layer"
+template = "T5"
+spec = "content.md#album"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "entry:Copy to a USB drive"
+when = "pictures-copying"
+target = "Copying pictures"
+hint = "Choose"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "entry:Copy to a USB drive"
+when = "drive-mounted, not several-drives, not write-in-progress"
+target = "Copying pictures"
+effect = "copy the pictures to the drive"
+hint = "Choose"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "entry:Copy to a USB drive"
+when = "drive-mounted, several-drives, not write-in-progress"
+target = "Choose a drive"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Copy to a USB drive"
+when = "not drive-mounted, not write-in-progress"
+effect = "greyed: notice Connect a USB drive to copy pictures"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Copy to a USB drive"
+when = "write-in-progress, not pictures-copying"
+effect = "greyed: notice Wait until <operation> finishes"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Delete"
+target = "Delete pictures"
+hint = "Choose"
+[[node.action]]
+button = "option"
+target = "pop"
+hint = ""
+
+[[node]]
+id = "Choose a drive"
+kind = "layer"
+template = "T6"
+spec = "content.md#album"
+entry.fresh = "first"
+entry.return = "stable-id"
+back = "pop"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "row:drive"
+when = "not write-in-progress"
+target = "Copying pictures"
+effect = "copy the pictures to the drive"
+hint = "Choose"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "row:drive"
+when = "write-in-progress"
+effect = "notice Wait until <operation> finishes"
+hint = "Choose"
+[[node.action]]
+button = "event:drive-removed"
+when = "drive-mounted"
+effect = "the list updates, stable focus"
+hint = ""
+[[node.action]]
+button = "event:drive-removed"
+when = "not drive-mounted"
+target = "pop"
+hint = ""
+
+[[node]]
+id = "Delete pictures"
+kind = "layer"
+template = "T6"
+spec = "content.md#album"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "button:Delete"
+when = "pictures-left"
+target = "pop-to:Album|Album picture"
+effect = "delete the pictures, and end the selection; stable focus"
+hint = "Delete"
+[[node.action]]
+button = "A"
+on = "button:Delete"
+when = "not pictures-left"
+target = "pop-to:Album"
+effect = "delete the pictures"
+hint = "Delete"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Copying pictures"
+kind = "layer"
+template = "T6"
+spec = "content.md#album"
+entry.fresh = "fixed:button:Stop"
+entry.return = "fresh"
+back = "pop"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "button:Stop"
+effect = "stop the copy, whose end then shows"
+hint = "Stop"
+[[node.action]]
+button = "event:pictures-copied"
+target = "Pictures copied"
+effect = "the copy ended, well or not"
+hint = ""
+
+[[node]]
+id = "Pictures copied"
+kind = "layer"
+template = "T6"
+spec = "content.md#album"
+entry.fresh = "fixed:button:OK"
+entry.return = "fresh"
+back = "pop"
+back_hint = "OK"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "button:OK"
+target = "pop"
+hint = "OK"
 
 [[node]]
 id = "Profiles"

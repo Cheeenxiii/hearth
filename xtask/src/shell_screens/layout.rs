@@ -55,8 +55,10 @@ const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
-/// The buttons of the system row: Add, Settings, then Power.
-const SYSTEM_BUTTONS: usize = 3;
+/// The buttons of the system row: Add, Album, Settings, then Power.
+const SYSTEM_BUTTONS: usize = 4;
+/// The place of Settings among them.
+pub const SETTINGS_BUTTON: usize = 2;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -171,12 +173,12 @@ const SLIDER_TRACK: f64 = 8.0;
 const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
 /// The groups of quick access over a game, on a console that cannot sleep:
-/// Volume, then Close game, then Power.
-const MENU_GROUPS: [usize; 3] = [1, 1, 1];
+/// Volume, then Take a picture and Close game, then Power.
+const MENU_GROUPS: [usize; 3] = [1, 2, 1];
 /// The place of Close game among the entries.
-pub const CLOSE_GAME: usize = 1;
+pub const CLOSE_GAME: usize = 2;
 /// The place of Power, the last entry.
-pub const POWER: usize = 2;
+pub const POWER: usize = 3;
 /// The picture of hearth-emu's test core, by quarter: top left, top right,
 /// bottom left, bottom right.
 const GAME_QUARTERS: [[u8; 3]; 4] = [

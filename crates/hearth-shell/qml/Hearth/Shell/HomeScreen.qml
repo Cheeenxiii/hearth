@@ -3,8 +3,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // What the primary output shows: the recent row, the library, Settings, the
-// installer, the first boot, Add, Import, Profiles or a page of the options of a
-// game, and the panel and dialogs over them. A launch stays on home: the
+// installer, the first boot, Add, Import, Profiles, the album or a page of the options
+// of a game, and the panel and dialogs over them. A launch stays on home: the
 // chosen tile keeps its place.
 WindowContent {
     id: root
@@ -27,6 +27,8 @@ WindowContent {
             return `import, step ${shell.importStep}`;
         if (shell.profilesOpen)
             return `profiles, place ${shell.profilesPlace}`;
+        if (shell.albumOpen)
+            return shell.pictureOpen ? "picture" : "album";
         if (!shell.settingsOpen)
             return shell.libraryOpen ? "library" : "recent";
         switch (shell.settingsPlace) {
@@ -42,8 +44,8 @@ WindowContent {
             return "settings";
         }
     }
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.AddScreen, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.addOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.AddScreen, Shell.ImportScreen, Shell.ProfilesScreen, Shell.AlbumScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.addOpen && !shell.importOpen && !shell.profilesOpen && !shell.albumOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
     readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
@@ -55,11 +57,13 @@ WindowContent {
     readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen || playerOrderOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
+    readonly property int pickedPictures: shell.albumPicked.filter(picked => picked).length
+    readonly property bool gridOpen: shell.albumOpen && !shell.pictureOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && shell.albumOptionFocus < 0 && !shell.textEntry.open
     // Whether a dialog or quick access is over what the window shows.
-    readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.systemLayerOpen
+    readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.albumDriveFocus >= 0 || shell.systemLayerOpen
 
     // The primary hint on a game.
     function playHint(game) {
@@ -248,6 +252,26 @@ WindowContent {
                 visible: root.shell.profilesOpen
             }
 
+            AlbumView {
+                id: album
+
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                hintsLeft: hintBar.x
+                active: root.takesFocus && root.gridOpen
+                showsFocus: root.showsFocus
+                visible: root.gridOpen
+            }
+
+            AlbumPlayer {
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                active: root.takesFocus && root.shell.pictureOpen
+                visible: root.shell.pictureOpen
+            }
+
             GameDetails {
                 id: details
 
@@ -282,7 +306,7 @@ WindowContent {
                 }
 
                 UiText {
-                    visible: !root.recentOpen && !root.stageOpen && !root.shell.addOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
+                    visible: !root.recentOpen && !root.stageOpen && !root.shell.addOpen && !root.shell.importOpen && !root.shell.pictureOpen && (!root.setupOpen || firstBoot.picturesOpen)
                     metrics: metrics
                     textStyle: UiText.Title
                     text: {
@@ -293,6 +317,11 @@ WindowContent {
                         if (root.shell.buttonsOpen)
                             //: Where the buttons of a game are on the controller.
                             return qsTr("Buttons");
+                        if (root.shell.albumSelecting)
+                            //: The title of the album while the player chooses pictures.
+                            return qsTr("%Ln selected", "", root.pickedPictures);
+                        if (root.shell.albumOpen)
+                            return qsTr("Album");
                         return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
                     }
                 }
@@ -304,6 +333,16 @@ WindowContent {
                     textStyle: UiText.Label
                     color: Tokens.textTertiary
                     text: Strings.gameCount(root.shell.libraryGames)
+                }
+
+                UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.gridOpen && root.shell.albumPictures > 0 && !root.shell.albumSelecting
+                    metrics: metrics
+                    textStyle: UiText.Label
+                    color: Tokens.textTertiary
+                    //: How much the album holds: %L1 pictures, which weigh %2: "34 · 412 MB".
+                    text: qsTr("%L1 · %2").arg(root.shell.albumPictures).arg(Strings.size(root.shell.albumBytes))
                 }
             }
 
@@ -330,7 +369,7 @@ WindowContent {
             HintBar {
                 id: hintBar
 
-                visible: root.takesFocus || details.active || gameButtons.active || root.shell.launchCancellable
+                visible: root.takesFocus && !root.shell.pictureOpen || details.active || gameButtons.active || root.shell.launchCancellable
                 anchors.right: parent.right
                 anchors.rightMargin: metrics.marginX
                 metrics: metrics
@@ -381,6 +420,8 @@ WindowContent {
                         return importView.hints;
                     if (root.shell.profilesOpen)
                         return profiles.hints;
+                    if (root.shell.albumOpen)
+                        return album.hints;
                     if (root.shell.libraryOpen) {
                         const game = root.shell.libraryGame;
                         return game < 0 ? [back] : [options, back, root.playHint(game)];
@@ -398,6 +439,13 @@ WindowContent {
                 shell: root.shell
                 metrics: metrics
                 open: root.shell.optionsOpen && !root.gamePageOpen
+                showsFocus: !root.layered
+            }
+
+            AlbumOptions {
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
                 showsFocus: !root.layered
             }
         }
@@ -480,6 +528,28 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         active: root.shell.screen === Shell.ProfilesScreen && !root.shell.systemLayerOpen
+    }
+
+    CopyDriveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AlbumScreen && !root.shell.systemLayerOpen
+        panelWidth: metrics.overlayPanelWidth
+        panelAtLeft: true
+    }
+
+    DeletePicturesDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AlbumScreen && !root.shell.systemLayerOpen
+        panelWidth: metrics.overlayPanelWidth
+        panelAtLeft: true
+    }
+
+    CopyPicturesDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AlbumScreen && !root.shell.systemLayerOpen
     }
 
     ChooseButtonDialog {

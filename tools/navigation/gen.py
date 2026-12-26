@@ -25,7 +25,7 @@ CONNECTING = "greyed: notice Connecting…, or Wait for the other device on anot
 NETWORK_SETS_CLOCK = "greyed: notice The network sets the clock"
 SWITCHED_OFF = ("greyed: notice Turned off by a switch on this device, or The controller you're using needs "
                 "Bluetooth")
-WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
+WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy", "Copying pictures"]
 SECTIONS = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region",
             "System"]
 PENDING = "request-pending"
@@ -332,6 +332,7 @@ HOME = [
                     accept("button:Profile", "Open", "Profiles"),
                     accept("tile:Library", "Open", "Home Library", when="more-than-row"),
                     accept("button:Add", "Open", "Add"),
+                    accept("button:Album", "Open", "Album"),
                     accept("button:Settings", "Open", "Settings"),
                     accept("button:Power", "Open", "Power menu", when="not write-in-progress"),
                     accept("button:Power", "Open", when="write-in-progress", effect=WAIT_NOTICE)]),
@@ -411,6 +412,8 @@ HOME = [
           menu="close", phase=SETUP,
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
+              accept("entry:Take a picture", "Choose", when="game-in-front",
+                     effect="save the picture of the game alone; the menu stays, and a notice answers"),
               accept("entry:Change disc", "Choose", "Change disc", when="game-in-front, several-discs"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
               accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
@@ -515,6 +518,55 @@ PROFILES = [
            accept("button:Delete", "Delete", "pop-to:Profiles",
                   effect="delete the profile, its saves and its play history; the oldest profile left becomes the "
                          "current one when the current one was deleted; stable focus among the profiles")),
+]
+
+COPY_PICTURES = "entry:Copy to a USB drive"
+ALBUM = [
+    screen("Album", "T2", "content.md#album",
+           back_inner="While pictures are being selected, B ends the selection, with the hint Cancel.",
+           actions=[accept("tile", "Open", "Album picture"),
+                    *toggle("Select", "Unselect", when="selecting", effect="pick the picture, or not"),
+                    accept("button:Try again", "Try again", when="album-unreadable", effect="read the album again"),
+                    press("Y", "Select", on="tile", hint_in="header",
+                          effect="select pictures: A picks them, and the options are about those picked; Y again "
+                                 "ends the selection, as B does"),
+                    press("option", "Options", "Album options", on="tile"),
+                    press("option", "Options", "Album options", on="row:toggle", when="not nothing-selected"),
+                    press("L2", "", effect="previous page"), press("R2", "", effect="next page")]),
+    screen("Album picture", "T12", "content.md#album", "none", "fresh",
+           actions=[accept(None, "Hide", effect="hide the name and the hints, or show them"),
+                    press("left-right", "", effect="the picture before or after, on which the album's focus goes"),
+                    press("up-down", "", effect="show the name and the hints"),
+                    press("option", "Options", "Album options")]),
+    layer("Album options", "T5", "content.md#album", ret="opener",
+          actions=[accept(COPY_PICTURES, "Choose", "Copying pictures", when="pictures-copying", closes_layers=True),
+                   accept(COPY_PICTURES, "Choose", "Copying pictures", closes_layers=True,
+                          when="drive-mounted, not several-drives, not write-in-progress",
+                          effect="copy the pictures to the drive"),
+                   accept(COPY_PICTURES, "Choose", "Choose a drive",
+                          when="drive-mounted, several-drives, not write-in-progress"),
+                   accept(COPY_PICTURES, "Choose", when="not drive-mounted, not write-in-progress",
+                          effect="greyed: notice Connect a USB drive to copy pictures"),
+                   accept(COPY_PICTURES, "Choose", when="write-in-progress, not pictures-copying",
+                          effect=WAIT_NOTICE),
+                   accept("entry:Delete", "Choose", "Delete pictures"),
+                   press("option", "", "pop")]),
+    layer("Choose a drive", "T6", "content.md#album",
+          actions=[accept("row:drive", "Choose", "Copying pictures", closes_layers=True, when="not write-in-progress",
+                          effect="copy the pictures to the drive"),
+                   accept("row:drive", "Choose", when="write-in-progress", effect="notice " + WAIT_NOTICE[15:]),
+                   event("drive-removed", when="drive-mounted", effect="the list updates, stable focus"),
+                   event("drive-removed", "pop", when="not drive-mounted")]),
+    dialog("Delete pictures", "content.md#album",
+           accept("button:Delete", "Delete", "pop-to:Album|Album picture", when="pictures-left",
+                  effect="delete the pictures, and end the selection; stable focus"),
+           accept("button:Delete", "Delete", "pop-to:Album", when="not pictures-left",
+                  effect="delete the pictures")),
+    layer("Copying pictures", "T6", "content.md#album", "fixed:button:Stop", "fresh",
+          actions=[accept("button:Stop", "Stop", effect="stop the copy, whose end then shows"),
+                   event("pictures-copied", "Pictures copied", effect="the copy ended, well or not")]),
+    layer("Pictures copied", "T6", "content.md#album", "fixed:button:OK", "fresh", back_hint="OK",
+          actions=[accept("button:OK", "OK", "pop")]),
 ]
 
 SETTINGS_ROWS = [
@@ -965,7 +1017,7 @@ SYSTEM_LAYERS = [
             "the output is disabled or disconnected, or becomes the primary: the companion is withdrawn"),
 ]
 
-NODES = [*BOOT, *HOME, *PROFILES, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
+NODES = [*BOOT, *HOME, *ALBUM, *PROFILES, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
 
 HEADER = [
     "# Navigation graph of Hearth: every screen, step and layer. Model: navigation.md.",

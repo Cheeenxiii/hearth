@@ -219,6 +219,19 @@ Item {
                 case Shell.NetworkTooOld:
                 case Shell.WifiBlocked:
                     return "wifi-high";
+                case Shell.PictureSaved:
+                    return "images";
+                case Shell.WaitForCopy:
+                case Shell.ConnectUsbDrive:
+                case Shell.PicturesCopied:
+                case Shell.PicturesCopiedDriveInUse:
+                case Shell.PicturesNotCopiedDriveInUse:
+                case Shell.NoRoomToCopy:
+                case Shell.DriveReadOnly:
+                case Shell.DriveBusy:
+                case Shell.DriveRemovedDuringCopy:
+                    return "usb";
+                case Shell.PictureNotSavedStorageFull:
                 case Shell.NotSavedStorageFull:
                 case Shell.DriveRemovedInGame:
                 case Shell.ConnectDrive:

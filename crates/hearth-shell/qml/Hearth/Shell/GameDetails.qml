@@ -90,8 +90,7 @@ Item {
                     },
                     {
                         label: qsTr("Last played"),
-                        //: %1 is a day, such as "Today" or "18 July 2026", and %2 a time, such as "20:15".
-                        value: root.played ? qsTr("%1, %2").arg(WallClock.day(root.title.lastPlayed, WallClock.today)).arg(WallClock.timeOf(root.title.lastPlayed)) : ""
+                        value: root.played ? Strings.moment(root.title.lastPlayed) : ""
                     },
                     {
                         //: Above the day a game was added to the console.

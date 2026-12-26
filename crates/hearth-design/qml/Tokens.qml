@@ -64,4 +64,5 @@ QtObject {
     readonly property real knobScale: 1.22
     readonly property int pressTime: 75
     readonly property real launchDimLevel: 0.4
+    readonly property real playerFadeLevel: 0.92
 }

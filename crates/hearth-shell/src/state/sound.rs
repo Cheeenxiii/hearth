@@ -4,6 +4,7 @@ use hearth_design::sounds::Sound;
 use hearth_design::text_entry::{self, Reply};
 
 use super::add::Add;
+use super::album::AlbumScene;
 use super::clock::Editor;
 use super::import::ImportAccept;
 use super::installer::Installer;
@@ -33,6 +34,7 @@ pub(super) struct Scene {
     import: ImportScene,
     profiles: ProfilesScene,
     who_plays: Option<(usize, usize)>,
+    album: Option<AlbumScene>,
     menu_entry: Option<MenuEntry>,
     disc_menu: Option<usize>,
     power_menu: Option<PowerRequest>,
@@ -75,7 +77,11 @@ impl Scene {
                 options: Some(_),
                 ..
             }
-        )
+        ) || self.album_options()
+    }
+
+    fn album_options(&self) -> bool {
+        self.screen == Screen::ALBUM && self.album.is_some_and(|album| album.options.is_some())
     }
 
     fn launching(&self) -> bool {
@@ -89,10 +95,11 @@ impl Scene {
         )
     }
 
-    /// Whether quick access or the options of a game closed since.
+    /// Whether quick access or the options of a game or a picture closed since.
     fn closed_a_panel(&self, after: &Self) -> bool {
         self.quick_access() && !after.quick_access()
             || self.options() && after.screen == Screen::HOME
+            || self.album_options() && after.screen == Screen::ALBUM && !after.album_options()
     }
 
     /// Whether another element has the focus, on another screen or not.
@@ -109,6 +116,7 @@ impl Scene {
             || self.import != before.import
             || self.profiles != before.profiles
             || self.who_plays != before.who_plays
+            || self.album != before.album
             || self.menu_entry != before.menu_entry
             || self.disc_menu != before.disc_menu
             || self.power_menu != before.power_menu
@@ -158,6 +166,7 @@ impl Shell {
                 picture: self.profiles.picture(),
             },
             who_plays: self.who_plays(),
+            album: self.album.scene(),
             menu_entry: self.menu_entry(),
             disc_menu: self.disc_menu,
             power_menu: self.power_menu(),

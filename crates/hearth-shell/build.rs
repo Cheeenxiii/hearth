@@ -14,7 +14,7 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 102] = [
+const QML_FILES: [&str; 109] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -24,6 +24,13 @@ const QML_FILES: [&str; 102] = [
     "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/PanelTemplate.qml",
     "qml/Hearth/Shell/GameOptions.qml",
+    "qml/Hearth/Shell/AlbumView.qml",
+    "qml/Hearth/Shell/AlbumOptions.qml",
+    "qml/Hearth/Shell/PlayerTemplate.qml",
+    "qml/Hearth/Shell/AlbumPlayer.qml",
+    "qml/Hearth/Shell/DeletePicturesDialog.qml",
+    "qml/Hearth/Shell/CopyDriveDialog.qml",
+    "qml/Hearth/Shell/CopyPicturesDialog.qml",
     "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",

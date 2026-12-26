@@ -31,6 +31,8 @@ Item {
 
     function icon(entry) {
         switch (entry) {
+        case Shell.TakePicture:
+            return "camera";
         case Shell.ChangeDisc:
             return "disc";
         case Shell.CloseGame:
@@ -54,6 +56,8 @@ Item {
 
     function label(entry) {
         switch (entry) {
+        case Shell.TakePicture:
+            return qsTr("Take a picture");
         case Shell.ChangeDisc:
             //: Opens the list of the discs of a game that comes on several.
             return qsTr("Change disc");

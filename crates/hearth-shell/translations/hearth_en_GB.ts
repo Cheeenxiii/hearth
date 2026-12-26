@@ -12,12 +12,43 @@
     </message>
 </context>
 <context>
+    <name>CopyPicturesDialog</name>
+    <message numerus="yes">
+        <source>Copying %Ln pictures</source>
+        <translation>
+            <numerusform>Copying %Ln picture</numerusform>
+            <numerusform>Copying %Ln pictures</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>DeletePicturesDialog</name>
+    <message numerus="yes">
+        <source>Delete %Ln pictures?</source>
+        <translation>
+            <numerusform>Delete %Ln picture?</numerusform>
+            <numerusform>Delete %Ln pictures?</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>FirstBootView</name>
     <message numerus="yes">
         <source>Import %Ln games</source>
         <translation>
             <numerusform>Import %Ln game</numerusform>
             <numerusform>Import %Ln games</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>HomeScreen</name>
+    <message numerus="yes">
+        <source>%Ln selected</source>
+        <extracomment>The title of the album while the player chooses pictures.</extracomment>
+        <translation>
+            <numerusform>%Ln selected</numerusform>
+            <numerusform>%Ln selected</numerusform>
         </translation>
     </message>
 </context>
@@ -118,6 +149,20 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln pictures</source>
+        <translation>
+            <numerusform>%Ln picture</numerusform>
+            <numerusform>%Ln pictures</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied</source>
+        <translation>
+            <numerusform>%Ln picture copied</numerusform>
+            <numerusform>%Ln pictures copied</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>At least %Ln characters</source>
         <translation>
             <numerusform>At least %Ln character</numerusform>
@@ -159,6 +204,20 @@
         <translation>
             <numerusform>%Ln game imported · %L1 not imported</numerusform>
             <numerusform>%Ln games imported · %L1 not imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied, and the drive can be removed</source>
+        <translation>
+            <numerusform>%Ln picture copied, and the drive can be removed</numerusform>
+            <numerusform>%Ln pictures copied, and the drive can be removed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln pictures copied, but the drive is still in use: turn the console off before you remove it</source>
+        <translation>
+            <numerusform>%Ln picture copied, but the drive is still in use: turn the console off before you remove it</numerusform>
+            <numerusform>%Ln pictures copied, but the drive is still in use: turn the console off before you remove it</numerusform>
         </translation>
     </message>
 </context>

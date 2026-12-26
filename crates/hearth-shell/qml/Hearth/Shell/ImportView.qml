@@ -233,7 +233,7 @@ Item {
                         width: stage.controlWidth
                         metrics: root.metrics
                         icon: "usb"
-                        text: modelData.label !== "" ? modelData.label : qsTr("USB drive")
+                        text: modelData.label !== "" ? modelData.label : Strings.usbDrive
                         value: Strings.size(modelData.bytes)
                         cycles: false
                         focused: root.showsFocus && index === root.shell.importFocus
@@ -330,8 +330,7 @@ Item {
                         font.features: {
                             "tnum": 1
                         }
-                        //: Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.
-                        text: qsTr("%L1 % · %2 of %3").arg(Strings.wholePercent(root.shell.importCopiedBytes, root.shell.importTotalBytes)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
+                        text: Strings.copied(root.shell.importCopiedBytes, root.shell.importTotalBytes)
                     }
 
                     UiText {

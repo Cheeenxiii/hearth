@@ -21,6 +21,8 @@ pub struct Paths {
     pub disc_reader: PathBuf,
     /// The files of the pictures that profiles have.
     pub avatars: PathBuf,
+    /// The pictures of games that the player took.
+    pub album: PathBuf,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
     /// The update of the system applied last.
@@ -46,6 +48,7 @@ impl Paths {
             catalog,
             disc_reader,
             avatars,
+            album: data.join("album"),
             settings: data.join("settings.toml"),
             update: data.join("update.toml"),
             first_boot: data.join("first-boot.toml"),

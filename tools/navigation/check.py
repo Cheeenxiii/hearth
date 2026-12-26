@@ -58,7 +58,8 @@ FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "quick-access-if-playing"}
 GAME_OPEN = {"game-open", "game-in-front", "game-suspended", "other-game-suspended", "playing"}
-IMPLIES = {"drive-with-games": {"drive-mounted"}, "wifi-on": {"wifi-adapter"}}
+IMPLIES = {"drive-with-games": {"drive-mounted"}, "wifi-on": {"wifi-adapter"},
+           "pictures-copying": {"write-in-progress"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # The values that navigation.md lists in a table, by the line that introduces the table.
@@ -88,7 +89,7 @@ TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list 
 # "Open". Where the label follows the element's state, the condition that names the state, the pairs of
 # labels (state off, state on), and whether every node names the state (a controller row has a state only
 # where a node names it); the hints of a field being edited.
-TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Add to favourites": "Remove from favourites"}
+TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Select": "Unselect", "Add to favourites": "Remove from favourites"}
 STATE_HINTS = {"game": ("game-suspended", {"Play": "Resume"}, True),
                "row:toggle": ("toggled-on", TOGGLE_VERBS, True),
                "row:controller": ("focused-row-confirmed", {"Check": "Next"}, False)}

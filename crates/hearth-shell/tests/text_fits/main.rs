@@ -17,6 +17,7 @@ use cxx_qt_lib::{
     QGuiApplication, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QString, QStringList,
     QUrl, QVariant,
 };
+use hearth_album::Copied;
 use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, GameId, SaveError, Termination};
@@ -36,6 +37,7 @@ use hearth_shell::state::{
 };
 use hearth_shell::storage::{self, DriveReport};
 use hearth_shell::updates;
+use hearth_shell::{album, album_copy};
 
 use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
@@ -65,7 +67,9 @@ const NAMES: [&str; 10] = [
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of quick access over a game, on a console with every one.
-const MENU_ENTRIES: usize = 7;
+const MENU_ENTRIES: usize = 8;
+/// Two rows of the album and more.
+const PICTURES: usize = 12;
 /// As many as play a game together.
 const PLAYERS: u32 = 4;
 const CONTROLLER_BUTTONS: usize = 12;
@@ -126,6 +130,7 @@ fn fits_at(scale: UiScale) -> Result<()> {
     options(&mut check, scale)?;
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
+    the_album(&mut check, scale)?;
     importing(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
@@ -260,7 +265,7 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
 fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.connect_display();
-    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.open_settings();
     let sections = [
         ("Display", 9),
         ("Sound", 2),
@@ -519,7 +524,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     };
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
-        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.open_settings();
         console.presses(&[Action::Down; 5]);
         console.presses(&[Action::Right, Action::Accept]);
         console.plug(1);
@@ -610,7 +615,7 @@ fn cable() -> Input {
 /// The pages of Settings > Language and region.
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
-    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.open_settings();
     console.presses(&[Action::Down; 4]);
     console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
@@ -934,7 +939,7 @@ fn airplane_mode(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.networks(wifi(vec![]));
     console.bluetooth(vec![]);
-    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.open_settings();
     console.presses(&[Action::Down; 3]);
     console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "SettingsView", "settings, in airplane mode");
@@ -1180,8 +1185,8 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
         failed: false,
     }));
     console.press(Action::Quick);
-    // Change disc, after Volume.
-    console.press(Action::Down);
+    // Change disc, after Volume and Take a picture.
+    console.presses(&[Action::Down; 2]);
     check.menu(&mut console, "RowList", "Quick access on Change disc");
     console.press(Action::Accept);
     check.menu(&mut console, "DiscMenu", "discs of a game");
@@ -1205,6 +1210,92 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
             "LostControllers",
             &format!("a game that lost {} controllers", id - 1),
         );
+    }
+    Ok(())
+}
+
+/// The end of a copy of the album.
+fn copied(result: std::result::Result<Copied, album_copy::Failure>, can_be_removed: bool) -> Input {
+    Input::AlbumCopy(album_copy::Report::Finished(album_copy::Finished {
+        result,
+        can_be_removed,
+    }))
+}
+
+fn the_album(check: &mut Check, scale: UiScale) -> Result<()> {
+    use album_copy::Failure;
+
+    let opened = |pictures| -> Result<Console> {
+        let mut console = Console::new(3, scale)?;
+        console.open_album(Some(console::pictures(pictures)?));
+        Ok(console)
+    };
+    let mut console = opened(0)?;
+    check.home(&mut console, "StageTemplate", "the album, empty");
+    let mut console = Console::new(3, scale)?;
+    console.open_album(None);
+    check.home(&mut console, "StageTemplate", "the album, unreadable");
+
+    let mut console = opened(PICTURES)?;
+    check.home(&mut console, "AlbumView", "the album");
+    console.press(Action::Right);
+    check.home(&mut console, "AlbumView", "the album, a short title");
+    console.presses(&[Action::Left, Action::Accept]);
+    check.home(&mut console, "AlbumPlayer", "a picture of the album");
+    console.presses(&[Action::Back, Action::Option]);
+    check.home(&mut console, "AlbumOptions", "options without a drive");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(&mut console, "DeletePicturesDialog", "deleting a picture");
+
+    let mut console = opened(PICTURES)?;
+    console.press(Action::Action);
+    check.home(&mut console, "AlbumView", "selecting pictures, none yet");
+    for _ in 0..PICTURES {
+        console.presses(&[Action::Accept, Action::Right]);
+    }
+    check.home(&mut console, "AlbumView", "selecting pictures");
+    console.plug(2);
+    console.press(Action::Option);
+    check.home(&mut console, "AlbumOptions", "options of pictures");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(&mut console, "DeletePicturesDialog", "deleting pictures");
+    console.presses(&[Action::Back, Action::Up, Action::Accept]);
+    check.home(&mut console, "CopyDriveDialog", "choosing a drive");
+
+    let drive_removed = Failure::Interrupted(Interruption::DriveRemoved);
+    let ends = [
+        Ok(Copied {
+            written: PICTURES,
+            already_there: 0,
+        }),
+        Err(Failure::Busy),
+        Err(Failure::ReadOnly),
+        Err(Failure::NoRoom),
+        Err(Failure::Interrupted(Interruption::Stopped)),
+        Err(drive_removed),
+        Err(Failure::Failed),
+    ];
+    for (end, removable) in ends.iter().flat_map(|&end| [(end, true), (end, false)]) {
+        let mut console = opened(PICTURES)?;
+        console.plug(1);
+        console.press(Action::Action);
+        for _ in 0..PICTURES {
+            console.presses(&[Action::Accept, Action::Right]);
+        }
+        console.presses(&[Action::Option, Action::Accept]);
+        check.home(&mut console, "CopyPicturesDialog", "a copy that starts");
+        console.input(Input::AlbumCopy(album_copy::Report::Progress {
+            copied: 399_999_999,
+            total: 400_000_000,
+        }));
+        check.home(&mut console, "CopyPicturesDialog", "a copy");
+        if end == Err(Failure::Interrupted(Interruption::Stopped)) {
+            console.press(Action::Accept);
+            check.home(&mut console, "CopyPicturesDialog", "a copy that stops");
+        }
+        let scene = format!("a copy that ended, {end:?}, removable: {removable}");
+        console.input(copied(end, removable));
+        check.home(&mut console, "CopyPicturesDialog", &scene);
     }
     Ok(())
 }
@@ -1618,7 +1709,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
             // The one connected by Bluetooth.
             console.input(Input::Controller(ControllerEvent::Active { id: 1 }));
         }
-        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.open_settings();
         console.presses(&[Action::Down; 3]);
         console.presses(&[Action::Right, Action::Accept]);
         Ok(console)
@@ -1687,6 +1778,51 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.input(Input::Update(report.clone()));
         notice(&mut console, &format!("notice of {report:?}"));
     }
+
+    for taken in [
+        Ok(()),
+        Err(album::TakeError::NoRoom),
+        Err(album::TakeError::Failed),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.play();
+        console.input(Input::Album(album::Report::Taken(taken)));
+        notice(&mut console, &format!("notice of a picture, {taken:?}"));
+    }
+    let copied_all = Ok(Copied {
+        written: PICTURES,
+        already_there: 0,
+    });
+    for (end, removable) in [
+        (copied_all, true),
+        (copied_all, false),
+        (Err(album_copy::Failure::Busy), true),
+        (Err(album_copy::Failure::ReadOnly), true),
+        (Err(album_copy::Failure::NoRoom), true),
+        (Err(album_copy::Failure::Failed), true),
+        (Err(album_copy::Failure::Failed), false),
+        (
+            Err(album_copy::Failure::Interrupted(Interruption::DriveRemoved)),
+            true,
+        ),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.open_album(Some(console::pictures(PICTURES)?));
+        console.plug(1);
+        console.presses(&[Action::Option, Action::Accept, Action::Guide]);
+        console.input(copied(end, removable));
+        notice(
+            &mut console,
+            &format!("notice of a copy that ended, {end:?}, removable: {removable}"),
+        );
+    }
+    let mut console = Console::new(3, scale)?;
+    console.open_album(Some(console::pictures(PICTURES)?));
+    console.plug(1);
+    console.presses(&[Action::Option, Action::Accept]);
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    notice(&mut console, "notice of a copy to wait for");
 
     let mut console = Console::new(3, scale)?;
     console.input(Input::ResetRefused);
