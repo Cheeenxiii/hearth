@@ -89,6 +89,7 @@ impl Hearth {
                     self.end_input(true);
                 }
             }
+            Event::OrderFailed => self.controllers.order_failed(),
         }
     }
 
