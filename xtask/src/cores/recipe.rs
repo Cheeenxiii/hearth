@@ -107,7 +107,7 @@ impl Recipe {
     }
 }
 
-fn is_full_commit(commit: &str) -> bool {
+pub fn is_full_commit(commit: &str) -> bool {
     commit.len() == 40
         && commit
             .bytes()

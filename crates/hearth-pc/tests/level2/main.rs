@@ -137,11 +137,9 @@ fn an_interrupted_preparation_is_started_again() -> TestResult {
         );
         game.signal(signal)?;
         assert_eq!(game.wait()?.code(), status);
-        if status.is_none() {
-            // The unit's PID namespace would end it with the engine.
-            let preparation = fs::read_to_string(console.path("log.slow"))?;
-            kill("KILL", preparation.trim())?;
-        }
+        // The unit's PID namespace would end it with the engine.
+        let preparation = fs::read_to_string(console.path("log.slow"))?;
+        kill("KILL", preparation.trim())?;
         assert!(!console.path("cache/environments").exists());
 
         console.hold_preparation(false)?;

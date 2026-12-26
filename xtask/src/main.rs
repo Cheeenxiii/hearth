@@ -8,6 +8,7 @@ mod disk;
 mod image;
 mod installer;
 mod licenses;
+mod parts;
 mod release;
 mod self_test;
 mod shell_screens;
@@ -50,6 +51,8 @@ enum Task {
     SelfTest(self_test::Args),
     /// Check the licences of the crates in the image, and install their notices.
     Licenses(licenses::Args),
+    /// List, check and watch the parts that Hearth is made of.
+    Parts(parts::Args),
     /// Build the Game Boy Advance test ROM.
     TestRom,
     /// Build the Windows test game.
@@ -77,6 +80,7 @@ fn main() -> ExitCode {
         Task::Release(args) => release::run(&args),
         Task::SelfTest(args) => self_test::run(&args),
         Task::Licenses(args) => licenses::run(&args),
+        Task::Parts(args) => parts::run(&args),
         Task::TestRom => test_rom::run(),
         Task::TestWindowsGame => test_windows_game::run(),
         Task::Vm(args) => vm::run(&args),

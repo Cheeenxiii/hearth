@@ -47,7 +47,7 @@ struct BuildArgs {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let libraries = load_all(&repo_root().join("libraries"), load)?;
+    let libraries = all(&repo_root())?;
     match &args.command {
         Command::Check => {
             for library in &libraries {
@@ -58,6 +58,11 @@ pub fn run(args: &Args) -> Result<()> {
         }
         Command::Build(args) => build(args, &libraries),
     }
+}
+
+/// Every library of the repository at `root`, checked, sorted by name.
+pub fn all(root: &Path) -> Result<Vec<Component>> {
+    load_all(&root.join("libraries"), load)
 }
 
 fn load(dir: &Path, name: &str) -> Result<Component> {

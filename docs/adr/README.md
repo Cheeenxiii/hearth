@@ -71,4 +71,5 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0066](0066-games-of-a-computer.md) | The games of a computer are played by an engine of Hearth | accepted, partly built |
 | [0070](0070-one-home-of-paired-devices.md) | One home of paired devices, and one keeper for each thing they share | accepted, not built |
 | [0071](0071-the-controls-a-machine-has.md) | The controls of a machine come from a sheet of data | accepted, not built |
+| [0072](0072-keeping-every-part-current.md) | Every part is listed, and what depends on Hearth is tried against it | accepted |
 | [0081](0081-a-machine-with-two-gpus.md) | On a machine with two GPUs, each game takes the one that suits it | accepted |

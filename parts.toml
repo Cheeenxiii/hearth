@@ -1,0 +1,322 @@
+# What Hearth is made of that ages without it: `cargo xtask parts` (ADR 0072).
+#
+# No version is written here. Each is read from the files that pin it, by the text
+# around it: `{}` stands for the version, and a space for any space or end of line.
+# `digests` has the text around each other commit and SHA-256 that a file names for
+# the part. `images` are those that hold something built or taken from the source.
+# `follow` is what a newer version is recognised by:
+# - `releases`: the tags of the source, again with `{}` for the version;
+# - `branch`: the last commit of a branch;
+# - `days`: how old a dated snapshot may get;
+# - `nothing`: nothing, for the reason given.
+# `test` says what shows that a new version works.
+#
+# Listed elsewhere: the crates, in Cargo.lock, which `cargo deny` watches; the
+# actions of CI, where they are used; and the pictures, sounds and shaders copied
+# into the repository, beside each of them.
+
+# The cores of `cores/`, whose recipes hold the source and the commit.
+
+[[core]]
+name = "azahar"
+follow = { branch = "master" }
+
+[[core]]
+name = "blastem"
+follow = { branch = "libretro" }
+
+[[core]]
+name = "gearsystem"
+follow = { releases = "{}" }
+
+[[core]]
+name = "melonds-ds"
+follow = { releases = "v{}" }
+
+[[core]]
+name = "mesen"
+follow = { branch = "master" }
+
+[[core]]
+name = "mesen-s"
+follow = { branch = "master" }
+
+[[core]]
+name = "mgba"
+follow = { branch = "master" }
+
+[[core]]
+name = "ppsspp"
+follow = { releases = "v{}" }
+
+[[core]]
+name = "sameboy"
+follow = { releases = "v{}-libretro" }
+
+[[core]]
+name = "swanstation"
+follow = { branch = "main" }
+
+# The libraries of `libraries/`, whose recipes hold the source and the commit too.
+
+[[library]]
+name = "libavcodec"
+follow = { releases = "n{}" }
+test = "The test `sunshine` of `hearth-gamestream`, for H.264 without a graphics card"
+
+[[library]]
+name = "moonlight-common-c"
+follow = { branch = "master" }
+test = "The test `sunshine` of `hearth-gamestream`"
+
+# The other parts.
+
+[[part]]
+name = "InputPlumber"
+source = "https://github.com/ShadowBlip/InputPlumber"
+version = { files = ["image/inputplumber/build.sh"], text = "InputPlumber.git # v{} commit=" }
+commit = { files = ["image/inputplumber/build.sh"], text = "commit={}" }
+patches = "image/inputplumber/patches"
+images = ["x86-64", "arm64"]
+follow = { releases = "v{}" }
+test = "The scenarios `controller` and `input-plumber-killed`"
+
+[[part]]
+name = "Proton"
+source = "https://github.com/CachyOS/proton-cachyos"
+version = { files = ["image/proton/install.sh"], text = "tag=cachyos-{}-native" }
+commit = { files = ["image/proton/install.sh"], text = " commit={}" }
+digests = { "image/proton/install.sh" = ["sha256={}"] }
+images = ["x86-64"]
+follow = { releases = "cachyos-{}-native" }
+test = "The scenario `windows-game`"
+
+[[part]]
+name = "Wine of Proton"
+source = "https://github.com/CachyOS/wine-cachyos"
+version = { files = ["image/proton/install.sh"], text = "wine_commit={}" }
+commit = { files = ["image/proton/install.sh"], text = "wine_commit={}" }
+patches = "image/proton/patches"
+images = ["x86-64"]
+follow = { nothing = "the commit that Proton records; the build fails when it is another, or when a patch no longer applies" }
+test = "The scenario `windows-game`"
+
+[[part]]
+name = "Game titles of libretro-database"
+source = "https://github.com/libretro/libretro-database"
+version = { files = ["image/fetch-catalogs.sh"], text = "libretro-database/{}" }
+commit = { files = ["image/fetch-catalogs.sh"], text = "libretro-database/{}" }
+digests = { "image/fetch-catalogs.sh" = [
+    "{} gba.dat",
+    "{} gb.dat",
+    "{} gbc.dat",
+    "{} nes.dat",
+    "{} snes.dat",
+    "{} md.dat",
+    "{} sms.dat",
+    "{} gg.dat",
+    "{} nds.dat",
+    "{} LICENSE",
+] }
+images = ["x86-64", "arm64"]
+follow = { nothing = "it changes every day; taken again when new games are missing" }
+test = "The tests of `hearth-library`"
+
+[[part]]
+name = "Manrope, the typeface"
+source = "https://github.com/google/fonts"
+version = { files = ["image/typeface/README.md"], text = "variable font Manrope {}," }
+commit = { files = ["image/typeface/README.md"], text = "at commit `{}`" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "a copy in this repository, which has what the interface needs" }
+test = "The test `text_fits` of the shell"
+
+[[part]]
+name = "Packages of Arch Linux"
+version = { files = ["image/mkosi.conf"], text = "Snapshot={}" }
+follow = { days = 30 }
+test = "Every scenario"
+
+[[part]]
+name = "Packages of Arch Linux ARM"
+version = { files = ["image/mkosi.conf.d/arm64/mkosi.conf"], text = "LocalMirror=file:///srv/packages/{}" }
+digests = { ".github/workflows/image-arm64.yml" = ["/arm64-packages@sha256:{}"] }
+follow = { days = 30 }
+test = "The scenarios of the ARM image"
+
+[[part]]
+name = "First packages of the ARM container"
+version = { files = ["image/arm64/Containerfile"], text = "FROM ubuntu:{}@" }
+digests = { "image/arm64/Containerfile" = [
+    "sha256:{} AS bootstrap",
+    "sha256:{} \\ https://ca.us.mirror.archlinuxarm.org/",
+] }
+follow = { nothing = "they only start the container, whose other packages are those of its day" }
+test = "The workflow `arm64-packages`"
+
+[[part]]
+name = "Packages of Arch Linux in the ARM container"
+version = { files = ["image/arm64/Containerfile"], text = "archlinux.org/repos/{}/extra" }
+digests = { "image/arm64/Containerfile" = [
+    "sha256:{} \\ https://archive.archlinux.org/",
+    "sha256:{} \\ https://archive.archlinux.org/",
+] }
+follow = { days = 30 }
+test = "The workflow `arm64-packages`"
+
+[[part]]
+name = "Arch Linux container"
+version = { files = [".github/workflows/image.yml", ".github/workflows/release.yml"], text = "image: archlinux:base-{}" }
+follow = { nothing = "it only starts pacman, and every tool comes from the snapshot of the packages" }
+test = "The workflow `image`"
+
+[[part]]
+name = "Qt of the fast checks"
+source = "https://github.com/qt/qtbase"
+version = { files = [".github/actions/workspace/action.yml"], text = "}} desktop {}" }
+follow = { nothing = "the oldest version that the shell and the applications support" }
+test = "The fast checks"
+
+[[part]]
+name = "aqtinstall, which installs that Qt"
+source = "https://github.com/miurahr/aqtinstall"
+version = { files = [".github/actions/workspace/action.yml"], text = "aqtinstall=={}" }
+follow = { releases = "v{}" }
+test = "The fast checks"
+
+[[part]]
+name = "List of controllers of SDL"
+source = "https://github.com/libsdl-org/SDL"
+version = { files = ["crates/hearth-controller/build.rs"], text = "knows, as of /// {}, by" }
+follow = { releases = "release-{}" }
+test = "The tests of `hearth-controller`"
+
+[[part]]
+name = "Rust"
+source = "https://github.com/rust-lang/rust"
+version = { files = ["rust-toolchain.toml"], text = "channel = \"{}\"" }
+follow = { releases = "{}" }
+test = "The fast checks"
+
+[[part]]
+name = "Community recipes, which CI reads"
+source = "https://github.com/hearth-console/hearth-recipes"
+version = { files = [".github/workflows/ci.yml"], text = "repository: hearth-console/hearth-recipes ref: {}" }
+commit = { files = [".github/workflows/ci.yml"], text = "repository: hearth-console/hearth-recipes ref: {}" }
+follow = { nothing = "moved when a change of the format needs it" }
+test = "The job `lint`"
+
+[[part]]
+name = "Bumble, the Bluetooth device of the tests"
+source = "https://github.com/google/bumble"
+version = { files = [".github/workflows/image.yml"], text = "/bumble-{}-py3" }
+digests = { ".github/workflows/image.yml" = ["{} $radios/bumble.whl"] }
+follow = { releases = "v{}" }
+test = "The scenario `wireless`"
+
+# What the build of melonDS DS fetches: at the commits of its recipe, and from the
+# addresses of its own cmake/FetchDependencies.cmake.
+
+[[part]]
+name = "melonDS of melonDS DS"
+source = "https://github.com/JesseTG/melonDS"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DMELONDS_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DMELONDS_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "libretro-common of melonDS DS"
+source = "https://github.com/libretro/libretro-common"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DLIBRETRO_COMMON_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DLIBRETRO_COMMON_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "embed-binaries of melonDS DS"
+source = "https://github.com/andoalon/embed-binaries"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DEMBED_BINARIES_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DEMBED_BINARIES_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "GLM of melonDS DS"
+source = "https://github.com/g-truc/glm"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DGLM_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DGLM_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "libslirp of melonDS DS"
+source = "https://github.com/JesseTG/libslirp-mirror"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DLIBSLIRP_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DLIBSLIRP_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "fmt of melonDS DS"
+source = "https://github.com/fmtlib/fmt"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DFMT_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DFMT_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "yamc of melonDS DS"
+source = "https://github.com/yohhoy/yamc"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DYAMC_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DYAMC_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "span-lite of melonDS DS"
+source = "https://github.com/martinmoene/span-lite"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DSPAN_LITE_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DSPAN_LITE_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "date of melonDS DS"
+source = "https://github.com/HowardHinnant/date"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DDATE_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DDATE_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "zlib of melonDS DS"
+source = "https://github.com/madler/zlib"
+version = { files = ["cores/melonds-ds/recipe.toml"], text = "-DZLIB_REPOSITORY_TAG={}\"" }
+commit = { files = ["cores/melonds-ds/recipe.toml"], text = "-DZLIB_REPOSITORY_TAG={}\"" }
+images = ["x86-64", "arm64"]
+follow = { nothing = "the one that melonDS DS asks for" }
+test = "The tests of the cores"
+
+[[part]]
+name = "OpenBIOS of SwanStation"
+version = { files = ["cores/swanstation/recipe.toml"], text = "PCSX-Redux, SHA-256 # {}." }
+follow = { nothing = "a copy in the source of SwanStation, which records no version of it" }
+test = "The tests of the cores"
+
+[[part]]
+name = "Sunshine, which a test plays with"
+source = "https://github.com/LizardByte/Sunshine"
+version = { files = [".github/workflows/tests.yml"], text = "# {} IMAGE: lizardbyte/sunshine@" }
+digests = { ".github/workflows/tests.yml" = ["lizardbyte/sunshine@sha256:{}"] }
+follow = { releases = "v{}" }
+test = "The test `sunshine` of `hearth-gamestream`"
