@@ -444,6 +444,11 @@ impl Scenario {
         }
     }
 
+    /// Whether its game uses too little for systemd to say how much ([`super::budget`]).
+    pub fn plays_small_program(self) -> bool {
+        matches!(self, Self::NativeGame)
+    }
+
     /// Whether a finger touches the screen.
     pub fn touches(self) -> bool {
         matches!(self, Self::Profiles | Self::NativeGame)

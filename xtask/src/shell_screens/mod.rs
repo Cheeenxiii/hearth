@@ -208,6 +208,8 @@ pub fn run(args: &Args) -> Result<()> {
         "hearth-recovery",
         "-p",
         "hearth-emu",
+        "-p",
+        "hearth-native",
     ]))?;
     let bin = build_dir(&root);
     let out = root.join(&args.out);
@@ -1458,7 +1460,8 @@ impl Session<'_> {
             press(plumber, "ui_accept")?;
             capture("add-recipe", STILL, &of_import, "a drive with a recipe")?;
             press(plumber, "ui_accept")?;
-            capture("recipes", STILL, &of_import, "the recipes of the drive")?;
+            let lists_recipe = |frame: &Frame| layout.shows_recipe_cover(frame, cover::HALVES);
+            capture("recipes", STILL, &lists_recipe, "the recipes of the drive")?;
             press(plumber, "ui_accept")?;
             capture("recipe", STILL, &of_import, "the page of a recipe")?;
             press(plumber, "ui_accept")?;

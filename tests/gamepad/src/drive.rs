@@ -741,7 +741,7 @@ impl Driver {
         // Over Sleep and Power, the last two entries.
         self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
-        self.wait(&[self.engine.closed(), HOME_SHOWN])?;
+        self.wait(&[self.engine.closed(), GAME_ENDED, HOME_SHOWN])?;
         println!("game closed");
         Ok(())
     }

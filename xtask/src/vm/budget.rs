@@ -147,7 +147,12 @@ impl Usage {
                 must_report(compositor),
             ),
             ("shell", self.shell_bytes, memory.shell, must_report(shell)),
-            ("game", self.game_bytes, memory.game, game_ran),
+            (
+                "game",
+                self.game_bytes,
+                memory.game,
+                game_ran && !scenario.plays_small_program(),
+            ),
         ] {
             let Some(used) = used else {
                 ensure!(!required, "the memory of the {name} was not reported");
@@ -340,6 +345,14 @@ mod tests {
                 .is_ok()
         );
         assert!(error(&usage).contains("shell was not reported"));
+        let without_game = Usage {
+            shell_bytes: Some(1),
+            first_screen_ms: Some(1),
+            ..usage
+        };
+        let check = |scenario| without_game.check(scenario, &once, &once, true, true);
+        assert!(check(Scenario::Play).is_err());
+        assert!(check(Scenario::NativeGame).is_ok());
         let slow = Usage {
             first_screen_ms: Some(300_000),
             shell_bytes: Some(1),
