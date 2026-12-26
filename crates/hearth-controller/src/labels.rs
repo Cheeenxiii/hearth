@@ -38,8 +38,11 @@ mod tests {
     fn the_labels_are_those_of_the_controller() {
         for (vendor, product, labels) in [
             (0x045e, 0x028e, Labels::Xbox),
+            (0x045e, 0x0b00, Labels::Xbox),
             (0x28de, 0x1205, Labels::Xbox),
+            (0x0f0d, 0x01ab, Labels::Xbox),
             (0x054c, 0x0ce6, Labels::PlayStation),
+            (0x054c, 0x0df2, Labels::PlayStation),
             (0x054c, 0x09cc, Labels::PlayStation),
             (0x1532, 0x0401, Labels::PlayStation),
             (0x9886, 0x0024, Labels::PlayStation),
@@ -47,6 +50,7 @@ mod tests {
             (0x057e, 0x2009, Labels::Nintendo),
             (0x057e, 0x2006, Labels::Nintendo),
             (0x2dc8, 0x3106, Labels::Position),
+            (0x0079, 0x0006, Labels::Position),
             (0xffff, 0xffff, Labels::Position),
         ] {
             let found = of(Some(vendor), Some(product));
