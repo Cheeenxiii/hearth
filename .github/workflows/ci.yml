@@ -90,6 +90,9 @@ jobs:
     if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
@@ -106,6 +109,26 @@ jobs:
       - run: cargo clippy --package hearth-design --package hearth-controller --no-default-features --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
       - run: cargo xtask libraries check
+      - run: cargo xtask parts check
+      # The format of the recipes: those of the community must still be read, at a commit pinned
+      # here. A change that refuses one moves it first, then this commit.
+      - id: recipes
+        uses: ./.github/actions/changes
+        with:
+          related: |-
+            ^crates/hearth-(games|library|recipe|recipe-tool)/
+            ^Cargo\.lock$
+            ^\.github/workflows/ci\.yml$
+      - if: ${{ steps.recipes.outputs.related == 'true' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: hearth-console/hearth-recipes
+          ref: 1073dae2a31c59785686fefd6612cd302fb68c13
+          path: target/hearth-recipes
+          persist-credentials: false
+      - if: ${{ steps.recipes.outputs.related == 'true' }}
+        name: Read the recipes of the community
+        run: cargo run --locked --package hearth-recipe-tool -- check target/hearth-recipes/recipes/*
       - run: cargo xtask licenses hearth
       - run: cargo xtask translations check
 

@@ -116,7 +116,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 
 # A change to alsa-ucm-conf, whose licence it takes.
 [[annotations]]
-path = "image/arm64/chromebook/alsa-ucm-conf.patch"
+path = "image/arm64/alsa-ucm-conf/0001-sc7180-headphones.patch"
 precedence = "override"
 SPDX-FileCopyrightText = ["2019 Advanced Linux Sound Architecture (ALSA) project", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "BSD-3-Clause"

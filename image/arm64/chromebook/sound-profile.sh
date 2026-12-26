@@ -11,7 +11,7 @@ work="$BUILDDIR/chromebook-sound"
 rm -rf "$work"
 git init --quiet "$work"
 cp -a /usr/share/alsa/ucm2 "$work/"
-git -C "$work" apply "$SRCDIR/image/arm64/chromebook/alsa-ucm-conf.patch"
+git -C "$work" apply "$SRCDIR/image/arm64/alsa-ucm-conf/0001-sc7180-headphones.patch"
 
 for profiles in Qualcomm/sc7180 conf.d/SC7180; do
     installed="$DESTDIR/usr/share/alsa/ucm2/$profiles"

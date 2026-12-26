@@ -16,6 +16,7 @@ use hearth_games::{Engine, SystemId};
 
 use crate::repo_root;
 use recipe::Recipe;
+pub use recipe::is_full_commit;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -32,7 +33,7 @@ enum Command {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let cores = load_all(&repo_root().join("cores"), Core::load)?;
+    let cores = all(&repo_root())?;
     match &args.command {
         Command::Check => {
             for core in &cores {
@@ -45,12 +46,17 @@ pub fn run(args: &Args) -> Result<()> {
     }
 }
 
+/// Every core of the repository at `root`, checked, sorted by name.
+pub fn all(root: &Path) -> Result<Vec<Core>> {
+    load_all(&root.join("cores"), Core::load)
+}
+
 /// What is built from a recipe: its directory's name, its recipe and its patches.
-struct Component {
-    name: String,
-    recipe: Recipe,
+pub struct Component {
+    pub name: String,
+    pub recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
-    patches: Vec<PathBuf>,
+    pub patches: Vec<PathBuf>,
     /// The files of `licenses/`: licence texts that the source leaves out.
     licenses: Vec<PathBuf>,
     /// Text of `recipe.toml`.
@@ -58,8 +64,8 @@ struct Component {
 }
 
 /// A core: what it is built from, its engine manifest and its list of multitap games.
-struct Core {
-    component: Component,
+pub struct Core {
+    pub component: Component,
     /// Path and text of `engine.toml`.
     engine: (PathBuf, String),
     /// `multitaps.toml`, for the game host's `--multitaps`.
@@ -158,7 +164,7 @@ fn files(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// The patches of `dir`, sorted by name; none when it does not exist.
-fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+pub fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
     let patches = files(dir)?;
     for path in &patches {
         ensure!(
