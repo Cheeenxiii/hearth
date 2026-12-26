@@ -109,6 +109,8 @@ pub struct Subject {
     pub digest: [u8; 32],
     /// What the player supplies.
     pub files: BTreeMap<String, PathBuf>,
+    /// How much of what it needs its drive had, as [`FoundRecipe::brings`] counts it.
+    pub brought: usize,
     /// The version that was installed when it was asked for.
     pub replaces: Option<Version>,
 }
@@ -121,6 +123,12 @@ impl Subject {
 
     pub fn is_in(&self, found: &FoundRecipe) -> bool {
         found.digest == self.digest
+    }
+
+    /// Whether a drive has its recipe with as much of what it needs as the one it was asked
+    /// from.
+    pub fn is_whole_in(&self, found: &FoundRecipe) -> bool {
+        self.is_in(found) && found.brings(&self.files) >= self.brought
     }
 }
 
@@ -190,6 +198,7 @@ fn ask(
         id: found.recipe.id.clone(),
         revision: found.recipe.revision,
         digest: found.digest,
+        brought: found.brings(&files),
         files,
         replaces: installed.map(|(game, revision)| Version {
             revision,
@@ -583,6 +592,8 @@ optional = true
         let lacking = Arc::new(Found { scan, contents });
         let needs = Err(TransferStopped::Needs(Need::Drive));
         assert_eq!(place.bring(&transfer, &[&lacking]), needs);
+        assert!(!lacking.has_origin_of(&transfer));
+        assert!(whole.has_origin_of(&transfer));
         Ok(())
     }
 

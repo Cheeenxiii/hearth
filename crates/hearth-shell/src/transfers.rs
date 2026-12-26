@@ -253,10 +253,16 @@ fn bring<H>(
         }
         tell(step);
     });
-    if brought.is_err() && !transfer.resumable {
-        record(last.get().from_the_start());
-    } else {
+    if brought.is_ok() {
+        // The room it took is no longer kept for it.
+        record(TransferProgress {
+            to_write: 0,
+            ..last.get()
+        });
+    } else if transfer.resumable {
         unrecorded.take().map(record);
+    } else {
+        record(last.get().from_the_start());
     }
     brought
 }
@@ -266,9 +272,10 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
     use std::sync::mpsc::{self, Receiver, Sender};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use async_io::block_on;
+    use hearth_games::{GameId, SystemId};
     use hearth_library::{DISC_READER, Need, Place, TransferRequest};
 
     use super::*;
@@ -401,6 +408,71 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         Err("the transfer is still in the library".into())
+    }
+
+    /// Brings a game, and last tells that a part is still to write.
+    struct Ready(Game);
+
+    impl Origin for Ready {
+        fn bring(
+            &self,
+            _: &Transfer,
+            _: &Interrupt,
+            tell: &dyn Fn(TransferStep),
+        ) -> Result<Game, TransferStopped> {
+            tell(TransferStep::Progress(MOST));
+            Ok(self.0.clone())
+        }
+
+        fn discard(&self, _: &Transfer) {}
+    }
+
+    #[test]
+    fn a_transfer_that_is_brought_keeps_no_room() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            &dir.path().join("library"),
+            &dir.path().join("catalog"),
+            Path::new(DISC_READER),
+        )?;
+        let request = TransferRequest {
+            title: "A game".to_owned(),
+            cover: None,
+            origin: "A drive".to_owned(),
+            subject: String::new(),
+            carrier: Carrier::Drive,
+            resumable: false,
+            place: Place::Console,
+            size: 10,
+            room: 10,
+        };
+        let id = library.add_transfer(&request, &[])?.ok_or("no room")?.id;
+        let game = Game {
+            id: GameId::of_recipe("example"),
+            system: SystemId::Native,
+            title: request.title,
+            place: request.place,
+            files: None,
+            installed: false,
+            program: None,
+            cover: None,
+            size: request.size,
+            added: SystemTime::UNIX_EPOCH,
+            slow: false,
+        };
+        let interrupt = Interrupt::new();
+        let brought = bring(
+            &library,
+            &Ready(game.clone()),
+            id,
+            &interrupt,
+            &|| (),
+            &|_| {},
+        );
+        assert_eq!(brought, Ok(game));
+        let transfer = library.transfer(id)?.ok_or("no transfer")?;
+        assert_eq!(transfer.progress.to_write, 0);
+        Ok(())
     }
 
     #[test]

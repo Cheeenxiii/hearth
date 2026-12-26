@@ -66,13 +66,13 @@ impl Drives {
         self.known.iter().find(|drive| drive.id == id)
     }
 
-    /// Whether the games of the drive `id` are within reach.
     /// Those whose games are within reach.
     pub(super) fn connected(&self) -> Vec<GamesDriveId> {
         let known = self.known.iter().map(|drive| drive.id);
         known.filter(|&id| self.is_connected(id)).collect()
     }
 
+    /// Whether the games of the drive `id` are within reach.
     fn is_connected(&self, id: GamesDriveId) -> bool {
         self.known(id).is_some_and(|drive| drive.connected)
             && self.connected.iter().any(|partition| partition.id == id)

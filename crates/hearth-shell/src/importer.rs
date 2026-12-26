@@ -45,11 +45,12 @@ impl Found {
         !self.contents.games.is_empty() || !self.contents.recipes.is_empty()
     }
 
-    /// Whether the drive has the recipe that a transfer installs.
+    /// Whether the drive has the recipe that a transfer installs, and all that the transfer
+    /// takes from a drive.
     pub fn has_origin_of(&self, transfer: &Transfer) -> bool {
         let recipes = &self.contents.recipes;
         Subject::of(transfer)
-            .is_some_and(|subject| recipes.iter().any(|found| subject.is_in(found)))
+            .is_some_and(|subject| recipes.iter().any(|found| subject.is_whole_in(found)))
     }
 }
 

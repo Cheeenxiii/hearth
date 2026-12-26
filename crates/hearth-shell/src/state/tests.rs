@@ -5371,6 +5371,7 @@ fn program_transfer(
         revision: recipe.revision,
         digest: found.digest,
         files: BTreeMap::new(),
+        brought: found.brings(&BTreeMap::new()),
         replaces: None,
     })?;
     Ok(transfer)
