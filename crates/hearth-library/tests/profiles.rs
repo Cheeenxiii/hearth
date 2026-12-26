@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -346,7 +347,7 @@ fn a_save_is_listed_with_its_profile_title_size_and_date() -> TestResult {
             .set_modified(at(seconds))?;
     }
     // Links are measured themselves, never followed out of the save.
-    std::os::unix::fs::symlink("/", dir.join("core/root"))?;
+    symlink("/", dir.join("core/root"))?;
     let link = fs::symlink_metadata(dir.join("core/root"))?;
     // Started, but nothing written yet.
     console
@@ -376,6 +377,70 @@ fn a_save_is_listed_with_its_profile_title_size_and_date() -> TestResult {
     // Creating the directory again leaves the save as it is.
     console.library.create_save_dir(&ada, &id_of("a"))?;
     assert_eq!(fs::read(dir.join("save.0"))?, b"12345");
+    Ok(())
+}
+
+#[test]
+fn what_an_engine_keeps_goes_with_the_game_or_the_player() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    let engines = console.dir.path().join("engines");
+    console.library.clear_caches(&engines)?;
+    let kept = |game: &str, profile: &ProfileId| {
+        let programs = engines.join("native/programs");
+        programs.join(format!("{}/{profile}", id_of(game)))
+    };
+    let all = [("a", ada), ("a", alan), ("b", ada), ("b", alan)];
+    for (game, profile) in all {
+        fs::create_dir_all(kept(game, &profile).join("shaders"))?;
+    }
+    fs::create_dir_all(engines.join("pc/environment"))?;
+    let left = || all.map(|(game, profile)| kept(game, &profile).exists());
+
+    console.library.clear_caches(&engines)?;
+    assert_eq!(left(), [true; 4]);
+    console.library.remove(&id_of("a"), |_| {})?;
+    console.library.clear_caches(&engines)?;
+    assert_eq!(left(), [false, false, true, true]);
+    console.library.remove_profile(&alan)?;
+    console.library.clear_caches(&engines)?;
+    assert_eq!(left(), [false, false, true, false]);
+    assert!(engines.join("pc/environment").exists());
+    Ok(())
+}
+
+#[test]
+fn a_link_in_the_cache_of_an_engine_leads_nowhere() -> TestResult {
+    let console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    let engines = console.dir.path().join("engines");
+    let outside = console.dir.path().join("outside");
+    fs::create_dir_all(outside.join("kept"))?;
+    fs::create_dir_all(engines.join("linked"))?;
+    symlink(&outside, engines.join("linked/programs"))?;
+    let programs = engines.join("native/programs");
+    fs::create_dir_all(&programs)?;
+    let game = programs.join(id_of("a").to_string());
+    symlink(&outside, &game)?;
+    let gone = [
+        programs.join("a file"),
+        programs.join(id_of("b").to_string()),
+    ];
+    fs::write(&gone[0], "")?;
+    symlink(&outside, &gone[1])?;
+
+    console.library.clear_caches(&engines)?;
+    assert!(outside.join("kept").exists());
+    assert!(gone.iter().all(|path| fs::symlink_metadata(path).is_err()));
+
+    fs::remove_file(&game)?;
+    fs::create_dir(&game)?;
+    fs::create_dir(game.join(ada.to_string()))?;
+    fs::write(game.join("a file"), "")?;
+    symlink(&outside, game.join("a link"))?;
+    console.library.clear_caches(&engines)?;
+    assert_eq!(fs::read_dir(&game)?.count(), 1);
+    assert!(outside.join("kept").exists());
     Ok(())
 }
 
@@ -746,17 +811,21 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     let set_version = |database: &Path, version: i64| {
         rusqlite::Connection::open(database)?.pragma_update(None, "user_version", version)
     };
+    let mut current = 0;
     let mut console = Console::new(&["a"])?;
     let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
     console.save(&grace, "a", b"save")?;
     console = console.reopen_after(|database| {
-        set_version(database, 5)?;
+        current =
+            rusqlite::Connection::open(database)?
+                .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        set_version(database, 99)?;
         flip_flag(database, &grace, 0, 1)
     })?;
     assert_eq!(console.names()?, [chosen("Ada")]);
     assert!(console.save_dir(&grace, "a").join("save.0").exists());
 
-    console = console.reopen_after(|database| Ok(set_version(database, 4)?))?;
+    console = console.reopen_after(|database| Ok(set_version(database, current)?))?;
     assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")]);
     assert_eq!(console.current()?, Some(ada));
     assert_eq!(console.saves()?.len(), 1);

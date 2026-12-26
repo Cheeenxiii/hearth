@@ -29,6 +29,15 @@ QtObject {
         return qsTr("%Ln games", "", count);
     }
 
+    function titleCount(games, apps) {
+        if (apps === 0)
+            return gameCount(games);
+        if (games === 0)
+            return qsTr("%Ln apps", "", apps);
+        //: %Ln counts the games and the apps on the console together.
+        return qsTr("%Ln games and apps", "", games + apps);
+    }
+
     // The name the player chose for a profile, or the one it has by default.
     function profileName(profile) {
         return profile.number > 0 ? defaultName.arg(profile.number) : profile.name;
@@ -77,6 +86,59 @@ QtObject {
     // How much of a transfer is done.
     function share(done, total) {
         return percent(wholePercent(done, total));
+    }
+
+    // How many games and apps a drive brings from recipes.
+    function toInstall(count) {
+        //: Games and apps on a USB drive that the console can install.
+        return qsTr("%Ln to install", "", count);
+    }
+
+    // Where an import comes from.
+    function drive(label) {
+        //: Where a transfer comes from: %1 is the name of the USB drive.
+        return label !== "" ? qsTr("USB drive “%1”").arg(label) : qsTr("USB drive");
+    }
+
+    // Whether a transfer goes on only once the player does something.
+    function transferNeedsPlayer(state) {
+        return state >= Shell.TransferNeedsFiles;
+    }
+
+    // What becomes of a transfer, as `ShellController.transfers` has it.
+    function transferState(transfer) {
+        switch (transfer.state) {
+        case Shell.TransferWaiting:
+            //: A download that waits for the one before it.
+            return qsTr("Waiting");
+        case Shell.TransferWaitingForNetwork:
+            return qsTr("Waiting for the network");
+        case Shell.TransferPaused:
+            //: A download that the player paused; %1 is the percentage done.
+            return qsTr("Paused · %1").arg(share(transfer.copied, transfer.total));
+        case Shell.TransferInstalling:
+            return qsTr("Installing");
+        case Shell.TransferNeedsFiles:
+            //: Another set of files than those that the player chose is needed to go on.
+            return qsTr("Needs other files");
+        case Shell.TransferNeedsDrive:
+            return qsTr("Needs the drive it was asked from");
+        case Shell.TransferNeedsGamesDrive:
+            //: The drive that keeps games, where a transfer goes.
+            return qsTr("Needs the drive where it goes");
+        case Shell.TransferDamaged:
+            return qsTr("Damaged file");
+        case Shell.TransferTooLarge:
+            return qsTr("Not enough space");
+        case Shell.TransferTooRecent:
+            return qsTr("Needs a newer Hearth");
+        case Shell.TransferDriveUnreadable:
+            return qsTr("The drive can't be read");
+        case Shell.TransferNotPrepared:
+            return qsTr("Couldn't be prepared");
+        default:
+            return share(transfer.copied, transfer.total);
+        }
     }
 
     function timeLeft(seconds) {
@@ -512,27 +574,40 @@ QtObject {
         }
     }
 
-    // What closing the open game loses.
-    function lostByClosing(saveError, name) {
+    // What closing the open game or app loses; empty for an app whose data is
+    // saved.
+    function lostByClosing(saveError, name, app) {
         switch (saveError) {
         case Shell.StorageFull:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data because storage is full. Its latest changes will be lost.").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save because storage is full. Progress since its last successful save will be lost.").arg(name);
         case Shell.OtherSaveError:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data. Its latest changes will be lost.").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save. Progress since its last successful save will be lost.").arg(name);
         default:
-            return qsTr("Progress since the game's last save will be lost.");
+            return app ? "" : qsTr("Progress since the game's last save will be lost.");
         }
     }
 
     // `name` is the game's title, the display's name, the battery's percentage
     // or a version; `count` and `others` are games, or `count` is a player
     // number.
-    function notice(kind, name, count, others) {
+    function notice(kind, name, app, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
             return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
+        case Shell.ProgramFound:
+            //: %1 is the title of a game or an app that the USB drive installs.
+            return qsTr("USB drive connected · %1").arg(name);
+        case Shell.ProgramsToInstall:
+            //: %1 counts games and apps, such as "3 to install".
+            return qsTr("USB drive connected · %1").arg(toInstall(count));
         case Shell.NoGamesFound:
             return qsTr("USB drive connected · no games found");
         case Shell.DriveUnreadable:
@@ -549,12 +624,48 @@ QtObject {
                 return qsTr("%Ln games not imported", "", others);
             //: %Ln games are on the console; %L1 others are not.
             return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.TransferAdded:
+            //: %1 is the title of a game or an app that was downloaded: it is on the console.
+            return qsTr("%1 was added").arg(name);
+        case Shell.TransferNeedsPlayer:
+            //: %1 is the title of a game or an app whose installation waits for the player.
+            return qsTr("%1 needs you to continue").arg(name);
+        case Shell.TransferFailed:
+            //: %1 is the title of a game or an app.
+            return qsTr("%1 couldn't be added").arg(name);
         case Shell.NotEnoughSpace:
             return qsTr("Not enough space for these games");
         case Shell.NothingSelected:
             return qsTr("Include a game to import it");
         case Shell.GameBeyondConsole:
             return qsTr("This console can't run this game");
+        case Shell.RecipeBusy:
+            return qsTr("The USB drive is being read");
+        case Shell.RecipeUnreadable:
+            return qsTr("The USB drive can't be read");
+        case Shell.RecipeLacksDownload:
+            //: %1 is the name of a file that must be on the USB drive.
+            return qsTr("The USB drive lacks the file %1").arg(name);
+        case Shell.RecipeLacksFile:
+            //: %1 describes a file that the player owns, such as "Your copy of the game".
+            return qsTr("A file is missing: %1").arg(name);
+        case Shell.RecipeUnderWay:
+            return qsTr("Already in the transfers");
+        case Shell.RecipeInstalled:
+            return qsTr("Already on the console");
+        case Shell.RecipeOtherKind:
+            //: An app cannot take the place of a game, nor a game that of an app.
+            return qsTr("It can't replace what the console has under the same name");
+        case Shell.RecipeOpen:
+            return qsTr("Close it before you replace it");
+        case Shell.RecipeNoRoom:
+            //: About a game or an app that the player wants to install.
+            return qsTr("Not enough space to install it");
+        case Shell.NothingToSupply:
+            return qsTr("There is no such file on the USB drive or the console");
+        case Shell.BeingInstalled:
+            //: %1 is the title of a game or an app.
+            return qsTr("%1 is being updated").arg(name);
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
@@ -584,27 +695,47 @@ QtObject {
             //: %1 is the version of the system that the update brings.
             return qsTr("The update to version %1 didn't start, so this console is back on the version before it").arg(name);
         case Shell.Crashed:
+            if (app)
+                return qsTr("%1 stopped unexpectedly").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
         case Shell.CrashedUnwatched:
-            //: %1 is the title of a game.
+            //: %1 is the title of a game or an app.
             return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 was closed when the display restarted").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 was closed because its data couldn't be saved, perhaps because storage is full").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 was closed because its progress couldn't be saved, perhaps because storage is full").arg(name);
         case Shell.NotSavedStorageFull:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("Couldn't save the data of %1: storage is full, so keep the app open and free some space").arg(name);
             //: %1 is the title of a game.
             return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
         case Shell.NotSaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 couldn't save its data").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 couldn't save").arg(name);
         case Shell.ClosedUnsaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 closed without saving its latest data").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 closed without saving its latest progress").arg(name);
         case Shell.CrashedUnsaved:
+            if (app)
+                //: %1 is the title of an app.
+                return qsTr("%1 stopped unexpectedly, and its latest data couldn't be saved").arg(name);
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:

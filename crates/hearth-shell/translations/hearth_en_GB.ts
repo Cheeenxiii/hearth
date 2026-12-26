@@ -81,6 +81,22 @@
 <context>
     <name>ResetDialog</name>
     <message numerus="yes">
+        <source>%Ln games and apps, the settings and every profile with its saves and data will be erased. This can&apos;t be undone.</source>
+        <extracomment>%Ln counts the games and the apps on the console together.</extracomment>
+        <translation>
+            <numerusform>%Ln game or app, the settings and every profile with its saves and data will be erased. This can&apos;t be undone.</numerusform>
+            <numerusform>%Ln games and apps, the settings and every profile with its saves and data will be erased. This can&apos;t be undone.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln apps, the settings and every profile with its data will be erased. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of apps on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln app, the settings and every profile with its data will be erased. This can&apos;t be undone.</numerusform>
+            <numerusform>%Ln apps, the settings and every profile with its data will be erased. This can&apos;t be undone.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln games, the settings and every profile with its saves will be erased. This can&apos;t be undone.</source>
         <extracomment>%Ln is the number of games on the console.</extracomment>
         <translation>
@@ -115,6 +131,29 @@
         <translation>
             <numerusform>%Ln game</numerusform>
             <numerusform>%Ln games</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln apps</source>
+        <translation>
+            <numerusform>%Ln app</numerusform>
+            <numerusform>%Ln apps</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games and apps</source>
+        <extracomment>%Ln counts the games and the apps on the console together.</extracomment>
+        <translation>
+            <numerusform>%Ln game or app</numerusform>
+            <numerusform>%Ln games and apps</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln to install</source>
+        <extracomment>Games and apps on a USB drive that the console can install.</extracomment>
+        <translation>
+            <numerusform>%Ln to install</numerusform>
+            <numerusform>%Ln to install</numerusform>
         </translation>
     </message>
     <message numerus="yes">

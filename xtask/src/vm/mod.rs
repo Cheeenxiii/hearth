@@ -1083,7 +1083,7 @@ fn check_played(
     sound: &Result<Sound>,
 ) -> Result<()> {
     let ran = match scenario {
-        Scenario::Profiles => players::check(&results.guest())?,
+        Scenario::Profiles | Scenario::NativeGame => players::check(scenario, &results.guest())?,
         _ => save::check(scenario, &results.guest_saves())?,
     };
     match sound {

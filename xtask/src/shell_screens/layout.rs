@@ -122,6 +122,7 @@ const BOOT_MESSAGE_WIDTH: f64 = 960.0;
 const CHOICE_WIDTH: f64 = 640.0;
 /// `panelArt`.
 const PANEL_ART: f64 = 96.0;
+const ROW_ART: f64 = 56.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -920,8 +921,20 @@ impl Home {
     /// Whether the cover of the game being imported, in two halves of one
     /// colour each, fills its tile at the start of the control column.
     pub fn shows_imported_cover(&self, frame: &Frame, halves: [[u8; 3]; 2]) -> bool {
-        let left = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET) + INSET;
-        let right = left + self.px(PANEL_ART) - 2.0 * INSET;
+        self.shows_cover(frame, 0.0, PANEL_ART, halves)
+    }
+
+    /// Whether a row of the control column starts with the cover of a recipe,
+    /// in two halves of one colour each.
+    pub fn shows_recipe_cover(&self, frame: &Frame, halves: [[u8; 3]; 2]) -> bool {
+        self.shows_cover(frame, ROW_PADDING, ROW_ART, halves)
+    }
+
+    /// Whether a cover `size` wide shows `start` after the start of the control
+    /// column, at any height.
+    fn shows_cover(&self, frame: &Frame, start: f64, size: f64, halves: [[u8; 3]; 2]) -> bool {
+        let edge = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET) + self.px(start);
+        let (left, right) = (edge + INSET, edge + self.px(size) - INSET);
         (0..frame.height).map(f64::from).any(|y| {
             [left, right]
                 .into_iter()

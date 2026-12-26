@@ -9,9 +9,11 @@ RowFrame {
 
     // As `ShellController.transfers` has it.
     required property var transfer
+    readonly property bool copies: transfer.state === Shell.TransferCopying
+    readonly property bool needsPlayer: Strings.transferNeedsPlayer(transfer.state)
 
     leadingWidth: metrics.rowArt
-    textHeight: metrics.bodyLine + 2 * metrics.captionLine
+    textHeight: metrics.bodyLine + (1 + status.lineCount) * metrics.captionLine
 
     GameTile {
         x: root.metrics.rowPadding
@@ -62,25 +64,32 @@ RowFrame {
             textStyle: UiText.Caption
             color: Tokens.textSecondary
             elide: Text.ElideRight
-            //: Where a transfer comes from: %1 is the name of the USB drive.
-            text: root.transfer.drive !== "" ? qsTr("USB drive “%1”").arg(root.transfer.drive) : qsTr("USB drive")
+            text: root.transfer.origin !== "" ? root.transfer.origin : Strings.drive(root.transfer.drive)
         }
 
         UiText {
+            id: status
+
             anchors.top: origin.bottom
+            anchors.left: parent.left
+            anchors.right: remaining.visible ? remaining.left : parent.right
+            anchors.rightMargin: remaining.visible ? root.metrics.space2 : 0
             metrics: root.metrics
             textStyle: UiText.Caption
-            color: Tokens.textSecondary
+            color: root.needsPlayer ? Tokens.warning : Tokens.textSecondary
+            wrapMode: Text.Wrap
             font.features: {
                 "tnum": 1
             }
-            text: Strings.share(root.transfer.copied, root.transfer.total)
+            text: Strings.transferState(root.transfer)
         }
 
         UiText {
+            id: remaining
+
             anchors.top: origin.bottom
             anchors.right: parent.right
-            visible: root.transfer.remaining >= 0
+            visible: root.copies && root.transfer.remaining >= 0
             metrics: root.metrics
             textStyle: UiText.Caption
             color: Tokens.textSecondary

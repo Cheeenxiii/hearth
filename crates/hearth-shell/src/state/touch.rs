@@ -17,6 +17,8 @@ pub enum List {
     RecentRow,
     /// The round buttons of home, the profile's first.
     HomeButtons,
+    LibraryTabs,
+    /// The tiles of the open tab.
     Library,
 }
 
@@ -187,6 +189,11 @@ impl Shell {
             return Vec::new();
         }
         self.touch.focus_hidden = None;
+        if element.list == List::LibraryTabs {
+            self.stop_repeat();
+            self.sound = self.move_sound(false);
+            return Vec::new();
+        }
         let accepts = self.accepts();
         if self.no_controller.is_driven() {
             if self.closes_a_game(accepts) && armed != Some(accepts) {
@@ -298,7 +305,12 @@ impl Shell {
                     true
                 }
                 (List::HomeButtons, HomeView::Recent) => self.home.focus_button_at(index),
-                (List::Library, HomeView::Library) if index < self.library.len() => {
+                (List::LibraryTabs, HomeView::Library) => {
+                    let tabs = self.library_tabs();
+                    let other = tabs.get(index).filter(|&&tab| tab != self.home.library_tab);
+                    other.inspect(|&&tab| self.home.show_tab(tab)).is_some()
+                }
+                (List::Library, HomeView::Library) if index < self.in_tab().len() => {
                     self.home.library_focus = index;
                     true
                 }

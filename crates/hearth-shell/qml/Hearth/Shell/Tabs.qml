@@ -15,9 +15,15 @@ Item {
     required property list<string> labels
     // The position of the active tab.
     required property int current
+    // Whether a finger opens a tab.
+    property bool takesTouch: false
+
+    signal tapped(int finger, int index)
 
     readonly property Item activeTab: tabs.count > 0 ? tabs.itemAt(current) : null
     readonly property real overflow: Math.max(0, row.width - viewport.width)
+    // The room above and under the tabs that a finger takes.
+    readonly property real touchRoom: Math.max(0, metrics.touchTarget - row.height) / 2
     readonly property real ends: metrics.glyphSize + metrics.space3
     property real scroll: activeTab ? Math.max(0, Math.min(activeTab.x + (activeTab.width - viewport.width) / 2, overflow)) : 0
 
@@ -49,6 +55,8 @@ Item {
 
         Flickable {
             anchors.fill: parent
+            anchors.topMargin: -root.touchRoom
+            anchors.bottomMargin: -root.touchRoom
             contentWidth: row.width
             contentX: root.scroll
             interactive: false
@@ -57,6 +65,7 @@ Item {
             Row {
                 id: row
 
+                y: root.touchRoom
                 spacing: root.metrics.space2
 
                 Repeater {
@@ -75,6 +84,27 @@ Item {
                         height: label.implicitHeight + 2 * root.metrics.tabPaddingY
                         radius: height / 2
                         color: active ? Tokens.bgElevated : "transparent"
+
+                        transform: Lift {
+                            target: tab
+                            focused: false
+                            touched: tap.pressed
+                        }
+
+                        // Up to half the way to the next tab.
+                        Item {
+                            anchors.centerIn: parent
+                            width: parent.width + row.spacing
+                            height: root.metrics.touchTarget
+
+                            Tap {
+                                id: tap
+
+                                metrics: root.metrics
+                                enabled: root.takesTouch
+                                onTapped: point => root.tapped(point.id, tab.index)
+                            }
+                        }
 
                         UiText {
                             id: label

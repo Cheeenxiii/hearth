@@ -8,27 +8,27 @@
 //! slowed. A drive that goes interrupts what reads it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_io::Timer;
 use futures_util::StreamExt as _;
 use futures_util::future::{self, Either};
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
-    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library, Place,
+    DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
+    Place, Transfer,
 };
 use tracing::{error, info, warn};
 
 use crate::drives::DriveId;
 use crate::io_priority;
+use crate::recipes::Subject;
 use crate::state::{Input, ScanId};
-
-/// Between two reports of how far a scan or an import is.
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+use crate::throttle::{PROGRESS_INTERVAL, Throttle};
 
 /// Between two looks at the free space, which saves take too.
 const FREE_SPACE_INTERVAL: Duration = Duration::from_secs(60);
@@ -38,6 +38,20 @@ const FREE_SPACE_INTERVAL: Duration = Duration::from_secs(60);
 pub struct Found {
     pub scan: ScanId,
     pub contents: DriveContents,
+}
+
+impl Found {
+    pub fn holds_something(&self) -> bool {
+        !self.contents.games.is_empty() || !self.contents.recipes.is_empty()
+    }
+
+    /// Whether the drive has the recipe that a transfer installs, and all that the transfer
+    /// takes from a drive.
+    pub fn has_origin_of(&self, transfer: &Transfer) -> bool {
+        let recipes = &self.contents.recipes;
+        Subject::of(transfer)
+            .is_some_and(|subject| recipes.iter().any(|found| subject.is_whole_in(found)))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +128,11 @@ pub enum Report {
 pub struct Finds(Arc<Mutex<BTreeMap<DriveId, Arc<Found>>>>);
 
 impl Finds {
+    #[cfg(test)]
+    pub(crate) fn of(drives: impl IntoIterator<Item = (DriveId, Arc<Found>)>) -> Self {
+        Self(Arc::new(Mutex::new(drives.into_iter().collect())))
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<DriveId, Arc<Found>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -122,28 +141,43 @@ impl Finds {
     /// `scan`; none without one, or once another scan replaced that one.
     /// Reads the drive.
     pub fn cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
-        let found = self
-            .lock()
+        self.scanned(scan)?.contents.games.get(index)?.read_cover()
+    }
+
+    /// The image file of the cover of the recipe at `index` in the scan `scan`,
+    /// as that of a game.
+    pub fn recipe_cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
+        self.scanned(scan)?
+            .contents
+            .recipes
+            .get(index)?
+            .read_cover()
+    }
+
+    /// Whether the drive of this scan is still connected, and was not read again.
+    pub fn has(&self, scan: ScanId) -> bool {
+        self.scanned(scan).is_some()
+    }
+
+    /// The recipe that a transfer asks for, on the connected drive that brings the most of
+    /// what it needs.
+    pub fn recipe(&self, subject: &Subject) -> Option<(ScanId, FoundRecipe)> {
+        let finds = self.lock();
+        let recipes = finds.values().flat_map(|found| {
+            let recipes = found.contents.recipes.iter();
+            recipes.map(|recipe| (found.scan, recipe))
+        });
+        recipes
+            .filter(|(_, recipe)| subject.is_in(recipe))
+            .max_by_key(|(_, recipe)| recipe.brings(&subject.files))
+            .map(|(scan, recipe)| (scan, recipe.clone()))
+    }
+
+    fn scanned(&self, scan: ScanId) -> Option<Arc<Found>> {
+        self.lock()
             .values()
             .find(|found| found.scan == scan)
-            .cloned()?;
-        found.contents.games.get(index)?.read_cover()
-    }
-}
-
-/// Reports at most once per [`PROGRESS_INTERVAL`].
-#[derive(Default)]
-struct Throttle(Option<Instant>);
-
-impl Throttle {
-    fn ready(&mut self) -> bool {
-        let ready = self
-            .0
-            .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);
-        if ready {
-            self.0 = Some(Instant::now());
-        }
-        ready
+            .cloned()
     }
 }
 
@@ -155,6 +189,8 @@ pub struct Importer<R, A> {
     /// What ends the last scan of each connected drive.
     scans: BTreeMap<DriveId, Arc<Interrupt>>,
     import: Option<(DriveId, Arc<Interrupt>)>,
+    /// Where the caches of the engines are.
+    engines_cache: PathBuf,
     report: R,
     /// Keeps the console awake until what it returns is dropped.
     stay_awake: A,
@@ -169,6 +205,7 @@ where
         library: Arc<Library>,
         systems: Vec<SystemId>,
         finds: Finds,
+        engines_cache: PathBuf,
         report: R,
         stay_awake: A,
     ) -> Self {
@@ -178,12 +215,13 @@ where
             finds,
             scans: BTreeMap::new(),
             import: None,
+            engines_cache,
             report,
             stay_awake,
         }
     }
 
-    /// Deletes what a crash left of an import, and serves commands until the
+    /// Deletes what a crash left of an import or of a removal, and serves commands until the
     /// channel closes.
     pub async fn serve(mut self, commands: async_channel::Receiver<Command>) {
         self.clear_leftovers();
@@ -199,10 +237,12 @@ where
 
     fn clear_leftovers(&self) {
         let (library, report) = (Arc::clone(&self.library), self.report.clone());
+        let engines_cache = self.engines_cache.clone();
         blocking::unblock(move || {
             if let Err(error) = library.clear_leftovers() {
                 error!(%error, "cannot delete what a crash left in the library");
             }
+            clear_caches(&library, &engines_cache);
             report_free_space(&library, &report);
         })
         .detach();
@@ -242,6 +282,7 @@ where
             }
             Command::Remove(id) => {
                 let (library, report) = (Arc::clone(&self.library), self.report.clone());
+                let engines_cache = self.engines_cache.clone();
                 blocking::unblock(move || {
                     let removed = library.remove(&id, |removed| {
                         let kept = match removed {
@@ -257,6 +298,7 @@ where
                         Ok(_) => info!(game = %id, "game removed"),
                         Err(error) => error!(game = %id, %error, "cannot remove the game"),
                     }
+                    clear_caches(&library, &engines_cache);
                     report_free_space(&library, &report);
                 })
                 .detach();
@@ -282,7 +324,7 @@ where
         let spawned = thread::Builder::new()
             .name("drive scan".into())
             .spawn(move || {
-                let mut throttle = Throttle::default();
+                let mut throttle = Throttle::new(PROGRESS_INTERVAL);
                 let scanned = library.scan(&mounts, &systems, &interrupt, |files| {
                     if throttle.ready() {
                         report(Input::Import(Report::Checked { drive, scan, files }));
@@ -343,7 +385,7 @@ where
                 .into_iter()
                 .filter_map(|game| found.contents.games.get(game).cloned())
                 .collect();
-            let mut throttle = Throttle::default();
+            let mut throttle = Throttle::new(PROGRESS_INTERVAL);
             let finished = library.import(&candidates, place, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
@@ -381,6 +423,14 @@ where
     }
 }
 
+/// Deletes what the engines keep for games and players that are gone. What stays, after a
+/// failure, goes the next time.
+pub(crate) fn clear_caches(library: &Library, engines_cache: &Path) {
+    if let Err(error) = library.clear_caches(engines_cache) {
+        error!(%error, "cannot clear the caches of the engines");
+    }
+}
+
 fn report_free_space(library: &Library, report: &impl Fn(Input)) {
     let drives = library.drives().unwrap_or_else(|error| {
         error!(%error, "cannot list the drives for games");
@@ -406,6 +456,7 @@ pub(crate) mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use hearth_library::ImportEnd;
 
@@ -509,6 +560,7 @@ pub(crate) mod tests {
             Arc::clone(library),
             vec![SystemId::Gba],
             finds.clone(),
+            PathBuf::new(),
             report,
             stay_awake,
         );

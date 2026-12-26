@@ -468,14 +468,14 @@ impl Library {
                 warn!("the drive has too many recipes: the others are left out");
                 break;
             }
-            match recipe::read_recipe(&path) {
-                Ok(recipe) if recipe.claim_to_be_hearths().is_some() => {
+            match recipe::read_with_digest(&path) {
+                Ok((recipe, _)) if recipe.claim_to_be_hearths().is_some() => {
                     contents.refused.push(NotImported {
                         file: FileName::of(&path),
                         reason: Reason::NotRecognised,
                     });
                 }
-                Ok(recipe) => read.push((path, recipe)),
+                Ok((recipe, digest)) => read.push((path, recipe, digest)),
                 Err(error) => {
                     warn!(path = %path.display(), %error, "cannot take a recipe");
                     let reason = Reason::from(error);
@@ -487,15 +487,16 @@ impl Library {
                 }
             }
         }
-        let recipes: Vec<_> = read.iter().map(|(_, recipe)| recipe).collect();
+        let recipes: Vec<_> = read.iter().map(|(_, recipe, _)| recipe).collect();
         let Some(parts) = programs::find_parts(&recipes, mounts, interrupt) else {
             return Ok(None);
         };
         contents.recipes = read
             .into_iter()
             .zip(parts)
-            .map(|((path, recipe), parts)| FoundRecipe {
+            .map(|((path, recipe, digest), parts)| FoundRecipe {
                 path,
+                digest,
                 recipe,
                 parts,
             })

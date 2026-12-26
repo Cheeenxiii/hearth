@@ -1,7 +1,7 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -10,8 +10,8 @@ use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_IN
 use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
-    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
-    NotImported, Place as GamesPlace, STORAGE_RESERVE, Save, Usage,
+    Game, GamesDrive, GamesDriveId, ImportEnd, ImportReport, Interruption, KnownProgram,
+    MAX_PROFILES, NotImported, Place as GamesPlace, Prospect, STORAGE_RESERVE, Save, Usage,
 };
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
@@ -21,6 +21,7 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::recipe::{RecipePage, RecipeRefusal};
 use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId, GamesDrives, GamesPartition};
@@ -30,6 +31,7 @@ use crate::library::Library;
 use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
+use crate::recipes::{self, Find};
 use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::storage::{self, DriveReport};
 use crate::updates::{self, Failure, Update};
@@ -268,6 +270,7 @@ impl Console {
                 | Subject::Displays
                 | Subject::Sound
                 | Subject::Import
+                | Subject::Transfer(_)
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
@@ -305,24 +308,34 @@ impl Console {
         }
     }
 
-    /// Focuses `game` in the library grid, from anywhere on home.
+    /// Focuses `game` in its tab of the library, from anywhere on home.
     fn focus_in_library(&mut self, game: usize) {
         if self.shell.home().view == HomeView::Recent {
             self.open_library();
         }
         assert_eq!(self.shell.home().view, HomeView::Library);
-        while self.shell.home().library_focus / COLUMNS > game / COLUMNS {
+        if !self.shell.in_tab().contains(&game) {
+            self.press(match self.shell.home().library_tab {
+                LibraryTab::Games => Action::R1,
+                LibraryTab::Apps => Action::L1,
+            });
+        }
+        let tab = self.shell.in_tab();
+        let place = tab.iter().position(|&title| title == game);
+        let place = place.unwrap_or_default();
+        while self.shell.home().library_focus / COLUMNS > place / COLUMNS {
             self.press(Action::Up);
         }
-        while self.shell.home().library_focus / COLUMNS < game / COLUMNS {
+        while self.shell.home().library_focus / COLUMNS < place / COLUMNS {
             self.press(Action::Down);
         }
-        while self.shell.home().library_focus > game {
+        while self.shell.home().library_focus > place {
             self.press(Action::Left);
         }
-        while self.shell.home().library_focus < game {
+        while self.shell.home().library_focus < place {
             self.press(Action::Right);
         }
+        assert_eq!(self.shell.focused_game(), Some(game));
     }
 
     /// The game's unit ends: the supervisor reports it, the compositor
@@ -966,6 +979,76 @@ fn a_launch_leaves_the_row_until_the_game_hides_home() -> TestResult {
         assert_eq!(console.recent()[0], game);
         assert_eq!(console.shell.home().recent_focus, 0);
     }
+    Ok(())
+}
+
+/// The library open on a console whose titles after the first `games` are apps.
+fn library_with_apps(games: usize, len: usize) -> Result<Console, InvalidGameId> {
+    let mut titles = (0..len).map(game).collect::<Result<Vec<_>, _>>()?;
+    for title in &mut titles[games..] {
+        title.program = Some(hearth_recipe::Kind::App);
+    }
+    let library = Library::new(titles, HashMap::new());
+    let mut console = Console::with(opened(library, attended()));
+    console.open_library();
+    Ok(console)
+}
+
+/// The tab of the library, what it holds and the place of its focus.
+fn tab(console: &Console) -> (LibraryTab, Vec<usize>, usize) {
+    let home = console.shell.home();
+    (home.library_tab, console.shell.in_tab(), home.library_focus)
+}
+
+#[test]
+fn games_and_apps_have_a_tab_each_in_the_library() -> TestResult {
+    let mut console = library_with_apps(11, 14)?;
+    let games: Vec<_> = (0..11).collect();
+    assert_eq!(tab(&console), (LibraryTab::Games, games.clone(), 0));
+    let left = Effect::Boundary(Some(Direction::Left));
+    assert_eq!(console.press(Action::L1), [left]);
+    console.press(Action::Right);
+    console.press(Action::R1);
+    assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
+
+    console.press(Action::Right);
+    console.input(Input::Played {
+        game: game(12)?.id,
+        play: played(1),
+    });
+    assert_eq!(
+        tab(&console),
+        (LibraryTab::Apps, vec![12, 11, 13], 0),
+        "the last opened comes first, and keeps the focus"
+    );
+    assert_eq!(console.shell.focused_game(), Some(12));
+    assert_eq!(console.shell.titles(), [&games[..], &[12, 11, 13]].concat());
+    let right = Effect::Boundary(Some(Direction::Right));
+    assert_eq!(console.press(Action::R1), [right]);
+    console.press(Action::L1);
+    assert_eq!(tab(&console), (LibraryTab::Games, games, 0));
+    Ok(())
+}
+
+#[test]
+fn a_tab_that_empties_gives_way_to_the_other() -> TestResult {
+    let mut console = library_with_apps(13, 14)?;
+    console.press(Action::R1);
+    assert_eq!(
+        remove_focused(&mut console),
+        [Effect::RemoveGame(game(13)?.id)]
+    );
+    assert_eq!(console.shell.library_tabs(), [LibraryTab::Games]);
+    assert_eq!(tab(&console), (LibraryTab::Games, (0..13).collect(), 0));
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_console_with_apps_alone_opens_the_library_on_them() -> TestResult {
+    let console = library_with_apps(0, 13)?;
+    assert_eq!(console.shell.library_tabs(), [LibraryTab::Apps]);
+    assert_eq!(tab(&console).0, LibraryTab::Apps);
     Ok(())
 }
 
@@ -4774,7 +4857,7 @@ impl Console {
         self.press(Action::Down);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
-        assert_eq!(*self.screen(), Screen::Add);
+        assert_eq!(*self.screen(), Screen::Add { dialog: None });
         while self.shell.add_focus() != Some(AddRow::UsbDrive) {
             self.press(Action::Down);
         }
@@ -4795,7 +4878,7 @@ impl Console {
     /// From Import back home, past the page "Add".
     fn leave_import(&mut self) {
         self.press(Action::Back);
-        assert_eq!(*self.screen(), Screen::Add);
+        assert_eq!(*self.screen(), Screen::Add { dialog: None });
         self.press(Action::Back);
         assert_eq!(*self.screen(), home());
     }
@@ -4935,7 +5018,7 @@ fn a_drive_that_goes_closes_the_screen_that_reads_it() -> ImportResult {
     console.open_import();
     console.drives(&[1]);
     console.drives(&[]);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
     console.press(Action::Back);
     assert_eq!(*console.screen(), home());
@@ -4955,7 +5038,7 @@ fn the_transfers_show_while_games_are_copied() -> ImportResult {
     console.copy(&games);
 
     console.press(Action::Back);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
     console.press(Action::Up);
     assert_eq!(console.shell.add_focus(), Some(AddRow::Transfers));
@@ -4967,7 +5050,7 @@ fn the_transfers_show_while_games_are_copied() -> ImportResult {
     assert!(console.shell.transfers_open(), "back to the list");
 
     console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert!(!console.shell.transfers_open(), "nothing is left to list");
     assert_eq!(console.shell.add_rows(), [AddRow::UsbDrive]);
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
@@ -4997,6 +5080,245 @@ fn the_new_games_are_counted_once_no_drive_is_being_read() -> ImportResult {
     Ok(())
 }
 
+impl Console {
+    /// The last run of a transfer tells `event`.
+    fn transfer(&mut self, id: hearth_library::TransferId, event: Event) -> Vec<Effect> {
+        let run = self.shell.transfer_run(id).unwrap_or(RunId::FIRST);
+        self.input(Input::Transfer(id, run, event))
+    }
+}
+
+/// The list of transfers of a console that downloads, with `count` in it.
+fn downloads(
+    count: usize,
+) -> Result<(Console, Vec<hearth_library::TransferId>), Box<dyn std::error::Error>> {
+    let transfers = transfers::tests::asked(&vec![hearth_library::Carrier::Network; count])?;
+    let ids = transfers.iter().map(|transfer| transfer.id).collect();
+    let mut console = Console::new(3)?;
+    console.input(Input::Transfers(transfers));
+    for action in [Action::Down, Action::Accept, Action::Accept] {
+        console.press(action);
+    }
+    assert!(console.shell.transfers_open());
+    Ok((console, ids))
+}
+
+#[test]
+fn a_transfer_is_paused_and_resumed_from_its_options() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let options = |console: &Console| console.shell.transfer_options().map(|(_, focus)| focus);
+    console.press(Action::Accept);
+    assert_eq!(options(&console), Some(TransferAction::Pause));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Order::Interrupt(ids[0]), Order::Record(ids[0])].map(Effect::Transfer)
+    );
+    assert_eq!(options(&console), None);
+    console.press(Action::Accept);
+    assert_eq!(options(&console), Some(TransferAction::GoOn));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Order::Record(ids[0]), Order::Start(ids[0])].map(Effect::Transfer)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_transfer_with_something_received_is_removed_once_confirmed() -> ImportResult {
+    let (mut console, ids) = downloads(2)?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Transfer(Order::Remove(ids[1]))],
+        "nothing of the second was received"
+    );
+    assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[0])));
+
+    console.transfer(
+        ids[0],
+        Event::Step(TransferStep::Progress(hearth_library::TransferProgress {
+            received: 1,
+            to_write: 9,
+        })),
+    );
+    for action in [Action::Accept, Action::Down, Action::Accept] {
+        assert_eq!(console.press(action), []);
+    }
+    let asks = Some(Dialog::new(Confirm::RemoveTransfer));
+    assert_eq!(*console.screen(), Screen::Add { dialog: asks });
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Transfer(Order::Remove(ids[0]))]
+    );
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
+    assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
+#[test]
+fn what_crossed_an_interruption_does_not_count() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let before = console.shell.transfer_run(ids[0]).ok_or("it runs")?;
+    let failed = Event::Stopped(TransferStopped::Failed(
+        hearth_library::TransferFailure::DamagedFile,
+    ));
+    // Paused, then resumed.
+    for _ in 0..4 {
+        console.press(Action::Accept);
+    }
+    assert_ne!(console.shell.transfer_run(ids[0]), Some(before));
+    console.input(Input::Transfer(ids[0], before, failed));
+    let hold = |console: &Console| {
+        let entry = console.shell.transfers().get(ids[0]);
+        entry.and_then(|entry| entry.transfer.hold)
+    };
+    assert_eq!(hold(&console), None);
+    console.transfer(ids[0], failed);
+    assert!(hold(&console).is_some());
+    Ok(())
+}
+
+#[test]
+fn a_transfer_from_a_drive_waits_for_the_import() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let transfers = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    let id = transfers[0].id;
+    let mut console = Console::new(3)?;
+    console.copy(&games);
+    assert_eq!(console.input(Input::Transfers(transfers)), []);
+    let report = report_of(ImportEnd::Completed, 1)?;
+    let ended = console.import(Report::Finished(report));
+    assert!(ended.contains(&Effect::Transfer(Order::Start(id))));
+    Ok(())
+}
+
+#[test]
+fn the_page_add_starts_on_a_drive_with_new_games() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let mut console = Console::new(3)?;
+    let transfers = transfers::tests::asked(&[hearth_library::Carrier::Network])?;
+    console.input(Input::Transfers(transfers));
+    let open = |console: &mut Console| {
+        console.press(Action::Down);
+        console.press(Action::Accept);
+        let focus = console.shell.add_focus();
+        console.press(Action::Back);
+        focus
+    };
+    assert_eq!(open(&mut console), Some(AddRow::Transfers));
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    assert_eq!(open(&mut console), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
+/// Leaves the list and the page "Add" for home.
+fn leave_transfers(console: &mut Console) {
+    console.press(Action::Back);
+    console.press(Action::Back);
+    assert!(!console.shell.add_open());
+}
+
+#[test]
+fn a_notice_tells_what_becomes_of_a_transfer_while_the_list_is_closed() -> ImportResult {
+    let (mut console, ids) = downloads(3)?;
+    console.transfer(ids[0], Event::Done);
+    assert!(kinds(&console).is_empty());
+
+    leave_transfers(&mut console);
+    console.transfer(ids[1], Event::Step(TransferStep::Installing));
+    assert!(kinds(&console).is_empty());
+    console.transfer(ids[1], Event::Done);
+    let failed = Event::Stopped(TransferStopped::Failed(
+        hearth_library::TransferFailure::DamagedFile,
+    ));
+    console.transfer(ids[2], failed);
+    let title = "A game".to_owned();
+    let told = [
+        NoticeKind::TransferFailed(title.clone()),
+        NoticeKind::TransferAdded(title),
+    ];
+    assert_eq!(kinds(&console), told.each_ref());
+    console.transfer(ids[2], failed);
+    assert_eq!(
+        kinds(&console),
+        told.each_ref(),
+        "it no longer has its turn"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_options_of_a_transfer_close_when_the_console_sleeps() -> ImportResult {
+    let (mut console, _) = downloads(1)?;
+    console.press(Action::Accept);
+    assert!(console.shell.transfer_options().is_some());
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.transfer_options(), None);
+    assert!(console.shell.transfers_open());
+    Ok(())
+}
+
+#[test]
+fn the_time_left_of_a_transfer_counts_from_its_last_start() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let received = |received| {
+        Event::Step(TransferStep::Progress(hearth_library::TransferProgress {
+            received,
+            to_write: 10 - received,
+        }))
+    };
+    console.now += REMAINING_AFTER_MS;
+    console.transfer(ids[0], received(5));
+    assert_eq!(console.shell.transfer_remaining(ids[0]), Some(5));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.transfer_remaining(ids[0]), None);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.now += 2 * REMAINING_AFTER_MS;
+    console.transfer(ids[0], received(6));
+    assert_eq!(console.shell.transfer_remaining(ids[0]), Some(40));
+    Ok(())
+}
+
+#[test]
+fn the_sleep_timer_waits_for_a_download_but_on_the_battery() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    assert_eq!(console.shell.idle_delays().sleep_minutes, None);
+    let battery = |charge| Battery {
+        percent: 60,
+        charge,
+        warning: Warning::None,
+    };
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
+    let delay = |console: &Console| console.shell.idle_delays().sleep_minutes.is_some();
+    assert!(!delay(&console));
+    console.input(Input::Battery(Some(battery(Charge::Discharging))));
+    assert!(delay(&console));
+    console.input(Input::Battery(Some(battery(Charge::Charging))));
+    assert!(!delay(&console));
+    console.transfer(ids[0], Event::Done);
+    assert!(delay(&console));
+    Ok(())
+}
+
+#[test]
+fn what_is_open_over_a_transfer_closes_when_it_ends() -> ImportResult {
+    let (mut console, ids) = downloads(2)?;
+    console.press(Action::Accept);
+    console.transfer(ids[0], Event::Step(TransferStep::Installing));
+    let options = console.shell.transfer_options().map(|(_, focus)| focus);
+    assert_eq!(options, Some(TransferAction::Remove), "it cannot pause");
+    console.transfer(ids[0], Event::Done);
+    assert_eq!(console.shell.transfer_options(), None);
+    assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[1])));
+    Ok(())
+}
+
 #[test]
 fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportResult {
     let games = found(&[Finding::new("One")])?;
@@ -5012,8 +5334,576 @@ fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportRe
     assert_eq!(console.step(), Some(ImportStep::Done));
     console.settle();
     console.press(Action::Accept);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
+/// A drive with a game to import and the recipes of a game and of an app.
+fn drive_with_recipes() -> Result<Arc<Found>, Box<dyn std::error::Error>> {
+    recipes::tests::with_recipes(&*found(&[Finding::new("One")])?)
+}
+
+/// What the console has for the program of a recipe.
+fn on_console(revision: u64, installed: bool) -> Prospect {
+    Prospect {
+        known: Some(KnownProgram {
+            kind: hearth_recipe::Kind::App,
+            revision,
+            installed,
+            files: BTreeMap::new(),
+        }),
+        ..Prospect::default()
+    }
+}
+
+/// The transfer that installs the program of a recipe, the `count`th asked for.
+fn program_transfer(
+    count: usize,
+    find: &Find,
+) -> Result<hearth_library::Transfer, Box<dyn std::error::Error>> {
+    let found = find.recipe().ok_or("no recipe")?;
+    let recipe = &found.recipe;
+    let mut transfers = transfers::tests::asked(&vec![hearth_library::Carrier::Drive; count])?;
+    let mut transfer = transfers.pop().ok_or("no transfer")?;
+    transfer.subject = serde_json::to_string(&recipes::Subject {
+        id: recipe.id.clone(),
+        revision: recipe.revision,
+        digest: found.digest,
+        files: BTreeMap::new(),
+        brought: found.brings(&BTreeMap::new()),
+        replaces: None,
+    })?;
+    Ok(transfer)
+}
+
+/// The look at what the console has for a recipe among `effects`, for its program to go to
+/// `place`.
+fn look_in(effects: &[Effect], place: GamesPlace) -> recipes::Look {
+    let look = effects.iter().find_map(|effect| match effect {
+        Effect::Recipe(recipes::Command::Look(look)) => Some(look.clone()),
+        _ => None,
+    });
+    let look = look.unwrap_or_else(|| panic!("nothing looks for a recipe in {effects:?}"));
+    assert_eq!(look.place, place);
+    look
+}
+
+impl Console {
+    fn recipe_page(&self) -> &RecipePage {
+        let page = self.shell.import().recipe();
+        page.unwrap_or_else(|| panic!("no page of a recipe is open"))
+    }
+
+    /// Opens the page of the recipe at `position`, of which the console has
+    /// `prospect`.
+    fn open_recipe(&mut self, position: usize, prospect: Prospect) -> Find {
+        while self.shell.import().focused_recipe() != Some(position) {
+            self.press(Action::Down);
+            assert_ne!(self.shell.sound(), Some(Sound::Boundary));
+        }
+        let effects = self.press(Action::Accept);
+        let find = self.recipe_page().find().clone();
+        let look = look_in(&effects, GamesPlace::Console);
+        assert_eq!(look.find, find);
+        assert!(effects.contains(&Effect::ReadFreeSpace));
+        self.import(Report::FreeSpace(vec![(GamesPlace::Console, u64::MAX)]));
+        let report = recipes::Report::Prospect(look, Some(prospect));
+        self.input(Input::Recipe(report));
+        self.settle();
+        find
+    }
+
+    /// The run of a transfer stops.
+    fn stop_transfer(
+        &mut self,
+        id: hearth_library::TransferId,
+        why: transfers::Stopped,
+    ) -> ImportResult {
+        let run = self.shell.transfer_run(id).ok_or("it does not run")?;
+        self.input(Input::Transfer(id, run, transfers::Event::Stopped(why)));
+        Ok(())
+    }
+
+    /// Whether the last press asked for the program.
+    fn asks(effects: &[Effect]) -> bool {
+        matches!(effects, [Effect::Recipe(recipes::Command::Ask { .. })])
+    }
+}
+
+#[test]
+fn a_program_is_installed_with_the_file_that_the_player_chooses() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let find = console.open_recipe(0, Prospect::default());
+    assert_eq!(console.step(), Some(ImportStep::Recipe));
+
+    let lacks = RecipeRefusal::LacksFile("Your copy".to_owned());
+    assert_eq!(console.shell.recipe_refusal(), Some(lacks.clone()));
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::CannotInstall(lacks)]);
+
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::RecipeFile));
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Recipe));
+    let supplied = console.recipe_page().supplied(0);
+    assert_eq!(
+        supplied.map(|supply| supply.name),
+        Some("Quest 2.exa".to_owned())
+    );
+    assert_eq!(console.shell.recipe_refusal(), None);
+
+    console.press(Action::Up);
+    let effects = console.press(Action::Accept);
+    let [Effect::Recipe(recipes::Command::Ask { files, title, .. })] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(files.keys().collect::<Vec<_>>(), ["original"]);
+    assert_eq!(title, "Example Quest");
+    assert_eq!(console.press(Action::Accept), [], "it is asked for once");
+
+    let transfer = program_transfer(1, &find)?;
+    let id = transfer.id;
+    let effects = console.input(Input::TransferAdded(transfer));
+    assert_eq!(
+        effects,
+        [
+            Effect::Transfer(transfers::Order::Start(id)),
+            Effect::ReadFreeSpace,
+        ]
+    );
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_file_that_nothing_supplies_opens_no_list() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    console.open_recipe(0, Prospect::default());
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Recipe));
+    assert_eq!(console.kinds(), [NoticeKind::NothingToSupply]);
+    Ok(())
+}
+
+#[test]
+fn a_program_that_the_console_knows_is_replaced_after_a_question() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    console.open_recipe(1, on_console(1, true));
+    assert!(console.recipe_page().is_update());
+    assert_eq!(console.press(Action::Accept), []);
+    let question = Some(Dialog::new(Confirm::ReplaceProgram));
+    assert_eq!(*console.screen(), Screen::Import { dialog: question });
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::Import { dialog: None });
+    assert_eq!(console.step(), Some(ImportStep::Recipe));
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert!(Console::asks(&console.press(Action::Accept)));
+
+    console.press(Action::Back);
+    let find = console.open_recipe(1, on_console(2, true));
+    let installed = Some(RecipeRefusal::Installed);
+    assert_eq!(console.shell.recipe_refusal(), installed);
+    assert_eq!(console.recipe_page().find(), &find);
+    Ok(())
+}
+
+#[test]
+fn a_program_that_could_not_be_asked_for_can_be_again() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let find = console.open_recipe(1, Prospect::default());
+    assert!(Console::asks(&console.press(Action::Accept)));
+    let refused = recipes::Report::NotAsked(find, recipes::NotAsked::NoRoom);
+    console.input(Input::Recipe(refused));
+    assert_eq!(
+        console.kinds(),
+        [NoticeKind::CannotInstall(RecipeRefusal::NoRoom)]
+    );
+    console.settle();
+    assert!(Console::asks(&console.press(Action::Accept)));
+    Ok(())
+}
+
+#[test]
+fn the_page_of_a_recipe_goes_with_its_drive() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    console.open_recipe(1, Prospect::default());
+    console.drives(&[]);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    Ok(())
+}
+
+#[test]
+fn a_program_refused_for_its_files_takes_the_place_of_its_first_transfer() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let find = console.open_recipe(1, Prospect::default());
+    console.press(Action::Accept);
+    let first = program_transfer(1, &find)?;
+    let id = first.id;
+    console.input(Input::TransferAdded(first));
+    let refused = recipes::Report::Refused(id, "Not this copy".to_owned());
+    console.input(Input::Recipe(refused));
+    let needs = transfers::Stopped::Needs(hearth_library::Need::OtherFiles);
+    console.stop_transfer(id, needs)?;
+    console.settle();
+
+    console.press(Action::Back);
+    console.press(Action::Up);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::Transfers));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    let options = console.shell.transfer_options().map(|(_, focus)| focus);
+    assert_eq!(options, Some(TransferAction::GoOn));
+    let look = look_in(&console.press(Action::Accept), GamesPlace::Console);
+    assert_eq!(console.step(), Some(ImportStep::Recipe));
+    assert_eq!(console.shell.recipe_said(), Some("Not this copy"));
+    let report = recipes::Report::Prospect(look, Some(Prospect::default()));
+    console.input(Input::Recipe(report));
+    console.settle();
+    assert!(Console::asks(&console.press(Action::Accept)));
+
+    let second = program_transfer(2, &find)?;
+    let again = second.id;
+    assert_ne!(id, again);
+    console.input(Input::TransferAdded(second));
+    let listed = console.shell.transfers().entries().iter();
+    assert_eq!(
+        listed.map(|entry| entry.transfer.id).collect::<Vec<_>>(),
+        [again]
+    );
+    assert!(console.shell.transfers_open(), "it opened the page");
+    assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(again)));
+    Ok(())
+}
+
+#[test]
+fn a_program_goes_on_when_its_drive_comes_back() -> ImportResult {
+    let recipes = drive_with_recipes()?;
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&recipes));
+    let find = console.open_recipe(1, Prospect::default());
+    console.press(Action::Accept);
+    let transfer = program_transfer(1, &find)?;
+    let id = transfer.id;
+    console.input(Input::TransferAdded(transfer));
+    console.drives(&[]);
+    console.stop_transfer(id, transfers::Stopped::OriginGone)?;
+    assert!(!console.shell.writing());
+
+    console.drives(&[2]);
+    let effects = console.import(Report::Scanned {
+        drive: DriveId(2),
+        scan: console.scan_of(2),
+        found: Some(recipes),
+    });
+    let starts = Effect::Transfer(transfers::Order::Start(id));
+    assert!(effects.contains(&starts), "{effects:?}");
+    Ok(())
+}
+
+/// A console whose first game is the app of [`drive_with_recipes`], and the
+/// transfer of a new version of it.
+fn with_an_update() -> Result<(Console, hearth_library::Transfer), Box<dyn std::error::Error>> {
+    let mut games = (0..20).map(game).collect::<Result<Vec<_>, _>>()?;
+    games[0].id = GameId::of_recipe("example-films");
+    games[0].program = Some(hearth_recipe::Kind::App);
+    let library = Library::new(games, HashMap::new());
+    let console = Console::with(ready(Shell::new(attended()), library, players(1)));
+    let find = Find {
+        found: drive_with_recipes()?,
+        position: 1,
+    };
+    Ok((console, program_transfer(1, &find)?))
+}
+
+#[test]
+fn an_app_opens_unless_its_files_are_being_replaced() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    let id = update.id;
+    console.input(Input::TransferAdded(update));
+    console.focus_in_library(0);
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(console.notices(), [(NoticeKind::BeingInstalled, 0)]);
+
+    // Its drive may never come back.
+    console.stop_transfer(id, transfers::Stopped::OriginGone)?;
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_app_is_removed_with_its_update() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    let id = update.id;
+    console.input(Input::TransferAdded(update));
+    console.stop_transfer(id, transfers::Stopped::Needs(hearth_library::Need::Drive))?;
+    console.focus_in_library(0);
+    assert_eq!(
+        remove_focused(&mut console),
+        [
+            Effect::Transfer(transfers::Order::Remove(id)),
+            Effect::RemoveGame(GameId::of_recipe("example-films")),
+        ]
+    );
+    assert_eq!(console.shell.transfers().entries(), []);
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_until_its_app_is_closed() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    let start = Effect::Transfer(transfers::Order::Start(update.id));
+    console.focus_in_library(0);
+    console.press(Action::Accept);
+    assert_eq!(console.input(Input::TransferAdded(update)), []);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    assert!(console.kinds().is_empty(), "nothing failed");
+    let effects = console.end(Exit::Normal);
+    assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_until_it_is_known_what_the_last_shell_left() -> ImportResult {
+    let (console, update) = with_an_update()?;
+    let id = update.id;
+    let library = console.shell.library().clone();
+    let mut shell = ready(Shell::new(attended()), library, players(1));
+    let effects = shell.handle(GRACE_MS, Input::Transfers(vec![update]));
+    assert_eq!(effects, []);
+    let effects = shell.handle(GRACE_MS, Input::Recovered(None));
+    let start = Effect::Transfer(transfers::Order::Start(id));
+    assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_for_the_app_that_a_sleep_keeps_from_being_adopted() -> ImportResult {
+    for sleeps_first in [true, false] {
+        let (console, update) = with_an_update()?;
+        let id = update.id;
+        let library = console.shell.library().clone();
+        let mut shell = ready(Shell::new(attended()), library, players(1));
+        shell.handle(GRACE_MS, Input::Transfers(vec![update]));
+        let recovered = Input::Recovered(Some(RecoveredGame {
+            game: 0,
+            instance: UNIT.into(),
+            paused: false,
+            ending: false,
+        }));
+        let mut inputs = vec![Input::GoingToSleep, recovered];
+        if !sleeps_first {
+            inputs.reverse();
+        }
+        inputs.extend([
+            Input::Woke,
+            Input::GameMapped(UNIT.into()),
+            Input::Foreground(Some(UNIT.into())),
+        ]);
+        for input in inputs {
+            let effects = shell.handle(GRACE_MS, input);
+            let start = Effect::Transfer(transfers::Order::Start(id));
+            assert!(!effects.contains(&start), "{effects:?}");
+        }
+        assert_eq!(shell.session_game(), Some(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_for_the_launch_that_follows_another_game() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    console.suspend(1, UNIT);
+    console.focus_in_library(0);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    assert_eq!(console.input(Input::TransferAdded(update)), []);
+    let effects = console.exit(Exit::Normal, UNIT);
+    assert_eq!(effects, [Effect::StartGame { game: 0 }]);
+    Ok(())
+}
+
+#[test]
+fn an_app_whose_update_started_since_the_question_does_not_take_over() -> ImportResult {
+    let (mut console, update) = with_an_update()?;
+    console.suspend(1, UNIT);
+    console.focus_in_library(0);
+    console.press(Action::Accept);
+    let question = Some(Dialog::new(Confirm::Switch { to: 0 }));
+    assert!(matches!(console.screen(), Screen::Home { dialog, .. } if *dialog == question));
+    console.input(Input::TransferAdded(update));
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(console.notices(), [(NoticeKind::BeingInstalled, 0)]);
+    assert_eq!(console.shell.session_game(), Some(1), "it stays open");
+    assert!(matches!(
+        console.screen(),
+        Screen::Home { dialog: None, .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_transfer_leaves_its_room_to_the_one_that_takes_its_place() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let prospect = Prospect {
+        sizes: hearth_library::InstallSizes {
+            copied: 10,
+            room: 10,
+        },
+        ..Prospect::default()
+    };
+    let find = console.open_recipe(1, prospect);
+    console.import(Report::FreeSpace(vec![(
+        GamesPlace::Console,
+        STORAGE_RESERVE + 5,
+    )]));
+    assert_eq!(console.shell.recipe_refusal(), Some(RecipeRefusal::NoRoom));
+    let mut held = program_transfer(1, &find)?;
+    held.hold = Some(hearth_library::Hold::Needs(
+        hearth_library::Need::OtherFiles,
+    ));
+    assert_eq!(held.progress.to_write, 10);
+    console.input(Input::Transfers(vec![held]));
+    assert_eq!(console.shell.recipe_refusal(), None);
+    Ok(())
+}
+
+#[test]
+fn only_the_recipe_that_was_agreed_to_goes_on() -> ImportResult {
+    let recipes = drive_with_recipes()?;
+    let mut contents = recipes.contents.clone();
+    contents.recipes[1].digest = [9; 32];
+    let another = Arc::new(Found {
+        scan: recipes.scan,
+        contents,
+    });
+    let (mut console, update) = with_an_update()?;
+    let id = update.id;
+    console.input(Input::TransferAdded(update));
+    console.stop_transfer(id, transfers::Stopped::OriginGone)?;
+    console.drives(&[1]);
+    let came = |console: &mut Console, drive, found: &Arc<Found>| {
+        let scan = console.scan_of(drive);
+        let effects = console.import(Report::Scanned {
+            drive: DriveId(drive),
+            scan,
+            found: Some(Arc::clone(found)),
+        });
+        effects.contains(&Effect::Transfer(transfers::Order::Start(id)))
+    };
+    assert!(!came(&mut console, 1, &another));
+    console.drives(&[1, 2]);
+    assert!(came(&mut console, 2, &recipes));
+    Ok(())
+}
+
+#[test]
+fn a_program_does_not_change_its_kind() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    // The recipe is that of a game.
+    console.open_recipe(0, on_console(1, true));
+    let refusal = console.shell.recipe_refusal();
+    assert_eq!(refusal, Some(RecipeRefusal::OtherKind));
+    Ok(())
+}
+
+#[test]
+fn a_refusal_shows_once_its_page_is_closed() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let find = console.open_recipe(1, Prospect::default());
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    let refused = recipes::Report::NotAsked(find, recipes::NotAsked::Unreadable);
+    console.input(Input::Recipe(refused));
+    let unreadable = NoticeKind::CannotInstall(RecipeRefusal::Unreadable);
+    assert_eq!(console.kinds(), [unreadable]);
+    Ok(())
+}
+
+#[test]
+fn the_programs_of_a_drive_are_told_at_home() -> ImportResult {
+    let recipes = drive_with_recipes()?;
+    let without_games = |recipes: &Found| {
+        let mut contents = recipes.contents.clone();
+        contents.games.clear();
+        Arc::new(Found {
+            scan: recipes.scan,
+            contents,
+        })
+    };
+    let (mut console, _) = with_an_update()?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&without_games(&recipes)));
+    let only = NoticeKind::ProgramFound("Example Quest".to_owned());
+    assert_eq!(console.kinds(), [only]);
+
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&without_games(&recipes)));
+    assert_eq!(console.kinds(), [NoticeKind::ProgramsToInstall(2)]);
+    console.drives(&[1, 2]);
+    console.scanned(2, Some(&without_games(&recipes)));
+    assert_eq!(console.shell.programs_on_drives(), 2, "they bring the same");
+    Ok(())
+}
+
+#[test]
+fn a_copy_that_starts_under_the_power_menu_closes_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    let find = console.open_recipe(1, Prospect::default());
+    console.press(Action::Accept);
+    console.shell.power_key_menu();
+    assert!(console.shell.power_menu().is_some());
+    console.input(Input::TransferAdded(program_transfer(1, &find)?));
+    assert_eq!(console.shell.power_menu(), None);
+    assert!(console.kinds().contains(&NoticeKind::WaitForImport));
     Ok(())
 }
 
@@ -5673,7 +6563,7 @@ fn the_drive_of_the_import_takes_the_page_that_makes_room_with_it() -> ImportRes
     console.press(Action::Accept);
     assert!(console.shell.makes_room());
     console.drives(&[]);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(
         console.kinds(),
         [
@@ -8261,6 +9151,11 @@ fn the_next_film_has_time_to_start_without_a_controller() -> TestResult {
     console.wait(60 * MINUTE_MS);
     assert_eq!((console.lights(), console.prompt()), (vec![], None));
 
+    // A trailer ends soon after the film.
+    console.input(Input::AppPlays(false));
+    console.wait(3_000);
+    console.input(Input::AppPlays(true));
+    console.wait(17_000);
     console.input(Input::AppPlays(false));
     console.wait(FILM_GRACE_MS - 1);
     assert_eq!(console.prompt(), None);
@@ -14481,6 +15376,32 @@ fn a_tap_on_a_tile_does_what_accept_does_on_it() -> TestResult {
 }
 
 #[test]
+fn a_tap_opens_a_tab_of_the_library() -> TestResult {
+    let mut console = library_with_apps(11, 14)?;
+    console.input(Input::TouchScreen(true));
+    let apps = console.shell.library_tabs().len() - 1;
+    console.press(Action::Right);
+    console.input(Input::Pressed(Action::Right));
+    assert_eq!(console.tap(List::LibraryTabs, apps), []);
+    console.wait(1_000);
+    assert_eq!(tab(&console), (LibraryTab::Apps, vec![11, 12, 13], 0));
+    console.press(Action::Right);
+    assert_eq!(console.tap(List::LibraryTabs, apps), []);
+    assert_eq!(
+        console.shell.home().library_focus,
+        1,
+        "the open tab keeps its focus"
+    );
+    assert_eq!(console.tap(List::Library, 3), [], "past the last app");
+    assert_eq!(console.shell.home().library_focus, 1);
+    assert_eq!(
+        console.tap(List::Library, 1),
+        [Effect::StartGame { game: 12 }]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_tap_opens_the_screens_of_the_buttons_of_home() -> TestResult {
     let opens = |index| -> Result<Screen, InvalidGameId> {
         let mut console = Console::new(3)?;
@@ -14490,7 +15411,7 @@ fn a_tap_opens_the_screens_of_the_buttons_of_home() -> TestResult {
         Ok(*console.screen())
     };
     assert_eq!(opens(0)?, Screen::Profiles { dialog: None });
-    assert_eq!(opens(1)?, Screen::Add);
+    assert_eq!(opens(1)?, Screen::Add { dialog: None });
     assert_eq!(opens(2)?, Screen::SETTINGS);
     assert_eq!(opens(3)?, Screen::HOME);
     assert_eq!(opens(4)?, Screen::HOME, "no such button");
@@ -15269,6 +16190,144 @@ fn a_drive_is_ejected_then_forgotten_with_its_games() -> TestResult {
     console.drive(DriveReport::Known(vec![]));
     assert_eq!(console.shell.library().len(), ON_DRIVE);
     assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn a_transfer_waits_for_the_drive_where_it_goes() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    let id = kept[0].id;
+    let start = Effect::Transfer(transfers::Order::Start(id));
+    assert_eq!(
+        console.input(Input::Transfers(kept)),
+        std::slice::from_ref(&start)
+    );
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert!(console.kinds().contains(&NoticeKind::WaitForImport));
+
+    console.disconnect_drive();
+    let needs = transfers::Stopped::Needs(hearth_library::Need::GamesDrive);
+    console.stop_transfer(id, needs)?;
+    let held = Some(hearth_library::Hold::Needs(
+        hearth_library::Need::GamesDrive,
+    ));
+    let entry = console.shell.transfers().get(id).ok_or("no transfer")?;
+    assert_eq!(entry.transfer.hold, held);
+    console.find_drives(vec![partition(DRIVE, true)], &["sda"]);
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, true)]));
+    let effects = console.drive(DriveReport::Connected {
+        id: DRIVE,
+        games: vec![on_drive(ON_DRIVE, DRIVE, true)?],
+    });
+    assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_kept_transfer_goes_on_with_the_drive_that_came_before_the_list() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    kept[0].hold = Some(hearth_library::Hold::Needs(
+        hearth_library::Need::GamesDrive,
+    ));
+    let start = Effect::Transfer(transfers::Order::Start(kept[0].id));
+    let effects = console.input(Input::Transfers(kept));
+    assert!(effects.contains(&start), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_transfer_that_starts_again_by_itself_asks_nothing_of_the_player() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.connect_drive(true)?;
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    let id = kept[0].id;
+    console.input(Input::Transfers(kept));
+    console.disconnect_drive();
+    console.connect_drive(true)?;
+    let needs = transfers::Stopped::Needs(hearth_library::Need::GamesDrive);
+    let run = console.shell.transfer_run(id).ok_or("it does not run")?;
+    let effects = console.input(Input::Transfer(id, run, transfers::Event::Stopped(needs)));
+    let start = Effect::Transfer(transfers::Order::Start(id));
+    assert!(effects.contains(&start), "{effects:?}");
+    let asks = |kind: &NoticeKind| matches!(kind, NoticeKind::TransferNeedsPlayer(_));
+    assert!(!console.kinds().iter().any(asks));
+    Ok(())
+}
+
+#[test]
+fn a_drive_is_forgotten_with_the_transfers_that_go_there() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.drive(DriveReport::Known(vec![known_drive(DRIVE, false)]));
+    let mut kept = transfers::tests::asked(&[hearth_library::Carrier::Drive; 2])?;
+    kept[0].place = GamesPlace::Drive(DRIVE);
+    let ids = [kept[0].id, kept[1].id];
+    console.input(Input::Transfers(kept));
+    console.open_storage(&[]);
+    console.focus_storage_row(SettingsRow::GamesDrive(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::Transfer(transfers::Order::Remove(ids[0])),
+            Effect::Transfer(transfers::Order::Start(ids[1])),
+            Effect::Storage(storage::Command::Forget(DRIVE)),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_page_of_a_recipe_follows_the_drive_where_its_program_goes() -> ImportResult {
+    let mut console = with_a_drive()?;
+    console.shell.preferences.new_games_drive = Some(DRIVE);
+    console.connect_drive(true)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&drive_with_recipes()?));
+    while console.shell.import().focused_recipe() != Some(1) {
+        console.press(Action::Down);
+        assert_ne!(console.shell.sound(), Some(Sound::Boundary));
+    }
+    let effects = console.press(Action::Accept);
+    let on_drive = GamesPlace::Drive(DRIVE);
+    let first = look_in(&effects, on_drive);
+    let prospect = |look: &recipes::Look, room| {
+        let report = recipes::Report::Prospect(
+            look.clone(),
+            Some(Prospect {
+                place: look.place,
+                sizes: hearth_library::InstallSizes { copied: 10, room },
+                ..Prospect::default()
+            }),
+        );
+        Input::Recipe(report)
+    };
+    console.import(Report::FreeSpace(vec![
+        (GamesPlace::Console, STORAGE_RESERVE + 10),
+        (on_drive, 5),
+    ]));
+    console.input(prospect(&first, 10));
+    assert_eq!(console.shell.recipe_refusal(), Some(RecipeRefusal::NoRoom));
+
+    let effects = console.disconnect_drive();
+    let second = look_in(&effects, GamesPlace::Console);
+    let late = recipes::Report::Prospect(first, None);
+    console.input(Input::Recipe(late));
+    assert_eq!(console.shell.recipe_refusal(), Some(RecipeRefusal::Busy));
+    console.input(prospect(&second, 10));
+    assert_eq!(console.shell.recipe_refusal(), None);
     Ok(())
 }
 

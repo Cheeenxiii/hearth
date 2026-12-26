@@ -45,6 +45,7 @@ const REMOVED_GAME_IMPORTED: Event = Event {
     fields: &[("IMPORTED", "1"), ("FAILED", "1")],
     ..IMPORT_FINISHED
 };
+const PROGRAM_INSTALLED: Event = shell("a program is installed");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_ONLINE: Event = shell("an update is online");
 const UPDATE_READY: Event = shell("the update is ready");
@@ -135,6 +136,7 @@ const fn first_boot_step(fields: &'static [(&'static str, &'static str)]) -> Eve
 enum Engine {
     GameHost,
     Windows,
+    Native,
 }
 
 impl Engine {
@@ -143,6 +145,7 @@ impl Engine {
             identifier: match self {
                 Self::GameHost => "hearth-emu",
                 Self::Windows => "hearth-pc",
+                Self::Native => "hearth-native",
             },
             message,
             fields: &[],
@@ -164,7 +167,7 @@ impl Engine {
                 fields: &[("F_EXIT", "Stopped")],
                 ..self.event("save written; exiting")
             },
-            Self::Windows => Event {
+            Self::Windows | Self::Native => Event {
                 fields: &[("F_EXIT", "Ended")],
                 ..self.event("exiting")
             },
@@ -672,6 +675,24 @@ impl Driver {
         self.wait(&[GAMES_DRIVE_CONNECTED])
     }
 
+    /// From the home of a console without games, installs the program of the one recipe of the
+    /// USB drive, with a picture of each screen on the way, and goes back to home, where it has
+    /// the focus.
+    pub fn install_program(&mut self) -> Result<()> {
+        self.engine = Engine::Native;
+        // Add is under the recent row, the drive is its one row, and the recipe that of Import.
+        self.press_all(&[Press::Down, Press::A, Press::A])?;
+        self.capture("recipes")?;
+        self.controller.press(Press::A)?;
+        self.capture("recipe")?;
+        // Install has the focus, with the one file of the drive that can be the player's.
+        self.controller.press(Press::A)?;
+        println!("waiting for: {}", PROGRAM_INSTALLED.message);
+        self.journal.wait(&[PROGRAM_INSTALLED], IMPORT_TIMEOUT)?;
+        self.press_all(&[Press::B, Press::B, Press::Up])?;
+        self.capture("home-installed")
+    }
+
     /// Replays `recording` over and over for `length`, then to its end.
     pub fn play(&mut self, recording: &Recording, length: Duration) -> Result<()> {
         let end = Instant::now() + length;
@@ -720,7 +741,7 @@ impl Driver {
         // Over Sleep and Power, the last two entries.
         self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
-        self.wait(&[self.engine.closed(), HOME_SHOWN])?;
+        self.wait(&[self.engine.closed(), GAME_ENDED, HOME_SHOWN])?;
         println!("game closed");
         Ok(())
     }

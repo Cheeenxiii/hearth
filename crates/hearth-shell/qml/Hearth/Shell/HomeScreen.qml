@@ -57,7 +57,7 @@ WindowContent {
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.transferOptionsOpen && !shell.textEntry.open
     // Whether a dialog or quick access is over what the window shows.
     readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.systemLayerOpen
 
@@ -65,7 +65,7 @@ WindowContent {
     function playHint(game) {
         return {
             button: HintBar.Accept,
-            label: game === shell.suspendedGame ? qsTr("Resume") : qsTr("Play")
+            label: game === shell.suspendedGame ? qsTr("Resume") : shell.titleIsApp(game) ? qsTr("Open") : qsTr("Play")
         };
     }
 
@@ -289,7 +289,7 @@ WindowContent {
                         if (root.shell.profilesOpen || firstBoot.picturesOpen)
                             return profiles.title;
                         if (root.shell.detailsOpen)
-                            return qsTr("Game details");
+                            return root.shell.titleIsApp(root.shell.optionsGame) ? qsTr("App details") : qsTr("Game details");
                         if (root.shell.buttonsOpen)
                             //: Where the buttons of a game are on the controller.
                             return qsTr("Buttons");
@@ -303,7 +303,7 @@ WindowContent {
                     metrics: metrics
                     textStyle: UiText.Label
                     color: Tokens.textTertiary
-                    text: Strings.gameCount(root.shell.libraryGames)
+                    text: root.shell.libraryTab === Shell.AppsTab ? Strings.titleCount(0, root.shell.libraryApps) : Strings.gameCount(root.shell.libraryGames)
                 }
             }
 
@@ -400,6 +400,14 @@ WindowContent {
                 open: root.shell.optionsOpen && !root.gamePageOpen
                 showsFocus: !root.layered
             }
+
+            TransferOptions {
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                open: root.shell.transferOptionsOpen
+                showsFocus: !root.layered
+            }
         }
 
         TextEntryScreen {
@@ -486,6 +494,18 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         active: !root.layered
+    }
+
+    RemoveTransferDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AddScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    ReplaceProgramDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     StopImportDialog {

@@ -106,7 +106,7 @@ A **fresh entry** is the first time a screen shows after it was opened from anot
 | Screen type | Fresh entry | Return (pop back to it) | Source |
 |---|---|---|---|
 | Home | Recent row, its first slot: the suspended game when one exists, otherwise the most recent ([Home](experience.md#home)); an empty slot when the console holds no game. This holds on boot, after first boot, after closing a game from quick access while it was in the foreground, once a launched game hides home, and after HOME (where the first tile is the suspended game). A wake restores the place that was there ([Sleep and wake](lifecycle.md#sleep-and-wake)) | The element that opened the screen that was popped: Library tile, profile button, Settings button, Add button | Switch and PS5 put the launched or suspended game first: unverified. Return to the opener: unverified. Focus on an empty slot, and on the first one with no software: observed on a Switch by the project owner |
-| Library | Tab "All", first tile in the current sort. A tab change (L1, R1) focuses the first tile of the new tab | The tile that opened the panel or the details. After a sort or filter change, the same game if it is still shown, otherwise the first tile, or nothing when no game matches ([content.md](content.md#sort-and-filter)) | The Switch's All Software opens on its first item: unverified |
+| Library | First tab, first tile in the current sort. A tab change (L1, R1) focuses the first tile of the new tab | The tile that opened the panel or the details. After a sort or filter change, the same game if it is still shown, otherwise the first tile, or nothing when no game matches ([content.md](content.md#sort-and-filter)) | The Switch's All Software opens on its first item: unverified |
 | Settings | First section (Display) in the navigation column | The element that had focus (`stable-id`): the row that opened the page; after a pairing, the new device's row; after a join, the network's row | Return to the parent row: unverified |
 | Settings content column | First row of the section, when entering from the navigation column; the row last focused, when coming back to the same section within this visit | — | — |
 | A page opened from a row or a button, at any depth | First row | The element that opened the node above it (`opener`) | — |
@@ -336,7 +336,8 @@ Values of `back`:
 | Key | Content |
 |---|---|
 | `button` | Required. `A`, `Y`, `option`, `L1`, `R1`, `L2`, `R2`, `left-right`, `up-down` or `event:<name>` for a transition the system causes (lowercase words joined by hyphens), whose node target replaces this node on the stack under the layers that stay ([Events of a node](#navigation-stack)). B is the node's `back`, HOME its `home` and `menu` |
-| `on` | The focused element the action needs, as `kind` or `kind:name`, `kind` one of `game`, `tile`, `slot`, `button`, `entry`, `row`, `key`; absent when any focus accepts it. A `kind` alone accepts every element of that kind; `game` takes no name (the game's state is a condition). `slot` is an empty slot of Home's row: focusable, it takes no name and no action names it. `name` is the element's label, from a capital letter (`button:Go to home`, `row:Volume`), or, on a row, a role or a list family. Roles: `value` (a value that left and right change), `toggle` (a row that A switches), `section` (a section of the Settings navigation column), `field` (an editable value field), `choice` (a row of a single choice in a panel, or an element of one laid out in a row or a grid: a profile, a picture). List families, one row per item: `controller`, `controller-button` (the buttons of the player's controller), `disk` (a drive that can be erased to keep games), `drive`, `games-drive` (one that keeps games), `game`, `game-button` (the buttons of a game's own console), `save`, `language`, `region`, `city`, `component`, `size`, `output`, `network`, the devices of the pairing list, `device-with-display`, `keyboard`, `gamepad`, `audio-device` (paired headphones and speakers, which pair without a question) and `transfer` (an entry of the list of transfers) || `when` | A condition, see below; absent when the action is always available |
+| `on` | The focused element the action needs, as `kind` or `kind:name`, `kind` one of `game`, `tile`, `slot`, `button`, `entry`, `row`, `key`; absent when any focus accepts it. A `kind` alone accepts every element of that kind; `game` takes no name (the game's state is a condition). `slot` is an empty slot of Home's row: focusable, it takes no name and no action names it. `name` is the element's label, from a capital letter (`button:Go to home`, `row:Volume`), or, on a row, a role or a list family. Roles: `value` (a value that left and right change), `toggle` (a row that A switches), `section` (a section of the Settings navigation column), `field` (an editable value field), `choice` (a row of a single choice in a panel, or an element of one laid out in a row or a grid: a profile, a picture). List families, one row per item: `controller`, `controller-button` (the buttons of the player's controller), `disk` (a drive that can be erased to keep games), `drive`, `games-drive` (one that keeps games), `game`, `game-button` (the buttons of a game's own console), `save`, `language`, `region`, `city`, `component`, `size`, `output`, `network`, the devices of the pairing list, `device-with-display`, `keyboard`, `gamepad`, `audio-device` (paired headphones and speakers, which pair without a question), `transfer` (the import in the list of transfers), `download` (any other entry of that list), `recipe`, `file` (what the player supplies for a recipe) and `supply` (what can be supplied for it) |
+| `when` | A condition, see below; absent when the action is always available |
 | `target` | The node the action leads to: an id; `pop`, `flow-opener` (as for `back`); `pop-to:<id>`, or several ids joined by `\|` (pops until one of these nodes is on top; it takes focus by its return rule); `pop-layers` (a layer: pops every layer, and the screen under them takes focus by its return rule); or `first-incomplete-step:<flow>` (the state that opens the first step of the flow not completed: a state of step 1, or one that a state of the step before leads to) |
 | `clears_stack` | `true` when the action clears the stack to Home before it opens its target (quick access > Home, Go to home, Import games after first boot, a profile chosen in Profiles, a game that comes to the foreground), so Home, not the node it leaves, is the opener of the target |
 | `closes_layers` | `true` when the action closes this layer and the layers under it before it opens its target, so the screen under them is the opener of the target. On an `event:` action, the node is replaced and every layer above and under it closes, as for sleep; no layer stays |
@@ -376,10 +377,24 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `read-drive-mounted` | The drive that the node's state reads is mounted |
 | `read-drive` | The drive that a drive-removed event removes is the one that the node's state reads (the drive scanned, copied from or updated from) |
 | `copy-running` | An import is copying |
+| `transfers-listed` | The list of transfers holds one: an import that copies, or a download |
+| `downloads-listed` | The list of transfers holds one other than an import |
+| `download-pausable` | The focused transfer comes over a network, and can be paused and resumed |
+| `download-paused` | The player paused the focused transfer |
+| `download-needs-player` | The focused transfer waits for something from the player |
+| `recipe-connected` | The focused transfer needs other files, and a connected USB drive has its recipe |
+| `download-failed` | The focused transfer failed |
+| `download-received` | Something of the focused transfer was received |
 | `import-on-stack` | An Import state is on the stack |
 | `selection-fits` | The games selected for import fit in the free space |
 | `nothing-selected` | No game is selected for import |
 | `read-network` | The update that the node's state offers comes from the network |
+| `games-found` | The drive that Import reads holds games, and not recipes alone |
+| `recipes-found` | The drive that Import reads holds recipes |
+| `recipe-installable` | Nothing keeps the program of the page from being installed ([The page of a recipe](content.md#the-page-of-a-recipe)) |
+| `program-known` | The console has another version of the program of the page, or its saves |
+| `files-asked` | The recipe of the page asks the player for files |
+| `supplies-offered` | The drive or the console has what the focused row of the page of a recipe asks for |
 | `update-found` | A connected USB drive holds an update for this console |
 | `other-update` | Another connected USB drive than the one that goes holds an update for this console |
 | `update-running` | An update is being applied |
@@ -440,6 +455,7 @@ Focus rules. Values of `entry.fresh`:
 | `current-value` | The row or option that holds the current value (in "Who's playing?", the profile chosen while a change of profile waits, otherwise the current one); in a flow state, the single-choice marker: `entry.return` is `current-value` exactly then |
 | `safe-choice` | The choice that destroys nothing, does not power off and pairs or forgets no device ([Focus on entry](#focus-on-entry)): Cancel, Keep; Sleep in the critical battery dialog, or Close or Keep playing where Power off replaces Sleep |
 | `primary-action` | The step's primary button |
+| `usb-drive-if-new-games` | The row "USB drive" while a drive holds new games and none is being copied from, otherwise the first element |
 | `none` | Nothing is focusable |
 
 Values of `entry.return`, the focus when the node shows again after a node above it closes. Idle changes nothing underneath: when it closes on an input, focus is where it was, whatever the value.

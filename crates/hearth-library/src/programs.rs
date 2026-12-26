@@ -16,13 +16,13 @@ use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use hearth_games::{GameId, SystemId};
-use hearth_recipe::{Content, Download, Layer, LayerPath, Offered, PlayerFile, Recipe};
+use hearth_recipe::{Content, Download, Kind, Layer, LayerPath, Offered, PlayerFile, Recipe};
 use tracing::{info, warn};
 
 use crate::cover::ArtFormat;
 use crate::files::{At, GameFile};
 use crate::format;
-use crate::import::{self, CopyFailure, Failure, ImportEnd, Space, Staging};
+use crate::import::{self, CopyFailure, Failure, ImportEnd, Staging};
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{
     CONTENT_DIR, Error, Game, Installed, Library, ProgramRecord, Result, lock, remove_tree,
@@ -51,11 +51,37 @@ const FROM_A_DRIVE: &str = "drive";
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct FoundRecipe {
     pub path: PathBuf,
+    /// The SHA-256 of its file: another recipe can have the same id and revision.
+    pub digest: [u8; 32],
     pub recipe: Recipe,
     pub parts: Parts,
 }
 
 impl FoundRecipe {
+    /// The program's cover, PNG or JPEG. `None` when the recipe has none or it cannot be read.
+    /// Reads the drive: call it off the UI thread.
+    pub fn read_cover(&self) -> Option<Vec<u8>> {
+        recipe::read_cover(&self.path)
+            .inspect_err(|error| warn!(path = %self.path.display(), %error, "cannot read a cover"))
+            .ok()
+            .flatten()
+    }
+
+    /// How many of its downloads and of the player's files `supplied` its drive has.
+    pub fn brings(&self, supplied: &BTreeMap<String, PathBuf>) -> usize {
+        let downloads = self
+            .parts
+            .downloads
+            .iter()
+            .filter(|found| !found.is_empty());
+        let files = self.recipe.files.iter().zip(&self.parts.offered);
+        let files = files.filter(|(file, offered)| {
+            let path = supplied.get(&file.id);
+            path.is_some_and(|path| offered.contains(path))
+        });
+        downloads.count() + files.count()
+    }
+
     /// The files on the drive that are its downloads, by their size and their name.
     pub(crate) fn brought(&self) -> impl Iterator<Item = &Path> {
         let downloads = self.recipe.downloads.iter().zip(&self.parts.downloads);
@@ -73,6 +99,34 @@ pub struct Parts {
     pub downloads: Vec<Vec<PathBuf>>,
     /// For each file that the player supplies, what the recipe describes, by path.
     pub offered: Vec<Vec<PathBuf>>,
+}
+
+/// What the console has for a recipe, which the player is told before it is installed.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Prospect {
+    /// The program whose place it takes.
+    pub known: Option<KnownProgram>,
+    /// For each file that the player supplies, what the games of the library hold of it.
+    pub offered: Vec<Vec<FromGame>>,
+    /// Where it goes.
+    pub place: Place,
+    pub sizes: InstallSizes,
+}
+
+/// A file, or a folder, of a game of the library.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FromGame {
+    pub title: String,
+    pub path: PathBuf,
+}
+
+/// The bytes of an installation.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct InstallSizes {
+    /// Those copied: what is already on the storage is linked.
+    pub copied: u64,
+    /// Those written to the storage in all, what is unpacked and prepared included.
+    pub room: u64,
 }
 
 /// How far an installation is.
@@ -94,6 +148,8 @@ pub enum NotInstalled {
     LacksDownload(usize),
     /// The player did not supply this file, which the recipe requires.
     LacksFile(String),
+    /// The drive does not have this file, which the player chose from one.
+    DriveLacksFile(String),
     /// The program refused the player's files, and this is the end of what it said.
     Refused(String),
     Failed(Reason),
@@ -178,6 +234,16 @@ pub fn find_parts(
     mounts: &[PathBuf],
     interrupt: &Interrupt,
 ) -> Option<Vec<Parts>> {
+    let starts = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
+    find_parts_below(recipes, starts, interrupt)
+}
+
+/// The same in directories, each with how deep it is below its drive.
+fn find_parts_below(
+    recipes: &[&Recipe],
+    mut pending: Vec<(PathBuf, usize)>,
+    interrupt: &Interrupt,
+) -> Option<Vec<Parts>> {
     let mut parts: Vec<_> = recipes
         .iter()
         .map(|recipe| Parts {
@@ -189,7 +255,6 @@ pub fn find_parts(
         return Some(parts);
     }
     let wanted = Wanted::by(recipes);
-    let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
     while let Some((directory, depth)) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -307,6 +372,7 @@ fn below(place: &LayerPath, name: &str) -> String {
 /// A program that the console has or had, as another version of it finds it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct KnownProgram {
+    pub kind: Kind,
     pub revision: u64,
     /// Whether it is installed and its files are there: its drive can be away. The saves of
     /// one that was removed can still be there.
@@ -363,14 +429,15 @@ struct Supplied<'a> {
     to: String,
     /// The files to take, by their paths below `to`; that of a file is empty.
     files: Vec<GameFile>,
-    /// The file system they are on.
-    device: u64,
+    /// Whether they are on the storage already, where they are linked.
+    linked: bool,
 }
 
 impl<'a> Supplied<'a> {
     fn new(
         file: &'a PlayerFile,
         path: &'a Path,
+        storage: u64,
         interrupt: &Interrupt,
     ) -> Result<Self, NotInstalled> {
         let fail = |error| NotInstalled::from(CopyFailure::Package(error).at(path));
@@ -411,25 +478,14 @@ impl<'a> Supplied<'a> {
             path,
             to,
             files,
-            device: metadata.dev(),
+            linked: metadata.dev() == storage,
         })
     }
 
-    fn size(&self) -> u64 {
-        let sizes = self.files.iter().map(|file| file.found.size);
-        sizes.fold(0, u64::saturating_add)
-    }
-
-    /// Bytes that they take on the storage `device`, where those already on it are linked.
-    fn room(&self, space: &Space, device: u64) -> u64 {
-        if self.device == device {
-            return 0;
-        }
-        let sizes = self
-            .files
-            .iter()
-            .map(|file| space.taken_by(file.found.size));
-        sizes.fold(0, u64::saturating_add)
+    /// The sizes of those to copy.
+    fn copied(&self) -> impl Iterator<Item = u64> {
+        let copied = self.files.iter().filter(|_| !self.linked);
+        copied.map(|file| file.found.size)
     }
 }
 
@@ -468,10 +524,10 @@ impl Copying<'_> {
 }
 
 impl Library {
-    /// Installs the program of `found` at `place`, or where a version of it is, which it
-    /// replaces. `supplied` has what the player supplies, a file or a folder for each id.
-    /// The program must not run: the files under it would go. Blocks for as long as the copies take: call it off
-    /// the UI thread.
+    /// Installs the program of `found` at `place`, which [`Library::install_sizes`] tells. It
+    /// replaces the version that the console has, wherever that is. `supplied` has what the
+    /// player supplies, a file or a folder for each id. The program must not run: the files
+    /// under it would go. Blocks for as long as the copies take: call it off the UI thread.
     pub fn install_program(
         &self,
         found: &FoundRecipe,
@@ -483,8 +539,8 @@ impl Library {
         let _import = lock(&self.import_lock);
         self.importing.store(true, Ordering::Relaxed);
         let installed = self
-            .root_for(&found.recipe, place)
-            .map_err(NotInstalled::from)
+            .root_of(place)
+            .ok_or(NotInstalled::from(Error::DriveAway))
             .and_then(|root| {
                 self.assemble(found, supplied, &root, interrupt, &mut progress)
                     .map_err(|failure| {
@@ -557,10 +613,110 @@ impl Library {
             Some((old.id.clone(), supplied_in(&content, old)?))
         });
         Ok(Some(KnownProgram {
+            kind: record.kind,
             revision: record.revision,
             installed: present.is_some(),
             files: files.collect(),
         }))
+    }
+
+    /// The program of the recipe `id` and its revision, while it is installed.
+    pub fn installed_program(&self, id: &str) -> Result<Option<(Game, u64)>, Error> {
+        let id = GameId::of_recipe(id);
+        let record = self.program_record(&id)?;
+        Ok(self.game(&id)?.zip(record.map(|record| record.revision)))
+    }
+
+    /// What the console has for `recipe`, whose program is asked for at `place`. Blocks on
+    /// the storage: call it off the UI thread.
+    pub fn prospect(&self, recipe: &Recipe, place: Place) -> Result<Prospect, Error> {
+        let root = self.root_for(recipe, place)?;
+        let mut offered = vec![Vec::new(); recipe.files.len()];
+        for game in self.games()? {
+            if game.program.is_some() || recipe.files.is_empty() {
+                continue;
+            }
+            // The directory is that of the game, which a drive has below its root.
+            let Some(root) = self.root_of(game.place) else {
+                continue;
+            };
+            let content = vec![(root.game_dir(&game.id), 1)];
+            let found = find_parts_below(&[recipe], content, &Interrupt::new());
+            let of_game = found.into_iter().flatten().flat_map(|parts| parts.offered);
+            for (offered, paths) in offered.iter_mut().zip(of_game) {
+                let own = paths
+                    .into_iter()
+                    .filter(|path| Some(path) != game.cover.as_ref());
+                offered.extend(own.map(|path| FromGame {
+                    title: game.title.clone(),
+                    path,
+                }));
+            }
+        }
+        Ok(Prospect {
+            known: self.known_program(recipe)?,
+            offered,
+            place: root.place,
+            sizes: self.sizes(recipe, &[], &root)?,
+        })
+    }
+
+    /// Where to install a program asked for at `place`, which is where a version of it is if
+    /// that is within reach, and the bytes that it takes. Blocks on the drives.
+    pub fn install_sizes(
+        &self,
+        recipe: &Recipe,
+        supplied: &BTreeMap<String, PathBuf>,
+        place: Place,
+    ) -> Result<(Place, InstallSizes), NotInstalled> {
+        let root = self.root_for(recipe, place)?;
+        let supplied = self.supplied(recipe, supplied, &root, &Interrupt::new())?;
+        Ok((root.place, self.sizes(recipe, &supplied, &root)?))
+    }
+
+    fn sizes(
+        &self,
+        recipe: &Recipe,
+        supplied: &[Supplied<'_>],
+        root: &Root,
+    ) -> Result<InstallSizes, Error> {
+        let downloads = recipe.downloads.iter().map(|download| download.size);
+        let downloaded = downloads.fold(0, u64::saturating_add);
+        let copied: Vec<_> = supplied.iter().flat_map(Supplied::copied).collect();
+        let space = import::space(&root.path)?;
+        Ok(InstallSizes {
+            copied: copied.iter().copied().fold(downloaded, u64::saturating_add),
+            room: copied
+                .into_iter()
+                .map(|size| space.taken_by(size))
+                .fold(downloaded, u64::saturating_add)
+                .saturating_add(unpack::room(&recipe.downloads))
+                .saturating_add(recipe.preparation_space.unwrap_or_default())
+                .saturating_add(recipe::FILE_LIMIT + recipe::CONTENT_LIMIT),
+        })
+    }
+
+    /// What the player supplies for `recipe`, which must have every file that it requires.
+    fn supplied<'a>(
+        &self,
+        recipe: &'a Recipe,
+        supplied: &'a BTreeMap<String, PathBuf>,
+        root: &Root,
+        interrupt: &Interrupt,
+    ) -> Result<Vec<Supplied<'a>>, NotInstalled> {
+        let storage = fs::metadata(&root.path)?.dev();
+        recipe
+            .files
+            .iter()
+            .filter_map(|file| match supplied.get(&file.id) {
+                Some(path) if self.has_lost(path) => {
+                    Some(Err(NotInstalled::LacksFile(file.id.clone())))
+                }
+                Some(path) => Some(Supplied::new(file, path, storage, interrupt)),
+                None if file.optional => None,
+                None => Some(Err(NotInstalled::LacksFile(file.id.clone()))),
+            })
+            .collect()
     }
 
     fn assemble(
@@ -574,33 +730,10 @@ impl Library {
         let recipe = &found.recipe;
         self.check_kind(recipe)?;
         self.check_means(recipe)?;
-        let supplied = recipe
-            .files
-            .iter()
-            .filter_map(|file| match supplied.get(&file.id) {
-                Some(path) if self.has_lost(path) => {
-                    Some(Err(NotInstalled::LacksFile(file.id.clone())))
-                }
-                Some(path) => Some(Supplied::new(file, path, interrupt)),
-                None if file.optional => None,
-                None => Some(Err(NotInstalled::LacksFile(file.id.clone()))),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let downloads = recipe.downloads.iter().map(|download| download.size);
-        let downloaded = downloads.fold(0, u64::saturating_add);
-        let space = import::space(&root.path)?;
-        let device = fs::metadata(&root.path)?.dev();
-        let room = supplied
-            .iter()
-            .map(|supplied| supplied.room(&space, device));
-        self.make_room(
-            root,
-            room.fold(downloaded, u64::saturating_add)
-                .saturating_add(unpack::room(&recipe.downloads))
-                .saturating_add(recipe.preparation_space.unwrap_or_default())
-                .saturating_add(recipe::FILE_LIMIT + recipe::CONTENT_LIMIT),
-        )?;
+        self.check_supplied(found, supplied)?;
+        let supplied = self.supplied(recipe, supplied, root, interrupt)?;
+        let sizes = self.sizes(recipe, &supplied, root)?;
+        self.make_room(root, sizes.room)?;
         let staging = Staging::create(&root.incoming_dir())?;
         let content = staging.path().join(CONTENT_DIR);
         let work = staging.path().join("work");
@@ -611,8 +744,11 @@ impl Library {
 
         // The recipe is checked where nothing changes it any more.
         let own = work.join("recipe");
-        copy_recipe(&found.path, &own)?;
+        if copy_recipe(&found.path, &own)? != found.digest {
+            return Err(NotInstalled::Failed(Reason::Damaged));
+        }
         let mut archive = recipe::open(&own).map_err(|error| NotInstalled::Failed(error.into()))?;
+        // A drive may answer one read otherwise than the next.
         if archive.recipe != *recipe {
             return Err(NotInstalled::Failed(Reason::Damaged));
         }
@@ -621,10 +757,7 @@ impl Library {
             interrupt,
             progress,
             copied: 0,
-            total: supplied
-                .iter()
-                .map(Supplied::size)
-                .fold(downloaded, u64::saturating_add),
+            total: sizes.copied,
         };
         let mut downloads = Vec::new();
         for (index, download) in recipe.downloads.iter().enumerate() {
@@ -727,10 +860,11 @@ impl Library {
             };
             let (directory, name) = tree::split(&to);
             let to = tree::create(content, directory)?.join(name);
-            // On another file system, or on one without links, the copy tells what is wrong.
-            if fs::hard_link(from, &to).is_ok() {
-                copying.copied += file.found.size;
-            } else {
+            // Where it cannot be linked, the copy tells what is wrong.
+            if !supplied.linked || fs::hard_link(from, &to).is_err() {
+                if supplied.linked {
+                    copying.total += file.found.size;
+                }
                 copying
                     .copy(from, &to, file.found.size)
                     .map_err(|failure| {
@@ -748,7 +882,12 @@ impl Library {
 
     /// Whether `path` was a file of a game that has just been removed from the library.
     fn has_lost(&self, path: &Path) -> bool {
-        !path.exists() && self.roots().iter().any(|root| path.starts_with(&root.path))
+        self.is_ours(path) && !path.exists()
+    }
+
+    /// Whether `path` is that of a file of the library, on the console or on a drive.
+    fn is_ours(&self, path: &Path) -> bool {
+        self.roots().iter().any(|root| path.starts_with(&root.path))
     }
 
     /// Refuses a recipe that would make an app of a game, or a game of an app, even one that
@@ -758,6 +897,24 @@ impl Library {
         if known.is_some_and(|known| known.kind != recipe.kind) {
             warn!(id = recipe.id, "a recipe changes the type of its program");
             return Err(NotInstalled::Failed(Reason::NotInstalled));
+        }
+        Ok(())
+    }
+
+    /// Refuses what no longer is what its recipe describes, as when another drive took the
+    /// place of the one the player chose from.
+    fn check_supplied(
+        &self,
+        found: &FoundRecipe,
+        supplied: &BTreeMap<String, PathBuf>,
+    ) -> Result<(), NotInstalled> {
+        for (file, offered) in found.recipe.files.iter().zip(&found.parts.offered) {
+            if let Some(path) = supplied.get(&file.id)
+                && !self.is_ours(path)
+                && !offered.contains(path)
+            {
+                return Err(NotInstalled::DriveLacksFile(file.id.clone()));
+            }
         }
         Ok(())
     }
@@ -792,10 +949,10 @@ impl Library {
             ..of_recipe(id, recipe, cover, SystemTime::now())
         };
         staging.sync_all()?;
+        let _commit = lock(&self.commit_lock);
         if interrupt.is_stopped() {
             return Err(NotInstalled::Interrupted(Interruption::Stopped));
         }
-        let _commit = lock(&self.commit_lock);
         let known = self.game(&id)?;
         if known.is_some() {
             info!(game = %id, revision = recipe.revision, "a program takes the place of another version");
@@ -837,8 +994,8 @@ pub(crate) fn of_recipe(
     }
 }
 
-/// Copies the recipe file `from` to `to`.
-fn copy_recipe(from: &Path, to: &Path) -> Result<(), Failure> {
+/// Copies the recipe file `from` to `to`, and returns its SHA-256.
+fn copy_recipe(from: &Path, to: &Path) -> Result<[u8; 32], Failure> {
     let copy = || {
         let mut source = File::open(from).map_err(CopyFailure::Read)?;
         let size = source.metadata().map_err(CopyFailure::Read)?.len();
@@ -854,7 +1011,9 @@ fn copy_recipe(from: &Path, to: &Path) -> Result<(), Failure> {
             &mut |_| {},
         )
     };
-    copy().map(|_| ()).map_err(|failure| failure.at(from))
+    copy()
+        .map(|copied| copied.sha256)
+        .map_err(|failure| failure.at(from))
 }
 
 /// Copies to `to` the one of the files `found` that is the download, if one is. Fails when

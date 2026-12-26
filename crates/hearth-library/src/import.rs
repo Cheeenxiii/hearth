@@ -166,6 +166,7 @@ impl Library {
             report.end = ImportEnd::Interrupted(Interruption::DriveRemoved);
             return report;
         };
+        *lock(&self.import_left) = (place, total);
         // Since a read last succeeded.
         let mut waited_for_removal = false;
         for (index, candidate) in candidates.iter().enumerate() {
@@ -186,6 +187,8 @@ impl Library {
                     copied = start.saturating_add(bytes);
                     kept_here = there;
                     waited_for_removal = false;
+                    let left = total.saturating_sub(copied);
+                    *lock(&self.import_left) = (place, left);
                     on_event(ImportEvent::Progress {
                         copied,
                         kept: kept + there,
@@ -243,6 +246,7 @@ impl Library {
                 }
             }
         }
+        *lock(&self.import_left) = (place, 0);
         self.importing.store(false, Ordering::Relaxed);
         info!(
             end = ?report.end,
@@ -254,8 +258,9 @@ impl Library {
         report
     }
 
-    /// Bytes free at `place`, [`STORAGE_RESERVE`] included on the console, and those of a
-    /// copy cut short, which is given up when they are needed. None while its drive is away.
+    /// Bytes free at `place` for something new, [`STORAGE_RESERVE`] included on the console:
+    /// neither what an import that runs has still to copy, nor what the transfers have still
+    /// to write. None while its drive is away.
     pub fn free_space(&self, place: Place) -> Result<Option<u64>> {
         self.root_of(place)
             .map(|root| self.free_at(&root))
@@ -263,9 +268,22 @@ impl Library {
     }
 
     pub(crate) fn free_at(&self, root: &Root) -> Result<u64> {
-        Ok(space(&root.path)?
+        let promised = self.promised(root.place)?;
+        Ok(self.space_beside_import(root)?.saturating_sub(promised))
+    }
+
+    /// The same, with what the transfers have still to write. A copy cut short counts as
+    /// free: it is given up when its room is needed.
+    pub(crate) fn space_beside_import(&self, root: &Root) -> Result<u64> {
+        let free = space(&root.path)?
             .free
-            .saturating_add(self.kept_size(root)?))
+            .saturating_add(self.kept_size(root)?);
+        let (place, left) = *lock(&self.import_left);
+        Ok(if place == root.place {
+            free.saturating_sub(left)
+        } else {
+            free
+        })
     }
 
     /// Imports one candidate: its game, with the lock that keeps a removal from it, or
@@ -324,7 +342,10 @@ impl Library {
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
-        self.make_room(root, candidate.size())?;
+        self.make_room(
+            root,
+            candidate.size().saturating_add(self.promised(root.place)?),
+        )?;
         let source = candidate.path();
         let fail = |failure: CopyFailure| failure.at(source);
         let mut archive = candidate

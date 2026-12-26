@@ -5,7 +5,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The games found on a drive, each with a toggle, under the button that
-// copies those chosen. The list scrolls by whole rows, the focused one with
+// copies those chosen, then the programs that its recipes install, each with
+// the caret of its page. The list scrolls by whole rows, the focused one with
 // one row of context on each side.
 Item {
     id: root
@@ -16,17 +17,45 @@ Item {
 
     readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is included") : shell.importFits ? "" : qsTr("Not enough space")
     readonly property real headerHeight: header.height
-    readonly property real contentLength: headerHeight + shell.importFound * ruler.implicitHeight
+    readonly property int games: shell.importFound
+    readonly property int programs: shell.importPrograms.length
+    readonly property int count: games + programs
+    readonly property real programsHeight: programs > 0 ? programsHeader.height : 0
+    readonly property real contentLength: headerHeight + programsHeight + count * ruler.implicitHeight
 
     // Once the heights it depends on have all changed.
     onContentLengthChanged: Qt.callLater(list.followFocus)
 
-    // What a row shows of a game found by a scan.
+    // Where a row starts.
+    function rowTop(row: int): real {
+        return headerHeight + row * ruler.implicitHeight + (row >= games ? programsHeight : 0);
+    }
+
+    // What a row shows of a game found by a scan, or of a program after them.
     function entry(scan, index) {
+        if (index >= games) {
+            const program = index - games;
+            return {
+                text: scan > 0 ? shell.programTitle(program) : "",
+                value: scan > 0 ? standing(program) : ""
+            };
+        }
         return {
             text: scan > 0 ? shell.foundTitle(index) : "",
             value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : !shell.foundRuns(index) ? qsTr("Can't run on this console") : Strings.size(shell.foundBytes(index))
         };
+    }
+
+    function standing(program: int): string {
+        switch (shell.importPrograms[program]) {
+        case Shell.ProgramUnderWay:
+            //: The state of a program in the list of a drive: its installation has begun, or waits for its turn.
+            return qsTr("Being added");
+        case Shell.ProgramOnConsole:
+            return qsTr("Already on the console");
+        default:
+            return Strings.size(shell.programBytes(program));
+        }
     }
 
     MenuRuler {
@@ -35,8 +64,9 @@ Item {
         width: parent.width
         metrics: root.metrics
         leadingWidth: root.metrics.rowArt
-        toggles: true
-        count: root.shell.importFound
+        toggles: root.games > 0
+        opensPage: root.games === 0
+        count: root.count
 
         // Read again when another scan replaces this one.
         readonly property int scan: root.shell.importScan
@@ -54,14 +84,13 @@ Item {
         property real scroll: target
         readonly property real rowHeight: ruler.implicitHeight
         // Rows for what shows alone: a drive may hold thousands of games.
-        readonly property int rows: Math.min(root.shell.importFound, Math.ceil(height / rowHeight) + 1)
-        readonly property int firstRow: Math.max(0, Math.min(root.shell.importFound - rows, Math.floor((scroll - root.headerHeight) / rowHeight)))
+        readonly property int rows: Math.min(root.count, Math.ceil(height / rowHeight) + 1)
+        readonly property int firstRow: Math.max(0, Math.min(root.count - rows, Math.floor((scroll - root.headerHeight - root.programsHeight) / rowHeight)))
 
         function followFocus() {
             const focus = root.shell.importFocus;
-            const row = rowHeight;
-            const top = focus <= 0 ? 0 : root.headerHeight + (focus - 1) * row;
-            const bottom = focus < 0 ? 0 : Math.min(root.contentLength, root.headerHeight + (focus + 2) * row);
+            const top = focus <= 0 ? 0 : root.rowTop(focus - 1);
+            const bottom = focus < 0 ? 0 : Math.min(root.contentLength, root.rowTop(focus + 1) + rowHeight);
             target = Math.max(0, Math.min(Math.max(target, bottom - height), top, root.contentLength - height));
         }
 
@@ -79,7 +108,8 @@ Item {
             id: header
 
             width: list.width
-            height: button.height + (reason.visible ? reason.height : 0) + (manage.visible ? root.metrics.space2 + manage.height : 0) + root.metrics.space4 + section.height + root.metrics.space2
+            visible: root.games > 0
+            height: visible ? button.height + (reason.visible ? reason.height : 0) + (manage.visible ? root.metrics.space2 + manage.height : 0) + root.metrics.space4 + section.height + root.metrics.space2 : 0
 
             PillButton {
                 id: button
@@ -131,6 +161,28 @@ Item {
             }
         }
 
+        Item {
+            id: programsHeader
+
+            y: root.headerHeight + root.games * list.rowHeight
+            width: list.width
+            height: (root.games > 0 ? root.metrics.space4 : 0) + programsSection.height + root.metrics.space2
+            visible: root.programs > 0
+
+            UiText {
+                id: programsSection
+
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: root.metrics.space2
+                x: root.metrics.rowPadding
+                metrics: root.metrics
+                textStyle: UiText.Caption
+                color: Tokens.textTertiary
+                //: Over the games and apps that a USB drive brings and that are installed one by one.
+                text: qsTr("Games and apps to install")
+            }
+        }
+
         Behavior on scroll {
             enabled: !Motion.reduced
 
@@ -147,22 +199,25 @@ Item {
                 id: row
 
                 required property int index
-                // Each row keeps its game while that shows.
-                readonly property int game: list.firstRow + ((index - list.firstRow) % list.rows + list.rows) % list.rows
+                // Each row keeps what it shows while that does: a game, or a
+                // program after them.
+                readonly property int place: list.firstRow + ((index - list.firstRow) % list.rows + list.rows) % list.rows
                 // Read again when another scan replaces this one.
                 readonly property int scan: root.shell.importScan
-                readonly property var entry: root.entry(scan, game)
+                readonly property int program: place - root.games
+                readonly property var entry: root.entry(scan, place)
 
-                y: root.headerHeight + game * height
+                y: root.rowTop(place)
                 width: list.width
                 height: list.rowHeight
                 metrics: root.metrics
                 leadingWidth: root.metrics.rowArt
                 text: entry.text
                 value: entry.value
-                toggles: true
-                on: root.shell.importIncluded[game] ?? false
-                focused: root.showsFocus && game === root.shell.importFocus
+                toggles: program < 0
+                on: root.shell.importIncluded[place] ?? false
+                opensPage: program >= 0
+                focused: root.showsFocus && place === root.shell.importFocus
 
                 GameTile {
                     x: root.metrics.rowPadding
@@ -172,7 +227,13 @@ Item {
                     radius: root.metrics.radiusSmall
                     metrics: root.metrics
                     name: row.text
-                    cover: row.scan > 0 && root.shell.foundHasCover(row.game) ? `image://drive/${row.scan}/${row.game}` : ""
+                    cover: {
+                        if (row.scan <= 0)
+                            return "";
+                        if (row.program >= 0)
+                            return root.shell.programCover(row.program);
+                        return root.shell.foundCover(row.place);
+                    }
                     // A cover on a drive is read to fill this size, not to fit in it.
                     coverSize: width
                     showsTitle: false

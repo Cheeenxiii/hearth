@@ -5,8 +5,10 @@ use std::collections::VecDeque;
 
 use hearth_design::sounds::Sound;
 use hearth_games::{Exit, SaveError};
+use hearth_library::TransferId;
 
 use super::displays::DisplayName;
+use super::recipe::RecipeRefusal;
 use super::sound_output::SoundOutput;
 use crate::drives::DriveId;
 
@@ -112,6 +114,10 @@ pub enum NoticeKind {
     /// A USB drive connected holds this many games that are not on the
     /// console.
     GamesToImport(usize),
+    /// It holds none, but the program of this title, which a recipe installs.
+    ProgramFound(String),
+    /// It holds none, but this many programs that recipes install.
+    ProgramsToInstall(usize),
     /// A USB drive connected holds no game.
     NoGamesFound,
     DriveUnreadable,
@@ -130,6 +136,17 @@ pub enum NoticeKind {
     NotEnoughSpace,
     /// No game is chosen.
     NothingSelected,
+    /// The program of a recipe cannot be installed.
+    CannotInstall(RecipeRefusal),
+    /// Neither the drive nor the library has what the recipe asks for.
+    NothingToSupply,
+    /// The game does not open while another version takes its place.
+    BeingInstalled,
+    /// What this transfer brings is on the console.
+    TransferAdded(String),
+    /// This transfer waits for something from the player.
+    TransferNeedsPlayer(String),
+    TransferFailed(String),
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
     /// The library could not add the profile.
@@ -218,12 +235,18 @@ impl NoticeKind {
             Self::NowShowing(_)
             | Self::SoundOn(_)
             | Self::GamesToImport(_)
+            | Self::ProgramFound(_)
+            | Self::ProgramsToInstall(_)
             | Self::NoGamesFound
             | Self::DriveRemoved
             | Self::RemovedDuringImport { .. }
             | Self::ImportFinished { .. }
+            | Self::TransferAdded(_)
             | Self::NotEnoughSpace
             | Self::NothingSelected
+            | Self::CannotInstall(_)
+            | Self::NothingToSupply
+            | Self::BeingInstalled
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
@@ -255,6 +278,8 @@ impl NoticeKind {
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
             | Self::GamesDriveUnreadable
+            | Self::TransferNeedsPlayer(_)
+            | Self::TransferFailed(_)
             | Self::UpdateDamaged
             | Self::RolledBack(_)
             | Self::BatteryLow(_)
@@ -318,6 +343,9 @@ impl NoticeKind {
             | Self::NotEnoughSpace
             | Self::NothingSelected
             | Self::GameBeyondConsole
+            | Self::CannotInstall(_)
+            | Self::NothingToSupply
+            | Self::BeingInstalled
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
@@ -374,6 +402,7 @@ pub enum Subject {
     Import,
     /// The drives that keep games.
     GamesDrives,
+    Transfer(TransferId),
     /// The players.
     Profiles,
     /// The update of the system.

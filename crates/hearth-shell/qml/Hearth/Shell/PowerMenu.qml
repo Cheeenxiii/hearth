@@ -98,7 +98,14 @@ DialogTemplate {
         textStyle: UiText.Label
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        //: %1 is the title of the open game.
-        text: root.game >= 0 ? qsTr("Restarting or powering off closes %1.").arg(root.shell.titleName(root.game)) + " " + Strings.lostByClosing(root.shell.saveError, root.shell.titleName(root.game)) : ""
+        text: {
+            if (root.game < 0)
+                return "";
+            const name = root.shell.titleName(root.game);
+            //: %1 is the title of the open game or app.
+            const closes = qsTr("Restarting or powering off closes %1.").arg(name);
+            const lost = Strings.lostByClosing(root.shell.saveError, name, root.shell.titleIsApp(root.game));
+            return lost === "" ? closes : closes + " " + lost;
+        }
     }
 }

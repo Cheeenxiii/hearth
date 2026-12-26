@@ -8,10 +8,12 @@
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
 //! games of several files in `docs/adr/0031-games-of-several-files.md`,
 //! recipes in `docs/adr/0041-recipes.md`,
-//! profiles in `docs/adr/0029-player-profiles.md`.
+//! profiles in `docs/adr/0029-player-profiles.md`, transfers in
+//! `docs/adr/0051-one-place-to-add-games-and-apps.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
+mod caches;
 mod catalog;
 mod chd;
 mod cover;
@@ -40,6 +42,7 @@ mod recipe;
 mod saves;
 mod scan;
 mod title;
+mod transfers;
 mod tree;
 mod unpack;
 mod windows;
@@ -55,8 +58,14 @@ pub use library::{Error, Game, GameFiles, Library, Play, Result};
 pub use places::{GamesDrive, GamesDriveId, InvalidDriveId, Place};
 pub use preparation::{PreparationFailed, Preparer};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
-pub use programs::{FoundRecipe, InstallProgress, KnownProgram, NotInstalled, Parts, find_parts};
+pub use programs::{
+    FoundRecipe, FromGame, InstallProgress, InstallSizes, KnownProgram, NotInstalled, Parts,
+    Prospect, find_parts,
+};
 pub use recipe::{RECIPE_EXTENSION, RecipeFileError, read_recipe};
 pub use saves::{Save, Usage};
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};
+pub use transfers::{
+    Carrier, Hold, Need, Transfer, TransferFailure, TransferId, TransferProgress, TransferRequest,
+};
 pub use unpack::{UnpackFailed, Unpacker};

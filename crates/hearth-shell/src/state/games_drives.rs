@@ -66,6 +66,12 @@ impl Drives {
         self.known.iter().find(|drive| drive.id == id)
     }
 
+    /// Those whose games are within reach.
+    pub(super) fn connected(&self) -> Vec<GamesDriveId> {
+        let known = self.known.iter().map(|drive| drive.id);
+        known.filter(|&id| self.is_connected(id)).collect()
+    }
+
     /// Whether the games of the drive `id` are within reach.
     fn is_connected(&self, id: GamesDriveId) -> bool {
         self.known(id).is_some_and(|drive| drive.connected)
@@ -194,7 +200,11 @@ impl Shell {
 
     /// Bytes that games may still take where the new ones go, once known.
     pub fn free_for_games(&self) -> Option<u64> {
-        let place = self.new_games_place();
+        self.free_in(self.new_games_place())
+    }
+
+    /// Bytes that games may still take in `place`, once known.
+    pub(super) fn free_in(&self, place: GamesPlace) -> Option<u64> {
         let free = self.drives.free(place)?;
         Some(free.saturating_sub(place.reserve()))
     }
@@ -310,7 +320,7 @@ impl Shell {
             self.notify(kind, Subject::Game(game));
             return Vec::new();
         }
-        if self.import.copies_to(place) {
+        if self.import.copies_to(place) || self.transfers.write_to(place) {
             return self.ask_to_wait();
         }
         let partition = self.drives.partition(id);
@@ -327,7 +337,10 @@ impl Shell {
 
     pub(super) fn forget_drive(&mut self, id: GamesDriveId) -> Vec<Effect> {
         self.dismiss_dialog();
-        vec![Effect::Storage(Command::Forget(id))]
+        let place = GamesPlace::Drive(id);
+        let mut effects = self.change_transfers(|transfers| transfers.remove_to(place));
+        effects.push(Effect::Storage(Command::Forget(id)));
+        effects
     }
 
     /// A on a disk that can be prepared.
@@ -446,6 +459,7 @@ impl Shell {
             self.import.place_goes();
             effects.push(Effect::ImportPlaceGone);
         }
+        effects.extend(self.look_again());
         effects
     }
 
@@ -590,6 +604,8 @@ impl Shell {
             effects.push(Effect::StoreSettings);
         }
         effects.push(Effect::ReadFreeSpace);
+        effects.extend(self.change_transfers(|transfers| transfers.drive_back(id)));
+        effects.extend(self.look_again());
         effects
     }
 

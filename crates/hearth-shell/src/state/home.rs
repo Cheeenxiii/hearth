@@ -14,6 +14,20 @@ pub enum HomeView {
     Library,
 }
 
+/// A tab of the library, which shows while it holds something.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LibraryTab {
+    /// In title order.
+    #[default]
+    Games,
+    /// The last opened first.
+    Apps,
+}
+
+impl LibraryTab {
+    pub const ALL: [Self; 2] = [Self::Games, Self::Apps];
+}
+
 /// A round button of home: the current profile's, above the recent row, then
 /// those of the system row, under it, in their order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -97,7 +111,8 @@ pub struct Home {
     /// The button that takes the focus when it comes down to the system row:
     /// the one that had it last.
     system_button: SystemButton,
-    /// A row of the library.
+    pub library_tab: LibraryTab,
+    /// A place in the tab of the library.
     pub library_focus: usize,
     /// Columns of the library grid, as the view lays it out.
     pub columns: usize,
@@ -118,10 +133,16 @@ impl Home {
         self.recent_focus = 0;
     }
 
-    /// Opens the library on its first tile: leaving it by B discards its
-    /// focus.
-    pub fn open_library(&mut self) {
+    /// Opens the library on the first tile of `tab`: leaving it by B discards
+    /// its focus.
+    pub fn open_library(&mut self, tab: LibraryTab) {
         self.view = HomeView::Library;
+        self.show_tab(tab);
+    }
+
+    /// Shows a tab of the library on its first tile.
+    pub fn show_tab(&mut self, tab: LibraryTab) {
+        self.library_tab = tab;
         self.library_focus = 0;
     }
 
@@ -175,18 +196,18 @@ impl Home {
         true
     }
 
-    /// Moves in the grid of a library of `len` games; false at an edge.
+    /// Moves in the grid of a tab of `len` tiles; false at an edge.
     pub fn move_library(&mut self, direction: Direction, len: usize) -> bool {
         step_in_grid(self.library_focus, len, self.columns.max(1), direction)
             .inspect(|&focus| self.library_focus = focus)
             .is_some()
     }
 
-    /// Keeps both focuses on an existing element after the row or the
-    /// library changed length.
-    pub fn clamp(&mut self, row_len: usize, library_len: usize) {
+    /// Keeps both focuses on an existing element after the row or the tab of
+    /// the library changed length.
+    pub fn clamp(&mut self, row_len: usize, tab_len: usize) {
         self.recent_focus = self.recent_focus.min(row_len.saturating_sub(1));
-        self.library_focus = self.library_focus.min(library_len.saturating_sub(1));
+        self.library_focus = self.library_focus.min(tab_len.saturating_sub(1));
     }
 }
 
@@ -322,7 +343,7 @@ mod tests {
             library_focus: 5,
             ..Home::default()
         };
-        home.open_library();
+        home.open_library(LibraryTab::Games);
         assert_eq!((home.view, home.library_focus), (HomeView::Library, 0));
     }
 

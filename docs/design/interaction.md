@@ -64,13 +64,13 @@ A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folder
 
 ## Touch
 
-[ADR 0058](../adr/0058-home-by-touch.md); text entry has its own rules ([keyboard.md](keyboard.md#touch)). Tabs, and what is said of apps, are to build. A finger opens a game or an app from home, and an app has its own button to leave it. Everything else asks for a controller or a keyboard. The system has no gesture: over a game or an app every touch goes to the program, and none leaves it.
+[ADR 0058](../adr/0058-home-by-touch.md); text entry has its own rules ([keyboard.md](keyboard.md#touch)). What is said of apps is to build. A finger opens a game or an app from home, and an app has its own button to leave it. Everything else asks for a controller or a keyboard. The system has no gesture: over a game or an app every touch goes to the program, and none leaves it.
 
 | Where | Gesture | Effect |
 |---|---|---|
 | Home, the library | Tap a tile | The focus moves to it, then it does what A does on it. Without a controller or a keyboard, a tile that would start or resume a game, or an app that is not used by touch, shows the [no-controller state](feedback.md#no-controller) instead |
 | | Drag the row or the grid | It scrolls, and the focus stays where it is |
-| The library | Tap a tab | It opens, as with L1 and R1 |
+| The library | Tap a tab | It opens, as with L1 and R1. The open one does nothing |
 | Home | Tap a round button | With a controller or a keyboard connected, as A. Without, the no-controller state |
 | The no-controller state over home, the library or an app used by touch | Tap anywhere | It closes, with the layers under it that a finger does not use |
 | The library, a launch that can be cancelled, and the layers of the next line that show it | Tap the hint of B | Back, Cancel |

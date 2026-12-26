@@ -39,6 +39,7 @@ Item {
                     kind: notice.kind,
                     tone: notice.tone,
                     name: notice.name,
+                    app: notice.app,
                     count: notice.count,
                     others: notice.others
                 });
@@ -49,6 +50,7 @@ Item {
             shown.setProperty(i, "kind", notice.kind);
             shown.setProperty(i, "tone", notice.tone);
             shown.setProperty(i, "name", notice.name);
+            shown.setProperty(i, "app", notice.app);
             shown.setProperty(i, "count", notice.count);
             shown.setProperty(i, "others", notice.others);
         });
@@ -233,10 +235,24 @@ Item {
                 case Shell.WaitForDrive:
                     return "hard-drive";
                 case Shell.GamesToImport:
+                case Shell.ProgramFound:
+                case Shell.ProgramsToInstall:
+                case Shell.RecipeBusy:
+                case Shell.RecipeUnreadable:
+                case Shell.RecipeLacksDownload:
+                case Shell.RecipeLacksFile:
+                case Shell.RecipeUnderWay:
+                case Shell.RecipeInstalled:
+                case Shell.RecipeOtherKind:
+                case Shell.RecipeOpen:
+                case Shell.RecipeNoRoom:
+                case Shell.NothingToSupply:
+                case Shell.BeingInstalled:
                 case Shell.NoGamesFound:
                 case Shell.DriveRemoved:
                 case Shell.RemovedDuringImport:
                 case Shell.ImportFinished:
+                case Shell.TransferAdded:
                 case Shell.NotEnoughSpace:
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
@@ -334,7 +350,7 @@ Item {
                         metrics: metrics
                         textStyle: UiText.Label
                         wrapMode: Text.Wrap
-                        text: Strings.notice(slot.kind, slot.name, slot.count, slot.others)
+                        text: Strings.notice(slot.kind, slot.name, slot.app, slot.count, slot.others)
                     }
                 }
             }

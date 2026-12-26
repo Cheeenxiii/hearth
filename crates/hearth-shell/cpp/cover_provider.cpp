@@ -1,22 +1,24 @@
-#include "hearth-shell/drive_covers.h"
+#include "hearth-shell/cover_provider.h"
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
 
+#include <cstddef>
 #include <utility>
 
 namespace hearth {
 
-DriveCovers::DriveCovers(::rust::Box<Finds> finds)
+CoverProvider::CoverProvider(::rust::Box<Covers> covers)
     : QQuickImageProvider(QQuickImageProvider::Image)
-    , m_finds(std::move(finds))
+    , m_covers(std::move(covers))
 {
 }
 
-QImage DriveCovers::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
 {
+    const QByteArray name = id.toUtf8();
     const ::rust::Vec<std::uint8_t> file =
-        m_finds->cover(id.section(u'/', 0, 0).toUInt(), id.section(u'/', 1, 1).toUInt());
+        m_covers->file(::rust::Str(name.constData(), static_cast<std::size_t>(name.size())));
     QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(file.data()),
                                                static_cast<qsizetype>(file.size()));
     QBuffer buffer(&bytes);

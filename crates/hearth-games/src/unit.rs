@@ -117,7 +117,7 @@ impl RuntimePaths {
     }
 
     /// Directory of every engine's cache, which a game sees empty but for its own engine's.
-    fn engines_cache_dir(&self) -> String {
+    pub(crate) fn engines_cache_dir(&self) -> String {
         format!("{}/{ENGINES_CACHE}", self.cache_root)
     }
 

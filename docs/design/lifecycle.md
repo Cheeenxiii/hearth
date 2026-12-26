@@ -142,7 +142,7 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 
 ## Power menu
 
-**Trigger.** A on Home's [power button](experience.md#home) or on Power in [quick access](experience.md#quick-access); the power key held for 3 s, and its short press where sleep is unavailable (it opens over the current screen, a game included). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the quick access Sleep entry and the power key's short press, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
+**Trigger.** A on Home's [power button](experience.md#home) or on Power in [quick access](experience.md#quick-access); the power key held for 3 s, and its short press where sleep is unavailable (it opens over the current screen, a game included). It never opens while a write is in progress ([System events](navigation.md#system-events)), and closes with the same notice when one starts under it, such as a copy that waited for its turn. With the quick access Sleep entry and the power key's short press, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
 **Template.** T6 Dialog over the current screen, on the primary output; from quick access, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 

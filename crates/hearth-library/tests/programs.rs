@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, Packed, SystemId, Unpacking};
 use hearth_library::{
@@ -426,6 +426,40 @@ fn a_file_already_on_the_console_is_not_copied() -> TestResult {
 }
 
 #[test]
+fn only_what_the_recipe_describes_is_taken_and_from_the_recipe_that_was_read() -> TestResult {
+    let place = Place::new()?;
+    let file =
+        "type = \"game\"\n[[file]]\nid = \"original\"\nlabel = \"A\"\nextensions = [\"exa\"]";
+    place.write(&[quest()?], file, &[("program/first", 0o644)])?;
+    fs::write(place.drive().join("quest.exa"), "original")?;
+    fs::write(place.drive().join("notes.txt"), "something else")?;
+    let other = place.install(&[("original", "notes.txt")])?;
+    assert!(matches!(other, Err(NotInstalled::DriveLacksFile(id)) if id == "original"));
+
+    let found = place.found()?;
+    let original = place.drive().join("quest.exa");
+    assert_eq!(found.brings(&BTreeMap::new()), 1);
+    let files = BTreeMap::from([("original".to_owned(), original)]);
+    assert_eq!(found.brings(&files), 2);
+    // The same recipe, with other files of its own.
+    place.write(&[quest()?], file, &[("program/second", 0o644)])?;
+    let interrupt = Interrupt::new();
+    let changed = place.library.install_program(
+        &found,
+        &files,
+        hearth_library::Place::Console,
+        &interrupt,
+        |_| {},
+    );
+    assert!(matches!(
+        changed,
+        Err(NotInstalled::Failed(Reason::Damaged))
+    ));
+    assert_eq!(place.library.games()?, []);
+    Ok(())
+}
+
+#[test]
 fn a_download_that_is_missing_is_told_from_one_that_is_damaged() -> TestResult {
     let place = Place::new()?;
     let quest = quest()?;
@@ -683,6 +717,24 @@ fn an_update_cannot_make_a_game_an_app() -> TestResult {
 }
 
 #[test]
+fn an_app_keeps_when_it_was_opened_and_no_play_time() -> TestResult {
+    for (kind, played) in [("game", 60), ("app", 0)] {
+        let place = Place::new()?;
+        place.write(&[quest()?], &format!("type = \"{kind}\""), &[])?;
+        let program = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
+        let player = place.library.create_profile("cat")?.id;
+        let ended = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let minute = Duration::from_secs(60);
+        let library = &place.library;
+        let play = library.record_session(&player, &program.id, ended, minute)?;
+        let play = play.ok_or("not recorded")?;
+        assert_eq!(play.play_time, Duration::from_secs(played), "{kind}");
+        assert_eq!(play.last_played, Some(ended), "{kind}");
+    }
+    Ok(())
+}
+
+#[test]
 fn an_update_cut_short_is_recorded_at_the_next_start() -> TestResult {
     let place = Place::new()?;
     place.write(&[quest()?], "type = \"game\"", &[])?;
@@ -798,15 +850,15 @@ fn a_program_on_a_drive_is_updated_there() -> TestResult {
         .get("original")
         .ok_or("no file of the player's")?;
     let inode = fs::metadata(kept)?.ino();
+    let console = hearth_library::Place::Console;
+    let sizes = place
+        .library
+        .install_sizes(&found.recipe, &known.files, console);
+    let (asked, _) = sizes.map_err(|error| format!("{error:?}"))?;
+    assert_eq!(asked, on_drive);
     let new = place
         .library
-        .install_program(
-            &found,
-            &known.files,
-            hearth_library::Place::Console,
-            &Interrupt::new(),
-            |_| {},
-        )
+        .install_program(&found, &known.files, asked, &Interrupt::new(), |_| {})
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!((new.place, &new.cover), (on_drive, &None));
     assert!(!cover.exists());
@@ -818,8 +870,19 @@ fn a_program_on_a_drive_is_updated_there() -> TestResult {
     let here = place
         .install(&files)?
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(here.place, hearth_library::Place::Console);
+    assert_eq!(here.place, console);
     assert!(connect()?);
+    assert_eq!(fs::read_dir(root.join("games"))?.count(), 0);
+
+    // One asked for at a place goes there, even when that of the old version is back.
+    let moved = place
+        .install_at(on_drive, &files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(moved.place, on_drive);
+    let moved = place
+        .install_at(console, &files)?
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(moved.place, console);
     assert_eq!(fs::read_dir(root.join("games"))?.count(), 0);
     Ok(())
 }
@@ -978,5 +1041,68 @@ fn a_scan_lists_a_recipe_and_not_its_downloads() -> TestResult {
     let without_programs = place.scan_for(&[SystemId::Gba])?;
     assert_eq!(without_programs.recipes, []);
     assert_eq!(without_programs.refused, []);
+    Ok(())
+}
+
+#[test]
+fn what_the_console_has_for_a_recipe_is_told_before_it_is_installed() -> TestResult {
+    let place = Place::new()?;
+    let list =
+        "type = \"game\"\n[[file]]\nid = \"original\"\nlabel = \"A\"\nextensions = [\"gba\"]";
+    place.write(&[quest()?], list, &[])?;
+    fs::write(place.drive().join("Copper Tide.gba"), "a copy")?;
+    let recipe = place.found()?.recipe;
+    let alone = place
+        .library
+        .prospect(&recipe, hearth_library::Place::Console)?;
+    assert_eq!((alone.known, alone.offered), (None, vec![Vec::new()]));
+
+    let games = place.scan()?.games;
+    let report = place.library.import(
+        &games,
+        hearth_library::Place::Console,
+        &Interrupt::new(),
+        |_| {},
+    );
+    assert_eq!(report.imported.len(), 1, "{report:?}");
+    let prospect = place
+        .library
+        .prospect(&recipe, hearth_library::Place::Console)?;
+    let [offered] = prospect.offered.as_slice() else {
+        return Err("not one list for the only file".into());
+    };
+    let [of_game] = offered.as_slice() else {
+        return Err(format!("offered: {offered:?}").into());
+    };
+    assert_eq!(of_game.title, "Copper Tide");
+    assert_eq!(fs::read_to_string(&of_game.path)?, "a copy");
+
+    let copy = place.drive().join("Copper Tide.gba");
+    let supplied = BTreeMap::from([("original".to_owned(), copy)]);
+    let sizes = place
+        .library
+        .install_sizes(&recipe, &supplied, hearth_library::Place::Console);
+    let (_, sizes) = sizes.map_err(|error| format!("{error:?}"))?;
+    // What is on the storage of the console is linked.
+    assert_eq!(sizes.copied, recipe.downloads[0].size);
+    assert_eq!(sizes.room, prospect.sizes.room);
+    let without =
+        place
+            .library
+            .install_sizes(&recipe, &BTreeMap::new(), hearth_library::Place::Console);
+    assert!(matches!(without, Err(NotInstalled::LacksFile(id)) if id == "original"));
+
+    place
+        .install(&[("original", "Copper Tide.gba")])?
+        .map_err(|error| format!("{error:?}"))?;
+    let known = place
+        .library
+        .prospect(&recipe, hearth_library::Place::Console)?
+        .known
+        .ok_or("not known")?;
+    assert_eq!((known.revision, known.installed), (1, true));
+    let installed = place.library.installed_program(&recipe.id)?;
+    assert_eq!(installed.map(|(_, revision)| revision), Some(1));
+    assert!(known.files.contains_key("original"));
     Ok(())
 }

@@ -15,8 +15,10 @@ use cxx_qt_lib::QObjectMutPtr;
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, SystemId};
 use hearth_library::{
-    DriveContents, Game, GameFiles, Interrupt, Place, Play, Profile, ProfileName, Save, Usage,
+    DriveContents, FoundRecipe, Game, GameFiles, Interrupt, Parts, Place, Play, Profile,
+    ProfileName, Save, Usage,
 };
+use hearth_recipe::{Kind, Recipe};
 use hearth_shell::audio;
 use hearth_shell::bridge::controller::ffi::QAbstractListModel;
 use hearth_shell::clock::{self, Date, Time};
@@ -48,6 +50,8 @@ pub const HEADPHONES: &str = "Bang & Olufsen Beoplay H100 Wireless Noise Cancell
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
+/// What a recipe calls a file of the player's.
+pub const FILE: &str = "The main data file of your own copy, original edition";
 /// As wide as 16 letters come.
 pub const PROFILE: &str = "WWWWWWWWWWWWWWWW";
 
@@ -92,11 +96,15 @@ pub fn wifi(networks: Vec<Network>) -> Wifi {
     }
 }
 
-/// Every engine manifest of `cores/`.
+/// Every engine manifest of `cores/`, and the one of native programs.
 fn engines() -> Result<Engines, Box<dyn Error>> {
-    let cores = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cores");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = tempfile::tempdir()?;
-    for entry in fs::read_dir(cores)? {
+    fs::copy(
+        root.join("image/native/engine.toml"),
+        dir.path().join("native.toml"),
+    )?;
+    for entry in fs::read_dir(root.join("cores"))? {
         let core = entry?;
         let manifest = core.path().join("engine.toml");
         if manifest.exists() {
@@ -131,6 +139,21 @@ pub fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
         slow: index == 0,
     })
+}
+
+/// The same as [`game`], an app.
+fn app(index: usize) -> Result<Game, Box<dyn Error>> {
+    Ok(Game {
+        system: SystemId::Native,
+        program: Some(Kind::App),
+        ..game(index)?
+    })
+}
+
+/// What the console holds: apps, then games.
+fn titles(games: usize, apps: usize) -> Result<Vec<Game>, Box<dyn Error>> {
+    let apps_first = (0..apps).map(app).chain((apps..apps + games).map(game));
+    apps_first.collect()
 }
 
 /// The history of game `index`: the first two were played.
@@ -174,6 +197,67 @@ pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
     }))
 }
 
+/// What the scan of a drive finds that holds a recipe alone, with long words: it
+/// needs one file, which the drive has twice, and can do without another.
+pub fn with_recipe(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
+    let recipe = format!(
+        r#"
+format = 1
+id = "example-quest"
+revision = 2
+type = "app"
+title = "{GAME}"
+version = "2027.01.15-preview"
+licence = "GPL-3.0-or-later"
+sources = "https://quest.example/sources"
+build = "modified"
+builder = "{PROFILE}"
+network = true
+drives = true
+exec = ["{{program}}/quest", "--name={{player}}", "{{file:original}}", "{{file:patch}}"]
+
+[[download]]
+url = "https://quest.example/quest.tar"
+size = 98765432100
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+kind = "tar"
+unpacked = 98765432100
+from = "{NETWORK}"
+licence = "MIT"
+sources = "https://quest.example/library"
+
+[[file]]
+id = "original"
+label = "{FILE}"
+extensions = ["exa"]
+
+[[file]]
+id = "patch"
+label = "Its patch"
+extensions = ["pat"]
+optional = true
+"#
+    );
+    let drive = Path::new("/run/media/drive");
+    let copies = vec![drive.join(ARCHIVE), drive.join(format!("2 {ARCHIVE}"))];
+    let found = FoundRecipe {
+        path: drive.join("quest.hearth-recipe"),
+        digest: [0; 32],
+        recipe: Recipe::parse(&recipe)?,
+        parts: Parts {
+            downloads: vec![vec![drive.join("quest.tar")]],
+            offered: vec![copies, Vec::new()],
+        },
+    };
+    Ok(Arc::new(Found {
+        scan,
+        contents: DriveContents {
+            recipes: vec![found],
+            ..DriveContents::default()
+        },
+    }))
+}
+
 /// The pictures of the profiles.
 const AVATARS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -210,13 +294,13 @@ impl Console {
 
     /// A console without games, at `step` of the first boot.
     pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
-        Self::started(0, 1, scale, Some(Input::FirstBoot(step)), |_| {})
+        Self::started(vec![], 1, scale, Some(Input::FirstBoot(step)), |_| {})
     }
 
     /// A console that started from the installation medium.
     pub fn installer(scale: UiScale) -> Result<Self, Box<dyn Error>> {
         let found = Input::Installer(Installation::Nothing);
-        Self::started(0, 1, scale, Some(found), |_| {})
+        Self::started(vec![], 1, scale, Some(found), |_| {})
     }
 
     /// The same as [`Console::new`], with `profiles` profiles.
@@ -225,7 +309,17 @@ impl Console {
         profiles: usize,
         scale: UiScale,
     ) -> Result<Self, Box<dyn Error>> {
-        Self::started(games, profiles, scale, None, |_| {})
+        Self::started(titles(games, 0)?, profiles, scale, None, |_| {})
+    }
+
+    /// The same as [`Console::with_profiles`], with `apps` apps before the games.
+    pub fn with_apps(
+        apps: usize,
+        games: usize,
+        profiles: usize,
+        scale: UiScale,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::started(titles(games, apps)?, profiles, scale, None, |_| {})
     }
 
     /// The same as [`Console::new`], its state `prepare`d.
@@ -234,17 +328,16 @@ impl Console {
         scale: UiScale,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        Self::started(games, 1, scale, None, prepare)
+        Self::started(titles(games, 0)?, 1, scale, None, prepare)
     }
 
     fn started(
-        games: usize,
+        games: Vec<Game>,
         profiles: usize,
         scale: UiScale,
         setup: Option<Input>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
         let ids = games.iter().map(|game| game.id);
         let history = ids.enumerate().map(|(index, id)| (id, play(index)));
         let history = history.collect();
@@ -306,6 +399,8 @@ impl Console {
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
             storage: async_channel::unbounded().0,
+            transfers: async_channel::unbounded().0,
+            recipes: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
             installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
