@@ -212,10 +212,14 @@ impl Library {
             place: Place::Drive(*id),
             path: opened(&root),
         };
-        let incoming = dirs.incoming_dir();
-        fs::create_dir_all(&incoming)?;
-        fs::create_dir_all(dirs.games_dir())?;
-        for entry in fs::read_dir(&incoming)? {
+        for dir in [dirs.incoming_dir(), dirs.games_dir()] {
+            fs::create_dir_all(&dir)?;
+            // A link could lead to the console's own files, which would be deleted as leftovers.
+            if !fs::symlink_metadata(&dir)?.is_dir() {
+                return Err(io::Error::from(io::ErrorKind::NotADirectory).into());
+            }
+        }
+        for entry in fs::read_dir(dirs.incoming_dir())? {
             remove_tree(&entry?.path())?;
         }
         self.reconcile_drive(id, &dirs)?;
