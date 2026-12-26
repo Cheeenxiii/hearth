@@ -1,7 +1,8 @@
-//! The QML singletons that serve the vendored art, `Icons` and `Glyphs` the
-//! path data of the icons (`crate::icons`) and button glyphs
-//! (`crate::glyphs`), the enums of a controller, `Controller`. The crate's
-//! unsafe code is here, in `crate::text_entry_bridge` and in `init`.
+//! The QML singletons that serve the vendored art, `Icons`, `Glyphs` and
+//! `Logo` the path data of the icons (`crate::icons`), the button glyphs
+//! (`crate::glyphs`) and the logo (`crate::logo`), the enums of a controller,
+//! `Controller`. The crate's unsafe code is here, in `crate::text_entry_bridge` and in
+//! `init`.
 
 #![allow(unsafe_code)]
 
@@ -105,6 +106,36 @@ pub mod ffi {
         #[qinvokable]
         #[cxx_name = "path"]
         fn glyph_path(self: &Glyphs, name: &QString) -> QString;
+
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        #[qproperty(f64, height, READ = height, CONSTANT)]
+        #[qproperty(QString, flame_color, READ = flame_color, CONSTANT)]
+        type Logo = super::LogoRust;
+
+        /// The height of the H in the units of the drawing.
+        fn height(self: &Logo) -> f64;
+
+        /// The colour of the flame.
+        fn flame_color(self: &Logo) -> QString;
+
+        /// The width of the name for an H of `pixels`, in the units of the drawing.
+        #[qinvokable]
+        fn width(self: &Logo, pixels: f64) -> f64;
+
+        /// Where the middle of its arch is, in the same units.
+        #[qinvokable]
+        fn middle(self: &Logo, pixels: f64) -> f64;
+
+        /// The SVG path data of a part of the logo for an H of `pixels`.
+        #[qinvokable]
+        #[cxx_name = "path"]
+        fn logo_path(self: &Logo, pixels: f64, part: &QString) -> QString;
+
+        /// That of its flame as it stands (`crate::logo::Flame`).
+        #[qinvokable]
+        fn flame(self: &Logo, pixels: f64, low: f64, life: f64, time: f64) -> QString;
     }
 }
 
@@ -112,7 +143,7 @@ pub use ffi::{ButtonLabels, ControllerButton, Direction};
 
 use cxx_qt_lib::QString;
 
-use crate::{glyphs, icons};
+use crate::{glyphs, icons, logo};
 
 #[derive(Default)]
 pub struct IconsRust;
@@ -143,6 +174,39 @@ impl ffi::Glyphs {
 
     fn glyph_path(&self, name: &QString) -> QString {
         glyphs::path(&name.to_string())
+            .map(QString::from)
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+pub struct LogoRust;
+
+impl ffi::Logo {
+    fn height(&self) -> f64 {
+        logo::HEIGHT
+    }
+
+    fn flame_color(&self) -> QString {
+        logo::flame_color().map(QString::from).unwrap_or_default()
+    }
+
+    fn width(&self, pixels: f64) -> f64 {
+        logo::width(logo::Size::of(pixels)).unwrap_or_default()
+    }
+
+    fn middle(&self, pixels: f64) -> f64 {
+        logo::middle(logo::Size::of(pixels)).unwrap_or_default()
+    }
+
+    fn logo_path(&self, pixels: f64, part: &QString) -> QString {
+        logo::path(logo::Size::of(pixels), &part.to_string())
+            .map(QString::from)
+            .unwrap_or_default()
+    }
+
+    fn flame(&self, pixels: f64, low: f64, life: f64, time: f64) -> QString {
+        logo::flame(logo::Size::of(pixels), logo::Flame { low, life, time })
             .map(QString::from)
             .unwrap_or_default()
     }

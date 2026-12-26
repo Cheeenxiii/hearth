@@ -44,6 +44,7 @@ mod options;
 mod player_order;
 mod profiles;
 mod settings;
+mod sleep_flame;
 mod sound;
 mod sound_output;
 mod storage;
@@ -98,6 +99,7 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
+use sleep_flame::SleepFlame;
 use sound_output::OutputChange;
 use storage::Storage;
 use touch::Touched;
@@ -130,6 +132,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
+pub use sleep_flame::FlamePhase;
 pub use sound_output::{SETTLE_MS, SoundOutput};
 pub use storage::Room;
 pub use touch::{Element, List, Touch};
@@ -1370,6 +1373,7 @@ pub struct Shell {
     /// While the console shuts down, until the boot scene covers the
     /// primary output: when the shell stops waiting for it.
     scene_due_ms: Option<u64>,
+    sleep_flame: SleepFlame,
     first_screen: FirstScreen,
     sleep_available: bool,
     volume: Option<Volume>,
@@ -1480,6 +1484,7 @@ impl Shell {
             pending: None,
             release_due: false,
             scene_due_ms: None,
+            sleep_flame: SleepFlame::default(),
             first_screen: FirstScreen::Loading,
             sleep_available: false,
             volume: None,
@@ -2169,6 +2174,11 @@ impl Shell {
         self.battery.current()
     }
 
+    /// What the flame of the logo does around a sleep.
+    pub fn flame_phase(&self) -> FlamePhase {
+        self.sleep_flame.phase()
+    }
+
     /// The level the indicator shows; none while it is hidden.
     pub fn level_indicator(&self) -> Option<Level> {
         self.indicator.map(|indicator| indicator.level)
@@ -2405,6 +2415,7 @@ impl Shell {
             self.critical_dialog
                 .and_then(|dialog| dialog.next_second_ms(self.now_ms)),
             self.scene_due_ms,
+            self.sleep_flame.next_deadline_ms(),
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.power_pressed_ms.map(|at| at + POWER_HOLD_MS),
             self.power_menu_sleep_ms(),
@@ -2430,9 +2441,7 @@ impl Shell {
                 .filter(|_| self.sleep != Sleep::Asleep),
             self.update_deadline_ms(),
             self.pairing_deadline_ms(),
-            self.saves
-                .due_ms()
-                .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
+            self.saves.due_ms().filter(|_| self.tells_save_errors()),
             self.no_controller
                 .next_deadline_ms()
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -2603,8 +2612,11 @@ impl Shell {
         if !self.is_typing() || self.sleep == Sleep::Asleep {
             effects.extend(self.type_text(text_entry::Input::ReleaseAll));
         }
+        // The flame shows in their layer, over everything.
         // Those that arrive while asleep or before the first screen wait for it.
-        let overlays_show = self.sleep != Sleep::Asleep && !self.screen.is_boot_scene();
+        let flame_shows = self.flame_phase() != FlamePhase::Out;
+        let overlays_show =
+            self.sleep != Sleep::Asleep && !flame_shows && !self.screen.is_boot_scene();
         // The rows of quick access show the levels in its place.
         let indicator_shows = overlays_show && !matches!(self.screen, Screen::QuickAccess { .. });
         self.indicator = self
@@ -2618,7 +2630,8 @@ impl Shell {
         {
             self.sound = Some(class.sound());
         }
-        let notices_wanted = !self.notices.as_slice().is_empty() || self.indicator.is_some();
+        let notices_wanted =
+            flame_shows || !self.notices.as_slice().is_empty() || self.indicator.is_some();
         if notices_wanted != self.notices_mapped {
             self.notices_mapped = notices_wanted;
             effects.push(if notices_wanted {
@@ -3501,9 +3514,12 @@ impl Shell {
         effects
     }
 
-    /// Whether a press or release is ignored: while asleep, and the first
-    /// one within `WAKE_SWALLOW_MS` of waking.
+    /// Whether a press or release is ignored: while asleep, while the flame
+    /// covers the picture, and the first one within `WAKE_SWALLOW_MS` of waking.
     fn swallowed(&mut self) -> bool {
+        if self.sleep_flame.is_moving() {
+            return true;
+        }
         match self.sleep {
             Sleep::Awake => false,
             Sleep::Asleep => true,
@@ -4076,7 +4092,7 @@ impl Shell {
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
-        self.idle.sleep();
+        self.flame_sleeps();
         self.notices.withdraw(self.now_ms);
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         if self.recovered.is_some() {
@@ -4086,12 +4102,28 @@ impl Shell {
         effects
     }
 
+    /// The flame calms down over a lit picture, which then goes dark. With
+    /// reduced motion, and over the boot scene, which has its own flame, the
+    /// picture goes dark at once.
+    fn flame_sleeps(&mut self) {
+        if !self.preferences.reduced_motion && !self.screen.is_boot_scene() {
+            let seen = !self.idle.is_idle() && !self.displays.is_under_the_lid();
+            self.sleep_flame.sleep(self.now_ms, seen);
+        } else {
+            self.sleep_flame.put_out();
+        }
+        if !self.sleep_flame.is_moving() {
+            self.idle.sleep();
+        }
+    }
+
     /// Lets a sleep or a shutdown go on, once no game can lose what it has
     /// not saved: the game a previous shell left is known and, before a
     /// shutdown, home hides the open game, which is then stopped. A shutdown
-    /// also waits for the boot scene, the last picture the console shows.
+    /// also waits for the boot scene, the last picture the console shows, and a
+    /// sleep for the flame.
     fn let_go(&mut self) -> Vec<Effect> {
-        if !self.release_due || self.recovering {
+        if !self.release_due || self.recovering || self.sleep_flame.is_moving() {
             return Vec::new();
         }
         let mut effects = Vec::new();
@@ -4151,6 +4183,7 @@ impl Shell {
         self.resume_due = false;
         self.release_all();
         self.sleep = Sleep::Awake;
+        self.sleep_flame.put_out();
         self.notices.withdraw(self.now_ms);
         self.screen = Screen::ShuttingDown;
         self.scene_due_ms = Some(self.now_ms + SCENE_WAIT_MS);
@@ -4213,6 +4246,7 @@ impl Shell {
             swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
         };
         self.release_due = false;
+        self.sleep_flame.wake(self.now_ms);
         self.idle.activity(self.now_ms);
         self.no_controller.woke(self.now_ms);
         self.sound_output.woke(self.now_ms);
@@ -4228,6 +4262,12 @@ impl Shell {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
         self.scene_due_ms.take_if(|due| now_ms >= *due);
+        match self.sleep_flame.tick(now_ms) {
+            Some(FlamePhase::Embers) => self.idle.sleep(),
+            // What opened under the flame shows only now.
+            Some(FlamePhase::Out) if self.accept_from_ms.is_some() => self.swallow_accept(),
+            _ => {}
+        }
         self.indicator
             .take_if(|indicator| now_ms >= indicator.until_ms);
         if let Some(unanswered) = self
@@ -4250,7 +4290,7 @@ impl Shell {
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
-        if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
+        if self.tells_save_errors() {
             self.tell_save_error();
         }
         if self.sleep != Sleep::Asleep
@@ -5677,10 +5717,11 @@ impl Shell {
 
     /// The paused game that a sleep, a restart of the shell, the end of a
     /// controller or a critical battery left in front resumes once the
-    /// console is awake, something drives it and no dialog holds it, unless
-    /// what happened meanwhile took it away.
+    /// console is awake and its picture back, something drives it and no
+    /// dialog holds it, unless what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
+            || self.sleep_flame.is_moving()
             || !self.no_controller.is_driven()
             || self.dialog_holds_game()
             || !std::mem::take(&mut self.resume_due)
@@ -6483,6 +6524,12 @@ impl Shell {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) | None => self.change_profile(),
         }
+    }
+
+    /// Whether the open game plays: the time until the next notice of a failed
+    /// save starts anew as it resumes.
+    fn tells_save_errors(&self) -> bool {
+        self.screen.shows_the_game() && self.sleep != Sleep::Asleep && !self.resume_due
     }
 
     /// Tells the player that the open game could not save, unless they were

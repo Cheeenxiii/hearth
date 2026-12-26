@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Gallery
 
-// The type scale, and the colours of surfaces and states.
+// The type scale, the colours of surfaces and states, and the logo.
 Screen {
     id: root
 
@@ -33,25 +33,38 @@ Screen {
             }
         }
 
-        Group {
-            metrics: root.metrics
-            name: "Surfaces and status"
+        Column {
+            spacing: root.metrics.space7
 
-            Row {
-                spacing: root.metrics.space2
+            Group {
+                metrics: root.metrics
+                name: "Surfaces and status"
 
-                Repeater {
-                    model: [Tokens.bgBase, Tokens.bgRaised, Tokens.bgElevated, Tokens.strokeStrong, Tokens.accent, Tokens.success, Tokens.warning, Tokens.danger]
+                Row {
+                    spacing: root.metrics.space2
 
-                    delegate: Rectangle {
-                        required property color modelData
+                    Repeater {
+                        model: [Tokens.bgBase, Tokens.bgRaised, Tokens.bgElevated, Tokens.strokeStrong, Tokens.accent, Tokens.success, Tokens.warning, Tokens.danger]
 
-                        width: root.metrics.iconRow
-                        height: width
-                        radius: root.metrics.radiusSmall
-                        color: modelData
-                        border.color: Tokens.stroke
+                        delegate: Rectangle {
+                            required property color modelData
+
+                            width: root.metrics.iconRow
+                            height: width
+                            radius: root.metrics.radiusSmall
+                            color: modelData
+                            border.color: Tokens.stroke
+                        }
                     }
+                }
+            }
+
+            Group {
+                metrics: root.metrics
+                name: "Logo"
+
+                Wordmark {
+                    metrics: root.metrics
                 }
             }
         }

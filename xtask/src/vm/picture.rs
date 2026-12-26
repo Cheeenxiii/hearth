@@ -65,8 +65,9 @@ const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
 const PLACEHOLDER_TEXT_SHARE: usize = 1;
 
 /// Share of the width and of the height, in percent and around the centre, that holds the
-/// word of the boot scene. It takes a seventh of the width and a twentieth of the height.
-const BOOT_WORD_AREA: usize = 30;
+/// logo of the boot scene. Its name takes up to half of the width of a 4:3 output, and its H
+/// alone a quarter of the height.
+const BOOT_LOGO_AREA: usize = 50;
 
 /// Smallest share of a screen, in percent, that its background takes. It takes two thirds of
 /// home.
@@ -89,7 +90,7 @@ pub enum Shown {
     Nothing,
     /// The compositor's background alone.
     Background,
-    /// The background and a word in the middle.
+    /// The background and the logo, or what its flame lights of it, in the middle.
     BootScene,
     /// Anything drawn on the background, which still takes a good share.
     Screen,
@@ -297,7 +298,7 @@ impl Picture {
         let ground = self.pixels[0];
         let is_background = is_near(ground, BG_BASE);
         let is_central =
-            |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
+            |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_LOGO_AREA;
         let mut drawn = 0;
         let mut only_central = true;
         for (index, &pixel) in self.pixels.iter().enumerate() {
@@ -702,16 +703,16 @@ mod tests {
 
     #[test]
     fn tells_the_boot_scene_from_other_pictures() {
-        let word = [70, 48, 90, 52];
+        let logo = [45, 40, 115, 60];
         for (picture, shown) in [
             (upright(BLACK, &[]), Shown::Nothing),
             (placeholder(), Shown::Nothing),
             (upright(HOME, &[]), Shown::Background),
-            (upright(HOME, &[(word, [0xff; 3])]), Shown::BootScene),
-            (upright(HOME, &[(word, PANEL)]), Shown::BootScene),
+            (upright(HOME, &[(logo, [0xff; 3])]), Shown::BootScene),
+            (upright(HOME, &[(logo, PANEL)]), Shown::BootScene),
             (upright([0x14, 0x11, 0x0f], &[]), Shown::Other),
             (upright([0xff; 3], &[]), Shown::Other),
-            (upright(BLACK, &[(word, [0xff; 3])]), Shown::Other),
+            (upright(BLACK, &[(logo, [0xff; 3])]), Shown::Other),
             (upright(BLACK, &[([20, 0, 29, 2], [0xff; 3])]), Shown::Other),
             (upright(HOME, &[([10, 10, 160, 100], BLACK)]), Shown::Other),
             (home(), Shown::Screen),

@@ -164,7 +164,8 @@ fn film(
 /// The firmware and the kernel show what they like. Hearth's first picture is the
 /// compositor's background; then come the boot scene, unless the first screen is ready
 /// before it, and screens. Once the power key is held, it shows screens, which darken
-/// behind the power menu until the console turns off, then the boot scene, then nothing.
+/// behind the power menu until the console turns off, then the boot scene, whose flame
+/// goes out, then nothing.
 fn check(frames: &[Frame]) -> Result<()> {
     let first = frames
         .iter()
@@ -197,6 +198,7 @@ fn check(frames: &[Frame]) -> Result<()> {
             Shown::Dimmed,
             Shown::Screen,
             Shown::BootScene,
+            Shown::Background,
             Shown::Nothing,
         ],
     )
@@ -281,7 +283,9 @@ mod tests {
     fn a_film_without_a_seam_passes() {
         use Shown::{Background, BootScene, Dimmed, Nothing, Other, Screen};
         let start = [Other, Nothing, Background, BootScene, Screen, Screen];
-        let end = [Screen, Dimmed, Dimmed, Screen, BootScene, Nothing];
+        let end = [
+            Screen, Dimmed, Dimmed, Screen, BootScene, Background, Nothing,
+        ];
         assert!(passes(&start, &end));
         assert!(passes(&[Background, Screen], &end));
         assert!(passes(&start, &[Screen, BootScene, Nothing]));
@@ -317,6 +321,8 @@ mod tests {
             &[BootScene, Other],
             &[BootScene, Screen],
             &[BootScene, Nothing, Screen],
+            &[BootScene, Background, BootScene],
+            &[Screen, Background, Nothing],
             &[Background, BootScene],
             &[Screen, Dimmed, BootScene, Dimmed],
         ] {

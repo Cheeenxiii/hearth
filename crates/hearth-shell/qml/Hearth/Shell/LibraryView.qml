@@ -35,7 +35,8 @@ Item {
     // The focused row stays fully visible, with part of the next row
     // showing below it when there is one.
     function followFocus() {
-        if (shell.focusHidden)
+        // There is no row to scroll to while the window has no size yet.
+        if (shell.focusHidden || !isFinite(lastScroll))
             return;
         const top = Math.floor(shell.libraryFocus / columns) * cellHeight;
         const bottom = top + tile + 2 * ringRoom;

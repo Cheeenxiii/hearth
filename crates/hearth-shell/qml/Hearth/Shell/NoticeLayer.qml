@@ -7,7 +7,8 @@ import Hearth.Shell
 // Notices, top right of the primary output, newest on top, all as wide as the
 // widest, and the level indicator, which replaces them while it shows. The
 // window never takes focus. A notice that goes fades out, as the indicator
-// does; once nothing shows, `cleared` lets the host hide the window.
+// does; once nothing shows, `cleared` lets the host hide the window. Around a
+// sleep, the flame covers everything here: this layer is the topmost.
 Item {
     id: root
 
@@ -55,7 +56,7 @@ Item {
     }
 
     function clearIfEmpty() {
-        if (shown.count === 0 && list.slots === 0 && indicator.opacity === 0)
+        if (shown.count === 0 && list.slots === 0 && indicator.opacity === 0 && !flame.visible && flame.phase === Shell.FlameOut)
             root.cleared();
     }
 
@@ -362,5 +363,15 @@ Item {
 
             metrics: metrics
         }
+    }
+
+    SleepFlame {
+        id: flame
+
+        anchors.fill: parent
+        metrics: metrics
+        phase: root.shell.flamePhase
+        onPhaseChanged: root.clearIfEmpty()
+        onVisibleChanged: root.clearIfEmpty()
     }
 }
