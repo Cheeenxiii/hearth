@@ -124,7 +124,7 @@ pub(crate) fn read_package(
             .map_err(from_io)?;
         text
     };
-    let mut table: toml::Table = toml::from_str(&text).map_err(|_| PackageError::Damaged)?;
+    let mut table = hearth_recipe::read_toml(&text).map_err(|_| PackageError::Damaged)?;
     match table
         .remove("format")
         .and_then(|format| format.as_integer())

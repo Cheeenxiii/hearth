@@ -1,8 +1,9 @@
-//! Misuse of the private protocols ends the connection with the documented
-//! error and leaves the compositor running.
+//! Misuse of a protocol ends the connection with the documented error and
+//! leaves the compositor running.
 
 use anyhow::ensure;
 use wayland_client::backend::protocol::ProtocolError;
+use wayland_client::protocol::{wl_shm, wl_subcompositor, wl_subsurface};
 
 use crate::client::{ButtonLabels, Client, Role, WindowSpec};
 use crate::harness::Compositor;
@@ -224,4 +225,57 @@ fn a_screen_comes_before_the_first_commit() -> anyhow::Result<()> {
         hearth_game_v1::Error::AlreadyConfigured as u32,
     )?;
     compositor.check_alive()
+}
+
+#[test]
+fn a_subsurface_is_not_placed_above_itself() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "ds")?;
+    let window = game.client.create_window();
+    let child = game.client.create_desynchronized_child(&window)?;
+    game.client.place_above_itself(&child);
+    let error = game.client.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "wl_subsurface",
+        wl_subsurface::Error::BadSurface as u32,
+    )?;
+    shell.roundtrip()
+}
+
+#[test]
+fn a_pool_of_shared_memory_is_never_resized_to_nothing() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    for size in [0, -1] {
+        let mut game = connect_game(&mut shell, "ds")?;
+        game.client.resize_pool(size)?;
+        let error = game.client.expect_protocol_error()?;
+        ensure_error(&error, "wl_shm_pool", wl_shm::Error::InvalidFd as u32)?;
+        shell.roundtrip()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn subsurfaces_are_in_one_another_up_to_a_limit() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    for deepest_first in [false, true] {
+        let mut game = connect_game(&mut shell, "ds")?;
+        let window = game.client.create_window();
+        game.client.nest_subsurfaces(&window, 32, deepest_first);
+        game.client.roundtrip()?;
+        let other = game.client.create_window();
+        game.client.nest_subsurfaces(&other, 33, deepest_first);
+        let error = game.client.expect_protocol_error()?;
+        ensure_error(
+            &error,
+            "wl_subcompositor",
+            wl_subcompositor::Error::BadParent as u32,
+        )?;
+        shell.roundtrip()?;
+    }
+    Ok(())
 }

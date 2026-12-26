@@ -89,6 +89,9 @@ pub fn core_directory(save_dir: &Path) -> PathBuf {
 struct Seen {
     /// Each medium as the core last exposed it, else as it was loaded.
     media: Snapshot,
+    /// How long the save memory was in the save that was loaded. A core that
+    /// has yet to find out what the cartridge has can expose less of it.
+    loaded: usize,
     /// Media of the save that the core did not expose at some frame, each
     /// logged once.
     withheld: Vec<Medium>,
@@ -100,14 +103,26 @@ struct Seen {
 }
 
 impl Seen {
+    fn new(loaded: Snapshot) -> Seen {
+        Seen {
+            loaded: loaded.get(Medium::SaveRam).map_or(0, <[u8]>::len),
+            media: loaded,
+            ..Seen::default()
+        }
+    }
+
     /// Records the media; returns whether the game changed them since the
-    /// last frame. A medium of the save that the core does not expose keeps
-    /// its content.
+    /// last frame. What the save holds and the core does not expose, a whole
+    /// medium or the end of the save memory, keeps its content.
     fn update(&mut self, media: Media<'_>) -> bool {
         let mut changed = false;
         for medium in Medium::ALL {
             if let Some(data) = media.get(medium) {
-                let differs = self.media.update(medium, data);
+                let kept = match medium {
+                    Medium::SaveRam => self.loaded,
+                    Medium::Rtc | Medium::Disc => 0,
+                };
+                let differs = self.media.update(medium, data, kept);
                 if medium.changes_by_itself() {
                     self.moved |= differs;
                 } else {
@@ -191,10 +206,7 @@ impl SaveDirectory {
     /// Starts following the media, as the core left them after loading the
     /// game and its save; nothing is committed for them.
     pub fn start(self, media: Media<'_>, policy: Box<dyn CommitPolicy>) -> Saves {
-        let mut seen = Seen {
-            media: self.loaded,
-            ..Seen::default()
-        };
+        let mut seen = Seen::new(self.loaded);
         seen.update(media);
         seen.committed();
         Saves {
@@ -417,6 +429,51 @@ mod tests {
         let directory = open(dir.path())?;
         assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[5; 16][..]));
         assert_eq!(directory.loaded().get(Medium::Rtc), Some(&[4; 8][..]));
+        Ok(())
+    }
+
+    /// mGBA takes an EEPROM for one of 512 bytes until the game reads past
+    /// them, and the game may be closed before that.
+    #[test]
+    fn the_end_of_a_save_memory_that_the_core_shows_in_part_stays_in_the_save() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0xFF; 128]);
+        saves.flush(media(&[5; 64]))?;
+        drop(saves);
+        assert_eq!(
+            open(dir.path())?.loaded().get(Medium::SaveRam),
+            Some(&[5; 64][..])
+        );
+
+        let mut region = [0xFF; 128];
+        region[..64].fill(5);
+        let mut saves = start(open(dir.path())?, &region);
+        saves.flush(media(&region[..4]))?;
+        saves.flush(media(&[6; 4]))?;
+        drop(saves);
+        let directory = open(dir.path())?;
+        let mut kept = [5; 64];
+        kept[..4].fill(6);
+        assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&kept[..]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_disc_with_a_shorter_name_replaces_the_one_of_the_save() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let disc = |name| Media {
+            save_ram: None,
+            rtc: None,
+            disc: Some(name),
+        };
+        for name in [&b"Game (Disc 10).cue"[..], b"Game (Disc 9).cue"] {
+            let policy = Box::new(SettleOrDeadline::new(60.0));
+            let mut saves = open(dir.path())?.start(Media::default(), policy);
+            saves.flush(disc(name))?;
+            drop(saves);
+            assert_eq!(open(dir.path())?.loaded().get(Medium::Disc), Some(name));
+        }
         Ok(())
     }
 

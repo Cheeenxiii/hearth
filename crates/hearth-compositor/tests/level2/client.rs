@@ -989,6 +989,26 @@ impl Client {
         Ok(buffer)
     }
 
+    /// Asks for a pool of shared memory to have `size` bytes.
+    pub fn resize_pool(&self, size: i32) -> anyhow::Result<()> {
+        let file = File::from(memfd_create("hearth-level2", MemfdFlags::CLOEXEC)?);
+        file.set_len(4)?;
+        self.globals
+            .shm
+            .create_pool(file.as_fd(), 4, &self.queue.handle(), ())
+            .resize(size);
+        Ok(())
+    }
+
+    /// Has the compositor hold `count` buffers, each of a pool of its own.
+    pub fn hold_buffers(&mut self, count: usize) -> anyhow::Result<()> {
+        for _ in 0..count {
+            self.buffer(1, 1, Fill::Transparent)?;
+            self.roundtrip()?;
+        }
+        Ok(())
+    }
+
     /// Creates a surface without a role.
     pub fn create_surface(&self) -> wl_surface::WlSurface {
         self.globals
@@ -1155,6 +1175,11 @@ impl Client {
         })
     }
 
+    /// Asks for `child` to be just above itself.
+    pub fn place_above_itself(&self, child: &Subsurface) {
+        child.subsurface.place_above(&child.surface);
+    }
+
     /// Creates a child of `parent` that commits on its own, and commits it.
     pub fn create_desynchronized_child(&mut self, parent: &Window) -> anyhow::Result<Subsurface> {
         let surface = self.create_surface();
@@ -1170,6 +1195,23 @@ impl Client {
             surface,
             subsurface,
         })
+    }
+
+    /// Asks for `depth` subsurfaces in one another under `parent`, from the
+    /// deepest up or from the top down.
+    pub fn nest_subsurfaces(&self, parent: &Window, depth: usize, deepest_first: bool) {
+        let mut surfaces = vec![parent.surface.clone()];
+        surfaces.extend((0..depth).map(|_| self.create_surface()));
+        let mut pairs: Vec<_> = surfaces.windows(2).collect();
+        if deepest_first {
+            pairs.reverse();
+        }
+        for pair in pairs {
+            let qh = self.queue.handle();
+            self.globals
+                .subcompositor
+                .get_subsurface(&pair[1], &pair[0], &qh, ());
+        }
     }
 
     /// Makes a child of another toplevel a child of `parent`, whose old

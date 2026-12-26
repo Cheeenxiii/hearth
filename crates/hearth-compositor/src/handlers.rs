@@ -15,8 +15,13 @@ use smithay::output::Output;
 use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1;
 use smithay::reexports::wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_callback::WlCallback;
+use smithay::reexports::wayland_server::protocol::wl_compositor::WlCompositor;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
+use smithay::reexports::wayland_server::protocol::wl_region::WlRegion;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
+use smithay::reexports::wayland_server::protocol::wl_shm::WlShm;
+use smithay::reexports::wayland_server::protocol::wl_subcompositor::WlSubcompositor;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{
     Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource, delegate_dispatch,
@@ -25,8 +30,8 @@ use smithay::reexports::wayland_server::{
 use smithay::utils::Serial;
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
-    with_states,
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState, RegionUserData,
+    SurfaceAttributes, SurfaceUserData, with_states,
 };
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::output::{
@@ -38,10 +43,10 @@ use smithay::wayland::security_context::{
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
-use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::shm::{ShmBufferUserData, ShmHandler, ShmState};
 use smithay::{
-    delegate_compositor, delegate_dmabuf, delegate_seat, delegate_security_context, delegate_shm,
-    delegate_viewporter, delegate_xdg_shell,
+    delegate_dmabuf, delegate_seat, delegate_security_context, delegate_viewporter,
+    delegate_xdg_shell,
 };
 
 use crate::accept::Resilient;
@@ -235,8 +240,15 @@ impl SecurityContextHandler for State {
     }
 }
 
-delegate_compositor!(State);
-delegate_shm!(State);
+delegate_global_dispatch!(State: [WlCompositor: ()] => CompositorState);
+delegate_dispatch!(State: [WlCompositor: ()] => CompositorState);
+delegate_dispatch!(State: [WlSurface: SurfaceUserData] => CompositorState);
+delegate_dispatch!(State: [WlRegion: RegionUserData] => CompositorState);
+delegate_dispatch!(State: [WlCallback: ()] => CompositorState);
+delegate_global_dispatch!(State: [WlSubcompositor: ()] => CompositorState);
+delegate_global_dispatch!(State: [WlShm: ()] => ShmState);
+delegate_dispatch!(State: [WlShm: ()] => ShmState);
+delegate_dispatch!(State: [WlBuffer: ShmBufferUserData] => ShmState);
 delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
 delegate_viewporter!(State);

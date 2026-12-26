@@ -763,6 +763,13 @@ fn packages_that_cannot_be_imported_say_why() -> TestResult {
         "not-png.hearth",
         &package(MANIFEST, game, Some(("cover.png", b"GIF89a"))),
     )?;
+    // Each table within the limits of the parser, together too deep for the stack.
+    let key = ["a"; 78].join(".");
+    let (open, close) = (format!("{{ {key} = ").repeat(78), "}".repeat(78));
+    console.put(
+        "deep.hearth",
+        &package(&format!("{MANIFEST}year = {open}1{close}\n"), game, cover),
+    )?;
     console.put("not-zip.hearth", b"plain text")?;
     let truncated = package(MANIFEST, game, cover);
     console.put("truncated.hearth", &truncated[..truncated.len() / 2])?;
@@ -777,6 +784,7 @@ fn packages_that_cannot_be_imported_say_why() -> TestResult {
     assert_eq!(
         reasons,
         [
+            ("deep.hearth", Reason::Damaged),
             ("extra.hearth", Reason::Damaged),
             ("newer.hearth", Reason::NeedsNewerHearth),
             ("no-game.hearth", Reason::Damaged),

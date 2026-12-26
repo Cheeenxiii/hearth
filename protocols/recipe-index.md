@@ -22,7 +22,8 @@ sha256 = "<64 hexadecimal digits>"
 ```
 
 It is in UTF-8, at most 1 MiB. A key that is not below is an error, so a key
-added later raises `format`. Texts, paths and ids follow the rules of recipes.
+added later raises `format`. Texts, paths, ids and inline
+tables follow the rules of recipes.
 
 | Key | Meaning |
 |---|---|

@@ -303,6 +303,33 @@ fn a_drive_that_fails_as_it_comes_back_loses_no_game() -> TestResult {
 }
 
 #[test]
+fn a_drive_whose_directories_lead_elsewhere_costs_the_console_nothing() -> TestResult {
+    let console = Console::new()?;
+    let game = console.game_at(Place::Console, "a")?;
+    let save = console
+        .library
+        .create_save_dir(&console.player, &game.id)?
+        .ok_or("no such profile")?
+        .join("save.0");
+    fs::write(&save, b"level 2")?;
+    for (incoming, games) in [
+        ("hearth/saves", "aside"),
+        ("hearth/library/incoming", "hearth/library/games"),
+    ] {
+        console.disconnect()?;
+        fs::remove_dir_all(console.path("drive"))?;
+        fs::create_dir_all(console.path("drive"))?;
+        fs::create_dir_all(console.path("aside"))?;
+        symlink(console.path(incoming), console.path("drive/incoming"))?;
+        symlink(console.path(games), console.path("drive/games"))?;
+        assert!(console.connect().is_err());
+        assert!(save.is_file());
+        assert!(game.reachable_files()?.content.is_file());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_drive_mounted_where_another_was_is_not_taken_for_it() -> TestResult {
     let console = Console::new()?;
     let id: GamesDriveId = DRIVE.parse()?;

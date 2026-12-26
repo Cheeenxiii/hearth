@@ -1,6 +1,6 @@
 # 0013: Game saves: one atomic container per game, committed shortly after each change
 
-Status: accepted (2026-12-21), amended (2026-12-22), amended by [0029](0029-player-profiles.md)
+Status: accepted (2026-12-21), amended (2026-12-22, 2026-12-23, 2026-12-25), amended by [0029](0029-player-profiles.md)
 
 ## Context
 A libretro core exposes a game's save medium as memory (`RETRO_MEMORY_SAVE_RAM`, `RETRO_MEMORY_RTC`) or writes files itself in the directory the frontend gives it. libretro has no call by which a core says that a save is complete, and neither had the original hardware: battery RAM takes bytes, EEPROM and flash take commands, memory cards take blocks. Every copy of the medium taken between two emulated frames is a state the original could have held at a power cut, and games were written to survive one.
@@ -39,3 +39,6 @@ A libretro call by which cores report completed writes; storage whose write budg
 
 ## Amended (2026-12-23)
 - **The disc in the drive is a medium of the save.** A game of several discs is saved and turned off on the disc it had reached, and most start from any of them, so the container keeps the name that this disc has in the game's list, and the next launch starts with it. A name rather than a number: a set that lacked a disc when it was imported can gain it later ([ADR 0031](0031-games-of-several-files.md)). A disc is kept once it was read in the drive. One that is not in the list any more, or cannot be read, gives the first one, which the save then keeps. The core is told before it loads the game, through `set_initial_image` of libretro's disk control interface; one without that call starts with the first disc.
+
+## Amended (2026-12-25)
+- **Save memory that the core exposes shorter than it was in the save loaded at the launch keeps its end** in every later commit. mGBA takes an EEPROM for one of 512 bytes until the game reads or writes past them. That change of size is a change like any other, so half a second later the 8 KiB of the save were committed as 512 bytes, and two such launches replaced both generations. The clock and the name of the disc are replaced whole.
