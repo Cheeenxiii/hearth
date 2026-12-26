@@ -51,6 +51,11 @@ jobs:
       # Ubuntu confines unprivileged user namespaces, which the engine for
       # Windows games mounts its layers in.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      # The tests of the sound's capture put their games in units of the user's service manager.
+      - name: Start the user's service manager
+        run: |
+          sudo loginctl enable-linger "$USER"
+          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
       - run: cargo test --locked ${{ matrix.test }}
       - if: ${{ matrix.crates == 'all others' }}
         name: Listen to a virtual controller

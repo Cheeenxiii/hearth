@@ -1313,11 +1313,17 @@ dependencies = [
 name = "hearth-capture"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "gbm",
+ "hearth-test-pipewire",
  "memmap2",
+ "pipewire",
+ "rtrb",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -1597,6 +1603,14 @@ dependencies = [
  "tempfile",
  "tracing",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-opus"
+version = "0.0.0"
+dependencies = [
+ "opusic-c",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2510,6 +2524,24 @@ dependencies = [
  "libc",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "opusic-c"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89f8e9c909466f15e60277212cc4fec082c68a5e1c9f6e373eee716fec2fed47"
+dependencies = [
+ "opusic-sys",
+]
+
+[[package]]
+name = "opusic-sys"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7b752cb64088a92cecccb3de3a6f23db8c237faa3ed2191f3ba4479af91532"
+dependencies = [
+ "pkg-config",
 ]
 
 [[package]]
