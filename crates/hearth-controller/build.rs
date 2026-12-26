@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Lists for `src/labels.rs` the labels printed on the controllers that
 /// `controller_list.h` of <https://github.com/libsdl-org/SDL> knows, as of
-/// 3.2.28, by vendor and product.
+/// 3.4.22, by vendor and product.
 fn main() -> Result<(), Box<dyn Error>> {
     const LIST: &str = "assets/sdl/controller_list.h";
     println!("cargo:rerun-if-changed={LIST}");
@@ -57,7 +57,10 @@ fn labels(kind: &str) -> Option<&'static str> {
         Some("Nintendo")
     } else if ["PS3", "PS4", "PS5"].iter().any(|it| kind.contains(it)) {
         Some("PlayStation")
-    } else if kind.starts_with("XBox") || kind.starts_with("Steam") {
+    } else if ["XBox", "Steam", "HoriSteam"]
+        .iter()
+        .any(|it| kind.starts_with(it))
+    {
         Some("Xbox")
     } else {
         None

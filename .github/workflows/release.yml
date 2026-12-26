@@ -50,7 +50,7 @@ jobs:
       version: ${{ env.VERSION }}
       rehearsal: ${{ env.REHEARSAL }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The version is above that of the other images and every published one
         env:
@@ -96,14 +96,14 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -noenc -days 2 -subj '/CN=Hearth rehearsal' \
             -keyout rehearsal-keys/boot-key.pem -out rehearsal-keys/boot-certificate.pem
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-key
           path: release-key
           retention-days: 1
 
       # Private keys that no console trusts, for the job that signs.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ env.REHEARSAL == 'true' }}
         with:
           name: rehearsal-keys
@@ -145,7 +145,7 @@ jobs:
       # QEMU needs /dev/kvm and /dev/vhost-vsock.
       options: --privileged
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/vm-setup
       - uses: ./.github/actions/arch-snapshot
         with:
@@ -182,7 +182,7 @@ jobs:
 
       - name: Upload VM results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vm-results-release
           path: |
