@@ -56,6 +56,8 @@ pub(super) struct Conditions {
     pub(super) drives: usize,
     /// How many disks can be prepared for games.
     pub(super) disks: usize,
+    /// Whether the charge of the battery can be limited.
+    pub(super) charge_limit: bool,
 }
 
 /// A section of the navigation column, in its order.
@@ -125,6 +127,7 @@ impl Section {
                 SettingsRow::LookForUpdates => conditions.wired || conditions.wifi,
                 SettingsRow::KeptSaves => conditions.kept_saves,
                 SettingsRow::NewGamesPlace => conditions.places,
+                SettingsRow::ChargeLimit => conditions.charge_limit,
                 _ => true,
             })
             .collect();
@@ -209,6 +212,8 @@ pub enum SettingsRow {
     TimeZone,
     DateAndTime,
     TimeFormat,
+    /// Shows where the charge of the battery can be limited.
+    ChargeLimit,
     SystemUpdate,
     /// Shows with the hardware for a network.
     LookForUpdates,
@@ -266,7 +271,7 @@ pub enum Page {
 impl SettingsRow {
     /// But for the networks, the controllers, the devices, the headphones, the drives and the
     /// disks.
-    const ALL: [Self; 37] = [
+    const ALL: [Self; 38] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -300,6 +305,7 @@ impl SettingsRow {
         Self::TimeZone,
         Self::DateAndTime,
         Self::TimeFormat,
+        Self::ChargeLimit,
         Self::SystemUpdate,
         Self::LookForUpdates,
         Self::About,
@@ -346,9 +352,11 @@ impl SettingsRow {
             | Self::TimeZone
             | Self::DateAndTime
             | Self::TimeFormat => Section::Region,
-            Self::SystemUpdate | Self::LookForUpdates | Self::About | Self::FactoryReset => {
-                Section::System
-            }
+            Self::ChargeLimit
+            | Self::SystemUpdate
+            | Self::LookForUpdates
+            | Self::About
+            | Self::FactoryReset => Section::System,
         }
     }
 
@@ -374,6 +382,7 @@ impl SettingsRow {
             | Self::Bluetooth
             | Self::WiredConnection
             | Self::Wifi
+            | Self::ChargeLimit
             | Self::ReducedMotion
             | Self::LookForUpdates => RowKind::Toggle,
             Self::Controller(_) | Self::Device(_) | Self::Headphones(_) => RowKind::Device,
@@ -401,8 +410,8 @@ impl Preferences {
     /// the first, and switches a toggle. The displays keep the Screen row's,
     /// the sound server the volume, NetworkManager those of the network,
     /// airplane mode has parts of its own, those of the keyboard layout and of
-    /// the time format are at first the language's, and the drives give the
-    /// places of new games.
+    /// the time format are at first the language's, the drives give the places
+    /// of new games, and UPower keeps the limit of the charge.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -463,6 +472,7 @@ impl Preferences {
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
+            | SettingsRow::ChargeLimit
             | SettingsRow::SystemUpdate
             | SettingsRow::About
             | SettingsRow::FactoryReset => {}
@@ -566,6 +576,15 @@ pub struct SettingsScreen {
 }
 
 impl SettingsScreen {
+    /// The screen on `page`, of the Storage section.
+    pub(super) fn on_storage(page: Place) -> Self {
+        Self {
+            section: Section::Storage,
+            place: page,
+            focused: BTreeMap::new(),
+        }
+    }
+
     pub fn section(&self) -> Section {
         self.section
     }
@@ -766,6 +785,7 @@ mod tests {
         places: true,
         drives: 0,
         disks: 0,
+        charge_limit: true,
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
@@ -788,6 +808,7 @@ mod tests {
         places: false,
         drives: 0,
         disks: 0,
+        charge_limit: false,
     };
 
     #[test]

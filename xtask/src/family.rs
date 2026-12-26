@@ -215,8 +215,14 @@ mod tests {
         let image = repo_root().join("image");
         let check = |config: PathBuf, family: Option<&str>| -> Result<()> {
             let config = fs::read_to_string(config)?;
-            let line = format!("ImageId={}", image_id(family));
-            assert!(config.lines().any(|found| found == line), "{line}");
+            // mkosi reads `%i` as it is at that line: a file that changes one repeats the other.
+            let lines = [
+                format!("ImageId={}", image_id(family)),
+                "UnifiedKernelImageFormat=%i_%v".to_owned(),
+            ];
+            for line in lines {
+                assert!(config.lines().any(|found| found == line), "{line}");
+            }
             Ok(())
         };
         check(image.join("mkosi.conf"), None)?;

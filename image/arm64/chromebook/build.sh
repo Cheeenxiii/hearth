@@ -34,6 +34,9 @@ cp "$chromebook/u-boot.config" board/qualcomm/hearth.config
 cp "$chromebook/u-boot.env" board/qualcomm/hearth.env
 make qcom_defconfig hearth.config
 make --jobs "$(nproc)" DEVICE_TREE=qcom/sc7180-trogdor-lazor-r9
+# The firmware adds this field of the header, the offset of a kernel from the start of
+# the memory, and refuses an address out of it.
+test "$(od --address-radix=n --format=u8 --skip-bytes=8 --read-bytes=8 u-boot-nodtb.bin)" -eq 0
 for tree in dts/upstream/src/arm64/qcom/sc7180-trogdor-*.dtb; do
     set -- "$@" -b "$tree"
 done

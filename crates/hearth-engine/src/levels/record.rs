@@ -238,6 +238,12 @@ impl Play {
 
     /// The game ends in order, however short it was.
     pub fn ended(&mut self) {
+        tracing::info!(
+            scale = self.game.scale,
+            stretches = letters::text(&self.game.stretches),
+            slow_starts = self.slow_starts(),
+            "game measured"
+        );
         self.game.untried = false;
     }
 
@@ -315,17 +321,19 @@ mod letters {
         ('l', Stretch::Late),
     ];
 
+    pub fn text(stretches: &[Stretch]) -> String {
+        stretches
+            .iter()
+            .filter_map(|stretch| LETTERS.iter().find(|(_, known)| known == stretch))
+            .map(|(letter, _)| letter)
+            .collect()
+    }
+
     pub fn serialize<S: Serializer>(
         stretches: &[Stretch],
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(
-            &stretches
-                .iter()
-                .filter_map(|stretch| LETTERS.iter().find(|(_, known)| known == stretch))
-                .map(|(letter, _)| letter)
-                .collect::<String>(),
-        )
+        serializer.serialize_str(&text(stretches))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(

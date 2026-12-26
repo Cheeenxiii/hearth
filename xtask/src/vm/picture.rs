@@ -127,6 +127,8 @@ pub enum Content {
     /// from the one in the drive, or one of several consoles, which tells whether it found its
     /// save.
     Filled(Colour),
+    /// The PSP test game, once it has found its save.
+    PspGame,
 }
 
 impl Content {
@@ -168,10 +170,10 @@ impl Content {
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
         {
-            if scenario == Scenario::WindowsGame {
-                Self::WindowsGame
-            } else {
-                Self::Game
+            match scenario {
+                Scenario::WindowsGame => Self::WindowsGame,
+                Scenario::MachineFit => Self::PspGame,
+                _ => Self::Game,
             }
         } else if scenario == Scenario::Import && name == Some(HOME_IMPORTED_PICTURE) {
             Self::Cover
@@ -360,6 +362,12 @@ impl Picture {
             Content::Filled(colour) => (
                 self.mostly(MIDDLE, [2, 98], |pixel| !differ(pixel, colour)),
                 "it does not show the test game in the right colour",
+            ),
+            Content::PspGame => (
+                self.mostly(MIDDLE, [2, 48], |pixel| {
+                    !differ(pixel, hearth_test_psp::AGAIN)
+                }),
+                "it does not show the PSP test game with its save",
             ),
         };
         ensure!(shown, problem);
@@ -792,6 +800,14 @@ mod tests {
     }
 
     #[test]
+    fn the_psp_game_has_found_its_save() {
+        let shown = |upper| upright(BLACK, &[([0, 0, 160, 50], upper)]);
+        let check = |upper| shown(upper).check(Content::PspGame);
+        assert!(check(hearth_test_psp::AGAIN).is_ok());
+        assert!(check(hearth_test_psp::FIRST).is_err());
+    }
+
+    #[test]
     fn screens_differ_and_pictures_of_one_screen_do_not() {
         let screens = [
             game(BAND),
@@ -885,6 +901,10 @@ mod tests {
                 [content]
             );
         }
+        assert_eq!(
+            contents(Scenario::MachineFit, &docked[1..], None),
+            [Content::PspGame]
+        );
         let monitors = [parse("Virtual-1=1280x720"), parse("Virtual-2=1280x720")];
         assert_eq!(
             contents(Scenario::Play, &monitors, None),

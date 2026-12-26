@@ -63,11 +63,12 @@ use hearth_design::text_entry::{
     self, Arrangement, Button as TextButton, Reply, Request, TextEntry,
 };
 use hearth_games::{
-    ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
-    ProgramSettings, SaveError, SeenButtons, SystemId,
+    ButtonLayout, ButtonMarks, ButtonPlaces, ControllerHints, Exit, GameButton, GameId, Position,
+    ProfileId, ProgramSettings, SaveError, SeenButtons, SystemId,
 };
 use hearth_library::GamesDriveId;
 use hearth_library::{Play, Profile};
+use hearth_recipe::Kind;
 use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
@@ -102,7 +103,7 @@ use storage::Storage;
 use touch::Touched;
 
 pub use add::AddRow;
-pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
+pub use battery::{Battery, Charge, ChargeLimit, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
 pub use controllers::{Connection, Controller, ControllerBattery, ControllerEvent, Controllers};
@@ -113,11 +114,12 @@ pub use displays::{
 pub use first_boot::{FirstBoot, GamesButton, ProfileElement, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
-pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
+pub use import::{Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
 pub use network::{JoinError, SEARCH_MS, Search, Standing};
 pub use no_controller::{
-    CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
+    CONNECT_MS, FAILED_MS, FILM_GRACE_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS,
+    Prompt,
 };
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, NoticeTone, Notices,
@@ -416,6 +418,11 @@ pub enum Input {
         command: ClockCommand,
         taken: bool,
     },
+    /// Whether the battery stops charging before it is full; none on a console whose
+    /// battery cannot.
+    ChargeLimit(Option<ChargeLimit>),
+    /// Answers [`Effect::LimitCharge`], when it changed nothing.
+    ChargeLimitUnchanged,
     /// Answers [`Effect::SetLanguage`]: the system took the language, or
     /// keeps its own.
     LanguageAnswered {
@@ -447,6 +454,11 @@ pub enum Input {
     Display(DisplayEvent),
     /// The USB drives, after each change of them.
     Drives(Vec<Drive>),
+    /// `ext_idle_notification_v1`: whether no input has come for a while, the
+    /// input of a program included.
+    InputIdle(bool),
+    /// `hearth_shell_v1.app_plays`.
+    AppPlays(bool),
     /// The drives that keep games, after each change of them.
     GamesDrives(GamesDrives),
     /// The disks that the installer may erase.
@@ -568,11 +580,17 @@ pub enum Effect {
     },
     /// `hearth_shell_v1.set_output_level`, on the output of a display.
     LightDisplay(LightChange),
+    /// [`Shell::controller_hints`] changed: the game that is open, or starting,
+    /// takes them.
+    TellController,
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
     /// Answered by [`Input::LanguageAnswered`].
     SetLanguage(Language),
+    /// Turns the limit of the battery's charge on or off;
+    /// [`Input::ChargeLimit`] tells of the change.
+    LimitCharge(bool),
     /// Answered by [`Input::ClockAnswered`].
     SetClock(ClockCommand),
     /// The network's time sets the clock, asked for at once, or no longer
@@ -1358,6 +1376,7 @@ pub struct Shell {
     sound_output: OutputChange,
     brightness: Option<u8>,
     battery: BatteryStatus,
+    charge_limit: Option<ChargeLimit>,
     indicator: Option<Indicator>,
     language: Language,
     session: Option<Session>,
@@ -1402,6 +1421,8 @@ pub struct Shell {
     power_pressed_ms: Option<u64>,
     sleep: Sleep,
     idle: Idle,
+    input_idle: bool,
+    app_plays: bool,
     /// The reports that wait, in order.
     waiting_reports: Vec<Input>,
     /// Whether the game in front was paused by a sleep, or by a shell that
@@ -1465,6 +1486,7 @@ impl Shell {
             sound_output: OutputChange::default(),
             brightness: None,
             battery: BatteryStatus::default(),
+            charge_limit: None,
             indicator: None,
             language: Language::default(),
             session: None,
@@ -1492,6 +1514,8 @@ impl Shell {
             power_pressed_ms: None,
             sleep: Sleep::Awake,
             idle: Idle::default(),
+            input_idle: false,
+            app_plays: false,
             waiting_reports: Vec::new(),
             resume_due: false,
             now_ms: 0,
@@ -1834,6 +1858,7 @@ impl Shell {
             places: self.has_places(),
             drives: self.games_drives().len(),
             disks: self.preparable_disks().len(),
+            charge_limit: self.charge_limit.is_some(),
             devices: listed(self.paired_devices().count()),
             headphones: listed(self.paired_headphones().count()),
         }
@@ -2134,6 +2159,11 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
+    /// The limit of the battery's charge; none where there is none.
+    pub fn charge_limit(&self) -> Option<ChargeLimit> {
+        self.charge_limit
+    }
+
     /// The console's battery; none on a console without one.
     pub fn battery(&self) -> Option<Battery> {
         self.battery.current()
@@ -2430,6 +2460,8 @@ impl Shell {
                     | Input::Display(_)
                     | Input::SleepAvailable(_)
                     | Input::Battery(_)
+                    | Input::ChargeLimit(_)
+                    | Input::ChargeLimitUnchanged
                     | Input::Drives(_)
                     | Input::GamesDrives(_)
                     | Input::Import(_)
@@ -2451,6 +2483,8 @@ impl Shell {
         let power_menu_was_in_front = self.power_menu_in_front();
         let storage_was_shown = self.storage_shown();
         let mut effects = self.dispatch(input);
+        self.settle_import();
+        self.settle_storage_room();
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         self.settle_lost_dialog();
@@ -2542,7 +2576,7 @@ impl Shell {
         if accepted.is_some_and(|before| before != self.accepts()) {
             self.swallow_accept();
         }
-        if !self.import_open() {
+        if !self.import_open() && !self.makes_room() {
             self.import.close();
             if !self.add_open() {
                 self.add = None;
@@ -2621,17 +2655,23 @@ impl Shell {
     /// layer that takes every input; where a finger is enough, only once a
     /// controller is missed. The layer does not light a screen that
     /// idle has dimmed: a controller that turns itself off is not a player. It
-    /// waits for the critical battery dialog to close, which is more urgent.
+    /// waits for the critical battery dialog to close, which is more urgent,
+    /// and for a film to end.
     fn follow_controllers(&mut self) -> Vec<Effect> {
         if self.no_controller.is_driven() {
             self.touch.misses_controller = false;
+        }
+        if !self.app_in_front() {
+            self.no_controller.film_left();
         }
         let missed = if self.touch_is_enough() {
             self.touch.misses_controller && !self.no_controller.is_driven()
         } else {
             self.no_controller.is_alone()
         };
+        let watched = !self.no_controller.is_open() && self.film_plays();
         let listening = missed
+            && !watched
             && !self.recovering
             && self.sleep != Sleep::Asleep
             && !self.screen.is_boot_scene();
@@ -2652,13 +2692,13 @@ impl Shell {
 
     /// Announces the controllers that came and went, but for those that come
     /// back by themselves. One that goes during a game has a dialog instead,
-    /// unless another takes its place. A player turned on one that comes, which
-    /// lights the screen.
+    /// unless another takes its place. A film goes on without a controller. A
+    /// player turned on one that comes, which lights the screen.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
-        let in_game = self.game_in_front();
+        let in_game = self.game_in_front() && !self.film_plays();
         if in_game {
             for &number in &changes.disconnected {
                 self.lost_controllers.went(number);
@@ -2778,14 +2818,21 @@ impl Shell {
         self.chosen_language.unwrap_or(self.language)
     }
 
+    /// The buttons of the controller last used, as the hints show them.
+    pub fn controller_hints(&self) -> ControllerHints {
+        ControllerHints {
+            marks: self.marks,
+            confirms_right: self.confirms_right,
+        }
+    }
+
     /// What a native program is told as it starts, for the current profile.
     pub fn program_settings(&self) -> ProgramSettings {
         ProgramSettings {
             language: self.language().code(),
             interface_size: self.preferences().ui_scale.as_str(),
             reduced_motion: self.preferences().reduced_motion,
-            button_marks: self.marks,
-            confirms_right: self.confirms_right,
+            controller: self.controller_hints(),
             player: self.profiles.current_name().unwrap_or_default(),
         }
     }
@@ -2810,10 +2857,28 @@ impl Shell {
             | Screen::QuickAccess {
                 over: MenuOver::Game,
                 ..
-            } => self.no_controller.is_listening(),
+            } => {
+                self.no_controller.is_listening()
+                    || self.app_in_front() && self.input_idle && !self.film_plays()
+            }
             Screen::QuickAccess { over, .. } => !matches!(over, MenuOver::Launching(_)),
             Screen::Starting | Screen::Launching(_) | Screen::ShuttingDown => false,
         }
+    }
+
+    /// Whether somebody may watch the app in front. One that Hearth paused
+    /// still says that it plays.
+    fn film_plays(&self) -> bool {
+        self.app_in_front() && self.app_plays && !self.resume_due
+    }
+
+    /// Whether an app is in front, under quick access or not.
+    fn app_in_front(&self) -> bool {
+        self.screen.shows_the_game()
+            && self
+                .session_game()
+                .and_then(|game| self.library.get(game))
+                .is_some_and(|game| game.program == Some(Kind::App))
     }
 
     /// Whether quick access or a layer of the system is open.
@@ -2994,13 +3059,34 @@ impl Shell {
                 self.language = language;
                 Vec::new()
             }
-            Input::Marks(marks) => {
-                self.marks = marks;
+            Input::InputIdle(idle) => {
+                self.input_idle = idle;
+                if !idle && self.app_in_front() && self.sleep != Sleep::Asleep {
+                    self.idle.activity(self.now_ms);
+                }
                 Vec::new()
             }
-            Input::ConfirmsRight(confirms_right) => {
-                self.confirms_right = confirms_right;
+            Input::AppPlays(plays) => {
+                let played = self.film_plays();
+                self.app_plays = plays;
+                if played && !plays {
+                    self.no_controller.film_ended(self.now_ms);
+                }
                 Vec::new()
+            }
+            Input::Marks(marks) => {
+                let changed = std::mem::replace(&mut self.marks, marks) != marks;
+                changed
+                    .then_some(Effect::TellController)
+                    .into_iter()
+                    .collect()
+            }
+            Input::ConfirmsRight(right) => {
+                let changed = std::mem::replace(&mut self.confirms_right, right) != right;
+                changed
+                    .then_some(Effect::TellController)
+                    .into_iter()
+                    .collect()
             }
             Input::TimeZone(id) => {
                 self.time_zone = id;
@@ -3051,6 +3137,14 @@ impl Shell {
             }
             Input::Battery(battery) => {
                 self.battery_changed(battery);
+                Vec::new()
+            }
+            Input::ChargeLimit(limit) => {
+                self.charge_limit = limit;
+                Vec::new()
+            }
+            Input::ChargeLimitUnchanged => {
+                self.notify(NoticeKind::ChargeLimitUnchanged, Subject::Console);
                 Vec::new()
             }
             Input::GameLost => self.lost(),
@@ -5449,6 +5543,10 @@ impl Shell {
             Some(SettingsRow::Wifi) => self.switch_wifi(),
             Some(SettingsRow::AirplaneMode) => self.switch_airplane_mode(),
             Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
+            Some(SettingsRow::ChargeLimit) => {
+                let is_on = self.charge_limit.is_some_and(|limit| limit.is_on);
+                vec![Effect::LimitCharge(!is_on)]
+            }
             Some(SettingsRow::NewGamesPlace) => self.change_new_games_place(forward),
             Some(row) => {
                 self.preferences.change(row, forward);

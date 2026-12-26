@@ -12,7 +12,8 @@ Each `<name>.toml` file holds:
   machine's. InputPlumber selects some machines by CPU vendor, and CI runs on
   hosts of either. The Steam Deck's Zen 2 cores are `EPYC-Rome`. The vendor is
   given too, because QEMU gives a KVM guest the host's vendor whatever the
-  model. Without `cpu` the guest sees the host's CPU.
+  model. Without `cpu` the guest sees the host's CPU. `host` with a feature off,
+  which KVM alone takes, is a processor that lacks it.
 - `controllers` (optional): how many controllers are built into the machine.
   Every scenario that reaches the session waits for the compositor to report
   them. The Steam Deck's gamepad is not emulated: InputPlumber creates the

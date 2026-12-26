@@ -53,6 +53,12 @@ SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
+path = "crates/hearth-shell/protocols/ext-idle-notify-v1.xml"
+precedence = "override"
+SPDX-FileCopyrightText = ["2015 Martin Gräßlin", "2022 Simon Ser"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = "crates/hearth-shell/assets/vector-gamepads/**"
 precedence = "override"
 SPDX-FileCopyrightText = "TheHoodieGuy02 (https://opengameart.org/users/thehoodieguy02)"
@@ -102,10 +108,16 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2019 Google LLC", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 
+[[annotations]]
+path = "image/arm64/chromebook/patches/0004-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
 # Changes to Linux, from the authors that each one names, by way of ROCKNIX
 # (https://github.com/ROCKNIX/distribution, 39580f6) but for 1001 to 1005,
-# and 1007 to 1011. 1000 holds its device trees, changed. 0161 is adapted to Linux 7.4, and 0126 leaves out the part that
-# Linux 7.4 has.
+# and 1007 to 1011. 1000 holds its device trees, changed. 0161 is adapted to
+# Linux 7.4, and 0126 leaves out the part that Linux 7.4 has.
 [[annotations]]
 path = "image/arm64/h700/packages/linux/patches/*"
 precedence = "override"
@@ -320,6 +332,13 @@ path = ["cores/mesen/licenses/orfanidis_eq.txt", "cores/mesen-s/licenses/orfanid
 precedence = "override"
 SPDX-FileCopyrightText = "2018 Fedor Uporov"
 SPDX-License-Identifier = "MIT"
+
+# Changes to FFmpeg, whose licence they take.
+[[annotations]]
+path = "libraries/libavcodec/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2000-2026 the FFmpeg developers", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "LGPL-2.1-or-later"
 
 # Changes to Azahar, whose newer files are under this licence.
 [[annotations]]

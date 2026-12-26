@@ -39,6 +39,9 @@
 #   report until it moves.
 # - 0012: a controller whose failed read comes before udev's removal keeps its
 #   virtual gamepad once unplugged, and the console never learns that it went.
+# - 0014: the player order set through GamepadOrder is lost when the system
+#   sleeps, and the gamepads come back in the order they were connected in; and
+#   of several orders set in a row, the last one may not win.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

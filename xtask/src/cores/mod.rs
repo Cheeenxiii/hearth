@@ -3,6 +3,7 @@
 
 mod build;
 pub mod compiled;
+pub mod libraries;
 mod linked;
 mod recipe;
 
@@ -15,6 +16,7 @@ use hearth_games::{Engine, SystemId};
 
 use crate::repo_root;
 use recipe::Recipe;
+pub use recipe::is_full_commit;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -31,23 +33,11 @@ enum Command {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let cores = Core::load_all(&repo_root().join("cores"))?;
+    let cores = all(&repo_root())?;
     match &args.command {
         Command::Check => {
-            let annotate = std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true");
             for core in &cores {
-                for file in &core.recipe.unverified {
-                    let message = format!(
-                        "{}: {} is compiled in and its licence is unverified",
-                        core.name,
-                        file.display()
-                    );
-                    if annotate {
-                        println!("::warning file=cores/{}/recipe.toml::{message}", core.name);
-                    } else {
-                        println!("warning: {message}");
-                    }
-                }
+                core.component.warn_of_unverified("cores");
             }
             println!("{} cores checked", cores.len());
             Ok(())
@@ -56,43 +46,33 @@ pub fn run(args: &Args) -> Result<()> {
     }
 }
 
-/// A core: its directory under `cores/`, its recipe, its patches, its engine
-/// manifest and its list of multitap games.
-struct Core {
-    name: String,
-    recipe: Recipe,
+/// Every core of the repository at `root`, checked, sorted by name.
+pub fn all(root: &Path) -> Result<Vec<Core>> {
+    load_all(&root.join("cores"), Core::load)
+}
+
+/// What is built from a recipe: its directory's name, its recipe and its patches.
+pub struct Component {
+    pub name: String,
+    pub recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
-    patches: Vec<PathBuf>,
+    pub patches: Vec<PathBuf>,
     /// The files of `licenses/`: licence texts that the source leaves out.
     licenses: Vec<PathBuf>,
     /// Text of `recipe.toml`.
     recipe_text: String,
+}
+
+/// A core: what it is built from, its engine manifest and its list of multitap games.
+pub struct Core {
+    pub component: Component,
     /// Path and text of `engine.toml`.
     engine: (PathBuf, String),
     /// `multitaps.toml`, for the game host's `--multitaps`.
     multitaps: Option<PathBuf>,
 }
 
-impl Core {
-    /// Loads and checks every core of `dir`, sorted by name.
-    fn load_all(dir: &Path) -> Result<Vec<Self>> {
-        let mut names = Vec::new();
-        for entry in
-            fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
-        {
-            let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
-            if entry.path().is_dir() {
-                names.push(entry.file_name().to_string_lossy().into_owned());
-            }
-        }
-        names.sort();
-        ensure!(!names.is_empty(), "no core in {}", dir.display());
-        names
-            .into_iter()
-            .map(|name| Self::load(dir, &name).with_context(|| format!("core {name}")))
-            .collect()
-    }
-
+impl Component {
     fn load(dir: &Path, name: &str) -> Result<Self> {
         let directory = dir.join(name);
         let recipe_path = directory.join("recipe.toml");
@@ -100,22 +80,71 @@ impl Core {
             .with_context(|| format!("failed to read {}", recipe_path.display()))?;
         let recipe =
             Recipe::parse(&recipe_text).with_context(|| recipe_path.display().to_string())?;
-        let engine_path = directory.join("engine.toml");
-        let engine = fs::read_to_string(&engine_path)
-            .with_context(|| format!("failed to read {}", engine_path.display()))?;
-        let multitaps = Some(directory.join("multitaps.toml")).filter(|path| path.exists());
-        check_engine(name, &recipe, &engine, multitaps.is_some())
-            .with_context(|| engine_path.display().to_string())?;
         Ok(Self {
             name: name.to_owned(),
             recipe,
             patches: patches(&directory.join("patches"))?,
             licenses: files(&directory.join("licenses"))?,
             recipe_text,
+        })
+    }
+
+    /// Names the files whose licence could not be checked, as annotations on GitHub.
+    fn warn_of_unverified(&self, dir: &str) {
+        let annotate = std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true");
+        let name = &self.name;
+        for file in &self.recipe.unverified {
+            let message = format!(
+                "{name}: {} is compiled in and its licence is unverified",
+                file.display()
+            );
+            if annotate {
+                println!("::warning file={dir}/{name}/recipe.toml::{message}");
+            } else {
+                println!("warning: {message}");
+            }
+        }
+    }
+}
+
+impl Core {
+    fn load(dir: &Path, name: &str) -> Result<Self> {
+        let component = Component::load(dir, name)?;
+        ensure!(!component.recipe.systems.is_empty(), "no system listed");
+        ensure!(
+            component.recipe.links.is_empty(),
+            "a core links only against what ADR 0022 allows"
+        );
+        let directory = dir.join(name);
+        let engine_path = directory.join("engine.toml");
+        let engine = fs::read_to_string(&engine_path)
+            .with_context(|| format!("failed to read {}", engine_path.display()))?;
+        let multitaps = Some(directory.join("multitaps.toml")).filter(|path| path.exists());
+        check_engine(name, &component.recipe, &engine, multitaps.is_some())
+            .with_context(|| engine_path.display().to_string())?;
+        Ok(Self {
+            component,
             engine: (engine_path, engine),
             multitaps,
         })
     }
+}
+
+/// Loads each directory of `dir` with `load`, sorted by name.
+fn load_all<T>(dir: &Path, load: impl Fn(&Path, &str) -> Result<T>) -> Result<Vec<T>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))? {
+        let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
+        if entry.path().is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    ensure!(!names.is_empty(), "nothing in {}", dir.display());
+    names
+        .into_iter()
+        .map(|name| load(dir, &name).with_context(|| name.clone()))
+        .collect()
 }
 
 /// The files of `dir`, sorted by name; none when it does not exist.
@@ -135,7 +164,7 @@ fn files(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// The patches of `dir`, sorted by name; none when it does not exist.
-fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+pub fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
     let patches = files(dir)?;
     for path in &patches {
         ensure!(

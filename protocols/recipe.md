@@ -4,7 +4,7 @@ A recipe says where a native game or an app is published, how to start it and
 which files the player supplies
 ([ADR 0041](../docs/adr/0041-recipes.md)). `hearth-recipe` reads the format,
 `hearth-library` the file that holds it, and `hearth-native` runs the program.
-Nothing installs a recipe yet (Developer mode and polish).
+No page of the console offers to install one yet (Developer mode and polish).
 
 A `.hearth-recipe` file is a ZIP archive of at most 16 MiB, 64 MiB unpacked,
 that holds:
@@ -114,16 +114,20 @@ that knows them only through udev sees none, and needs another build.
 
 ## Downloads
 
-At least one `[[download]]`. They are put together in the directory of the
+One to 32 `[[download]]`. They are put together in the directory of the
 program, and may share directories, but no other path: a file is never where
 another has a directory. The files of the recipe
 then replace what they bring.
+
+The archives hold files, directories and links, 65,535 in all at most. A link is
+relative and stays in its archive, and in the `root` when there is one: `..`
+only starts it, and never leads above that directory.
 
 | Key | Meaning |
 |---|---|
 | `url`, `size`, `sha256` | The address, the size in bytes and the SHA-256 of what is downloaded. |
 | `kind` | `tar` (any compression `bsdtar` reads), `zip`, `appimage`, or `file`, kept as it is. |
-| `unpacked` | Archives. The bytes it takes once unpacked, at most. |
+| `unpacked` | Archives. The bytes it takes once unpacked, at most; with an `inner`, the bytes that either archive takes. |
 | `inner` | Optional, `tar` and `zip`. The path of an AppImage in the archive, unpacked in its place. |
 | `root` | Optional, archives. The directory whose content is taken; that of the AppImage when there is an `inner`. |
 | `name`, `executable` | `file`. Its name, and optionally whether it can be executed. |
@@ -132,7 +136,7 @@ then replace what they bring.
 
 ## The player's files
 
-One optional `[[file]]` for each thing the player supplies. No two have the same
+One optional `[[file]]` for each thing the player supplies, 32 at most. No two have the same
 `place`, whatever the case, nor is one below another.
 
 | Key | Meaning |
@@ -141,14 +145,16 @@ One optional `[[file]]` for each thing the player supplies. No two have the same
 | `label` | A text that says what is asked. |
 | `names` | The files offered: those with one of these names, whatever their case. |
 | `extensions` | Or those with one of these extensions, given in lowercase without a dot. |
-| `folder_with` | Or the folders that directly hold a file of this name, taken whole. |
+| `folder_with` | Or the folders that directly hold a file of this name, taken whole; never a whole drive. |
 | `optional` | Optional, `false` by default. Whether the player may go on without it. |
 | `place` | Optional. Where the program looks for it: `home/<path>` or `program/<path>`. One that ends with `/` goes with `names`, and keeps the name as the recipe spells it. |
 
 `[prepare]`, optional, has the `exec` of a command that runs once after the
 installation, without display, sound, devices, drives or network, and `space`,
 the bytes it writes at most. Status 0 is success. A line `progress <0 to 1>`
-on its standard output moves the bar.
+in its output, standard error included, moves the bar. After another status
+the player sees the last 20 lines of that output, and can choose other files. It writes 65,535 files, directories and links at most, and its cache
+counts but is not kept.
 
 ## Placeholders
 
@@ -181,6 +187,31 @@ program's word for each value, and `other` for any value not listed.
 | `[[action]]` | Optional, for games: a `name`, a text; `sends`, one to four [positions](engine-manifest.md#buttons) pressed together; optionally `at`, the position of the button it is on at first. No two have the same `sends`, nor the same `at`. |
 | `[shared]` | Optional: an `id`, a `title` and a `place` under `home/`, a directory that a player's games with the same `id` share. Nothing the recipe or the player supplies goes there, or is a file where one of its parent directories is. |
 | `[saves]` | Optional: `local`, the paths under `home/` or `program/` of what the program keeps for one console alone ([ADR 0046](../docs/adr/0046-saves-and-profiles-across-consoles.md)). |
+
+## What an app can be told
+
+An app finds in `HEARTH_APP` the path of a Unix stream socket. It has one
+connection at a time: a new one closes the one before, and starts afresh, with
+`pause-notice` to send again. Each message is a line of UTF-8. The app ignores a line
+it does not know: a later Hearth may add some. A line the app has no reason to
+send, or an app that stops reading, closes the connection.
+
+| From Hearth | Meaning |
+|---|---|
+| `button_labels <value>` | On connection and at each change, the value of `{button_labels}` |
+| `confirm_button <value>` | The same for `{confirm_button}` |
+| `pause` | For an app that sent `pause-notice`: it is about to be frozen, for HOME, sleep or any other cause. |
+| `resume` | For the same app: it runs again. |
+
+| From the app | Meaning |
+|---|---|
+| `pause-notice` | It wants to know of each pause before it comes. Sent once. |
+| `ready` | It is done with what a `pause` asks of it: one for each, even late. Hearth waits one second at most for this. |
+
+An app that plays a film says so with the Wayland protocol
+`idle-inhibit-unstable-v1`, on a surface it shows. Otherwise the console dims
+and goes to sleep once the player has pressed nothing for a while, in the middle
+of the film too. After four hours without a press, it does in any case.
 
 ## For authors
 

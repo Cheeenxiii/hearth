@@ -10,6 +10,7 @@ mod image;
 mod installer;
 mod licenses;
 mod machines;
+mod parts;
 mod release;
 mod self_test;
 mod shell_screens;
@@ -38,6 +39,8 @@ struct Cli {
 enum Task {
     /// Check and build the libretro cores.
     Cores(cores::Args),
+    /// Check and build the libraries of Hearth's engines.
+    Libraries(cores::libraries::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Build a version of the system as an update for a USB drive.
@@ -54,6 +57,8 @@ enum Task {
     Licenses(licenses::Args),
     /// List the ARM machines that the image has the drivers for, and the modules they start with.
     Machines(machines::Args),
+    /// List, check and watch the parts that Hearth is made of.
+    Parts(parts::Args),
     /// Build the Game Boy Advance test ROM.
     TestRom,
     /// Build the Windows test game.
@@ -74,6 +79,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Task::Cores(args) => cores::run(&args),
+        Task::Libraries(args) => cores::libraries::run(&args),
         Task::Image(args) => image::run(&args),
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),
@@ -82,6 +88,7 @@ fn main() -> ExitCode {
         Task::SelfTest(args) => self_test::run(&args),
         Task::Licenses(args) => licenses::run(&args),
         Task::Machines(args) => machines::run(&args),
+        Task::Parts(args) => parts::run(&args),
         Task::TestRom => test_rom::run(),
         Task::TestWindowsGame => test_windows_game::run(),
         Task::Vm(args) => vm::run(&args),

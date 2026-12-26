@@ -2725,9 +2725,22 @@ hint = "Import <k> games"
 [[node.action]]
 button = "A"
 on = "row:Manage storage"
-when = "not selection-fits, not no-games"
+when = "not selection-fits, not own-storage-empty, not games-go-to-drive"
 target = "Storage games"
 hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Manage storage"
+when = "not selection-fits, games-drive-used, games-go-to-drive"
+target = "Games drive"
+hint = "Choose"
+[[node.action]]
+button = "event:room-made"
+when = "read-drive-mounted"
+target = "Import: Reading"
+effect = "return-time: Manage storage closes after a game was removed; the drive is read again, and the games not imported that were chosen stay so"
+hint = ""
+on_return = true
 [[node.action]]
 button = "A"
 on = "row:toggle"
@@ -2851,9 +2864,22 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "row:Manage storage"
-when = "not selection-fits, not no-games"
+when = "not own-storage-empty, not games-go-to-drive"
 target = "Storage games"
 hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Manage storage"
+when = "games-drive-used, games-go-to-drive"
+target = "Games drive"
+hint = "Choose"
+[[node.action]]
+button = "event:room-made"
+when = "read-drive-mounted"
+target = "Import: Reading"
+effect = "return-time: Manage storage closes after a game was removed; the drive is read again, and the games not imported that were chosen stay so"
+hint = ""
+on_return = true
 [[node.action]]
 button = "A"
 on = "button:OK"
@@ -2864,13 +2890,6 @@ button = "event:drive-removed"
 when = "read-drive"
 target = "Import: Drive removed"
 hint = ""
-[[node.action]]
-button = "event:space-freed"
-when = "read-drive-mounted"
-target = "Import: Choose"
-effect = "return-time: Manage storage closes and the games not imported fit; Choose shows them selected"
-hint = ""
-on_return = true
 
 [[node]]
 id = "Stop importing"

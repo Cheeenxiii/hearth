@@ -22,6 +22,7 @@ Item {
     // What the end of an import lists: nothing after a removal, where only
     // the drive matters.
     readonly property bool listsEnd: step === Shell.ImportDone && (shell.importAlready > 0 || shell.importFailures > 0)
+    readonly property bool makesRoom: step === Shell.ImportStorageFull && shell.importManagesStorage
     //: %L1 is how many of the %Ln games are on the console.
     readonly property string partlyImported: qsTr("%L1 of %Ln games were imported.", "", shell.importGames).arg(shell.importImported)
 
@@ -40,6 +41,17 @@ Item {
         ];
         if (needsDrive)
             return accept(qsTr("Open"));
+        if (shell.importStorageFocused)
+            return [
+                {
+                    button: HintBar.Back,
+                    label: ended ? finish : qsTr("Back")
+                },
+                {
+                    button: HintBar.Accept,
+                    label: qsTr("Choose")
+                }
+            ];
         if (ended)
             return [
                 {
@@ -134,7 +146,7 @@ Item {
         case Shell.ImportDriveRemoved:
             return partlyImported + " " + qsTr("Plug the drive back in to import the rest.");
         case Shell.ImportStorageFull:
-            return partlyImported;
+            return shell.importManagesStorage ? partlyImported + " " + qsTr("Remove games to make room.") : partlyImported;
         default:
             return "";
         }
@@ -151,9 +163,16 @@ Item {
         icon: root.icon()
         title: root.title()
         body: root.body()
-        //: %1 and %2 are sizes, such as "1.3 GB".
-        warning: root.step === Shell.ImportChoose && !root.shell.importFits ? qsTr("Not enough space: %1 needed, %2 free. Exclude some games.").arg(Strings.size(root.shell.importSelectedBytes)).arg(Strings.size(root.shell.importFreeBytes)) : ""
-        action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd ? root.finish : ""
+        warning: {
+            if (root.step !== Shell.ImportChoose || root.shell.importFits)
+                return "";
+            //: %1 and %2 are sizes, such as "1.3 GB".
+            const exclude = qsTr("Not enough space: %1 needed, %2 free. Exclude some games.");
+            //: %1 and %2 are sizes, such as "1.3 GB".
+            const remove = qsTr("Not enough space: %1 needed, %2 free. Exclude some games, or remove others to make room.");
+            return (root.shell.importManagesStorage ? remove : exclude).arg(Strings.size(root.shell.importSelectedBytes)).arg(Strings.size(root.shell.importFreeBytes));
+        }
+        action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd && !root.makesRoom ? root.finish : ""
         actionFocused: root.showsFocus
         step: root.step === Shell.ImportChoose ? 1 : root.step === Shell.ImportCopy ? 2 : root.step === Shell.ImportDone ? 3 : 0
 
@@ -162,6 +181,8 @@ Item {
             sourceComponent: {
                 if (root.listsEnd)
                     return end;
+                if (root.makesRoom)
+                    return full;
                 switch (root.step) {
                 case Shell.ImportReading:
                     return reading;
@@ -361,6 +382,34 @@ Item {
                         focused: root.showsFocus
                         text: qsTr("Stop importing")
                     }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: full
+
+        Item {
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                spacing: root.metrics.space4
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    text: Strings.manageStorage
+                    opensPage: true
+                    focused: root.showsFocus && root.shell.importStorageFocused
+                }
+
+                PillButton {
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
+                    metrics: root.metrics
+                    focused: root.showsFocus && !root.shell.importStorageFocused
+                    text: root.finish
                 }
             }
         }

@@ -71,7 +71,10 @@ impl Hearth {
                     self.set_button_labels(labels);
                 }
             }
-            Event::Input(event) => self.shell_input(event.input, event.source),
+            Event::Input(event) => {
+                self.shell_input(event.input, event.source);
+                self.player_active();
+            }
             Event::Raw {
                 stream,
                 event,
@@ -86,6 +89,7 @@ impl Hearth {
                     self.end_input(true);
                 }
             }
+            Event::OrderFailed => self.controllers.order_failed(),
         }
     }
 

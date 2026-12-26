@@ -21,6 +21,7 @@ hearth-test-localed = { path = "../crates/hearth-test-localed" }
 hearth-test-networkmanager = { path = "../crates/hearth-test-networkmanager" }
 hearth-test-timedated = { path = "../crates/hearth-test-timedated" }
 hearth-test-ps1 = { path = "../crates/hearth-test-ps1" }
+hearth-test-psp = { path = "../crates/hearth-test-psp" }
 hearth-test-save = { path = "../crates/hearth-test-save" }
 hearth-test-sega-8-bit = { path = "../crates/hearth-test-sega-8-bit" }
 hearth-test-sysupdate = { path = "../crates/hearth-test-sysupdate" }

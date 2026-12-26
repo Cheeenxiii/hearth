@@ -66,7 +66,7 @@ A request through which the shell asks for a layout of a two-screen game on one 
 
 ### Idle signal during play
 
-During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented.
+During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, reports it through `ext-idle-notify-v1`. Over an app the idle timers follow it ([ADR 0041](../adr/0041-recipes.md#dimming-and-sleep)); with a game it is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs while a game is played ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented.
 
 ### HOME and quick button during a game
 
@@ -131,6 +131,10 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 ### Battery thresholds
 
 UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, which a drop-in of its service names: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; the shell follows the display device, tested against a stand-in UPower; unverified with a real battery, since the VM twins have none.
+
+### Charge limit
+
+The shell turns the limit on and off with `EnableChargeThreshold` on each battery whose `ChargeThresholdSupported` is true, and shows it from `ChargeThresholdEnabled` and `ChargeEndThreshold` ([content.md](content.md#system)). UPower keeps it across restarts, and its own polkit policy allows it to the active session. State: tested against a stand-in UPower; unverified with a real battery and in the image.
 
 ### USB mounting
 

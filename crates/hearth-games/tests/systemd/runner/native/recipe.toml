@@ -10,6 +10,16 @@ build = "official"
 
 exec = ["{program}/program", "--language={language}", "--player={player}"]
 
+[prepare]
+exec = ["{program}/program", "{file:original}"]
+space = 1000000
+
+[[file]]
+id = "original"
+label = "A file"
+extensions = ["exa"]
+optional = true
+
 [[download]]
 url = "https://example.org/test-program"
 size = 1

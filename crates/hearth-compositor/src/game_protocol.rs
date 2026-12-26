@@ -61,7 +61,7 @@ impl GlobalDispatch<HearthGameV1, GameGlobal> for State {
     fn can_view(client: Client, _global_data: &GameGlobal) -> bool {
         client
             .get_data::<ClientState>()
-            .is_some_and(|data| matches!(data.kind, ClientKind::Game(_)))
+            .is_some_and(|data| matches!(data.kind, ClientKind::Game { .. }))
     }
 }
 
@@ -107,7 +107,7 @@ fn send_display_size(state: &State, game: &HearthGameV1) {
 /// The instance id of the game that `client` belongs to.
 fn instance_id(client: &Client) -> Option<String> {
     match &client.get_data::<ClientState>()?.kind {
-        ClientKind::Game(id) => Some(id.clone()),
+        ClientKind::Game { instance_id, .. } => Some(instance_id.clone()),
         ClientKind::Shell | ClientKind::Untrusted => None,
     }
 }

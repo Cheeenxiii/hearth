@@ -10,6 +10,8 @@ use hearth_library::{
     Candidate, ImportEnd, ImportReport, Interruption, NotImported, Place as GamesPlace,
 };
 
+use super::games_drives::DriveFocus;
+use super::settings::{Place, SettingsScreen};
 use super::{
     Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
     step_in,
@@ -62,12 +64,40 @@ impl Source {
 }
 
 /// The games chosen on a drive.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct Choice {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Choice {
     /// Positions among the games found.
     included: BTreeSet<usize>,
-    /// The focused game; none while the button has the focus.
-    focus: Option<usize>,
+    focus: ChoiceFocus,
+}
+
+/// Where the focus is while the player chooses games.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChoiceFocus {
+    /// The button that imports them.
+    Start,
+    ManageStorage,
+    /// A position among the games found.
+    Game(usize),
+}
+
+/// Games chosen on a drive that is read again since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Chosen {
+    drive: DriveId,
+    found: Arc<Found>,
+    /// Positions among the games found.
+    games: BTreeSet<usize>,
+}
+
+impl Chosen {
+    fn holds(&self, game: &Candidate) -> bool {
+        let games = &self.found.contents.games;
+        self.games
+            .iter()
+            .filter_map(|&chosen| games.get(chosen))
+            .any(|chosen| chosen.is_same_source(game))
+    }
 }
 
 /// An import that copies.
@@ -175,6 +205,10 @@ pub struct Outcome {
     /// The drive connected last when that of the import went, or when the
     /// import ended.
     last_drive: DriveId,
+    /// Whether the row that makes room has the focus, rather than the button.
+    manages_storage: bool,
+    /// Whether the player removed a game since.
+    made_room: bool,
 }
 
 impl Outcome {
@@ -200,6 +234,8 @@ impl Outcome {
             not_imported: not_imported.into(),
             first_line: 0,
             last_drive: copying.last_before_removal.unwrap_or(last_drive),
+            manages_storage: true,
+            made_room: false,
         }
     }
 
@@ -272,6 +308,8 @@ pub(super) enum ImportAccept {
     Drive(DriveId),
     /// Copies the games chosen, or says why it cannot.
     Start,
+    /// Opens the games of the place that is full.
+    ManageStorage,
     /// Includes the game, or leaves it out.
     Toggle(usize),
     /// Asks whether to stop the copy.
@@ -289,6 +327,8 @@ pub struct Import {
     step: Option<Step>,
     /// Whether the help shows over the step.
     help: bool,
+    /// What stays chosen on the drive that is read again.
+    chosen: Option<Chosen>,
     /// The lines of a list that the view shows at once.
     visible_lines: usize,
     /// The last scan asked for.
@@ -356,15 +396,20 @@ impl Import {
         }
     }
 
-    /// The step of a drive; every new game on it that the console runs is chosen at first.
+    /// The step of a drive. Every new game on it that the console runs is chosen at
+    /// first, and those that were chosen once it is read again.
     fn reading(&self, id: DriveId, library: &Library) -> Step {
+        let chosen = self.chosen.as_ref().filter(|chosen| chosen.drive == id);
         let included = match self.source(id).map(|source| &source.scan) {
             Some(Scan::Ended(found)) => found
                 .contents
                 .games
                 .iter()
                 .enumerate()
-                .filter(|(_, game)| !game.already_on_console() && library.runs(game.system()))
+                .filter(|(_, game)| !game.already_on_console())
+                .filter(|(_, game)| {
+                    chosen.map_or_else(|| library.runs(game.system()), |chosen| chosen.holds(game))
+                })
                 .map(|(index, _)| index)
                 .collect(),
             _ => BTreeSet::new(),
@@ -373,7 +418,7 @@ impl Import {
             id,
             choice: Choice {
                 included,
-                focus: None,
+                focus: ChoiceFocus::Start,
             },
         }
     }
@@ -474,9 +519,50 @@ impl Import {
             .is_some_and(|choice| choice.included.contains(&game))
     }
 
-    /// The focused game of the choice; none while the button has the focus.
+    /// The focus of the choice; none on another step.
+    fn choice_focus(&self) -> Option<ChoiceFocus> {
+        Some(self.choice()?.focus)
+    }
+
+    /// The focused game of the choice.
     pub fn focused_game(&self) -> Option<usize> {
-        self.choice()?.focus
+        match self.choice_focus()? {
+            ChoiceFocus::Game(game) => Some(game),
+            ChoiceFocus::Start | ChoiceFocus::ManageStorage => None,
+        }
+    }
+
+    /// Whether the row that makes room has the focus.
+    pub fn storage_focused(&self) -> bool {
+        match &self.step {
+            Some(Step::Drive { choice, .. }) => choice.focus == ChoiceFocus::ManageStorage,
+            Some(Step::Ended(outcome)) => {
+                outcome.end == End::StorageFull && outcome.manages_storage
+            }
+            _ => false,
+        }
+    }
+
+    /// The row that makes room goes: the button takes its focus.
+    fn hide_storage(&mut self) {
+        match &mut self.step {
+            Some(Step::Drive { choice, .. }) if choice.focus == ChoiceFocus::ManageStorage => {
+                choice.focus = ChoiceFocus::Start;
+            }
+            Some(Step::Ended(outcome)) => outcome.manages_storage = false,
+            _ => {}
+        }
+    }
+
+    /// Keeps what is chosen for when its drive has been read again.
+    fn keep_chosen(&mut self) {
+        if let (Some(Step::Drive { id, choice }), Some(found)) = (&self.step, self.found()) {
+            self.chosen = Some(Chosen {
+                drive: *id,
+                found: Arc::clone(found),
+                games: choice.included.clone(),
+            });
+        }
     }
 
     /// How many games are chosen, and their bytes.
@@ -523,40 +609,45 @@ impl Import {
                 Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
                 _ => return None,
             },
-            ImportStep::Choose => self
-                .focused_game()
-                .map_or(ImportAccept::Start, ImportAccept::Toggle),
+            ImportStep::Choose => match self.choice_focus()? {
+                ChoiceFocus::Start => ImportAccept::Start,
+                ChoiceFocus::ManageStorage => ImportAccept::ManageStorage,
+                ChoiceFocus::Game(game) => ImportAccept::Toggle(game),
+            },
             ImportStep::Copy if self.copying.as_ref().is_some_and(|copy| copy.stopping) => {
                 return None;
             }
             ImportStep::Copy => ImportAccept::Stop,
+            ImportStep::StorageFull if self.storage_focused() => ImportAccept::ManageStorage,
             ImportStep::Done | ImportStep::DriveRemoved | ImportStep::StorageFull => {
                 ImportAccept::Finish
             }
         })
     }
 
-    /// Moves the focus, or the list; false at an edge.
-    fn move_focus(&mut self, direction: Direction) -> bool {
+    /// Moves the focus, or the list; false at an edge. `manages` tells whether the
+    /// row that makes room shows.
+    fn move_focus(&mut self, direction: Direction, manages: bool) -> bool {
         if self.help || !matches!(direction, Direction::Up | Direction::Down) {
             return false;
         }
         let ids: Vec<_> = self.drives().map(|drive| drive.id).collect();
-        let games = self.games().len();
+        let mut choices = vec![ChoiceFocus::Start];
+        choices.extend(manages.then_some(ChoiceFocus::ManageStorage));
+        choices.extend((0..self.games().len()).map(ChoiceFocus::Game));
         let visible = self.visible_lines.max(1);
         match &mut self.step {
             Some(Step::SeveralDrives { focus }) => step_in(&ids, Some(*focus), direction)
                 .inspect(|&drive| *focus = drive)
                 .is_some(),
-            Some(Step::Drive { choice, .. }) => {
-                let next = match (choice.focus, direction) {
-                    (Some(game), Direction::Up) => Some(game.checked_sub(1)),
-                    (None, Direction::Up) => None,
-                    (focus, _) => Some(focus.map_or(0, |game| game + 1))
-                        .filter(|&game| game < games)
-                        .map(Some),
-                };
-                next.inspect(|&focus| choice.focus = focus).is_some()
+            Some(Step::Drive { choice, .. }) => step_in(&choices, Some(choice.focus), direction)
+                .inspect(|&focus| choice.focus = focus)
+                .is_some(),
+            Some(Step::Ended(outcome)) if outcome.end == End::StorageFull && manages => {
+                let rows = [true, false];
+                step_in(&rows, Some(outcome.manages_storage), direction)
+                    .inspect(|&focused| outcome.manages_storage = focused)
+                    .is_some()
             }
             Some(Step::Ended(outcome)) if outcome.end == End::Done => {
                 let last = outcome.not_imported.len().saturating_sub(visible);
@@ -590,6 +681,7 @@ impl Import {
     pub(super) fn close(&mut self) {
         self.step = None;
         self.help = false;
+        self.chosen = None;
     }
 }
 
@@ -614,6 +706,81 @@ impl Shell {
     pub fn selection_fits(&self) -> bool {
         let (_, bytes) = self.import.selection();
         self.free_for_games().is_none_or(|free| bytes <= free)
+    }
+
+    /// Where the games of the step on screen go, or went.
+    pub(super) fn import_place(&self) -> GamesPlace {
+        match (&self.import.step, &self.import.copying) {
+            (Some(Step::Ended(outcome)), _) => outcome.place,
+            (Some(Step::Copy), Some(copying)) => copying.place,
+            _ => self.new_games_place(),
+        }
+    }
+
+    /// Whether the row that makes room for the games shows: only for a place whose
+    /// games can be removed.
+    pub fn import_manages_storage(&self) -> bool {
+        let lacks_room = match self.import.step() {
+            Some(ImportStep::Choose) => !self.selection_fits(),
+            Some(ImportStep::StorageFull) => true,
+            _ => false,
+        };
+        let place = self.import_place();
+        let connected = match place {
+            GamesPlace::Console => true,
+            GamesPlace::Drive(id) => self.drive_connected(id),
+        };
+        lacks_room && connected && !self.games_in(place).is_empty()
+    }
+
+    /// Whether the games of a place show in Settings in place of the import that
+    /// lacks room, under quick access or not.
+    pub fn makes_room(&self) -> bool {
+        self.settings_open() && self.import.step.is_some()
+    }
+
+    /// Shows the games of the place that is full, the largest first.
+    fn make_room(&mut self) {
+        let place = self.import_place();
+        let Some(&largest) = self.games_in(place).first() else {
+            return;
+        };
+        let page = match place {
+            GamesPlace::Console => Place::StorageGames(largest),
+            GamesPlace::Drive(id) => Place::GamesDrive {
+                id,
+                focus: DriveFocus::Game(largest),
+            },
+        };
+        self.settings_screen = SettingsScreen::on_storage(page);
+        self.screen = Screen::SETTINGS;
+        self.stop_repeat();
+    }
+
+    /// Import takes the place of the page that makes room once that page closes, and
+    /// its own row that opens it goes once there is room.
+    pub(super) fn settle_import(&mut self) {
+        let page = self.settings_screen.place();
+        if self.makes_room() && !matches!(page, Place::StorageGames(_) | Place::GamesDrive { .. }) {
+            self.return_to_import();
+        }
+        if self.import_open() && !self.import_manages_storage() {
+            self.import.hide_storage();
+        }
+    }
+
+    fn return_to_import(&mut self) {
+        match &mut self.screen {
+            Screen::QuickAccess { over, .. } => *over = MenuOver::Import { dialog: None },
+            current => *current = Screen::Import { dialog: None },
+        }
+        // What the import left out may fit once the player has made room.
+        if let Some(Step::Ended(outcome)) = &self.import.step
+            && outcome.end == End::StorageFull
+            && outcome.made_room
+        {
+            self.import.step = Some(self.import.reading(outcome.drive, &self.library));
+        }
     }
 
     /// Why the games chosen cannot be imported.
@@ -666,7 +833,8 @@ impl Shell {
                 None => Vec::new(),
             },
             Act::Move(direction) => {
-                if self.import.move_focus(direction) {
+                let manages = self.import_manages_storage();
+                if self.import.move_focus(direction, manages) {
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
@@ -694,6 +862,7 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
+            ImportAccept::ManageStorage => self.make_room(),
             ImportAccept::Finish => self.leave_import(),
         }
         Vec::new()
@@ -829,6 +998,9 @@ impl Shell {
                 if outcome.end == End::StorageFull && !connected(outcome.drive) =>
             {
                 outcome.end = End::DriveRemoved;
+                if self.makes_room() {
+                    self.return_to_import();
+                }
             }
             _ => {}
         }
@@ -856,16 +1028,7 @@ impl Shell {
 
     /// Whether the games of the import that shows go to a drive, or went to one.
     pub fn imports_to_drive(&self) -> bool {
-        let place = match &self.import.step {
-            Some(Step::Ended(outcome)) => outcome.place,
-            Some(Step::Copy) => self
-                .import
-                .copying
-                .as_ref()
-                .map_or(GamesPlace::Console, Copying::place),
-            _ => self.new_games_place(),
-        };
-        place != GamesPlace::Console
+        self.import_place() != GamesPlace::Console
     }
 
     /// Tells what the scan of a drive that was plugged in found, unless the
@@ -972,6 +1135,11 @@ impl Shell {
         }
         if self.import_open() {
             self.dismiss_import_dialog();
+            self.import.chosen = Some(Chosen {
+                drive: copying.drive,
+                found: copying.found,
+                games: copying.games.into_iter().collect(),
+            });
             self.import.step = Some(Step::Ended(outcome));
             self.focus_imported(&imported);
         } else {
@@ -1003,6 +1171,9 @@ impl Shell {
     /// once it is gone.
     pub(super) fn import_removes(&mut self, id: GameId) {
         self.import.removing.insert(id);
+        if let Some(Step::Ended(outcome)) = &mut self.import.step {
+            outcome.made_room = true;
+        }
         if self.import.copying.is_none() {
             self.scan_drives_again();
         }
@@ -1026,6 +1197,7 @@ impl Shell {
     }
 
     fn scan_drives_again(&mut self) -> Vec<Effect> {
+        self.import.keep_chosen();
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
         for source in &mut drives {
