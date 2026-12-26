@@ -37,6 +37,10 @@
 #   report until it moves.
 # - 0012: a controller whose failed read comes before udev's removal keeps its
 #   virtual gamepad once unplugged, and the console never learns that it went.
+# - 0013: every controller and virtual device is polled at a fixed rate, which
+#   wakes the processor hundreds of times a second for each controller, touched or
+#   not. Those that evdev reads and uinput makes now wait for events; the others
+#   still are.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

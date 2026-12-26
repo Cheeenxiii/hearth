@@ -30,6 +30,45 @@ pub struct Description {
     pub largest_picture: u32,
 }
 
+/// The configuration with the fewest bits for each pixel, eight for each
+/// colour. EGL lists the deepest colours first, which not every display shows
+/// without a conversion.
+fn choose_config(egl: &Instance, display: egl::Display) -> anyhow::Result<egl::Config> {
+    let mut configs = Vec::with_capacity(
+        egl.get_config_count(display)
+            .context("cannot count the EGL configurations")?,
+    );
+    egl.choose_config(
+        display,
+        &[
+            egl::SURFACE_TYPE,
+            egl::WINDOW_BIT,
+            egl::RENDERABLE_TYPE,
+            egl::OPENGL_ES3_BIT,
+            egl::RED_SIZE,
+            8,
+            egl::GREEN_SIZE,
+            8,
+            egl::BLUE_SIZE,
+            8,
+            egl::NONE,
+        ],
+        &mut configs,
+    )
+    .context("cannot choose an EGL configuration")?;
+    let mut smallest = None;
+    for config in configs {
+        let size = egl
+            .get_config_attrib(display, config, egl::BUFFER_SIZE)
+            .context("cannot read an EGL configuration")?;
+        if smallest.is_none_or(|(least, _)| size < least) {
+            smallest = Some((size, config));
+        }
+    }
+    let (_, config) = smallest.context("no EGL configuration renders OpenGL ES 3 to a window")?;
+    Ok(config)
+}
+
 /// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
     egl: Instance,
@@ -55,25 +94,7 @@ impl Gpu {
         egl.initialize(display).context("cannot initialize EGL")?;
         egl.bind_api(egl::OPENGL_ES_API)
             .context("EGL has no OpenGL ES")?;
-        let config = egl
-            .choose_first_config(
-                display,
-                &[
-                    egl::SURFACE_TYPE,
-                    egl::WINDOW_BIT,
-                    egl::RENDERABLE_TYPE,
-                    egl::OPENGL_ES3_BIT,
-                    egl::RED_SIZE,
-                    8,
-                    egl::GREEN_SIZE,
-                    8,
-                    egl::BLUE_SIZE,
-                    8,
-                    egl::NONE,
-                ],
-            )
-            .context("cannot choose an EGL configuration")?
-            .context("no EGL configuration renders OpenGL ES 3 to a window")?;
+        let config = choose_config(&egl, display)?;
         let context = egl
             .create_context(
                 display,

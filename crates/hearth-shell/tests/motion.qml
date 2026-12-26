@@ -99,7 +99,25 @@ Item {
         settle.start();
     }
 
-    Component.onCompleted: next()
+    // A scroll that is not a number stays so, and its spring never settles.
+    function checkUnsized() {
+        if (unsized.libraryColumns(0) !== 1 || !isFinite(unsized.libraryTileWidth(0))) {
+            console.error("failed: the grid of a window without a size yet");
+            failures += 1;
+        }
+    }
+
+    Component.onCompleted: {
+        checkUnsized();
+        next();
+    }
+
+    Metrics {
+        id: unsized
+
+        viewHeight: 0
+        uiScale: 1
+    }
 
     Metrics {
         id: metrics
