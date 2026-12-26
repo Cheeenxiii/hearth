@@ -108,6 +108,12 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2019 Google LLC", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 
+[[annotations]]
+path = "image/arm64/chromebook/patches/0004-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
 # A change to alsa-ucm-conf, whose licence it takes.
 [[annotations]]
 path = "image/arm64/chromebook/alsa-ucm-conf.patch"
